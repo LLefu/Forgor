@@ -7,22 +7,25 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { showError } from "@/components/Toasts";
 import { useUI } from "@/app/store";
-import { connectJira, disconnectJira } from "./state";
+import { accountId, connectJira, disconnectJira } from "./state";
 import { openExternal } from "@/platform/os";
 import { isTauri } from "@/platform/env";
 
 const TOKEN_PAGE = "https://id.atlassian.com/manage-profile/security/api-tokens";
 
-/** The Jira plugin's settings: the connected account. */
+/** The Jira plugin's settings: the connected accounts (one per email and site). */
 export function JiraSettings() {
-  const account = useUI((s) => s.settings.jiraAccount);
+  const accounts = useUI((s) => s.settings.jiraAccounts);
   const [connecting, setConnecting] = useState(false);
 
   return (
-    <Setting label="Account" hint={`Link a board to a folder in the folder's panel.${isTauri() ? "" : " (The browser build uses a demo site.)"}`}>
-      <div className="rounded border px-3 py-2" data-testid="jira-account">
-        {account ? (
-          <div className="flex items-center gap-2">
+    <Setting
+      label={accounts.length > 1 ? "Accounts" : "Account"}
+      hint={`Link a board to a folder in the folder's panel. Another site or another email is another account: your tickets from all of them show together.${isTauri() ? "" : " (The browser build uses demo sites.)"}`}
+    >
+      <div className="divide-y rounded border" data-testid="jira-account">
+        {accounts.map((account) => (
+          <div key={accountId(account)} className="flex items-center gap-2 px-3 py-2" data-testid="jira-account-row">
             <CheckCircle2 className="size-4 shrink-0 text-success" />
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{account.displayName}</div>
@@ -35,25 +38,24 @@ export function JiraSettings() {
               variant="ghost"
               onClick={async () => {
                 const ok = await confirmDialog({
-                  title: "Disconnect Jira?",
-                  message: "Forgor forgets the API token. Boards linked to folders stay linked, for when you connect again.",
+                  title: `Disconnect ${account.site.replace("https://", "")}?`,
+                  message: "Forgor forgets this account's API token. Boards linked to folders stay linked, for when you connect again.",
                   confirmLabel: "Disconnect",
                 });
-                if (ok) await disconnectJira().catch((e) => showError(e, "Couldn't disconnect"));
+                if (ok) await disconnectJira(account).catch((e) => showError(e, "Couldn't disconnect"));
               }}
               data-testid="jira-disconnect"
             >
               Disconnect
             </Button>
           </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <span className="flex-1 text-sm text-muted-foreground">Not connected</span>
-            <Button size="sm" onClick={() => setConnecting(true)} data-testid="jira-connect">
-              <KeyRound /> Connect account
-            </Button>
-          </div>
-        )}
+        ))}
+        <div className="flex items-center gap-2 px-3 py-2">
+          <span className="flex-1 text-sm text-muted-foreground">{accounts.length ? "" : "Not connected"}</span>
+          <Button size="sm" variant={accounts.length ? "outline" : "default"} onClick={() => setConnecting(true)} data-testid="jira-connect">
+            <KeyRound /> {accounts.length ? "Add account" : "Connect account"}
+          </Button>
+        </div>
       </div>
       {connecting && <ConnectDialog onClose={() => setConnecting(false)} />}
     </Setting>

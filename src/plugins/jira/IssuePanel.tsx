@@ -1,7 +1,7 @@
 import { ArrowLeft, ExternalLink, Loader2, RefreshCw, X } from "lucide-react";
 import { format } from "date-fns";
 import { useUI } from "@/app/store";
-import { openIssue, useComments, useFolderForProject, useIssue, useJiraAccount } from "./state";
+import { openIssue, parseIssueRef, useComments, useFolderForIssue, useIssue } from "./state";
 import { issueUrl, type JiraIssue } from "@/lib/jira";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -15,12 +15,12 @@ import { StatusBadge } from "./IssueRow";
 const when = (iso: string) => (iso ? format(new Date(iso), "d MMM yyyy, HH:mm") : "");
 
 /** A Jira ticket in the right-hand panel: details, description and comments (read-only). */
-export function IssuePanel({ param: key, fromFolder }: { param: string; fromFolder: string | null }) {
-  const account = useJiraAccount();
-  const { data: issue, error, isLoading, refetch, isFetching } = useIssue(key);
+export function IssuePanel({ param: ref, fromFolder }: { param: string; fromFolder: string | null }) {
+  const { data: issue, error, isLoading, refetch, isFetching } = useIssue(ref);
   const { width, handle } = useResizableWidth("panelWidth", { min: 300, max: 720, edge: "left" });
-  if (!key) return null;
-  const url = account ? issueUrl(account.site, key) : undefined;
+  if (!ref) return null;
+  const key = parseIssueRef(ref).key;
+  const url = issue ? issueUrl(issue.site, issue.key) : undefined;
 
   return (
     <aside className="relative flex h-full shrink-0 flex-col border-l bg-background" style={{ width }} data-testid="issue-panel">
@@ -68,8 +68,8 @@ export function IssuePanel({ param: key, fromFolder }: { param: string; fromFold
 }
 
 function IssueBody({ issue, url }: { issue: JiraIssue; url?: string }) {
-  const { data: comments = [], isLoading } = useComments(issue.key);
-  const linkedFolder = useFolderForProject(issue.project.key)?.id ?? null;
+  const { data: comments = [], isLoading } = useComments(issue);
+  const linkedFolder = useFolderForIssue(issue)?.id ?? null;
   const today = todayStr();
   return (
     <>

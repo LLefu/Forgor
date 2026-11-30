@@ -1,5 +1,5 @@
 import { useUI } from "@/app/store";
-import { openIssue, useFolderForProject } from "./state";
+import { issueRef, openIssue, useFolderForIssue } from "./state";
 import { FolderGlyph } from "@/features/folder/folderColors";
 import { basename } from "@/lib/paths";
 import { priorityRank, type JiraIssue, type StatusCategory } from "@/lib/jira";
@@ -46,13 +46,13 @@ export function IssueRow({
   /** Keep room for a folder icon when there is none, so titles line up with the rows that have one. */
   iconSlot?: boolean;
 }) {
-  const folder = useFolderForProject(issue.project.key);
+  const folder = useFolderForIssue(issue);
   const icon = showProject ? folder?.icon : null;
-  const selected = useUI((s) => s.pluginPanel?.plugin === "jira" && s.pluginPanel.param === issue.key);
+  const selected = useUI((s) => s.pluginPanel?.plugin === "jira" && s.pluginPanel.param === issueRef(issue));
   const today = todayStr();
   const done = issue.statusCategory === "done";
   const overdue = !!issue.due && issue.due < today && !done;
-  const open = () => openIssue(issue.key, fromFolder);
+  const open = () => openIssue(issue, fromFolder);
   return (
     <div
       role="button"

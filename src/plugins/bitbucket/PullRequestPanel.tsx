@@ -84,7 +84,7 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
   const folder = useFolderForPullRequest(pr);
   // Clickable when Jira is on and connected (its panel shows the ticket).
   const jiraEnabled = usePluginEnabled("jira");
-  const jiraConnected = useUI((s) => !!s.settings.jiraAccount);
+  const jiraConnected = useUI((s) => s.settings.jiraAccounts.length > 0);
   const jiraOn = jiraEnabled && jiraConnected;
   const keys = jiraKeys(pr);
   return (

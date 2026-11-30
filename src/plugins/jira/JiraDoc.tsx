@@ -38,7 +38,7 @@ const MediaContext = createContext<Map<AdfNode, JiraAttachment>>(new Map());
 
 /** An image from the ticket; click for full size. Falls back to a link to Jira. */
 function JiraImage({ attachment, node, fallback }: { attachment: JiraAttachment; node: AdfNode; fallback: ReactNode }) {
-  const { data: url, isLoading, error } = useAttachmentUrl(attachment.id, attachment.mimeType);
+  const { data: url, isLoading, error } = useAttachmentUrl(attachment);
   const [zoom, setZoom] = useState(false);
   const width = Number(node.attrs?.width) || undefined;
   if (error) return <>{fallback}</>;

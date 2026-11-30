@@ -27,7 +27,9 @@ export const DEFAULT_SETTINGS: Settings = {
   writingEnabled: false,
   jiraEnabled: false,
   jiraAccount: null,
+  jiraAccounts: [],
   bitbucketAccount: null,
+  bitbucketAccounts: [],
   notificationsEnabled: true,
   notificationsMuted: [],
   notificationSound: "chime",
@@ -56,6 +58,9 @@ export async function loadSettings(sql: SqlDriver): Promise<Settings> {
   }
   // Up to 0.5.1 each feature had its own flag; they are plugins now.
   if (!rows.some((r) => r.key === "plugins")) out.plugins = legacyPlugins(out);
+  // Up to 1.3 there was one account of each.
+  if (!rows.some((r) => r.key === "jiraAccounts") && out.jiraAccount) out.jiraAccounts = [out.jiraAccount];
+  if (!rows.some((r) => r.key === "bitbucketAccounts") && out.bitbucketAccount) out.bitbucketAccounts = [out.bitbucketAccount];
   return out;
 }
 

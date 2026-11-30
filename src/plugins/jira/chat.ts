@@ -1,9 +1,9 @@
 import { queryClient } from "@/app/queries";
-import { adfText, paths, toComment, toIssue, type JiraIssue } from "@/lib/jira";
+import { adfText, paths, toIssue, type JiraIssue } from "@/lib/jira";
 import { jira } from "@/platform/jira";
 import type { PluginChatItem, PluginChatSource } from "../types";
 import { folderForIssue, myOpenIssues } from "./items";
-import { openIssue } from "./state";
+import { accountFor, accountId, commentsQuery, issueRef, openIssue } from "./state";
 
 const line = (i: JiraIssue) =>
   [`${i.status}`, i.type, i.priority && `prioriteit ${i.priority}`, `project ${i.project.name}`, i.due && `deadline ${i.due}`, `bijgewerkt ${i.updated.slice(0, 10)}`].filter(Boolean).join(", ");
@@ -14,23 +14,24 @@ export const jiraChat: PluginChatSource = {
   async items(): Promise<PluginChatItem[]> {
     const found = await myOpenIssues();
     if (!found) return [];
-    const { account, folders, issues } = found;
+    const { accounts, folders, issues } = found;
     return issues.map((i) => ({
-      id: i.key,
+      id: issueRef(i, accounts),
       title: `${i.key} ${i.summary}`,
       text: line(i),
-      folderId: folderForIssue(folders, i)?.id ?? null,
-      open: () => openIssue(i.key),
+      folderId: folderForIssue(folders, i, accounts)?.id ?? null,
+      open: () => openIssue(i),
       // Attached: the description and the latest comments (the panel's own queries).
       detail: async () => {
-        const get = <T,>(path: string) => jira().get<T>(account, path);
+        const account = accountFor(i.site, accounts);
+        if (!account) return line(i);
         const [full, comments] = await Promise.all([
-          queryClient.fetchQuery({ queryKey: ["jira", account.site, "issue", i.key], queryFn: async () => toIssue(await get(paths.issue(i.key))), staleTime: 60_000 }),
           queryClient.fetchQuery({
-            queryKey: ["jira", account.site, "comments", i.key],
-            queryFn: async () => (await get<{ comments: { id: string; author?: unknown; created?: string; body?: unknown }[] }>(paths.comments(i.key))).comments.map(toComment),
+            queryKey: ["jira", accountId(account), "issue-detail", i.key],
+            queryFn: async () => toIssue(await jira().get(account, paths.issue(i.key)), account.site),
             staleTime: 60_000,
           }),
+          queryClient.fetchQuery({ ...commentsQuery(account, i.key), staleTime: 60_000 }),
         ]);
         const description = adfText(full.description).trim().slice(0, 1500);
         const latest = comments.slice(-5).map((c) => `- ${c.author} (${c.created.slice(0, 10)}): ${adfText(c.body).replace(/\s+/g, " ").trim().slice(0, 300)}`);

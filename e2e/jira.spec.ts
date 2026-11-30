@@ -173,3 +173,54 @@ test("in the overview, tickets of a board linked to a folder with an icon show t
   const lefts = await list.getByTestId("issue-row").evaluateAll((rows) => rows.map((r) => Math.round(r.querySelector(".truncate")!.getBoundingClientRect().left)));
   expect(new Set(lefts).size).toBe(1);
 });
+
+test("several accounts: tickets from all sites together, each opening on its own site; boards per site", async ({ page }) => {
+  await page.goto("/");
+  await connect(page);
+  // A second account, on another site (another email): "client" sites have CL-7 and their own WEB-12.
+  await page.getByTestId("jira-connect").click();
+  const dialog = page.getByTestId("jira-connect-dialog");
+  await dialog.getByLabel("Jira address").fill("bigclient");
+  await dialog.getByLabel("Email").fill("me@bigclient.com");
+  await dialog.getByLabel("API token").fill("other-token");
+  await dialog.getByTestId("jira-connect-submit").click();
+  await expect(page.getByTestId("jira-account-row")).toHaveCount(2);
+  await expect(page.getByTestId("jira-account-row").nth(1)).toContainText("me@bigclient.com · bigclient.atlassian.net");
+
+  // The overview has both sites' open tickets; the two WEB-12s are different tickets.
+  await page.getByTestId("nav-jira").click();
+  const rows = page.getByTestId("jira-page").getByTestId("issue-row");
+  await expect(rows.filter({ hasText: "CL-7" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "WEB-12" })).toHaveCount(2);
+  await expect(page.getByTestId("nav-jira")).toContainText("7"); // 5 + 2
+  await rows.filter({ hasText: "contact form sends twice" }).click();
+  await expect(page.getByTestId("issue-summary")).toHaveText("Client site: contact form sends twice");
+  await rows.filter({ hasText: "Homepage hero loads slowly" }).click();
+  await expect(page.getByTestId("issue-summary")).toHaveText("Homepage hero loads slowly on mobile");
+
+  // Board 1 exists on both sites: linking one doesn't link the other, and the chips say which site.
+  await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
+  const section = page.getByTestId("folder-panel").getByTestId("folder-jira");
+  await section.getByTestId("jira-link-board").click();
+  await section.getByLabel("Search boards").fill("client portal");
+  await expect(section.getByTestId("jira-board-option")).toHaveCount(1);
+  await section.getByTestId("jira-board-option").click();
+  await expect(section.getByTestId("jira-board-chip")).toHaveText([/Client portal board\s*· bigclient/]);
+  await expect(section.getByTestId("issue-row")).toHaveText([/CL-7/]);
+  await section.getByTestId("jira-link-board").click();
+  await section.getByLabel("Search boards").fill("WEB board");
+  await expect(section.getByTestId("jira-board-option")).toHaveCount(1);
+  await section.getByTestId("jira-board-option").click();
+  await expect(section.getByTestId("jira-board-chip")).toHaveCount(2);
+  await expect(section.getByTestId("issue-row")).toHaveCount(4);
+
+  // Disconnecting one account leaves the other.
+  await page.getByTestId("nav-plugins").click();
+  await page.getByTestId("plugin-card-jira").click();
+  await page.getByTestId("jira-account-row").nth(1).getByTestId("jira-disconnect").click();
+  await page.getByRole("button", { name: "Disconnect" }).last().click();
+  await expect(page.getByTestId("jira-account-row")).toHaveCount(1);
+  await page.getByTestId("nav-jira").click();
+  await expect(rows.filter({ hasText: "CL-7" })).toHaveCount(0);
+  await expect(rows.filter({ hasText: "WEB-12" })).toHaveCount(1);
+});

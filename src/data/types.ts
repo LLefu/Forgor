@@ -132,7 +132,10 @@ export interface Settings {
   /** @deprecated Up to 0.5.1: the Jira plugin's on/off (see `plugins`). */
   jiraEnabled: boolean;
   /** The connected Jira account; the API token itself is in the OS keychain. */
+  /** The first of `jiraAccounts`, kept for going back to 1.3 (which knew one account). */
   jiraAccount: JiraAccount | null;
+  /** Connected Jira accounts (email + token on a site), since 1.4. */
+  jiraAccounts: JiraAccount[];
   /** Desktop notifications at all (Settings → Notifications). */
   notificationsEnabled: boolean;
   /** Kinds of notifications switched off, as "plugin:kind" (a plugin's panel). */
@@ -141,6 +144,8 @@ export interface Settings {
   notificationSound: NotificationSound;
   /** The connected Bitbucket account; the API token itself is in the OS keychain. */
   bitbucketAccount: BitbucketAccount | null;
+  /** Connected Bitbucket accounts, since 1.4 (`bitbucketAccount` is the first, for 1.3). */
+  bitbucketAccounts: BitbucketAccount[];
   /** Keyboard shortcuts the user changed: shortcut id → combos ([] = off). Others use their defaults (app/shortcuts.ts). */
   shortcuts: Record<string, string[]>;
   /** The left sidebar is hidden (Mod+\\). */

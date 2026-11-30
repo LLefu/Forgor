@@ -97,6 +97,15 @@ const FAKE_BOARDS = [
   ...Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, name: `Team ${i + 1} board`, type: "kanban", location: { projectKey: "OPS", projectName: "Operations", displayName: "Operations (OPS)" } })),
 ];
 
+/** A second demo site (any address with "client" in it), with its own tickets and a board id that clashes with WEB's. */
+const CLIENT_PROJECT = { key: "CL", name: "Client portal" };
+const CLIENT_ISSUES: typeof FAKE_ISSUES = [
+  { key: "CL-7", summary: "Renew the SSL certificate", status: STATUS.todo, priority: "High", type: "Task", project: CLIENT_PROJECT, due: null, updated: "2026-10-13T08:00:00.000+0200" },
+  { key: "WEB-12", summary: "Client site: contact form sends twice", status: STATUS.progress, priority: "Medium", type: "Bug", project: { key: "WEB", name: "Client website" }, due: null, updated: "2026-10-08T08:00:00.000+0200" },
+];
+const CLIENT_BOARDS = [{ id: 1, name: "Client portal board", type: "kanban", location: { projectKey: "CL", projectName: "Client portal", displayName: "Client portal (CL)" } }];
+const isClient = (a: JiraAccount) => /client/i.test(a.site);
+
 /** Comments added while the fake runs (fakeJira.comment). */
 const EXTRA_COMMENTS = new Map<string, { id: string; author: ReturnType<typeof person>; created: string; updated: string; body: unknown }[]>();
 
@@ -144,14 +153,14 @@ function fakeIssue(i: (typeof FAKE_ISSUES)[number]) {
 }
 
 /** What the fake understands of a JQL query: open only, project, and "assigned to me" (always true here). */
-function fakeSearch(jql: string) {
+function fakeSearch(jql: string, all = FAKE_ISSUES) {
   if (/statusCategory\s*=\s*Done/i.test(jql)) {
     const since = Date.now() - 7 * 86_400_000;
-    return FAKE_ISSUES.filter((i) => i.status === STATUS.done && "resolved" in i && i.resolved && Date.parse(i.resolved) >= since).map(fakeIssue);
+    return all.filter((i) => i.status === STATUS.done && "resolved" in i && i.resolved && Date.parse(i.resolved) >= since).map(fakeIssue);
   }
   const open = /statusCategory\s*!=\s*Done/i.test(jql) && !/OR updated/i.test(jql);
   const project = /project\s*=\s*"?(\w+)"?/i.exec(jql)?.[1];
-  return FAKE_ISSUES.filter((i) => (!open || i.status !== STATUS.done) && (!project || i.project.key === project)).map(fakeIssue);
+  return all.filter((i) => (!open || i.status !== STATUS.done) && (!project || i.project.key === project)).map(fakeIssue);
 }
 
 function fakeBackend(): JiraBackend {
@@ -170,8 +179,10 @@ function fakeBackend(): JiraBackend {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"><rect width="320" height="120" fill="#6366f1"/><text x="20" y="70" font-size="28" fill="white">hero.svg</text></svg>`;
       return new TextEncoder().encode(svg).buffer as ArrayBuffer;
     },
-    get: async <T,>(_account: JiraAccount, path: string): Promise<T> => {
+    get: async <T,>(account: JiraAccount, path: string): Promise<T> => {
       await tick();
+      const ISSUES = isClient(account) ? CLIENT_ISSUES : FAKE_ISSUES;
+      const BOARDS = isClient(account) ? CLIENT_BOARDS : FAKE_BOARDS;
       const url = new URL(path, "https://fake.atlassian.net");
       const p = url.pathname;
       const q = url.searchParams;
@@ -180,15 +191,15 @@ function fakeBackend(): JiraBackend {
       if (p === "/rest/agile/1.0/board") {
         const start = Number(q.get("startAt") ?? 0);
         const size = Number(q.get("maxResults") ?? 50);
-        return { values: FAKE_BOARDS.slice(start, start + size), startAt: start, isLast: start + size >= FAKE_BOARDS.length } as T;
+        return { values: BOARDS.slice(start, start + size), startAt: start, isLast: start + size >= BOARDS.length } as T;
       }
       if ((m = /^\/rest\/agile\/1\.0\/board\/(\d+)\/issue$/.exec(p))) {
-        const board = FAKE_BOARDS.find((b) => b.id === Number(m![1]));
+        const board = BOARDS.find((b) => b.id === Number(m![1]));
         if (!board) throw new Error("Not found in Jira (deleted, or no access).");
-        const issues = fakeSearch(`${q.get("jql") ?? ""} project = ${board.location.projectKey}`);
+        const issues = fakeSearch(`${q.get("jql") ?? ""} project = ${board.location.projectKey}`, ISSUES);
         return { issues, total: issues.length, startAt: 0, maxResults: 100 } as T;
       }
-      if (p === "/rest/api/3/search/jql") return { issues: fakeSearch(q.get("jql") ?? ""), isLast: true } as T;
+      if (p === "/rest/api/3/search/jql") return { issues: fakeSearch(q.get("jql") ?? "", ISSUES), isLast: true } as T;
       if ((m = /^\/rest\/api\/3\/issue\/([\w-]+)\/comment$/.exec(p))) {
         return {
           comments: [
@@ -200,7 +211,7 @@ function fakeBackend(): JiraBackend {
         } as T;
       }
       if ((m = /^\/rest\/api\/3\/issue\/([\w-]+)$/.exec(p))) {
-        const issue = FAKE_ISSUES.find((i) => i.key === m![1]);
+        const issue = ISSUES.find((i) => i.key === m![1]);
         if (!issue) throw new Error("Not found in Jira (deleted, or no access).");
         return fakeIssue(issue) as T;
       }

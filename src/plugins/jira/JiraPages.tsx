@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Loader2, RefreshCw, Search, Settings, SquareKanban, Ticket } from "lucide-react";
-import { useBoardsIssues, useJiraAccount, useMyIssues, type IssuesResult } from "./state";
+import { boardHasIssue, useBoardsIssues, useJiraAccounts, useMyIssues, type IssuesResult } from "./state";
 import { openPluginSettings } from "../host";
 import { FolderGlyph } from "@/features/folder/folderColors";
 import { basename } from "@/lib/paths";
@@ -68,10 +68,7 @@ export function JiraFolderPage({ folderId }: { folderId: string }) {
   const folder = folders.find((f) => f.id === folderId);
   const boards = folder?.jiraBoards ?? [];
   const [status, setStatus] = useStored<StatusFilter>("forgor.jira.board.status", "open");
-  const query = useBoardsIssues(
-    boards.map((b) => b.id),
-    status === "done" || status === "all",
-  );
+  const query = useBoardsIssues(boards, status === "done" || status === "all");
   return (
     <IssueListPage
       title={folder ? basename(folder.path) : "Jira"}
@@ -106,7 +103,7 @@ function IssueListPage({
   storageKey: string;
   showProjects?: boolean;
 }) {
-  const account = useJiraAccount();
+  const accounts = useJiraAccounts();
   const [sort, setSort] = useStored<IssueSort>(`${storageKey}.sort`, "updated");
   const [project, setProject] = useState("");
   const [priority, setPriority] = useState("");
@@ -115,8 +112,8 @@ function IssueListPage({
   const { data: folders = [] } = useFolders();
   // Some tickets show their folder's icon: keep room on every row so the titles line up.
   const iconSlot = useMemo(
-    () => showProjects && issues.some((i) => folders.some((f) => f.icon && f.jiraBoards?.some((b) => b.projectKey === i.project.key))),
-    [showProjects, issues, folders],
+    () => showProjects && issues.some((i) => folders.some((f) => f.icon && f.jiraBoards?.some((b) => boardHasIssue(b, i, accounts)))),
+    [showProjects, issues, folders, accounts],
   );
 
   const projects = useMemo(() => [...new Map(issues.map((i) => [i.project.key, i.project.name || i.project.key])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [issues]);
@@ -126,7 +123,7 @@ function IssueListPage({
     [issues, text, project, priority, status, sort],
   );
 
-  if (!account) return <NotConnected />;
+  if (!accounts.length) return <NotConnected />;
 
   return (
     <div className="mx-auto max-w-3xl pb-16" data-testid="jira-page">
@@ -173,7 +170,7 @@ function IssueListPage({
         ) : (
           <div data-testid="jira-list">
             {shown.map((i) => (
-              <IssueRow key={i.key} issue={i} showProject={showProjects} iconSlot={iconSlot} />
+              <IssueRow key={`${i.site} ${i.key}`} issue={i} showProject={showProjects} iconSlot={iconSlot} />
             ))}
           </div>
         )}

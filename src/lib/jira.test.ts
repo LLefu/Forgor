@@ -3,6 +3,7 @@ import { adfText, filterIssues, mentions, matchBoards, mediaAttachments, paths, 
 
 const issue = (key: string, patch: Partial<JiraIssue> = {}): JiraIssue => ({
   key,
+  site: "https://acme.atlassian.net",
   summary: `Summary ${key}`,
   status: "To Do",
   statusCategory: "new",
@@ -73,7 +74,7 @@ describe("jira", () => {
   });
 
   it("finds the attachment of each image: by file name, else in order", () => {
-    const a = (id: string, filename: string, mimeType = "image/png") => ({ id, filename, mimeType, size: 1 });
+    const a = (id: string, filename: string, mimeType = "image/png") => ({ id, site: "", filename, mimeType, size: 1 });
     const attachments = [a("1", "log.txt", "text/plain"), a("2", "first.png"), a("3", "shot.png")];
     const named = { type: "media", attrs: { alt: "shot.png" } };
     const unnamed = { type: "media", attrs: {} };

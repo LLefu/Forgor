@@ -160,11 +160,12 @@ export async function notifyNew(
   source: string,
   kind: string,
   items: NotifyItem[],
-  options: { baseline?: boolean; summary?: (n: number) => DesktopNotification } = {},
+  options: { baseline?: boolean; summary?: (n: number) => DesktopNotification; quiet?: (item: NotifyItem) => boolean } = {},
 ): Promise<NotifyItem[]> {
   const key = `notifications.seen.${kind}`;
   const seen = await getPluginValue<string[] | null>(source, key, null);
-  const fresh = seen ? items.filter((i) => !seen.includes(i.id)) : options.baseline === false ? items : [];
+  // `quiet`: remembered without notifying (e.g. the tickets of an account connected just now).
+  const fresh = (seen ? items.filter((i) => !seen.includes(i.id)) : options.baseline === false ? items : []).filter((i) => !options.quiet?.(i));
   const ids = [...(seen ?? []).filter((id) => !items.some((i) => i.id === id)), ...items.map((i) => i.id)].slice(-MAX_SEEN);
   if (!seen || fresh.length) await setPluginValue(source, key, ids);
   if (!fresh.length || !isNotificationOn(source, kind)) return fresh;

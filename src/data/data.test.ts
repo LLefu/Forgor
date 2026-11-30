@@ -43,6 +43,20 @@ describe("migrations & settings", () => {
     await saveSetting(sql, "archiveAfterDays", 3);
     expect((await loadSettings(sql)).archiveAfterDays).toBe(3);
   });
+
+  it("turns 1.3's single Jira and Bitbucket account into the first of a list", async () => {
+    const jira = { site: "https://acme.atlassian.net", accountId: "a1", displayName: "Me", email: "me@acme.com" };
+    const bitbucket = { email: "me@acme.com", displayName: "Me", uuid: "{u1}" };
+    await saveSetting(sql, "jiraAccount", jira);
+    await saveSetting(sql, "bitbucketAccount", bitbucket as never);
+    let s = await loadSettings(sql);
+    expect(s.jiraAccounts).toEqual([jira]);
+    expect(s.bitbucketAccounts).toEqual([bitbucket]);
+    // Once the list is saved, it's the list (also when it's empty).
+    await saveSetting(sql, "jiraAccounts", []);
+    s = await loadSettings(sql);
+    expect(s.jiraAccounts).toEqual([]);
+  });
 });
 
 describe("folder colors (schema v3)", () => {

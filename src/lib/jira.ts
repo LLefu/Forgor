@@ -4,6 +4,8 @@ export type StatusCategory = "new" | "indeterminate" | "done";
 
 export interface JiraIssue {
   key: string;
+  /** The site it's on ("https://acme.atlassian.net"): with several accounts, keys can repeat across sites. */
+  site: string;
   summary: string;
   status: string;
   statusCategory: StatusCategory;
@@ -29,6 +31,8 @@ export interface JiraIssue {
 
 export interface JiraAttachment {
   id: string;
+  /** The ticket's site (attachments are fetched with that account). */
+  site: string;
   filename: string;
   mimeType: string;
   size: number;
@@ -46,6 +50,8 @@ export interface JiraComment {
 /** A board linked to a folder (stored on the folder). */
 export interface JiraBoardRef {
   id: number;
+  /** The site of the account it's on; missing on boards linked before 1.4 (the first account's). */
+  site?: string;
   name: string;
   projectKey: string | null;
   projectName: string | null;
@@ -89,13 +95,14 @@ const name = (v: unknown): string | null => ((v as { name?: string; displayName?
 /** Jira estimates are seconds. */
 const minutes = (v: unknown): number | null => (typeof v === "number" && v >= 0 ? Math.round(v / 60) : null);
 
-export function toIssue(raw: Raw): JiraIssue {
+export function toIssue(raw: Raw, site = ""): JiraIssue {
   const f = raw.fields ?? {};
   const status = f.status as { name?: string; statusCategory?: { key?: string } } | undefined;
   const project = f.project as { key?: string; name?: string } | undefined;
   const category = status?.statusCategory?.key;
   return {
     key: raw.key,
+    site,
     summary: String(f.summary ?? ""),
     status: status?.name ?? "",
     statusCategory: category === "done" || category === "indeterminate" ? category : "new",
@@ -114,6 +121,7 @@ export function toIssue(raw: Raw): JiraIssue {
     attachments: Array.isArray(f.attachment)
       ? (f.attachment as { id: string | number; filename?: string; mimeType?: string; size?: number }[]).map((a) => ({
           id: String(a.id),
+          site,
           filename: a.filename ?? "",
           mimeType: a.mimeType ?? "",
           size: a.size ?? 0,
