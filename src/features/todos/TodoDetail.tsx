@@ -23,7 +23,7 @@ import type { Priority, Todo, TodoStatus } from "@/data/types";
 import { PRIORITY_LABELS, STATUS_LABELS } from "@/data/types";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/input";
+import { LinkTextarea } from "@/components/LinkText";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { NotePicker } from "@/components/Pickers";
@@ -182,13 +182,14 @@ function DetailBody({ todo }: { todo: Todo }) {
           </Prop>
         </div>
 
-        <Textarea
+        <LinkTextarea
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          onBlur={() => description !== todo.description && update({ description })}
+          onChange={setDescription}
+          onCommit={() => description !== todo.description && update({ description })}
           placeholder="Add a description…"
-          className="field-sizing-content mt-4 min-h-20 resize-none border-transparent bg-muted/40 px-3 py-2 hover:bg-muted/70 focus-visible:bg-transparent"
+          className="field-sizing-content mt-4 min-h-20 w-full resize-none rounded border border-transparent bg-muted/40 px-3 py-2 text-sm outline-none placeholder:text-muted-foreground hover:bg-muted/70 focus-visible:border-ring focus-visible:bg-transparent focus-visible:ring-2 focus-visible:ring-ring/50"
           aria-label="Description"
+          testId="detail-description"
         />
 
         {!todo.parentId && <Subtasks todo={todo} />}

@@ -496,3 +496,44 @@ test("images are left-aligned and resize from the corner; audio has a vertical v
   await page.mouse.move(10, 10);
   await expect(page.getByTestId("volume-popup")).toBeHidden(); // closes when the mouse leaves, even after clicking
 });
+
+test("links in a todo's description open in the browser; a cut-off todo title shows in full on hover", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("nav-all").click();
+  await page.getByTestId("inline-add").first().click();
+  const long = Array.from({ length: 14 }, (_, i) => `word${i} of a rather long todo title`).join(" ");
+  await page.getByTestId("inline-add-input").fill(long);
+  await page.getByTestId("inline-add-input").press("Enter");
+  await page.keyboard.press("Escape");
+  const row = page.locator(`[data-testid="todo-row"][data-title="${long}"]`);
+  await expect(row).toBeVisible();
+
+  await row.getByText(long).hover();
+  await expect(page.getByTestId("full-text")).toHaveText(long);
+  await page.mouse.move(0, 0);
+
+  await row.click();
+  const detail = page.getByTestId("todo-detail");
+  await detail.getByTestId("detail-description").click();
+  await page.keyboard.type("See https://example.com/x, then more text");
+  await detail.getByTestId("detail-title").click();
+  const shown = detail.getByTestId("detail-description-shown");
+  await expect(shown.getByTestId("text-link")).toHaveText("https://example.com/x");
+
+  await page.evaluate(() => {
+    const w = window as unknown as { opened: string[] };
+    w.opened = [];
+    window.open = ((url: string) => void w.opened.push(url)) as typeof window.open;
+  });
+  await shown.getByTestId("text-link").click();
+  expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual(["https://example.com/x"]);
+  await expect(shown).toBeVisible(); // still showing, not editing
+
+  // A click on the text itself edits it.
+  await shown.getByText("then more text").click();
+  await expect(detail.getByTestId("detail-description")).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await detail.getByTestId("detail-title").click();
+  await expect(shown).toContainText("then more text!");
+});

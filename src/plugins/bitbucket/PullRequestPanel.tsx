@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { jiraKeys, myReview, parsePrRef, plainDescription, type PullRequest, type ReviewState } from "@/lib/bitbucket";
 import { usePluginEnabled } from "../host";
 import { openPullRequest, useBitbucketAccount, useBuilds, useDiffStat, useFolderForPullRequest, usePullRequest } from "./state";
+import { LinkText } from "@/components/LinkText";
 import { BuildIcon, DraftChip, ReviewChip, ago, buildSummary } from "./PullRequestRow";
 
 const when = (iso: string) => (iso ? format(new Date(iso), "d MMM yyyy, HH:mm") : "");
@@ -222,7 +223,7 @@ function Description({ text }: { text: string }) {
   return (
     <div data-testid="pr-description">
       <div ref={ref} className={cn("whitespace-pre-wrap break-words text-[13px] leading-relaxed", !open && "line-clamp-6")}>
-        {text}
+        <LinkText text={text} />
       </div>
       {(long || open) && (
         <button className="mt-1 text-xs text-primary hover:underline" onClick={() => setOpen(!open)} data-testid="pr-description-toggle">

@@ -4,6 +4,7 @@ import { mediaAttachments, type AdfNode, type JiraAttachment } from "@/lib/jira"
 import { useAttachmentUrl } from "./state";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { openExternal } from "@/platform/os";
+import { LinkText } from "@/components/LinkText";
 import { format } from "date-fns";
 
 /**
@@ -91,8 +92,10 @@ function render(nodes: AdfNode[] | undefined, issueUrl?: string): ReactNode[] {
 }
 
 function Text({ node }: { node: AdfNode }) {
-  let out: ReactNode = node.text ?? "";
-  for (const mark of node.marks ?? []) {
+  const marks = node.marks ?? [];
+  // A bare address typed without Jira turning it into a link (or code) still opens.
+  let out: ReactNode = marks.some((m) => m.type === "link" || m.type === "code") ? (node.text ?? "") : <LinkText text={node.text ?? ""} />;
+  for (const mark of marks) {
     switch (mark.type) {
       case "strong":
         out = <strong>{out}</strong>;

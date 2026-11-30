@@ -6,7 +6,7 @@ import { setDone } from "@/data/todos";
 import { friendlyDate, formatEstimate, todayStr } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Tooltip } from "@/components/ui/tooltip";
+import { Tooltip, TruncatedText } from "@/components/ui/tooltip";
 import { notesForTodo } from "@/data/todos";
 import { useQuery } from "@tanstack/react-query";
 import { FolderLabel } from "@/features/folder/folderColors";
@@ -55,7 +55,7 @@ export function TodoRow({ todo, showDate = true, showFolder = true }: { todo: To
         label={`Complete ${todo.title}`}
       />
       <div className="min-w-0 flex-1">
-        <div className={cn("truncate text-[13.5px] leading-5", done && "text-muted-foreground line-through")}>{todo.title}</div>
+        <TruncatedText text={todo.title} className={cn("text-[13.5px] leading-5", done && "text-muted-foreground line-through")} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground empty:hidden">
           {showDate && todo.dueDate && (
             <span className={cn("flex items-center gap-1", overdue && "text-destructive")}>

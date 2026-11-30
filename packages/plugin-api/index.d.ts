@@ -237,6 +237,10 @@ export interface UiApi {
   Dialog: React.ComponentType<{ open?: boolean; onOpenChange?(open: boolean): void; children?: React.ReactNode }>;
   DialogContent: React.ComponentType<{ title: string; className?: string; children?: React.ReactNode }>;
   Tooltip: React.ComponentType<{ content: React.ReactNode; children: React.ReactNode }>;
+  /** Plain text with its web addresses (http(s)://, www.) as links that open in the browser. Since 1.4.0. */
+  LinkText: React.ComponentType<{ text: string }>;
+  /** One line, cut off with "…" where it doesn't fit; hovering then shows the whole text. Since 1.4.0. */
+  TruncatedText: React.ComponentType<{ text: string; className?: string; testId?: string }>;
   /** A page's title row (use at the top of a page). */
   PageHeader: React.ComponentType<{ title: string; subtitle?: string; icon?: React.ReactNode; children?: React.ReactNode }>;
   /** A titled list section (as in a folder's panel). */

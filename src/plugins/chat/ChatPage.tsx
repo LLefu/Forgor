@@ -14,6 +14,7 @@ import { enabledPlugins } from "../host";
 import { buildDocs, pluginItem, useChatIndex } from "./indexer";
 import { ask, citedSources, clearChat, loadConversation, stop, useChat, type ChatMessage, type SourceRef } from "./state";
 import { CHAT_MODELS } from "./models";
+import { LinkText } from "@/components/LinkText";
 import { chatExamples } from "./examples";
 
 /** The AI chat: ask about your notes, todos (and tickets, pull requests); answers link to what they used. */
@@ -101,7 +102,9 @@ function Question({ message }: { message: ChatMessage }) {
           ))}
         </div>
       )}
-      <div className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-[14px]">{message.text}</div>
+      <div className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-[14px]">
+        <LinkText text={message.text} />
+      </div>
     </div>
   );
 }

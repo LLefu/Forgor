@@ -14,7 +14,8 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Select } from "@/components/ui/select";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Tooltip } from "@/components/ui/tooltip";
+import { Tooltip, TruncatedText } from "@/components/ui/tooltip";
+import { LinkText } from "@/components/LinkText";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { showError } from "@/components/Toasts";
 import { FolderGlyph, FolderLabel, useFolderColor } from "@/features/folder/folderColors";
@@ -136,6 +137,10 @@ export function createPluginApi(id: string) {
       Dialog,
       DialogContent,
       Tooltip,
+      /** Plain text with its web addresses as links that open in the browser. */
+      LinkText,
+      /** One line cut off with "…"; hovering shows the whole text (only when it's cut off). */
+      TruncatedText,
       PageHeader,
       Section,
       TodayCard,
