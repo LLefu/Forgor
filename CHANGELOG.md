@@ -5,6 +5,19 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### New
+- **Note covers**: hover over a note's title and click **Add cover** (or use the note's ⋯ menu) to put an image across the top. It's saved in the note's `_attachments` folder and as `cover:` in its front matter, so other apps and plugins see it too.
+- **Several Jira and Bitbucket accounts**: add another account in the plugin's settings (another Jira site, or another email). Your tickets and pull requests from all of them show together, and a folder can link boards and repositories from any of them. Jira 1.4.0, Bitbucket 1.3.0.
+- **AI activity**: while the local AI is busy, a spinner above Settings says what it's doing. Click it to see everything that's running or waiting, stop a task, or move a waiting one up or down. The language model does one thing at a time, first come first served: writing tools, chat answers and plugins take turns.
+- **Links in plain text open**: web addresses in a todo's description, in Jira tickets and pull request descriptions, and in your chat messages are clickable now.
+- **Sidebar order**: drag the pages at the top of the sidebar (Today, Todos, Jira, Pull requests, plugins' pages, Search) into the order you like. Settings → Appearance resets it.
+- A todo title that's cut off shows in full when you hover it.
+- **Plugins can use the local language model** (`api.models`): `available("language")` and `language.complete(prompt, { maxTokens, choices, signal })` for short answers, where `choices` holds the answer to one of a list (`["yes", "no"]`). A plugin lists the model in its manifest's `models`, and its calls show in the AI activity list.
+- **Plugin API**: code block previews can change their block's code (`setCode`, one undo step), their language shows in the code block's language picker, and `api.ui` (tooltips and all) works inside them. `api.data.notes.attachmentUrl(noteId, rel)` gives an image in the notes folder as an address to show; `noteHeader.top` puts a plugin's part across the note above its title; `api.ui.NoteEditor` takes `autoFocus`; `api.auth` providers take `tokenPath` (Slack's user tokens are in `authed_user`) and a sign-in service's own refusal (`"ok": false`) is shown; `api.ui.LinkText` and `api.ui.TruncatedText`.
+
+### Fixed
+- A plugin's code block preview crashed when it used `api.ui.Tooltip` (it rendered outside the app).
+
 ## 1.3.1 (2026-11-26)
 
 ### New
