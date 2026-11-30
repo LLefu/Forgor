@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { TreeApi } from "react-arborist";
 import {
   ListTodo,
@@ -27,7 +27,8 @@ import * as notes from "@/data/notes";
 import { useShortcutLabel } from "./shortcuts";
 import { NavItem } from "@/components/NavItem";
 import { NotificationsMenu } from "@/features/notifications/NotificationsMenu";
-import { PluginSidebarItems } from "@/plugins/views";
+import { usePluginSidebarItems } from "@/plugins/views";
+import { moveKey, orderKeys } from "@/lib/sidebarOrder";
 
 export function Sidebar() {
   const view = useUI((s) => s.view);
@@ -46,6 +47,7 @@ export function Sidebar() {
   const treeRef = useRef<TreeApi<TreeItem> | null>(null);
   const rootDrop = useRootDropZone(() => treeRef.current);
 
+  const pluginItems = usePluginSidebarItems();
   const openCount = useMemo(() => todos.filter((t) => isOpen(t) && !t.parentId).length, [todos]);
 
   const { width, handle } = useResizableWidth("sidebarWidth", { min: 200, max: 520, edge: "right" });
@@ -98,12 +100,14 @@ export function Sidebar() {
         </div>
       </div>
 
-      <nav className="space-y-px px-2">
-        <NavItem icon={Sun} label="Today" target={{ kind: "today" }} />
-        <NavItem icon={ListTodo} label="Todos" count={openCount} target={{ kind: "all" }} />
-        <PluginSidebarItems />
-        <NavItem icon={Search} label="Search" hint={searchKeys} target={{ kind: "search" }} />
-      </nav>
+      <SortableNav
+        items={[
+          { key: "today", node: <NavItem icon={Sun} label="Today" target={{ kind: "today" }} /> },
+          { key: "all", node: <NavItem icon={ListTodo} label="Todos" count={openCount} target={{ kind: "all" }} /> },
+          ...pluginItems,
+          { key: "search", node: <NavItem icon={Search} label="Search" hint={searchKeys} target={{ kind: "search" }} /> },
+        ]}
+      />
 
       <div
         {...rootDrop.props}
@@ -166,6 +170,69 @@ export function Sidebar() {
         </div>
       </div>
     </aside>
+  );
+}
+
+/**
+ * The sidebar's pages, in the user's order: drag one to move it
+ * (`settings.sidebarOrder`). A thin line shows where it goes.
+ */
+function SortableNav({ items }: { items: { key: string; node: React.ReactNode }[] }) {
+  const saved = useUI((s) => s.settings.sidebarOrder);
+  const keys = items.map((i) => i.key);
+  const order = orderKeys(keys, saved);
+  const byKey = new Map(items.map((i) => [i.key, i.node]));
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [target, setTarget] = useState<{ before: string | null } | null>(null);
+
+  const drop = () => {
+    if (dragging && target) {
+      const next = moveKey(order, dragging, target.before);
+      if (next.join() !== order.join()) void useUI.getState().updateSetting("sidebarOrder", next);
+    }
+    setDragging(null);
+    setTarget(null);
+  };
+
+  return (
+    <nav className="space-y-px px-2" data-testid="sidebar-nav" onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setTarget(null)}>
+      {order.map((key, i) => (
+        <div
+          key={key}
+          draggable
+          data-nav-key={key}
+          onDragStart={(e) => {
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("application/x-forgor-nav", key);
+            setDragging(key);
+          }}
+          onDragEnd={() => {
+            setDragging(null);
+            setTarget(null);
+          }}
+          onDragOver={(e) => {
+            if (!dragging) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            const r = e.currentTarget.getBoundingClientRect();
+            const after = e.clientY > r.top + r.height / 2;
+            setTarget({ before: after ? (order[i + 1] ?? null) : key });
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            drop();
+          }}
+          className={cn(
+            "relative",
+            dragging === key && "opacity-40",
+            target && dragging && target.before === key && "before:absolute before:inset-x-1 before:-top-px before:h-0.5 before:rounded before:bg-primary",
+            target && dragging && target.before === null && i === order.length - 1 && "after:absolute after:inset-x-1 after:-bottom-px after:h-0.5 after:rounded after:bg-primary",
+          )}
+        >
+          {byKey.get(key)}
+        </div>
+      ))}
+    </nav>
   );
 }
 

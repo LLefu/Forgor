@@ -67,20 +67,22 @@ export function PluginPanelView() {
   );
 }
 
-export function PluginSidebarItems() {
+/** Enabled plugins with a sidebar entry, as `{ key: "plugin:<id>", node }` for the sidebar to put in its order. */
+export function usePluginSidebarItems() {
   const plugins = useEnabledPlugins();
-  return (
-    <>
-      {plugins.map((p) => {
-        const Item = p.sidebar;
-        return Item ? (
+  return plugins
+    .filter((p) => p.sidebar)
+    .map((p) => {
+      const Item = p.sidebar!;
+      return {
+        key: `plugin:${p.id}`,
+        node: (
           <PluginBoundary key={p.id} id={p.id} plugin={p.name} quiet>
             <Item />
           </PluginBoundary>
-        ) : null;
-      })}
-    </>
-  );
+        ),
+      };
+    });
 }
 
 export function PluginFolderSections({ folder }: { folder: Folder }) {

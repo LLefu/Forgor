@@ -537,3 +537,24 @@ test("links in a todo's description open in the browser; a cut-off todo title sh
   await detail.getByTestId("detail-title").click();
   await expect(shown).toContainText("then more text!");
 });
+
+test("sidebar pages can be put in another order by dragging", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByTestId("sidebar-nav");
+  const keys = () => nav.locator("[data-nav-key]").evaluateAll((els) => els.map((e) => e.getAttribute("data-nav-key")));
+  const before = await keys();
+  expect(before.slice(0, 2)).toEqual(["today", "all"]);
+  expect(before.at(-1)).toBe("search");
+
+  // Search on top: dropped on the upper half of Today.
+  await nav.locator('[data-nav-key="search"]').dragTo(nav.locator('[data-nav-key="today"]'), { targetPosition: { x: 20, y: 2 } });
+  await expect.poll(keys).toEqual(["search", ...before.slice(0, -1)]);
+  // Today to the end: the lower half of the last item.
+  const last = nav.locator("[data-nav-key]").last();
+  const box = (await last.boundingBox())!;
+  await nav.locator('[data-nav-key="today"]').dragTo(last, { targetPosition: { x: 20, y: box.height - 2 } });
+  await expect.poll(keys).toEqual(["search", ...before.slice(1, -1), "today"]);
+  // Still a working link.
+  await page.getByTestId("nav-today").click();
+  await expect(page.getByTestId("nav-today")).toHaveClass(/bg-accent/);
+});

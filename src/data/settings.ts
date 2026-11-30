@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notificationSound: "chime",
   shortcuts: {},
   sidebarHidden: false,
+  sidebarOrder: [],
   pluginFaults: {},
 };
 

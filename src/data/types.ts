@@ -145,6 +145,8 @@ export interface Settings {
   shortcuts: Record<string, string[]>;
   /** The left sidebar is hidden (Mod+\\). */
   sidebarHidden: boolean;
+  /** The sidebar's pages in the user's order: "today", "all", "search", "plugin:<id>"; [] = the default order. */
+  sidebarOrder: string[];
   /** Community plugins switched off because they caused an error: plugin id → why (plugins/faults.ts). Cleared when the user switches the plugin on again. */
   pluginFaults: Record<string, { message: string; where: string; at: string }>;
 }
