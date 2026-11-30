@@ -31,6 +31,7 @@ import { openExternal } from "@/platform/os";
 import { oauth, type OAuthProvider } from "@/platform/oauth";
 import { Setting } from "./ui";
 import { EmbeddedNote } from "@/features/editor/EmbeddedNote";
+import { chooseCoverFor } from "@/features/editor/NoteCover";
 import { enabledPlugins, openPluginSettings, pluginView, usePluginEnabled } from "./host";
 import { modelReady, useModelReady } from "@/app/models";
 import { runInTurn } from "@/app/aiTasks";
@@ -74,17 +75,20 @@ export function createPluginApi(id: string) {
        * A short answer from the local language model. Takes turns with the app's own AI work (one at a time) and is
        * listed in the AI activity list, where the user can stop it: then it rejects ("Stopped"), as on `signal`.
        */
-      complete: async (prompt: string, options: CompleteOptions & { signal?: AbortSignal; label?: string } = {}): Promise<string> => {
+      complete: async (
+        prompt: string,
+        options: CompleteOptions & { signal?: AbortSignal; label?: string; priority?: "interactive" | "background" } = {},
+      ): Promise<string> => {
         const p = plugin();
         if (!p) throw new Error("The plugin is off");
         if (!p.models?.some((m) => m.id === "language"))
           throw new Error('Add { "id": "language", "for": "…", "optional": true } to "models" in manifest.json to use the language model');
         if (!modelReady("language")) throw new Error("The language model isn't downloaded: check api.models.available(\"language\") first");
         if (typeof prompt !== "string") throw new Error("complete(prompt): the prompt must be text");
-        const { signal, label, ...rest } = options;
+        const { signal, label, priority, ...rest } = options;
         const firstLine = prompt.trim().split("\n")[0];
         return runInTurn(
-          { label: label?.trim() || (firstLine.length > 60 ? `${firstLine.slice(0, 57)}…` : firstLine), source: p.name },
+          { label: label?.trim() || (firstLine.length > 60 ? `${firstLine.slice(0, 57)}…` : firstLine), source: p.name, interactive: priority === "interactive" },
           (s) => complete(prompt, rest, s),
           signal,
         );
@@ -95,7 +99,7 @@ export function createPluginApi(id: string) {
   return {
     /** This plugin's id (from its manifest). */
     id,
-    /** The local AI models (Settings → AI models), since 1.4.0. */
+    /** The local AI models (Settings → AI models), since 1.3.2. */
     models,
     React,
     app: {
@@ -103,6 +107,14 @@ export function createPluginApi(id: string) {
       useUI,
       /** Show a page of this plugin (`pages[page]`), in the page tab. */
       openPage: (page: string, param?: string) => useUI.getState().setView(pluginView(id, page, param)),
+      /** Show one of this plugin's panels (`panels[name]`) on the right; null closes it. */
+      openPanel: (name: string | null, param?: string) => {
+        const ui = useUI.getState();
+        if (name) ui.openPluginPanel({ plugin: id, panel: name, param: param ?? "", fromFolder: null });
+        else if (ui.pluginPanel?.plugin === id) ui.openPluginPanel(null);
+      },
+      /** Forgor's cover picker for a note (pick from its _attachments or upload); resolves when it's set or cancelled. */
+      chooseCover: (noteId: string) => chooseCoverFor(noteId),
       openNote: (noteId: string) => useUI.getState().setView({ kind: "note", id: noteId }),
       /** The folder's page (a plugin's `folderView`) or its panel; `{ panel: true }` always opens the panel. */
       openFolder: (folderId: string | null, opts?: { panel?: boolean }) => useUI.getState().openFolder(folderId, opts),

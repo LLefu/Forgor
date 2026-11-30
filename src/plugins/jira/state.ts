@@ -31,7 +31,7 @@ export const jiraAccounts = () => useUI.getState().settings.jiraAccounts;
 export const accountId = (a: JiraAccount) => `${a.email} @ ${a.site}`;
 const host = (site: string) => site.replace(/^https?:\/\//, "");
 
-/** The account for a site (a board linked before 1.4 has none: the first account's). */
+/** The account for a site (a board linked before 1.3.2 has none: the first account's). */
 export function accountFor(site: string | null | undefined, accounts = jiraAccounts()): JiraAccount | null {
   if (!site) return accounts[0] ?? null;
   return accounts.find((a) => a.site === site || host(a.site) === site) ?? null;
@@ -64,7 +64,7 @@ export function openIssue(issue: { key: string; site: string } | string | null, 
   else if (ui.pluginPanel?.plugin === "jira") ui.openPluginPanel(null);
 }
 
-/** Save the accounts; the first is also kept as `jiraAccount`, so going back to 1.3 keeps it. */
+/** Save the accounts; the first is also kept as `jiraAccount`, so going back to 1.3.1 keeps it. */
 async function saveAccounts(accounts: JiraAccount[]) {
   const ui = useUI.getState();
   await ui.updateSetting("jiraAccounts", accounts);
@@ -282,7 +282,7 @@ export function useAttachmentUrl(attachment: JiraAttachment) {
   });
 }
 
-/** Whether a linked board is this ticket's project on its site (boards linked before 1.4: the first account's site). */
+/** Whether a linked board is this ticket's project on its site (boards linked before 1.3.2: the first account's site). */
 export function boardHasIssue(b: JiraBoardRef, issue: { project: { key: string }; site: string }, accounts = jiraAccounts()) {
   if (b.projectKey !== issue.project.key) return false;
   const site = b.site ?? accounts[0]?.site;

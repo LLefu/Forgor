@@ -542,6 +542,7 @@ test("sidebar pages can be put in another order by dragging", async ({ page }) =
   await page.goto("/");
   const nav = page.getByTestId("sidebar-nav");
   const keys = () => nav.locator("[data-nav-key]").evaluateAll((els) => els.map((e) => e.getAttribute("data-nav-key")));
+  await expect(nav.locator('[data-nav-key="search"]')).toBeVisible();
   const before = await keys();
   expect(before.slice(0, 2)).toEqual(["today", "all"]);
   expect(before.at(-1)).toBe("search");

@@ -57,7 +57,7 @@ export interface Plugin {
   /** On the Today page: numbers in the row on top (`cards`, use `TodayCard`) and short lists of what needs attention (`section`, use `TodayList`). Show nothing while not set up. */
   today?: { cards?: ComponentType; section?: ComponentType };
   /** In a note's top bar: before the folder path, and buttons on the right. */
-  /** Parts of a note's top: before the folder path, buttons, and (since 1.4.0) full width above the title. */
+  /** Parts of a note's top: before the folder path, buttons, and (since 1.3.2) full width above the title. */
   noteHeader?: { breadcrumb?: ComponentType<NoteHeaderProps>; actions?: ComponentType<NoteHeaderProps>; top?: ComponentType<NoteHeaderProps> };
   /** Gives the editor its AI writing tools (selection toolbar, "Ask AI"). null while not usable (e.g. no model). */
   useWriter?: () => WriteFn | null;
@@ -99,9 +99,11 @@ export interface PluginTheme {
   dark?: ThemeTokens;
 }
 
+export type CodeBlockRenderer = ComponentType<{ code: string; setCode?: (code: string) => void }>;
+
 export interface PluginEditor {
   /** A preview under code blocks of these languages (lowercase): { mermaid: ({ code, setCode }) => <Diagram … /> }. */
-  codeBlockRenderers?: Record<string, ComponentType<{ code: string; setCode?: (code: string) => void }>>;
+  codeBlockRenderers?: Record<string, CodeBlockRenderer | { component: CodeBlockRenderer; collapsed?: boolean }>;
   /** Items in the "/" menu, under the plugin's name. */
   slashItems?: PluginSlashItem[];
   /** Items in a block's menu (click the drag handle). */

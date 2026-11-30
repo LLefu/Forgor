@@ -19,6 +19,8 @@ export interface AITask {
   state: "waiting" | "running";
   /** Takes a turn with the language model (false: only listed). */
   turn: boolean;
+  /** Someone is waiting for it (a click): goes ahead of waiting background work. */
+  interactive: boolean;
   startedAt: number | null;
   /** Missing: it can't be stopped. */
   stop?: () => void;
@@ -52,12 +54,17 @@ function remove(id: string) {
   pump();
 }
 
+/** Stopped (by the caller's signal or from the activity list): named AbortError, like an aborted fetch. */
 export class StoppedError extends Error {
   constructor(message = "Stopped") {
     super(message);
-    this.name = "StoppedError";
+    this.name = "AbortError";
   }
 }
+
+export const isStopped = (e: unknown) => (e as Error)?.name === "AbortError";
+
+type Meta = { label: string; source: string; interactive?: boolean };
 
 export interface AISlot {
   /** Aborts when the task is stopped from the list or the caller's signal aborts. */
@@ -72,7 +79,7 @@ export interface AISlot {
  * Wait for the language model's turn. Rejects with StoppedError when the task
  * is stopped while waiting, or `signal` aborts first.
  */
-export function waitForTurn(meta: { label: string; source: string }, signal?: AbortSignal): Promise<AISlot> {
+export function waitForTurn(meta: Meta, signal?: AbortSignal): Promise<AISlot> {
   const id = `ai${nextId++}`;
   const controller = new AbortController();
   let byUser = false;
@@ -97,31 +104,40 @@ export function waitForTurn(meta: { label: string; source: string }, signal?: Ab
       controller.signal.removeEventListener("abort", giveUp);
       resolve(slot);
     });
-    set((ts) => [
-      ...ts,
-      {
-        id,
-        ...meta,
-        state: "waiting",
-        turn: true,
-        startedAt: null,
-        stop: () => {
-          byUser = true;
-          controller.abort();
-        },
+    const task: AITask = {
+      id,
+      label: meta.label,
+      source: meta.source,
+      state: "waiting",
+      turn: true,
+      interactive: !!meta.interactive,
+      startedAt: null,
+      stop: () => {
+        byUser = true;
+        controller.abort();
       },
-    ]);
+    };
+    // A click goes ahead of the background work that's waiting (after earlier clicks; never ahead of what runs).
+    set((ts) => {
+      const at = task.interactive ? ts.findIndex((t) => t.turn && t.state === "waiting" && !t.interactive) : -1;
+      return at < 0 ? [...ts, task] : [...ts.slice(0, at), task, ...ts.slice(at)];
+    });
     if (signal?.aborted) controller.abort();
     pump();
   });
 }
 
 /** Run `work` in its turn; the slot is released however it ends. */
-export async function runInTurn<T>(meta: { label: string; source: string }, work: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
+export async function runInTurn<T>(meta: Meta, work: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
   const slot = await waitForTurn(meta, signal);
   try {
-    const out = await work(slot.signal);
-    if (slot.stoppedByUser()) throw new StoppedError();
+    let out: T;
+    try {
+      out = await work(slot.signal);
+    } catch (e) {
+      throw slot.signal.aborted ? new StoppedError() : e;
+    }
+    if (slot.signal.aborted) throw new StoppedError();
     return out;
   } finally {
     slot.done();
@@ -133,7 +149,7 @@ export async function runInTurn<T>(meta: { label: string; source: string }, work
  * first. Stopped from the list, it fails instead of ending early, so a
  * half-written reply isn't taken as the whole answer.
  */
-export function streamInTurn(meta: { label: string; source: string }, signal: AbortSignal, start: (signal: AbortSignal) => AsyncIterable<string>): AsyncIterable<string> {
+export function streamInTurn(meta: Meta, signal: AbortSignal, start: (signal: AbortSignal) => AsyncIterable<string>): AsyncIterable<string> {
   return {
     async *[Symbol.asyncIterator]() {
       let slot: AISlot;
@@ -156,7 +172,7 @@ export function streamInTurn(meta: { label: string; source: string }, signal: Ab
 /** List work that runs on its own (no turn): returns how to take it off the list. */
 export function track(meta: { label: string; source: string; stop?: () => void }): () => void {
   const id = `ai${nextId++}`;
-  set((ts) => [...ts, { id, label: meta.label, source: meta.source, state: "running", turn: false, startedAt: Date.now(), stop: meta.stop }]);
+  set((ts) => [...ts, { id, label: meta.label, source: meta.source, state: "running", turn: false, interactive: false, startedAt: Date.now(), stop: meta.stop }]);
   return () => set((ts) => ts.filter((t) => t.id !== id));
 }
 

@@ -34,7 +34,7 @@ export async function chooseCover(noteId: string, notePath: string) {
   if (!choice) return;
   if (choice.type === "existing") rel = encodeURI(relativePath(dir, choice.path));
   else rel = await uploadCover(noteId);
-  if (rel) await notes.writeNoteData(noteId, { cover: rel });
+  if (rel) await setCover(noteId, rel);
 }
 
 function uploadCover(noteId: string): Promise<string | null> {
@@ -57,7 +57,25 @@ function uploadCover(noteId: string): Promise<string | null> {
   });
 }
 
-export const removeCover = (noteId: string) => notes.writeNoteData(noteId, { cover: null });
+/**
+ * Set (or with null remove) the cover. The `cover_…` keys that belonged to the
+ * old one (a plugin's `cover_url`, `cover_credit`) go too; the image file stays
+ * (another note may use it).
+ */
+export async function setCover(noteId: string, rel: string | null) {
+  const opened = await notes.readNote(noteId);
+  const stale = Object.keys(opened?.data ?? {}).filter((k) => k.startsWith("cover_"));
+  await notes.writeNoteData(noteId, { ...Object.fromEntries(stale.map((k) => [k, null])), cover: rel });
+}
+
+export const removeCover = (noteId: string) => setCover(noteId, null);
+
+/** For plugins (`api.app.chooseCover`): Forgor's own picker for a note's cover. */
+export async function chooseCoverFor(noteId: string) {
+  const meta = await notes.getNoteMeta(noteId);
+  if (!meta) throw new Error("Note not found");
+  await chooseCover(noteId, meta.path);
+}
 
 /** The cover across the top of the note (nothing without one). */
 export function NoteCover({ noteId, notePath }: { noteId: string; notePath: string }) {

@@ -50,7 +50,7 @@ export interface JiraComment {
 /** A board linked to a folder (stored on the folder). */
 export interface JiraBoardRef {
   id: number;
-  /** The site of the account it's on; missing on boards linked before 1.4 (the first account's). */
+  /** The site of the account it's on; missing on boards linked before 1.3.2 (the first account's). */
   site?: string;
   name: string;
   projectKey: string | null;

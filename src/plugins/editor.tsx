@@ -20,17 +20,18 @@ export interface EditorExtensions {
   key: string;
   slashItems: { plugin: Plugin; item: PluginSlashItem }[];
   blockMenuItems: { plugin: Plugin; item: PluginBlockMenuItem }[];
-  renderers: Map<string, { plugin: Plugin; component: ComponentType<CodePreviewProps> }>;
+  renderers: Map<string, { plugin: Plugin; component: ComponentType<CodePreviewProps>; collapsed: boolean }>;
 }
 
 export function useEditorExtensions(): EditorExtensions {
   const plugins = useEnabledPlugins();
   return useMemo(() => {
     const withEditor = plugins.filter((p) => p.editor);
-    const renderers = new Map<string, { plugin: Plugin; component: ComponentType<CodePreviewProps> }>();
+    const renderers = new Map<string, { plugin: Plugin; component: ComponentType<CodePreviewProps>; collapsed: boolean }>();
     for (const p of withEditor)
-      for (const [lang, component] of Object.entries(p.editor!.codeBlockRenderers ?? {})) {
-        if (!renderers.has(lang.toLowerCase())) renderers.set(lang.toLowerCase(), { plugin: p, component });
+      for (const [lang, r] of Object.entries(p.editor!.codeBlockRenderers ?? {})) {
+        const full = typeof r === "object" && r !== null && "component" in r ? r : { component: r, collapsed: false };
+        if (!renderers.has(lang.toLowerCase())) renderers.set(lang.toLowerCase(), { plugin: p, component: full.component, collapsed: !!full.collapsed });
       }
     return {
       key: withEditor.map((p) => p.id).join(","),
@@ -117,6 +118,7 @@ export function codePreviews(extensions: () => EditorExtensions, setCodeFor: (el
   const listeners = new Set<() => void>();
   let next = 0;
   let destroyed = false;
+  const seen = new WeakSet<HTMLElement>();
   const publish = (nextList: CodePreview[]) => {
     list = nextList;
     // Not during React's own render (Crepe calls us from its own updates).
@@ -125,12 +127,21 @@ export function codePreviews(extensions: () => EditorExtensions, setCodeFor: (el
   const sweep = () => {
     if (list.some((p) => !p.el.isConnected)) publish(list.filter((p) => p.el.isConnected));
   };
-  const mount = (id: string, plugin: Plugin, component: ComponentType<CodePreviewProps>, code: string, tries = 10) => {
+  const mount = (id: string, plugin: Plugin, component: ComponentType<CodePreviewProps>, code: string, collapsed: boolean, tries = 10) => {
     if (destroyed) return;
     const el = document.querySelector<HTMLElement>(`[data-preview-id="${id}"]`);
     if (!el) {
-      if (tries > 0) requestAnimationFrame(() => mount(id, plugin, component, code, tries - 1));
+      if (tries > 0) requestAnimationFrame(() => mount(id, plugin, component, code, collapsed, tries - 1));
       return;
+    }
+    // Blocks with a preview start with their code folded away (Crepe's preview-only mode is one switch for all,
+    // read when a block is made); a renderer without `collapsed` gets its code opened once, when its block appears.
+    const block = el.closest<HTMLElement>(".milkdown-code-block");
+    if (block && !seen.has(block)) {
+      seen.add(block);
+      // Also open when the cursor is in it: a block being written (```mermaid typed just now) mustn't fold under the typing.
+      const typing = block.contains(document.activeElement);
+      if ((!collapsed || typing) && block.querySelector(".codemirror-host.hidden")) block.querySelector<HTMLElement>(".preview-toggle-button")?.click();
     }
     const setCode = setCodeFor(el) ?? undefined;
     publish([...list.filter((p) => p.el.isConnected), { id, el, plugin, component, code, setCode }]);
@@ -141,7 +152,7 @@ export function codePreviews(extensions: () => EditorExtensions, setCodeFor: (el
       const found = extensions().renderers.get(language.toLowerCase());
       if (!found) return null;
       const id = `p${Date.now().toString(36)}${next++}`;
-      requestAnimationFrame(() => mount(id, found.plugin, found.component, code));
+      requestAnimationFrame(() => mount(id, found.plugin, found.component, code, found.collapsed));
       return `<div class="plugin-code-preview" data-preview-id="${id}"></div>`;
     },
     subscribe(listener: () => void) {

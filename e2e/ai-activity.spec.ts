@@ -30,7 +30,7 @@ const start = (page: Page, name: string, prompt: string, choices?: string[]) =>
       w.__triage.models.language
         .complete(p as string, { label: n as string, ...(c ? { choices: c as string[] } : {}) })
         .then((v) => (w.__results[n as string] = v))
-        .catch((e: Error) => (w.__results[n as string] = `error: ${e.message}`));
+        .catch((e: Error) => (w.__results[n as string] = e.name === "AbortError" ? "stopped" : `error: ${e.message}`));
     },
     [name, prompt, choices ?? null] as const,
   );
@@ -78,7 +78,7 @@ test("plugin calls take turns, show in the activity list, and can be reordered a
   await rows.nth(2).getByTestId("ai-task-up").click();
   await expect(rows.nth(1)).toContainText("third");
   await rows.nth(2).getByTestId("ai-task-stop").click();
-  await expect.poll(() => results(page)).toMatchObject({ second: "error: Stopped" });
+  await expect.poll(() => results(page)).toMatchObject({ second: "stopped" });
 
   // One at a time, in the new order.
   await expect.poll(() => results(page), { timeout: 10_000 }).toMatchObject({ first: "Suggestion: Sort these thoughts", third: "Lucanet" });
@@ -90,5 +90,5 @@ test("plugin calls take turns, show in the activity list, and can be reordered a
   await start(page, "long", "Think long");
   await page.getByTestId("ai-activity").click();
   await page.getByTestId("ai-activity-menu").getByTestId("ai-task-stop").click();
-  await expect.poll(() => results(page)).toMatchObject({ long: "error: Stopped" });
+  await expect.poll(() => results(page)).toMatchObject({ long: "stopped" });
 });

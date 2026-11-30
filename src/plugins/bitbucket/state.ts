@@ -49,7 +49,7 @@ export const bitbucketAccounts = () => useUI.getState().settings.bitbucketAccoun
 /**
  * The account a linked repository is fetched with: the one that linked it
  * (null while that one isn't connected: the repository is skipped, not read
- * with an account that can't see it). Linked before 1.4: the first account.
+ * with an account that can't see it). Linked before 1.3.2: the first account.
  */
 export function accountForRepo(repo: BitbucketRepoRef, accounts = bitbucketAccounts()): BitbucketAccount | null {
   if (repo.account) return accounts.find((a) => a.uuid === repo.account) ?? null;
@@ -84,7 +84,7 @@ export function openPullRequest(ref: string | null, fromFolder: string | null = 
   else if (ui.pluginPanel?.plugin === "bitbucket") ui.openPluginPanel(null);
 }
 
-/** Save the accounts; the first is also kept as `bitbucketAccount`, so going back to 1.3 keeps it. */
+/** Save the accounts; the first is also kept as `bitbucketAccount`, so going back to 1.3.1 keeps it. */
 async function saveAccounts(accounts: BitbucketAccount[]) {
   const ui = useUI.getState();
   await ui.updateSetting("bitbucketAccounts", accounts);

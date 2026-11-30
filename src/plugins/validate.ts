@@ -178,7 +178,8 @@ export function sanitizeDefinition(input: unknown): { definition: PluginDefiniti
           const kept: Record<string, unknown> = {};
           for (const [lang, c] of Object.entries(renderers)) {
             if (isComponent(c)) kept[lang.toLowerCase()] = c;
-            else warnings.push(`The code block preview for “${lang}” was ignored: it must be a component.`);
+            else if (isRecord(c) && isComponent(c.component)) kept[lang.toLowerCase()] = { component: c.component, collapsed: c.collapsed === true };
+            else warnings.push(`The code block preview for “${lang}” was ignored: it must be a component, or { component, collapsed }.`);
           }
           editor.codeBlockRenderers = kept;
         }

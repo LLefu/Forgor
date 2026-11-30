@@ -100,7 +100,7 @@ export interface NotesApi {
    * An address to show an image at (`<img src>`), for a link relative to the note: `_attachments/cover.jpg`, a
    * markdown image's target, the note's `cover:`. Null when it isn't a png/jpg/gif/webp/avif file in the notes folder
    * (web addresses, absolute paths, paths leaving the notes folder or into dot-folders, SVG/HTML) or the file is
-   * missing. Since 1.4.0.
+   * missing. Since 1.3.2.
    */
   attachmentUrl(noteId: string, rel: string): Promise<string | null>;
   renameNote(id: string, newTitle: string): Promise<NoteMeta | null>;
@@ -237,9 +237,9 @@ export interface UiApi {
   Dialog: React.ComponentType<{ open?: boolean; onOpenChange?(open: boolean): void; children?: React.ReactNode }>;
   DialogContent: React.ComponentType<{ title: string; className?: string; children?: React.ReactNode }>;
   Tooltip: React.ComponentType<{ content: React.ReactNode; children: React.ReactNode }>;
-  /** Plain text with its web addresses (http(s)://, www.) as links that open in the browser. Since 1.4.0. */
+  /** Plain text with its web addresses (http(s)://, www.) as links that open in the browser. Since 1.3.2. */
   LinkText: React.ComponentType<{ text: string }>;
-  /** One line, cut off with "…" where it doesn't fit; hovering then shows the whole text. Since 1.4.0. */
+  /** One line, cut off with "…" where it doesn't fit; hovering then shows the whole text. Since 1.3.2. */
   TruncatedText: React.ComponentType<{ text: string; className?: string; testId?: string }>;
   /** A page's title row (use at the top of a page). */
   PageHeader: React.ComponentType<{ title: string; subtitle?: string; icon?: React.ReactNode; children?: React.ReactNode }>;
@@ -266,7 +266,7 @@ export interface UiApi {
   NoteEditor: React.ComponentType<{
     noteId: string;
     className?: string;
-    /** Put the cursor in the note once it's shown (at its start). Since 1.4.0. */
+    /** Put the cursor in the note once it's shown (at its start). Since 1.3.2. */
     autoFocus?: boolean;
   }>;
   /** Props for anything that opens a note (click; middle-click too). */
@@ -292,7 +292,7 @@ export interface OAuthProvider {
   /**
    * The tokens are in this object of the token answer instead of at its top: Slack's user tokens are in
    * "authed_user". One key, no dots. Where the answer has no such object (Slack's refresh answer), the top is read.
-   * Since 1.4.0.
+   * Since 1.3.2.
    */
   tokenPath?: string;
 }
@@ -319,12 +319,17 @@ export interface CompleteOptions {
   choices?: string[];
   /** Stops it (the promise rejects). */
   signal?: AbortSignal;
-  /** What the AI activity list shows (default: the prompt's first line). */
+  /** What the AI activity list shows, e.g. "Sorting thoughts" (default: the prompt's first line). */
   label?: string;
+  /**
+   * "interactive" for a call the user is waiting on (after a click): it goes ahead of waiting "background" calls
+   * (never ahead of the one running). Default "background". Since 1.3.2.
+   */
+  priority?: "interactive" | "background";
 }
 
 export interface ModelsApi {
-  /** Whether the model is downloaded. Forgor never downloads one for a plugin: the user does, in your panel. */
+  /** Whether the model is downloaded (a boolean right away, not a Promise). Forgor never downloads one for a plugin: the user does, in your panel. */
   available(model: ModelId): boolean;
   /** The same as React state (changes when it's downloaded or deleted). */
   useAvailable(model: ModelId): boolean;
@@ -333,8 +338,12 @@ export interface ModelsApi {
      * A short answer from the local language model (Gemma 4 E4B: small, quick, good at short judgements and
      * suggestions, not at long reasoning). Needs `{ "id": "language", "for": "…", "optional": true }` in your
      * manifest's `models`, and the model downloaded (`available("language")`). It takes turns with Forgor's own AI
-     * work (one at a time, first come first served) and is listed in the AI activity list, where the user can stop
-     * it: then it rejects with "Stopped". The prompt may be up to 48,000 characters.
+     * work (one at a time, first come first served; `priority: "interactive"` goes ahead of waiting background calls)
+     * and is listed in the AI activity list, where the user can stop it. Stopped (by your `signal` or the user), it
+     * rejects with an error named "AbortError": treat that as "no answer", not as a failure. Other failures (model not
+     * listed or not downloaded, prompt too long) are ordinary errors. With `choices` it resolves to exactly one of
+     * your strings. Fine to call from a background check (`api.notifications.poll`), also while Forgor is in the
+     * tray. The prompt may be up to 48,000 characters.
      */
     complete(prompt: string, options?: CompleteOptions): Promise<string>;
   };
@@ -343,7 +352,7 @@ export interface ModelsApi {
 export interface PluginApi {
   /** This plugin's id (from its manifest). */
   id: string;
-  /** The local AI models, since 1.4.0. */
+  /** The local AI models, since 1.3.2. */
   models: ModelsApi;
   /** The app's React (the one `require("react")` gives). */
   React: typeof React;
@@ -351,6 +360,14 @@ export interface PluginApi {
     useUI: AppStore;
     /** Show one of this plugin's pages (`pages[page]`). */
     openPage(page: string, param?: string): void;
+    /** Show one of this plugin's panels (`panels[name]`) on the right, with `param`; null closes yours. Since 1.3.2. */
+    openPanel(name: string | null, param?: string): void;
+    /**
+     * Forgor's own cover picker for a note (pick an image from its `_attachments` or upload one), as behind "Add cover"
+     * above a note's title. Resolves when the cover is set or the user cancelled. Setting or removing a cover also
+     * removes the old cover's `cover_…` keys (e.g. a `cover_url`/`cover_credit` your plugin wrote). Since 1.3.2.
+     */
+    chooseCover(noteId: string): Promise<void>;
     openNote(noteId: string): void;
     /**
      * Opens the folder's page (a plugin's `folderView`), else its panel on the right; null closes the panel.
@@ -524,7 +541,7 @@ export interface PluginDefinition {
     actions?: React.ComponentType<NoteHeaderProps>;
     /**
      * Full width above the note's title (under its cover), for a banner or a strip of your own. Several plugins'
-     * parts are stacked. Render nothing (null) when you have nothing to show for this note. Since 1.4.0.
+     * parts are stacked. Render nothing (null) when you have nothing to show for this note. Since 1.3.2.
      */
     top?: React.ComponentType<NoteHeaderProps>;
   };
@@ -565,7 +582,7 @@ export interface PluginDefinition {
 export interface CodeBlockRendererProps {
   /** The code inside the fence. */
   code: string;
-  /** Replace the code (not the fence or language), as one undo step. Missing where the note can't be edited. Since 1.4.0. */
+  /** Replace the code (not the fence or language), as one undo step. Missing where the note can't be edited. Since 1.3.2. */
   setCode?: (code: string) => void;
 }
 
@@ -573,13 +590,17 @@ export interface PluginEditor {
   /**
    * A preview under code blocks of a language: `{ mermaid: ({ code, setCode }) => <Diagram source={code} /> }`.
    * Languages are matched without case, and are offered in the code block's language picker (with your plugin's
-   * name) while your plugin is on. It renders inside the app (all of `api.ui` works there, since 1.4.0); an error in
+   * name) while your plugin is on. It renders inside the app (all of `api.ui` works there, since 1.3.2); an error in
    * it is caught. It's drawn again, from scratch, after each change to the code.
    *
-   * `setCode(code)` (since 1.4.0) replaces the block's code: the fence and language stay, and it's one undo step.
-   * It's missing where the note can't be edited.
+   * `setCode(code)` (since 1.3.2) replaces the block's code: the fence and language stay, and it's one undo step.
+   * It's synchronous; your component is then drawn again with the new `code` (so `setCode` isn't the same function
+   * between renders). It's missing (undefined) where the note can't be edited.
+   *
+   * `{ component, collapsed: true }` (since 1.3.2) starts the block with its code folded away under your preview;
+   * the block's own Edit/Hide button opens it. Whether it's open isn't saved: a note opens folded again.
    */
-  codeBlockRenderers?: Record<string, ComponentType<CodeBlockRendererProps>>;
+  codeBlockRenderers?: Record<string, ComponentType<CodeBlockRendererProps> | { component: ComponentType<CodeBlockRendererProps>; collapsed?: boolean }>;
   /** Items in the "/" menu, in a group with your plugin's name. */
   slashItems?: PluginSlashItem[];
   /** Items in a block's menu (click the drag handle left of a block), under "Turn into". */

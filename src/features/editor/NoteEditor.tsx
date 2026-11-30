@@ -306,13 +306,15 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
           buildContext: (c, instruction) => aiContext(c.get(editorViewCtx).state, c.get(serializerCtx), instruction),
           instructionPlaceholder: "What should AI do with this?",
           // Stopped from the AI activity list: Crepe puts the text back, nothing to report.
-          onError: (e) => ((e.cause ?? e) as Error)?.name !== "StoppedError" && showError(e.cause ?? e, "Writing tools"),
+          onError: (e) => ((e.cause ?? e) as Error)?.name !== "AbortError" && showError(e.cause ?? e, "Writing tools"),
         },
         [Crepe.Feature.Placeholder]: { text: "Start writing… type / for blocks, @ to link a note or todo, - [ ] for a todo", mode: "doc" },
         [Crepe.Feature.CodeMirror]: {
           theme: codeTheme,
           languages: languages.languages,
           renderLanguage: languages.label,
+          // Code under a plugin's preview starts folded (only blocks with a preview); plugins/editor.tsx opens it again for renderers without `collapsed`.
+          previewOnlyByDefault: true,
           // Plugins' previews (a diagram under a ```mermaid block…); no preview for other languages.
           renderPreview: (language: string, content: string) => previews.render(language, content),
         },

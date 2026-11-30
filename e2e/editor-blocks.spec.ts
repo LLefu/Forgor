@@ -258,3 +258,27 @@ test("a code block preview runs inside the app, can change its code, and its lan
   await expect.poll(() => file(page, "Counting")).toContain("```counter\n");
   expect(errors).toEqual([]);
 });
+
+test("a renderer can start its block with the code folded; the block's button opens it", async ({ page }) => {
+  const main = `const React = require("react");
+  module.exports = () => ({
+    editor: {
+      codeBlockRenderers: {
+        folded: { component: ({ code }) => React.createElement("div", { "data-testid": "folded-preview" }, code), collapsed: true },
+        open: ({ code }) => React.createElement("div", { "data-testid": "open-preview" }, code),
+      },
+    },
+  });`;
+  const manifest = JSON.stringify({ id: "folds", name: "Folds", version: "0.1.0", author: "Test", description: "Folds code." });
+  const r = await page.evaluate(([m, js]) => (window as unknown as Wn).__wn.installPlugin({ "manifest.json": m, "main.js": js }), [manifest, main]);
+  expect(r.error).toBeUndefined();
+  await noteWith(page, "Folding", "```folded\ngraph A\n```\n\n```open\nshown\n```\n\n```js\nlet x = 1\n```");
+  const blocks = editor(page).locator(".milkdown-code-block");
+  await expect(editor(page).getByTestId("folded-preview")).toBeVisible();
+  await expect(editor(page).getByTestId("open-preview")).toBeVisible();
+  await expect(blocks.nth(0).locator(".codemirror-host")).toBeHidden();
+  await expect(blocks.nth(1).locator(".codemirror-host")).toBeVisible();
+  await expect(blocks.nth(2).locator(".codemirror-host")).toBeVisible(); // no preview: always code
+  await blocks.nth(0).locator(".preview-toggle-button").click();
+  await expect(blocks.nth(0).locator(".codemirror-host")).toBeVisible();
+});

@@ -44,10 +44,17 @@ test("a note gets a cover from an uploaded image, and loses it again", async ({ 
   await expect.poll(() => file(page, "Covered")).toMatch(/^cover: _attachments\/beach\.png$/m);
   expect(await file(page, "Covered")).toContain("Some text");
 
+  // A plugin's own keys for this cover (an Unsplash photo's address and credit) go with it.
+  await page.evaluate(async () => {
+    const { vault } = (window as unknown as Wn).__wn;
+    const text = await vault.readText("Internal/Covered.md");
+    await vault.writeText("Internal/Covered.md", text.replace("cover:", "cover_url: https://images.example/x\ncover_credit: Jane\ncover:"));
+    vault.emitChange();
+  });
   await page.getByTestId("note-cover").hover();
   await page.getByTestId("cover-remove").click();
   await expect(page.getByTestId("note-cover")).toHaveCount(0);
-  await expect.poll(() => file(page, "Covered")).not.toContain("cover:");
+  await expect.poll(() => file(page, "Covered")).not.toMatch(/^cover/m);
 
   // Picking it again: the image already in _attachments is offered.
   await page.getByTestId("note-title").hover();
@@ -70,7 +77,7 @@ test("a plugin's part above the title shows the cover through attachmentUrl, whi
       }, [note.id]);
       return url ? h("img", { "data-testid": "banner", src: url }) : null;
     }
-    return { noteHeader: { top: Banner } };
+    return { noteHeader: { top: Banner }, panels: { info: ({ param }) => h("div", { "data-testid": "banner-panel" }, "Info " + param) } };
   };`;
   const manifest = JSON.stringify({ id: "banner", name: "Banner", version: "0.1.0", author: "Test", description: "Shows covers." });
   const r = await page.evaluate(([m, js]) => (window as unknown as Wn).__wn.installPlugin({ "manifest.json": m, "main.js": js }), [manifest, main]);
@@ -95,6 +102,10 @@ test("a plugin's part above the title shows the cover through attachmentUrl, whi
     return Promise.all(["_attachments/shot.png", "_attachments/evil.svg", "../../x.png", "https://example.com/a.png", "_attachments/gone.png"].map((rel) => notes.attachmentUrl("shown", rel)));
   });
   expect(results[0]).toBeTruthy();
+
+  // A plugin opens its own panel from code.
+  await page.evaluate(() => (window as unknown as { __coverApi: { app: { openPanel(n: string, p?: string): void } } }).__coverApi.app.openPanel("info", "shown"));
+  await expect(page.getByTestId("banner-panel")).toHaveText("Info shown");
   expect(results.slice(1)).toEqual([null, null, null, null]);
   expect(errors).toEqual([]);
 });

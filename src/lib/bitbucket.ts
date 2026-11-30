@@ -5,7 +5,7 @@ export interface BitbucketRepoRef {
   workspace: string;
   slug: string;
   name: string;
-  /** The uuid of the account it was linked with (since 1.4; before: the first account). */
+  /** The uuid of the account it was linked with (since 1.3.2; before: the first account). */
   account?: string;
 }
 
