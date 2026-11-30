@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 1.3.2 (2026-11-30)
+
 ### New
 - **Note covers**: hover over a note's title and click **Add cover** (or use the note's ⋯ menu) to put an image across the top. It's saved in the note's `_attachments` folder and as `cover:` in its front matter, so other apps and plugins see it too.
 - **Several Jira and Bitbucket accounts**: add another account in the plugin's settings (another Jira site, or another email). Your tickets and pull requests from all of them show together, and a folder can link boards and repositories from any of them. Jira 1.4.0, Bitbucket 1.3.0.
