@@ -85,6 +85,8 @@ interface Props {
   onBeforeAI?: () => Promise<void>;
   /** What enabled plugins add to the editor (plugins/editor.tsx). */
   extensions?: EditorExtensions;
+  /** Put the cursor in the note (at its start) once the editor is ready. */
+  autoFocus?: boolean;
 }
 
 const NO_EXTENSIONS: EditorExtensions = { key: "", slashItems: [], blockMenuItems: [], renderers: new Map() };
@@ -112,7 +114,7 @@ function aiContext(state: EditorState, serialize: (doc: ProseNode) => string, in
 const isExternal = (url: string) => /^(https?:|data:|blob:|asset:|http:\/\/asset\.localhost)/.test(url);
 
 export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEditor(
-  { noteId, notePath, initial, onChange, onOpenMention, onCreateNote, onOpenFile, writer = null, onBeforeAI, extensions = NO_EXTENSIONS },
+  { noteId, notePath, initial, onChange, onOpenMention, onCreateNote, onOpenFile, writer = null, onBeforeAI, extensions = NO_EXTENSIONS, autoFocus = false },
   ref,
 ) {
   const root = useRef<HTMLDivElement>(null);
@@ -502,8 +504,14 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
     window.addEventListener("editor-command", onCommand);
 
     void crepe.create().then(() => {
-      if (disposed) void crepe.destroy();
-      else crepeRef.current = crepe;
+      if (disposed) return void crepe.destroy();
+      crepeRef.current = crepe;
+      if (autoFocus)
+        crepe.editor.action((c) => {
+          const view = c.get(editorViewCtx);
+          view.dispatch(view.state.tr.setSelection(TextSelection.atStart(view.state.doc)));
+          view.focus();
+        });
     });
 
     return () => {

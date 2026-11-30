@@ -133,8 +133,8 @@ export function PluginTodaySections() {
   );
 }
 
-/** Plugins' parts of a note's top bar: `slot` "breadcrumb" (before the folder path) or "actions" (buttons). */
-export function PluginNoteHeader({ slot, ...props }: NoteHeaderProps & { slot: "breadcrumb" | "actions" }) {
+/** Plugins' parts of a note's top: `slot` "breadcrumb" (before the folder path), "actions" (buttons) or "top" (full width above the title, stacked). */
+export function PluginNoteHeader({ slot, ...props }: NoteHeaderProps & { slot: "breadcrumb" | "actions" | "top" }) {
   const plugins = useEnabledPlugins();
   return (
     <>

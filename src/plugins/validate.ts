@@ -58,10 +58,10 @@ export function sanitizeDefinition(input: unknown): { definition: PluginDefiniti
     }
   }
   if (out.noteHeader !== undefined) {
-    if (!isRecord(out.noteHeader)) drop("noteHeader", "it must be an object with breadcrumb and/or actions components");
+    if (!isRecord(out.noteHeader)) drop("noteHeader", "it must be an object with breadcrumb, actions and/or top components");
     else {
       const parts: Record<string, unknown> = {};
-      for (const key of ["breadcrumb", "actions"]) {
+      for (const key of ["breadcrumb", "actions", "top"]) {
         const c = out.noteHeader[key];
         if (c === undefined) continue;
         if (isComponent(c)) parts[key] = c;

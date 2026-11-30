@@ -73,6 +73,7 @@ export type TodoInput = Partial<
 /** Notes and folders. Every change refreshes the app by itself. */
 export interface NotesApi {
   listFolders(): Promise<Folder[]>;
+  /** Every note, folder notes included (see `useNotes`). */
   listNotes(): Promise<NoteMeta[]>;
   getNoteMeta(id: string): Promise<NoteMeta | null>;
   /** The note's markdown body and front matter. */
@@ -95,11 +96,21 @@ export interface NotesApi {
    * notes folder. Since 1.3.0 (it already worked in 1.2).
    */
   saveAttachment(noteId: string, fileName: string, data: Uint8Array): Promise<{ rel: string; path: string }>;
+  /**
+   * An address to show an image at (`<img src>`), for a link relative to the note: `_attachments/cover.jpg`, a
+   * markdown image's target, the note's `cover:`. Null when it isn't a png/jpg/gif/webp/avif file in the notes folder
+   * (web addresses, absolute paths, paths leaving the notes folder or into dot-folders, SVG/HTML) or the file is
+   * missing. Since 1.4.0.
+   */
+  attachmentUrl(noteId: string, rel: string): Promise<string | null>;
   renameNote(id: string, newTitle: string): Promise<NoteMeta | null>;
   moveNote(id: string, folderPath: string): Promise<NoteMeta | null>;
   trashNote(id: string): Promise<void>;
   createFolder(parentPath: string, name?: string): Promise<Folder>;
-  /** Rename or move: `newPath` is the full new path. */
+  /**
+   * Rename or move: `newPath` is the full new path. While folder notes are in use, the folder note goes along and is
+   * renamed with it (`Acme/Acme.md` → `Acme Corp/Acme Corp.md`), keeping its id.
+   */
   relocateFolder(id: string, newPath: string): Promise<Folder | null>;
   trashFolder(id: string): Promise<void>;
   setFolderColor(id: string, color: string | null): Promise<void>;
@@ -248,7 +259,12 @@ export interface UiApi {
    * A note's editor, without the title and toolbar of a note tab: todos, "@" links, writing tools and plugins' editor
    * items all work, and it saves by itself. Since 1.3.0.
    */
-  NoteEditor: React.ComponentType<{ noteId: string; className?: string }>;
+  NoteEditor: React.ComponentType<{
+    noteId: string;
+    className?: string;
+    /** Put the cursor in the note once it's shown (at its start). Since 1.4.0. */
+    autoFocus?: boolean;
+  }>;
   /** Props for anything that opens a note (click; middle-click too). */
   noteLinkProps(noteId: string, after?: () => void): { onClick(): void; onMouseDown(e: React.MouseEvent): void; onAuxClick(e: React.MouseEvent): void };
   /** Join class names (falsy ones are skipped; later Tailwind classes win). */
@@ -295,8 +311,10 @@ export interface PluginApi {
     /** Show one of this plugin's pages (`pages[page]`). */
     openPage(page: string, param?: string): void;
     openNote(noteId: string): void;
-    /** Opens the folder's panel on the right (null closes it). */
-    /** The folder's page (a plugin's `folderView`), else its panel. `{ panel: true }` (since 1.3.0) always opens the panel. */
+    /**
+     * Opens the folder's page (a plugin's `folderView`), else its panel on the right; null closes the panel.
+     * `{ panel: true }` (since 1.3.0) always opens the panel.
+     */
     openFolder(folderId: string | null, opts?: { panel?: boolean }): void;
     openTodo(todoId: string | null): void;
     /** The Plugins page with this plugin's panel (its settings). */
@@ -312,6 +330,11 @@ export interface PluginApi {
     /** A query on the app's client: shares its cache, refreshing and error handling with everything else using the same key. */
     useQuery<T>(options: QueryOptions<T>): LiveQueryResult<T>;
     useFolders(): QueryResult<Folder[]>;
+    /**
+     * Every note, folder notes (`Acme/Acme.md`) included: while a plugin uses `folderNotes` the app hides them from its
+     * own lists, but this list doesn't. Leave them out yourself where they'd be in the way (a note whose folder has
+     * the same name as the note, with `folderNotes` on).
+     */
     useNotes(): QueryResult<NoteMeta[]>;
     useTodos(): QueryResult<Todo[]>;
     /**
@@ -454,8 +477,16 @@ export interface PluginDefinition {
   folderView?(folder: Folder): string | null;
   /** On the Today page: numbers in the row on top (`cards`, use api.ui.TodayCard) and short lists of what needs attention (`section`, use api.ui.TodayList). Render nothing while not set up. */
   today?: { cards?: React.ComponentType; section?: React.ComponentType };
-  /** In a note's top bar: before the folder path, and buttons on the right. */
-  noteHeader?: { breadcrumb?: React.ComponentType<NoteHeaderProps>; actions?: React.ComponentType<NoteHeaderProps> };
+  /** In a note's top bar: before the folder path, and buttons on the right; `top` above the title. */
+  noteHeader?: {
+    breadcrumb?: React.ComponentType<NoteHeaderProps>;
+    actions?: React.ComponentType<NoteHeaderProps>;
+    /**
+     * Full width above the note's title (under its cover), for a banner or a strip of your own. Several plugins'
+     * parts are stacked. Render nothing (null) when you have nothing to show for this note. Since 1.4.0.
+     */
+    top?: React.ComponentType<NoteHeaderProps>;
+  };
   /** Gives the editor AI writing tools (a hook; null while not usable). */
   useWriter?: () => WriteFn | null;
   /** Always mounted while enabled (e.g. dialogs it opens from anywhere). */

@@ -598,6 +598,44 @@ export async function saveAttachment(noteId: string, fileName: string, data: Uin
   return { rel: encodeURI(relativePath(dir, path)), path };
 }
 
+/** Image types a note may show as a picture from its own folder (no SVG: it can carry script). */
+const SHOWN_IMAGES = ["png", "jpg", "jpeg", "gif", "webp", "avif"];
+
+/**
+ * An address the page can show an image at, for a link relative to a note
+ * (`_attachments/cover.jpg`, a markdown image's target, `cover:` in the front
+ * matter). Null for anything else: web addresses, absolute paths, paths that
+ * leave the notes folder or go into a dot-folder, files that aren't one of
+ * these images, and files that don't exist.
+ */
+export async function attachmentUrl(noteId: string, rel: string): Promise<string | null> {
+  if (typeof rel !== "string" || !rel.trim()) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(rel) || rel.startsWith("/") || rel.includes("\\") || rel.includes("\0")) return null;
+  const meta = await getNoteMeta(noteId);
+  if (!meta) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURI(rel.trim());
+  } catch {
+    return null;
+  }
+  const out = dirname(meta.path) ? dirname(meta.path).split("/") : [];
+  for (const seg of decoded.split("/")) {
+    if (seg === "..") {
+      if (!out.length) return null; // above the notes folder
+      out.pop();
+    } else if (seg.startsWith(".")) {
+      if (seg !== ".") return null; // .trash, .git…
+    } else if (seg) out.push(seg);
+  }
+  const path = out.join("/");
+  const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+  if (!path || !SHOWN_IMAGES.includes(ext)) return null;
+  const { vault } = ctx();
+  if (!(await vault.exists(path))) return null;
+  return vault.fileUrl(path) || null;
+}
+
 /** Files in a folder's _attachments folder (vault paths), sorted by name. */
 export async function listAttachments(folderPath: string): Promise<string[]> {
   const dir = joinPath(folderPath, ATTACHMENTS_DIR);

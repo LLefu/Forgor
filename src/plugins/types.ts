@@ -57,7 +57,8 @@ export interface Plugin {
   /** On the Today page: numbers in the row on top (`cards`, use `TodayCard`) and short lists of what needs attention (`section`, use `TodayList`). Show nothing while not set up. */
   today?: { cards?: ComponentType; section?: ComponentType };
   /** In a note's top bar: before the folder path, and buttons on the right. */
-  noteHeader?: { breadcrumb?: ComponentType<NoteHeaderProps>; actions?: ComponentType<NoteHeaderProps> };
+  /** Parts of a note's top: before the folder path, buttons, and (since 1.4.0) full width above the title. */
+  noteHeader?: { breadcrumb?: ComponentType<NoteHeaderProps>; actions?: ComponentType<NoteHeaderProps>; top?: ComponentType<NoteHeaderProps> };
   /** Gives the editor its AI writing tools (selection toolbar, "Ask AI"). null while not usable (e.g. no model). */
   useWriter?: () => WriteFn | null;
   /** Always mounted while enabled (dialogs it opens from anywhere). */

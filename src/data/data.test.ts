@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryVault, SqlJsDriver } from "@/platform/memory";
 import { ctx, setCtx } from "./context";
 import { migrate, MIGRATIONS } from "./schema";
@@ -185,6 +185,33 @@ describe("note & folder CRUD", () => {
     const src = await notes.createNote("", "Weekly");
     await saveNote(src.id, "See [[Roadmap]] for details");
     expect(await notes.backlinks(target.id)).toEqual([]);
+  });
+});
+
+describe("attachmentUrl", () => {
+  it("only gives images inside the notes folder that exist", async () => {
+    vi.spyOn(vault, "fileUrl").mockImplementation((p: string) => `url:${p}`);
+    await notes.createFolder("", "Acme");
+    await notes.createFolder("Acme", "Sub");
+    const n = await notes.createNote("Acme/Sub", "Page");
+    await notes.saveAttachment(n.id, "cover photo.jpg", new Uint8Array([1]));
+    await vault.writeBinary("Acme/logo.PNG", new Uint8Array([1]));
+    await vault.writeBinary("Acme/Sub/_attachments/x.svg", new Uint8Array([1]));
+    await vault.writeBinary("Acme/Sub/_attachments/x.html", new Uint8Array([1]));
+    await vault.writeBinary(".trash/a/pic.png", new Uint8Array([1]));
+    const url = (rel: string) => notes.attachmentUrl(n.id, rel);
+    expect(await url("_attachments/cover%20photo.jpg")).toBe("url:Acme/Sub/_attachments/cover photo.jpg");
+    expect(await url("_attachments/cover photo.jpg")).toBe("url:Acme/Sub/_attachments/cover photo.jpg");
+    expect(await url("../logo.PNG")).toBe("url:Acme/logo.PNG");
+    expect(await url("_attachments/missing.jpg")).toBeNull();
+    expect(await url("_attachments/x.svg")).toBeNull();
+    expect(await url("_attachments/x.html")).toBeNull();
+    expect(await url("../../../../etc/pic.png")).toBeNull();
+    expect(await url("../../.trash/a/pic.png")).toBeNull();
+    expect(await url("/Acme/logo.PNG")).toBeNull();
+    expect(await url("https://example.com/a.png")).toBeNull();
+    expect(await url("%E0%A4%A")).toBeNull();
+    expect(await notes.attachmentUrl("nope", "_attachments/cover%20photo.jpg")).toBeNull();
   });
 });
 

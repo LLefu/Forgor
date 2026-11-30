@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, History, MoreHorizontal, Trash2, ExternalLink, Link2, FileText, ListTodo, LocateFixed } from "lucide-react";
+import { ChevronRight, History, ImageIcon, MoreHorizontal, Trash2, ExternalLink, Link2, FileText, ListTodo, LocateFixed } from "lucide-react";
 import { redirectView, useUI } from "@/app/store";
 import { useBacklinks, useFolders, useNoteMeta, useTodosForNote } from "@/app/queries";
 import * as notes from "@/data/notes";
@@ -7,6 +7,8 @@ import { snapshotNow } from "@/data/noteSave";
 import { createTodo, linkNote } from "@/data/todos";
 import { NoteEditor, type NoteEditorHandle } from "./NoteEditor";
 import { useNoteSaving } from "./useNoteSaving";
+import { AddCoverButton, chooseCover, NoteCover, useNoteCover } from "./NoteCover";
+import { showError } from "@/components/Toasts";
 import { HistoryDialog } from "@/features/history/HistoryDialog";
 import { TodoRow } from "@/features/todos/TodoRow";
 import { FolderLabel } from "@/features/folder/folderColors";
@@ -80,8 +82,15 @@ function LoadedNote({ id, initialBody }: { id: string; initialBody: string }) {
       />
       <FindBar editor={editor} />
       <div className="min-h-0 flex-1 overflow-y-auto" id="note-scroll">
+        <NoteCover noteId={id} notePath={meta.path} />
+        <PluginNoteHeader slot="top" note={meta} editor={editorParts} />
         <div className="mx-auto max-w-[760px] px-10 pb-24">
-          <TitleInput id={id} title={meta.title} onEnter={() => editor.current?.focus()} />
+          <div className="group/title pt-3">
+            <div className="flex h-6 items-center">
+              <AddCoverButton noteId={id} notePath={meta.path} />
+            </div>
+            <TitleInput id={id} title={meta.title} onEnter={() => editor.current?.focus()} />
+          </div>
           <p className="mb-2 text-[11px] text-muted-foreground">Edited {format(new Date(meta.updatedAt), "d MMM yyyy, HH:mm")}</p>
           <NoteEditor
             ref={editor}
@@ -154,7 +163,7 @@ function TitleInput({ id, title, onEnter }: { id: string; title: string; onEnter
           e.currentTarget.blur();
         }
       }}
-      className="mt-8 w-full bg-transparent text-[28px] font-bold tracking-tight outline-none placeholder:text-muted-foreground/60"
+      className="mt-1 w-full bg-transparent text-[28px] font-bold tracking-tight outline-none placeholder:text-muted-foreground/60"
       placeholder="Untitled"
       aria-label="Note title"
       data-testid="note-title"
@@ -176,6 +185,7 @@ function NoteToolbar({
   // Unassigned meeting recordings live in a hidden folder: no folder path for them.
   const segments = dirname(meta.path) && !isMeetingsPath(meta.path) ? dirname(meta.path).split("/") : [];
   const open = linked.filter((t) => t.status !== "done").length;
+  const hasCover = !!useNoteCover(meta.id).data?.url;
 
   return (
     <div className="flex h-11 shrink-0 items-center justify-between border-b px-4">
@@ -218,6 +228,9 @@ function NoteToolbar({
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={onHistory}>
               <History /> Version history
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void chooseCover(meta.id, meta.path).catch(showError)} data-testid="menu-cover">
+              <ImageIcon /> {hasCover ? "Change cover" : "Add cover"}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => useUI.getState().revealInExplorer(`n:${meta.id}`)}>
               <LocateFixed /> Reveal in explorer

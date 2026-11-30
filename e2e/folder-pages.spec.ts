@@ -18,7 +18,7 @@ module.exports = (api) => {
     React.useEffect(() => { api.data.notes.ensureFolderNote(param).then(setNote); }, [param]);
     return h("div", { "data-testid": "folder-page" },
       h("button", { "data-testid": "open-panel", onClick: () => api.app.openFolder(param, { panel: true }) }, "Details"),
-      note && h(api.ui.NoteEditor, { noteId: note.id }));
+      note && h(api.ui.NoteEditor, { noteId: note.id, autoFocus: true }));
   }
   return {
     folderNotes: true,
@@ -49,6 +49,7 @@ test("a folder opens as a plugin's page with its own text; the folder note hides
   await expect(page.getByTestId("folder-page")).toBeVisible();
   await expect(page.getByTestId("folder-panel")).toHaveCount(0);
   const editor = page.getByTestId("embedded-note").locator(".ProseMirror");
+  await expect(editor).toBeFocused(); // autoFocus
   await editor.click();
   await page.keyboard.type("About this client", { delay: 10 });
   await expect.poll(() => page.evaluate(() => (window as unknown as Wn).__wn.vault.readText("Acme migration/Acme migration.md"))).toContain("About this client");
