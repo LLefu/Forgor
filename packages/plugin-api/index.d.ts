@@ -269,6 +269,12 @@ export interface OAuthProvider {
   scopes: string[];
   /** Extra parameters for the sign-in page. Google only gives a refresh token with { access_type: "offline", prompt: "consent" }. */
   authParams?: Record<string, string>;
+  /**
+   * The tokens are in this object of the token answer instead of at its top: Slack's user tokens are in
+   * "authed_user". One key, no dots. Where the answer has no such object (Slack's refresh answer), the top is read.
+   * Since 1.4.0.
+   */
+  tokenPath?: string;
 }
 
 export interface AccessToken {

@@ -17,6 +17,8 @@ export interface OAuthProvider {
   scopes: string[];
   /** Extra parameters for the sign-in page: { access_type: "offline", prompt: "consent" } for a Google refresh token. */
   authParams?: Record<string, string>;
+  /** The tokens are in this object of the token answer (Slack: "authed_user"); one key. Since 1.4.0. */
+  tokenPath?: string;
 }
 
 export interface AccessToken {

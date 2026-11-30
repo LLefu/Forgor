@@ -44,6 +44,10 @@ pub struct Provider {
     /// Extra parameters for the sign-in page ("prompt", "access_type", "login_hint"…).
     #[serde(default)]
     auth_params: HashMap<String, String>,
+    /// The tokens sit in this object of the answer, not at its top: Slack's user tokens are in "authed_user".
+    /// One key; where the answer has no such object (Slack's refresh), the top level is read.
+    #[serde(default)]
+    token_path: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -56,14 +60,37 @@ pub struct AccessToken {
     scope: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug)]
 struct TokenResponse {
     access_token: Option<String>,
     expires_in: Option<u64>,
     refresh_token: Option<String>,
     scope: Option<String>,
-    error: Option<String>,
-    error_description: Option<String>,
+}
+
+/// What a token address answered, as tokens or the reason it refused. Errors come as `error` (+
+/// `error_description`) with any status; Slack answers 200 with `"ok": false` and its reason in `error`.
+fn read_answer(value: serde_json::Value, token_path: Option<&str>, status: &str) -> Result<TokenResponse, Failure> {
+    let text = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
+    if let Some(error) = text(&value, "error").or_else(|| (value.get("ok") == Some(&serde_json::Value::Bool(false))).then(|| "unknown_error".into())) {
+        if error == "invalid_grant" || error == "invalid_refresh_token" {
+            return Err(Failure::InvalidGrant);
+        }
+        let more = text(&value, "error_description").map(|d| format!(": {d}")).unwrap_or_default();
+        return Err(Failure::Other(format!("Sign-in failed ({error}){more}")));
+    }
+    let tokens = token_path.and_then(|k| value.get(k)).filter(|v| v.is_object()).unwrap_or(&value);
+    let body = TokenResponse {
+        access_token: text(tokens, "access_token").filter(|t| !t.is_empty()),
+        expires_in: tokens.get("expires_in").and_then(|x| x.as_u64()),
+        refresh_token: text(tokens, "refresh_token").filter(|t| !t.is_empty()),
+        scope: text(tokens, "scope"),
+    };
+    if body.access_token.is_none() {
+        let place = token_path.map(|k| format!(" (looked in \"{k}\" and at the top)")).unwrap_or_default();
+        return Err(Failure::Other(format!("The sign-in service gave no access token{place} ({status})")));
+    }
+    Ok(body)
 }
 
 enum Failure {
@@ -102,6 +129,11 @@ fn key(plugin: &str, p: &Provider) -> Result<String, String> {
     }
     if p.client_id.trim().is_empty() {
         return Err("A client id is needed to sign in".into());
+    }
+    if let Some(path) = &p.token_path {
+        if path.is_empty() || path.len() > 40 || !path.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            return Err(format!("tokenPath must be one key of the answer, like \"authed_user\": {path}"));
+        }
     }
     let mut scopes = p.scopes.clone();
     scopes.sort();
@@ -143,21 +175,11 @@ async fn token_request(p: &Provider, mut pairs: Vec<(&str, &str)>) -> Result<Tok
         .await
         .map_err(|e| Failure::Other(format!("Couldn't reach the sign-in service: {e}")))?;
     let status = res.status();
-    let body: TokenResponse = res
+    let value: serde_json::Value = res
         .json()
         .await
         .map_err(|_| Failure::Other(format!("The sign-in service answered something unexpected ({status})")))?;
-    if let Some(error) = body.error.as_deref() {
-        if error == "invalid_grant" {
-            return Err(Failure::InvalidGrant);
-        }
-        let more = body.error_description.as_deref().map(|d| format!(": {d}")).unwrap_or_default();
-        return Err(Failure::Other(format!("Sign-in failed ({error}){more}")));
-    }
-    if body.access_token.is_none() {
-        return Err(Failure::Other(format!("The sign-in service gave no access token ({status})")));
-    }
-    Ok(body)
+    read_answer(value, p.token_path.as_deref(), status.as_str())
 }
 
 /// Keep what came back: the access token in memory, a (new) refresh token in the keychain.
@@ -253,10 +275,13 @@ async fn sign_in(p: &Provider) -> Result<TokenResponse, String> {
         q.append_pair("response_type", "code")
             .append_pair("client_id", &p.client_id)
             .append_pair("redirect_uri", &redirect)
-            .append_pair("scope", &p.scopes.join(" "))
             .append_pair("state", &state)
             .append_pair("code_challenge", &challenge)
             .append_pair("code_challenge_method", "S256");
+        // None at all is allowed: Slack asks for user scopes as "user_scope" (authParams).
+        if !p.scopes.is_empty() {
+            q.append_pair("scope", &p.scopes.join(" "));
+        }
         const OURS: [&str; 7] = ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method"];
         for (k, v) in &p.auth_params {
             if !OURS.contains(&k.as_str()) {
@@ -339,7 +364,52 @@ mod tests {
             token_url: "https://oauth.example.com/token".into(),
             scopes: scopes.iter().map(|s| s.to_string()).collect(),
             auth_params: HashMap::new(),
+            token_path: None,
         }
+    }
+
+    fn answer(json: &str, path: Option<&str>) -> Result<TokenResponse, String> {
+        read_answer(serde_json::from_str(json).unwrap(), path, "200").map_err(|f| match f {
+            Failure::InvalidGrant => "invalid_grant".into(),
+            Failure::Other(e) => e,
+        })
+    }
+
+    #[test]
+    fn tokens_are_read_from_the_token_path_or_the_top() {
+        // Slack's sign-in: the user's token in "authed_user", a bot token (if any) at the top.
+        let slack = r#"{"ok":true,"access_token":"xoxb-bot","authed_user":{"id":"U1","access_token":"xoxe.xoxp-user","refresh_token":"xoxe-1-r","expires_in":43200,"scope":"channels:history"}}"#;
+        let t = answer(slack, Some("authed_user")).unwrap();
+        assert_eq!(t.access_token.as_deref(), Some("xoxe.xoxp-user"));
+        assert_eq!(t.refresh_token.as_deref(), Some("xoxe-1-r"));
+        assert_eq!(t.expires_in, Some(43200));
+        assert_eq!(t.scope.as_deref(), Some("channels:history"));
+        // Slack's refresh answers at the top level.
+        let t = answer(r#"{"ok":true,"access_token":"new","refresh_token":"r2","expires_in":43200}"#, Some("authed_user")).unwrap();
+        assert_eq!(t.access_token.as_deref(), Some("new"));
+        // No path: the top level, as before.
+        assert_eq!(answer(r#"{"access_token":"a","expires_in":10}"#, None).unwrap().access_token.as_deref(), Some("a"));
+        assert!(answer(r#"{"authed_user":{"id":"U1"}}"#, Some("authed_user")).unwrap_err().contains("no access token"));
+    }
+
+    #[test]
+    fn errors_show_the_services_own_reason() {
+        let e = answer(r#"{"ok":false,"error":"invalid_code"}"#, Some("authed_user")).unwrap_err();
+        assert!(e.contains("invalid_code"), "{e}");
+        assert!(answer(r#"{"ok":false}"#, None).unwrap_err().contains("unknown_error"));
+        let e = answer(r#"{"error":"invalid_client","error_description":"Bad secret"}"#, None).unwrap_err();
+        assert!(e.contains("invalid_client") && e.contains("Bad secret"), "{e}");
+        assert_eq!(answer(r#"{"error":"invalid_grant"}"#, None).unwrap_err(), "invalid_grant");
+        assert_eq!(answer(r#"{"ok":false,"error":"invalid_refresh_token"}"#, None).unwrap_err(), "invalid_grant");
+    }
+
+    #[test]
+    fn the_token_path_is_one_key() {
+        let mut p = provider(&["read"]);
+        p.token_path = Some("authed_user".into());
+        assert!(key("slack", &p).is_ok());
+        p.token_path = Some("a.b".into());
+        assert!(key("slack", &p).is_err());
     }
 
     #[test]

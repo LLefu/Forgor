@@ -127,9 +127,10 @@ Keep it in a module variable (`let api: PluginApi;` assigned in the factory), so
   - `await get(key, fallback)`, `await set(key, value)`;
   - in components, `const [value, setValue] = useValue(key, fallback)`.
   - Keep it small: settings, ids and small lists. It survives disabling, updating and uninstalling.
-- **`api.auth`** (since 1.3.0): signing in to a web service (Gmail, Outlook, GitHub…) with OAuth 2 + PKCE in the system browser. Describe the service as a provider: `{ clientId, clientSecret?, authUrl, tokenUrl, scopes, authParams? }`.
+- **`api.auth`** (since 1.3.0): signing in to a web service (Gmail, Outlook, GitHub…) with OAuth 2 + PKCE in the system browser. Describe the service as a provider: `{ clientId, clientSecret?, authUrl, tokenUrl, scopes, authParams?, tokenPath? }`.
   - `getToken(provider, { interactive? })` gives `{ accessToken, expiresAt, scope }`: cached, refreshed, or (by default) after the user signs in in the browser; with `interactive: false` it returns null instead of asking. `fetch(provider, url, init?)` is `fetch` with the `Authorization: Bearer` header. `cancel()` stops waiting for the browser; `signOut(provider)` forgets the tokens.
   - Register a **desktop app / native app** client with the provider; the redirect is `http://127.0.0.1` on a random port (Google allows that for "Desktop app" clients). Google also wants its (not secret) client secret for those: pass `clientSecret`, and `authParams: { access_type: "offline", prompt: "consent" }` to get a refresh token.
+  - **Slack** (since 1.4.0): user tokens come back inside `authed_user`: pass `tokenPath: "authed_user"`. Ask for user scopes with `scopes: []` and `authParams: { user_scope: "channels:history,…" }`. Turn on **token rotation** in your Slack app's settings: without it Slack gives no refresh token, and the user has to sign in again after every restart. Slack's own reason for a refused sign-in (`"ok": false`) is shown in the error.
   - The refresh token stays in the OS keychain, in Forgor's Rust side: your code never sees it. Don't store access tokens yourself (`api.storage` is a plain database).
   - Only use `interactive` sign-in from a click (a "Connect" button), never from `start` or a background check: those use `interactive: false` and show "not connected" when it's null.
   - Example (Gmail, read-only):
