@@ -5,9 +5,9 @@ import { folderForPullRequest, openPullRequest } from "./state";
 
 const REVIEW: Record<string, string> = { approved: "goedgekeurd door mij", changes_requested: "ik vroeg om wijzigingen", waiting: "wacht op mijn review" };
 
-function line(p: PullRequest, me: string) {
+function line(p: PullRequest) {
   const approvals = p.reviewers.filter((r) => r.state === "approved").length;
-  const who = p.role === "mine" ? "van mij" : `van ${p.author.name}, ${REVIEW[myReview(p, me)]}`;
+  const who = p.role === "mine" ? "van mij" : `van ${p.author.name}, ${REVIEW[myReview(p)]}`;
   return `${p.repo.name} #${p.id}, ${who}, ${approvals}/${p.reviewers.length} goedgekeurd, ${p.source} → ${p.destination}, bijgewerkt ${p.updated.slice(0, 10)}`;
 }
 
@@ -17,14 +17,14 @@ export const bitbucketChat: PluginChatSource = {
   async items(): Promise<PluginChatItem[]> {
     const found = await openPullRequests(false);
     if (!found) return [];
-    const { account, folders, prs } = found;
+    const { folders, prs } = found;
     return prs.map((p) => ({
       id: prRef(p),
       title: p.title,
-      text: line(p, account.uuid),
+      text: line(p),
       folderId: folderForPullRequest(folders, p)?.id ?? null,
       open: () => openPullRequest(prRef(p)),
-      detail: async () => [line(p, account.uuid), plainDescription(p.description).slice(0, 1500)].filter(Boolean).join("\n\n"),
+      detail: async () => [line(p), plainDescription(p.description).slice(0, 1500)].filter(Boolean).join("\n\n"),
     }));
   },
 };

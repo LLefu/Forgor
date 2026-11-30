@@ -14,16 +14,19 @@ import { connectBitbucket, disconnectBitbucket } from "./state";
 const TOKEN_PAGE = "https://id.atlassian.com/manage-profile/security/api-tokens";
 const SCOPES = ["read:user:bitbucket", "read:workspace:bitbucket", "read:repository:bitbucket", "read:pullrequest:bitbucket"];
 
-/** The Bitbucket plugin's settings: the connected account. */
+/** The Bitbucket plugin's settings: the connected accounts. */
 export function BitbucketSettings() {
-  const account = useUI((s) => s.settings.bitbucketAccount);
+  const accounts = useUI((s) => s.settings.bitbucketAccounts);
   const [connecting, setConnecting] = useState(false);
 
   return (
-    <Setting label="Account" hint={`Link a repository to a folder in the folder's panel.${isTauri() ? "" : " (The browser build uses a demo account.)"}`}>
-      <div className="rounded border px-3 py-2" data-testid="bitbucket-account">
-        {account ? (
-          <div className="flex items-center gap-2">
+    <Setting
+      label={accounts.length > 1 ? "Accounts" : "Account"}
+      hint={`Link a repository to a folder in the folder's panel. One account sees all its workspaces; add another for another email.${isTauri() ? "" : " (The browser build uses demo accounts.)"}`}
+    >
+      <div className="divide-y rounded border" data-testid="bitbucket-account">
+        {accounts.map((account) => (
+          <div key={account.uuid} className="flex items-center gap-2 px-3 py-2" data-testid="bitbucket-account-row">
             <CheckCircle2 className="size-4 shrink-0 text-success" />
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{account.displayName}</div>
@@ -34,25 +37,24 @@ export function BitbucketSettings() {
               variant="ghost"
               onClick={async () => {
                 const ok = await confirmDialog({
-                  title: "Disconnect Bitbucket?",
-                  message: "Forgor forgets the API token. Repositories linked to folders stay linked, for when you connect again.",
+                  title: `Disconnect ${account.email}?`,
+                  message: "Forgor forgets this account's API token. Repositories linked to folders stay linked, for when you connect again.",
                   confirmLabel: "Disconnect",
                 });
-                if (ok) await disconnectBitbucket().catch((e) => showError(e, "Couldn't disconnect"));
+                if (ok) await disconnectBitbucket(account).catch((e) => showError(e, "Couldn't disconnect"));
               }}
               data-testid="bitbucket-disconnect"
             >
               Disconnect
             </Button>
           </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <span className="flex-1 text-sm text-muted-foreground">Not connected</span>
-            <Button size="sm" onClick={() => setConnecting(true)} data-testid="bitbucket-connect">
-              <KeyRound /> Connect account
-            </Button>
-          </div>
-        )}
+        ))}
+        <div className="flex items-center gap-2 px-3 py-2">
+          <span className="flex-1 text-sm text-muted-foreground">{accounts.length ? "" : "Not connected"}</span>
+          <Button size="sm" variant={accounts.length ? "outline" : "default"} onClick={() => setConnecting(true)} data-testid="bitbucket-connect">
+            <KeyRound /> {accounts.length ? "Add account" : "Connect account"}
+          </Button>
+        </div>
       </div>
       {connecting && <ConnectDialog onClose={() => setConnecting(false)} />}
     </Setting>
@@ -61,7 +63,11 @@ export function BitbucketSettings() {
 
 function ConnectDialog({ onClose }: { onClose: () => void }) {
   // The same Atlassian account as Jira, usually.
-  const [email, setEmail] = useState(() => useUI.getState().settings.jiraAccount?.email ?? "");
+  const [email, setEmail] = useState(() => {
+    // Suggest a Jira account's email that isn't connected here yet (often the same Atlassian account).
+    const { jiraAccounts, bitbucketAccounts } = useUI.getState().settings;
+    return jiraAccounts.find((j) => !bitbucketAccounts.some((b) => b.email === j.email))?.email ?? "";
+  });
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

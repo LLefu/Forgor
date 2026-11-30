@@ -8,7 +8,7 @@ import { FolderGlyph } from "@/features/folder/folderColors";
 import { basename } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 import { myReview, prRef, summarizeBuilds, type Build, type BuildSummary, type PullRequest, type ReviewState } from "@/lib/bitbucket";
-import { openPullRequest, useBitbucketAccount, useBuilds, useFolderForPullRequest } from "./state";
+import { openPullRequest, useBuilds, useFolderForPullRequest } from "./state";
 
 export const ago = (iso: string) => (iso ? formatDistanceToNowStrict(new Date(iso), { addSuffix: true }) : "");
 
@@ -82,7 +82,7 @@ export const buildSummary = (b: Build): BuildSummary => ({ SUCCESSFUL: "passed",
 
 /** On a row: the builds summed up, with each one in the tooltip. Nothing when the repo reports no builds. */
 function RowBuilds({ pr }: { pr: PullRequest }) {
-  const { data: builds = [] } = useBuilds({ workspace: pr.repo.workspace, slug: pr.repo.slug, id: pr.id });
+  const { data: builds = [] } = useBuilds(pr);
   const summary = summarizeBuilds(builds);
   if (!summary) return null;
   return (
@@ -104,7 +104,6 @@ export function DraftChip() {
  * left shows the icon of the folder it belongs to (its project).
  */
 export function PullRequestRow({ pr, fromFolder = null, iconSlot = false }: { pr: PullRequest; fromFolder?: string | null; iconSlot?: boolean }) {
-  const account = useBitbucketAccount();
   const folder = useFolderForPullRequest(pr);
   const ref = prRef(pr);
   const selected = useUI((s) => s.pluginPanel?.plugin === "bitbucket" && s.pluginPanel.param === ref);
@@ -159,7 +158,7 @@ export function PullRequestRow({ pr, fromFolder = null, iconSlot = false }: { pr
         </div>
       </div>
       <RowBuilds pr={pr} />
-      {review ? <ReviewChip state={myReview(pr, account?.uuid ?? "")} url={pr.url} /> : <ApprovalCount pr={pr} />}
+      {review ? <ReviewChip state={myReview(pr)} url={pr.url} /> : <ApprovalCount pr={pr} />}
     </div>
   );
 }

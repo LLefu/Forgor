@@ -10,16 +10,15 @@ import { FolderBitbucket } from "./FolderBitbucket";
 import { BitbucketTodayCards, BitbucketTodaySection } from "./Today";
 import { BitbucketSettings } from "./BitbucketSettings";
 import { approvedByMe } from "@/lib/bitbucket";
-import { useBitbucketAccount, useLinkedRepos, usePullRequests } from "./state";
+import { useLinkedRepos, usePullRequests } from "./state";
 import { BITBUCKET_NOTIFICATIONS, startBitbucketNotifications } from "./notify";
 import { bitbucketChat } from "./chat";
 import { bitbucketItems } from "./items";
 
 /** Sidebar: Pull requests, with how many open ones the overview lists (mine and review requests), like Jira's count. Same queries as the overview. */
 function PullRequestsNav() {
-  const account = useBitbucketAccount();
   const { data } = usePullRequests(useLinkedRepos(), true);
-  const open = data?.filter((p) => !approvedByMe(p, account?.uuid ?? "")).length;
+  const open = data?.filter((p) => !approvedByMe(p)).length;
   return <NavItem icon={GitPullRequest} label="Pull requests" count={open} target={pluginView("bitbucket", "overview")} testId="nav-pull-requests" />;
 }
 

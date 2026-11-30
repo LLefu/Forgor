@@ -11,9 +11,8 @@ const overview = pluginView("bitbucket", "overview");
 function useTodayPullRequests() {
   const account = useBitbucketAccount();
   const query = usePullRequests(useLinkedRepos(), true);
-  const me = account?.uuid ?? "";
   const mine = query.data?.filter((p) => p.role === "mine");
-  const waiting = query.data?.filter((p) => p.role === "review" && myReview(p, me) === "waiting");
+  const waiting = query.data?.filter((p) => p.role === "review" && myReview(p) === "waiting");
   return { account, mine, waiting };
 }
 

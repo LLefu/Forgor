@@ -5,6 +5,8 @@ export interface BitbucketRepoRef {
   workspace: string;
   slug: string;
   name: string;
+  /** The uuid of the account it was linked with (since 1.4; before: the first account). */
+  account?: string;
 }
 
 export type ReviewState = "approved" | "changes_requested" | "waiting";
@@ -39,6 +41,8 @@ export interface PullRequest {
   reviewers: PrReviewer[];
   /** Mine (I opened it) or one I'm asked to review. */
   role: "mine" | "review";
+  /** The uuid of the account it was fetched with: "me" in `role`, `myReview`. */
+  me: string;
   /** OPEN, MERGED, DECLINED or SUPERSEDED. */
   state: string;
 }
@@ -165,15 +169,16 @@ export function toPullRequest(raw: unknown, me: string): PullRequest {
     description: str(r.description),
     reviewers,
     role: author.uuid && author.uuid === me ? "mine" : "review",
+    me,
     state: str(r.state).toUpperCase(),
   };
 }
 
 /** How my own review stands (on a PR I'm asked to review). */
-export const myReview = (pr: PullRequest, me: string): ReviewState => pr.reviewers.find((r) => r.person.uuid === me)?.state ?? "waiting";
+export const myReview = (pr: PullRequest, me = pr.me): ReviewState => pr.reviewers.find((r) => r.person.uuid === me)?.state ?? "waiting";
 
 /** A review request I already approved: nothing left for me to do, so the lists hide it. */
-export const approvedByMe = (pr: PullRequest, me: string) => pr.role === "review" && myReview(pr, me) === "approved";
+export const approvedByMe = (pr: PullRequest, me = pr.me) => pr.role === "review" && myReview(pr, me) === "approved";
 
 /** Merges lists (a PR in two of them once), open ones only, last updated first. */
 export function mergePullRequests(lists: PullRequest[][]): PullRequest[] {

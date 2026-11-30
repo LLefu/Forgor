@@ -45,12 +45,17 @@ const ME = user("Demo User");
 const SANNE = user("Sanne de Vries");
 const JOOST = user("Joost Bakker");
 const LISA = user("Lisa Jansen");
+/** A second demo account: any email with "client" in it, who only sees the "bigclient" workspace. */
+const CLIENT_ME = user("Demo Client");
+const isClient = (a: { email: string }) => /client/i.test(a.email);
+const workspacesOf = (a: { email: string }) => (isClient(a) ? ["bigclient"] : ["acme", "side-projects"]);
 
 const REPOS = [
   { workspace: "acme", slug: "website", name: "Website" },
   { workspace: "acme", slug: "mobile-app", name: "Mobile app" },
   { workspace: "acme", slug: "infra", name: "Infrastructure" },
   { workspace: "side-projects", slug: "blog", name: "Blog" },
+  { workspace: "bigclient", slug: "portal", name: "Client portal" },
 ];
 
 const LONG = [
@@ -113,6 +118,11 @@ const PRS: FakePr[] = [
     id: 7, repo: REPOS[3], title: "New post: notes on Tauri", author: ME, source: "post/tauri", destination: "main",
     comments: 0, updated: "2026-10-18T09:00:00.000000+00:00", description: "A post about building a desktop app.",
     reviewers: [], files: [{ lines_added: 80, lines_removed: 0 }],
+  },
+  // In the client's workspace: a review request for the second account only
+  {
+    id: 5, repo: REPOS[4], title: "Client portal: new login page", author: SANNE, source: "feature/login", destination: "main",
+    comments: 0, updated: "2026-10-22T09:00:00.000000+00:00", description: "", reviewers: [{ user: CLIENT_ME, state: null }], files: [],
   },
   // Not mine, not reviewing: never shown
   {
@@ -180,10 +190,11 @@ function fakeBackend(): BitbucketBackend {
       await tick();
       if (!email.trim() || !token.trim()) throw new Error("Enter your email and an API token");
       if (token.trim() === "wrong") throw new Error("Bitbucket didn't accept the email and API token (wrong, expired, revoked, or a token without Bitbucket scopes). Connect again in the Bitbucket plugin's settings.");
-      return { uuid: ME.uuid, displayName: ME.display_name, email: email.trim() };
+      const me = isClient({ email }) ? CLIENT_ME : ME;
+      return { uuid: me.uuid, displayName: me.display_name, email: email.trim() };
     },
     disconnect: async () => {},
-    get: async <T,>(_account: BitbucketAccount, path: string): Promise<T> => {
+    get: async <T,>(account: BitbucketAccount, path: string): Promise<T> => {
       await tick();
       const url = new URL(path, "https://api.bitbucket.org");
       const p = url.pathname;
@@ -191,11 +202,14 @@ function fakeBackend(): BitbucketBackend {
       const states = q.getAll("state").length ? q.getAll("state") : ["OPEN"];
       const open = (list: FakePr[]) => list.filter((x) => states.includes(x.state ?? "OPEN"));
       let m: RegExpExecArray | null;
-      if (p === "/2.0/user") return { ...ME, account_id: "demo" } as T;
+      const visible = workspacesOf(account);
+      const noAccess = () => new Error("Not found in Bitbucket (deleted, or no access).");
+      if (p === "/2.0/user") return { ...(isClient(account) ? CLIENT_ME : ME), account_id: "demo" } as T;
       if (p === "/2.0/user/workspaces") {
-        const slugs = [...new Set(REPOS.map((r) => r.workspace))];
-        return { values: slugs.map((slug) => ({ workspace: { slug, name: slug === "acme" ? "Acme" : "Side projects" } })) } as T;
+        return { values: visible.map((slug) => ({ workspace: { slug, name: slug } })) } as T;
       }
+      const ws0 = /^\/2\.0\/(?:repositories|workspaces)\/([^/]+)/.exec(p)?.[1];
+      if (ws0 && !visible.includes(decodeURIComponent(ws0))) throw noAccess();
       if ((m = /^\/2\.0\/repositories\/([^/]+)$/.exec(p))) {
         const ws = decodeURIComponent(m[1]);
         return { values: REPOS.filter((r) => r.workspace === ws).map((r) => ({ slug: r.slug, name: r.name, full_name: `${r.workspace}/${r.slug}`, workspace: { slug: r.workspace } })) } as T;

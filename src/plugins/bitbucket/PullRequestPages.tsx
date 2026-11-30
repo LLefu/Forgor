@@ -95,11 +95,10 @@ function PullRequestListPage({
     const q = text.trim().toLowerCase();
     return q ? prs.filter((p) => [p.title, p.repo.name, p.source, p.author.name, `#${p.id}`].some((s) => s.toLowerCase().includes(q))) : prs;
   }, [prs, text]);
-  const me = account?.uuid ?? "";
   // Review requests I approved need nothing from me: not listed, not counted.
-  const review = matching.filter((p) => p.role === "review" && !approvedByMe(p, me));
+  const review = matching.filter((p) => p.role === "review" && !approvedByMe(p));
   const mine = matching.filter((p) => p.role === "mine");
-  const open = prs.filter((p) => !approvedByMe(p, me)).length;
+  const open = prs.filter((p) => !approvedByMe(p)).length;
 
   if (!account) return <NotConnected />;
 

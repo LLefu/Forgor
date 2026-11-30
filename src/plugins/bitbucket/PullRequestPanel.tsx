@@ -10,7 +10,7 @@ import { openExternal } from "@/platform/os";
 import { cn } from "@/lib/utils";
 import { jiraKeys, myReview, parsePrRef, plainDescription, type PullRequest, type ReviewState } from "@/lib/bitbucket";
 import { usePluginEnabled } from "../host";
-import { openPullRequest, useBitbucketAccount, useBuilds, useDiffStat, useFolderForPullRequest, usePullRequest } from "./state";
+import { openPullRequest, useBuilds, useDiffStat, useFolderForPullRequest, usePullRequest } from "./state";
 import { LinkText } from "@/components/LinkText";
 import { BuildIcon, DraftChip, ReviewChip, ago, buildSummary } from "./PullRequestRow";
 
@@ -77,10 +77,8 @@ const STATE_ICON: Record<ReviewState, { icon: typeof Clock; cls: string; label: 
 };
 
 function PullRequestBody({ pr }: { pr: PullRequest }) {
-  const account = useBitbucketAccount();
-  const ref = { workspace: pr.repo.workspace, slug: pr.repo.slug, id: pr.id };
-  const { data: diff, isLoading: diffLoading, error: diffError } = useDiffStat(ref);
-  const { data: builds = [] } = useBuilds(ref);
+  const { data: diff, isLoading: diffLoading, error: diffError } = useDiffStat(pr);
+  const { data: builds = [] } = useBuilds(pr);
   const folder = useFolderForPullRequest(pr);
   // Clickable when Jira is on and connected (its panel shows the ticket).
   const jiraEnabled = usePluginEnabled("jira");
@@ -94,7 +92,7 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
       </h2>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {pr.role === "review" ? (
-          <ReviewChip state={myReview(pr, account?.uuid ?? "")} />
+          <ReviewChip state={myReview(pr)} />
         ) : (
           <span className="rounded bg-muted px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">Yours</span>
         )}
@@ -135,7 +133,7 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
                     <s.icon className={cn("size-3.5 shrink-0", s.cls)} aria-label={s.label} />
                     <span className="truncate">
                       {r.person.name}
-                      {r.person.uuid === account?.uuid && <span className="text-muted-foreground"> (you)</span>}
+                      {r.person.uuid === pr.me && <span className="text-muted-foreground"> (you)</span>}
                     </span>
                   </li>
                 );

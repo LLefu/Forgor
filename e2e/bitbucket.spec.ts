@@ -174,3 +174,39 @@ test("the detail panel: branches, reviewers, comments, files changed, a short de
   await panel.getByTestId("pr-tickets").getByRole("button", { name: "WEB-12" }).click();
   await expect(page.getByTestId("issue-panel").getByTestId("issue-summary")).toHaveText("Homepage hero loads slowly on mobile");
 });
+
+test("a second account (another email) adds its own workspaces; each repository is read with the account that linked it", async ({ page }) => {
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("bitbucket-connect").click();
+  const dialog = page.getByTestId("bitbucket-connect-dialog");
+  await dialog.getByLabel("Email").fill("me@bigclient.com");
+  await dialog.getByLabel("API token").fill("other-token");
+  await dialog.getByTestId("bitbucket-connect-submit").click();
+  await expect(page.getByTestId("bitbucket-account-row")).toHaveCount(2);
+  await expect(page.getByTestId("bitbucket-account-row").nth(1)).toContainText("Demo Client");
+
+  // The client's repository is only visible to the second account; linking it there gives its review request.
+  await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
+  await linkRepo(page, "Client portal");
+  await linkRepo(page, "Mobile app");
+  await expect.poll(() => page.getByTestId("folder-bitbucket").getByTestId("pr-row").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-ref")))).toEqual([
+    "bigclient/portal/5",
+    "acme/mobile-app/17",
+  ]);
+
+  await page.getByTestId("nav-pull-requests").click();
+  await expect.poll(() => refs(page, "pr-group-review")).toEqual(["bigclient/portal/5", "acme/mobile-app/17"]);
+  await page.getByTestId("pr-group-review").locator('[data-ref="bigclient/portal/5"]').click();
+  await expect(page.getByTestId("pr-title")).toHaveText("Client portal: new login page");
+  await expect(page.getByTestId("pr-reviewers")).toContainText("Demo Client (you)");
+
+  // Without the second account its repository can't be read: the first account's still are.
+  await page.getByTestId("nav-plugins").click();
+  await page.getByTestId("plugin-card-bitbucket").click();
+  await page.getByTestId("bitbucket-account-row").nth(1).getByTestId("bitbucket-disconnect").click();
+  await page.getByRole("button", { name: "Disconnect" }).last().click();
+  await expect(page.getByTestId("bitbucket-account-row")).toHaveCount(1);
+  await page.getByTestId("nav-pull-requests").click();
+  await expect(page.getByTestId("pr-list")).not.toContainText("new login page");
+});

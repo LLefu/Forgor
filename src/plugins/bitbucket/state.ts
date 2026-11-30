@@ -20,18 +20,44 @@ import {
 import { usePluginEnabled } from "../host";
 
 /**
- * Bitbucket at runtime: the connected account and the queries. Like Jira's,
- * they're remote: left out of "refresh everything on every local change"
- * (app/queries.ts), refreshed after a minute, on window focus and every few
- * minutes instead. Only open pull requests, only mine or ones I review.
+ * Bitbucket at runtime: the connected accounts and the queries. Each account
+ * is an email + API token; repositories and pull requests are the same on
+ * every account (workspace/slug/id), so lists are fetched per account and
+ * merged, each pull request remembering the account it came with (`me`).
+ * Like Jira's, the queries are remote: left out of "refresh everything on
+ * every local change" (app/queries.ts), refreshed after a minute, on window
+ * focus and every few minutes instead. Only open pull requests, only mine or
+ * ones I review.
  */
 
-/** The account, when the plugin is on and connected. */
-export function useBitbucketAccount(): BitbucketAccount | null {
+const NO_ACCOUNTS: BitbucketAccount[] = [];
+
+/** The accounts, while the plugin is on. */
+export function useBitbucketAccounts(): BitbucketAccount[] {
   const enabled = usePluginEnabled("bitbucket");
-  const account = useUI((s) => s.settings.bitbucketAccount);
-  return enabled ? account : null;
+  const accounts = useUI((s) => s.settings.bitbucketAccounts);
+  return enabled ? accounts : NO_ACCOUNTS;
 }
+
+/** The first account (null: not connected), for "is it connected" checks. */
+export function useBitbucketAccount(): BitbucketAccount | null {
+  return useBitbucketAccounts()[0] ?? null;
+}
+
+export const bitbucketAccounts = () => useUI.getState().settings.bitbucketAccounts;
+
+/**
+ * The account a linked repository is fetched with: the one that linked it
+ * (null while that one isn't connected: the repository is skipped, not read
+ * with an account that can't see it). Linked before 1.4: the first account.
+ */
+export function accountForRepo(repo: BitbucketRepoRef, accounts = bitbucketAccounts()): BitbucketAccount | null {
+  if (repo.account) return accounts.find((a) => a.uuid === repo.account) ?? null;
+  return accounts[0] ?? null;
+}
+
+/** The account a pull request was fetched with. */
+export const accountForPr = (pr: { me: string } | null | undefined, accounts = bitbucketAccounts()) => (pr ? (accounts.find((a) => a.uuid === pr.me) ?? null) : null);
 
 const REMOTE = { staleTime: 60_000, refetchOnWindowFocus: true, refetchInterval: 5 * 60_000 } as const;
 
@@ -58,18 +84,27 @@ export function openPullRequest(ref: string | null, fromFolder: string | null = 
   else if (ui.pluginPanel?.plugin === "bitbucket") ui.openPluginPanel(null);
 }
 
+/** Save the accounts; the first is also kept as `bitbucketAccount`, so going back to 1.3 keeps it. */
+async function saveAccounts(accounts: BitbucketAccount[]) {
+  const ui = useUI.getState();
+  await ui.updateSetting("bitbucketAccounts", accounts);
+  await ui.updateSetting("bitbucketAccount", accounts[0] ?? null);
+}
+
+/** Connect an account (the same account again replaces it). */
 export async function connectBitbucket(email: string, token: string) {
   const account = await bitbucket().connect(email, token);
-  await useUI.getState().updateSetting("bitbucketAccount", account);
+  const list = bitbucketAccounts();
+  const at = list.findIndex((a) => a.uuid === account.uuid);
+  await saveAccounts(at < 0 ? [...list, account] : list.map((a, i) => (i === at ? account : a)));
   // Reset, not remove: lists already on screen (the sidebar count) must load again, not stay empty.
   await queryClient.resetQueries({ queryKey: ["bitbucket"] });
   return account;
 }
 
-export async function disconnectBitbucket() {
-  const { bitbucketAccount } = useUI.getState().settings;
-  if (bitbucketAccount) await bitbucket().disconnect(bitbucketAccount);
-  await useUI.getState().updateSetting("bitbucketAccount", null);
+export async function disconnectBitbucket(account: BitbucketAccount) {
+  await bitbucket().disconnect(account);
+  await saveAccounts(bitbucketAccounts().filter((a) => a.uuid !== account.uuid));
   openPullRequest(null);
   queryClient.removeQueries({ queryKey: ["bitbucket"] });
 }
@@ -87,24 +122,29 @@ export interface PullRequestsResult {
 
 /**
  * Open pull requests I opened or review, in these repositories (one request
- * each, cached per repo), plus with `withMine` my own in every repository
- * (Bitbucket can list those for a user, not the ones to review).
+ * each, cached per repo, with the account that linked it), plus with
+ * `withMine` my own in every repository on every account (Bitbucket can list
+ * those for a user, not the ones to review).
  */
 export function usePullRequests(repos: BitbucketRepoRef[], withMine = false): PullRequestsResult {
-  const account = useBitbucketAccount();
-  const repoQueries = repos.map((r) => ({ ...repoPullRequestsQuery(account, r), enabled: !!account, ...REMOTE }));
+  const accounts = useBitbucketAccounts();
+  const repoQueries = repos.flatMap((r) => {
+    const account = accountForRepo(r, accounts);
+    return account ? [{ ...repoPullRequestsQuery(account, r), ...REMOTE }] : [];
+  });
   // Mine everywhere: per workspace (Bitbucket has no list across workspaces any more). Extra, so a failure is a warning, not an error.
-  const mineQuery = { ...myPullRequestsQuery(account), enabled: !!account && withMine, ...REMOTE };
+  const mineQueries = withMine ? accounts.map((a) => ({ ...myPullRequestsQuery(a), ...REMOTE })) : [];
   const n = repoQueries.length;
   return useQueries({
-    queries: withMine ? [...repoQueries, mineQuery] : repoQueries,
+    queries: [...repoQueries, ...mineQueries],
     combine: (results) => {
       const repos = results.slice(0, n);
-      const mine = withMine ? results[n] : undefined;
-      const done = repos.every((r) => r.isSuccess) && (!mine || mine.isSuccess || mine.isError);
+      const mine = results.slice(n);
+      const done = repos.every((r) => r.isSuccess) && mine.every((m) => m.isSuccess || m.isError);
+      const failed = mine.find((m) => m.error)?.error;
       return {
         data: done ? mergePullRequests(results.map((r) => r.data ?? [])) : undefined,
-        warning: mine?.error ? String((mine.error as Error).message ?? mine.error) : null,
+        warning: failed ? String((failed as Error).message ?? failed) : null,
         isLoading: results.some((r) => r.isLoading),
         isSuccess: done,
         isFetching: results.some((r) => r.isFetching),
@@ -116,44 +156,44 @@ export function usePullRequests(repos: BitbucketRepoRef[], withMine = false): Pu
 }
 
 /** My open PRs in every repository: per workspace (Bitbucket has no list across workspaces any more). */
-export function myPullRequestsQuery(account: BitbucketAccount | null) {
-  const me = account?.uuid ?? "";
+export function myPullRequestsQuery(account: BitbucketAccount) {
+  const me = account.uuid;
   return {
     queryKey: ["bitbucket", me, "mine"],
     queryFn: async () => {
       const prs: PullRequest[] = [];
-      for (const ws of await workspaces(account!)) prs.push(...(await all(account!, paths.myPullRequests(ws, me), 4)).map((x) => toPullRequest(x, me)));
+      for (const ws of await workspaces(account)) prs.push(...(await all(account, paths.myPullRequests(ws, me), 4)).map((x) => toPullRequest(x, me)));
       return prs;
     },
   };
 }
 
 /** One repository's open PRs that I opened or review (also fetched by the notification check). */
-export function repoPullRequestsQuery(account: BitbucketAccount | null, r: BitbucketRepoRef) {
-  const me = account?.uuid ?? "";
+export function repoPullRequestsQuery(account: BitbucketAccount, r: BitbucketRepoRef) {
+  const me = account.uuid;
   return {
     queryKey: ["bitbucket", me, "repo", r.workspace, r.slug],
-    queryFn: async () => (await all(account!, paths.repoPullRequests(r, me), 4)).map((x) => toPullRequest(x, me)),
+    queryFn: async () => (await all(account, paths.repoPullRequests(r, me), 4)).map((x) => toPullRequest(x, me)),
   };
 }
 
 /** One repository's PRs I opened or review, merged or declined since `since` (for the items API's finished items). */
-export function closedPullRequestsQuery(account: BitbucketAccount | null, r: BitbucketRepoRef, since: string) {
-  const me = account?.uuid ?? "";
+export function closedPullRequestsQuery(account: BitbucketAccount, r: BitbucketRepoRef, since: string) {
+  const me = account.uuid;
   return {
     queryKey: ["bitbucket", me, "repo-closed", r.workspace, r.slug, since],
-    queryFn: async () => (await all(account!, paths.repoClosedPullRequests(r, me, since), 2)).map((x) => toPullRequest(x, me)),
+    queryFn: async () => (await all(account, paths.repoClosedPullRequests(r, me, since), 2)).map((x) => toPullRequest(x, me)),
   };
 }
 
 /** Mine, merged or declined since `since`, in every workspace. */
-export function myClosedPullRequestsQuery(account: BitbucketAccount | null, since: string) {
-  const me = account?.uuid ?? "";
+export function myClosedPullRequestsQuery(account: BitbucketAccount, since: string) {
+  const me = account.uuid;
   return {
     queryKey: ["bitbucket", me, "mine-closed", since],
     queryFn: async () => {
       const prs: PullRequest[] = [];
-      for (const ws of await workspaces(account!)) prs.push(...(await all(account!, paths.myClosedPullRequests(ws, me, since), 2)).map((x) => toPullRequest(x, me)));
+      for (const ws of await workspaces(account)) prs.push(...(await all(account, paths.myClosedPullRequests(ws, me, since), 2)).map((x) => toPullRequest(x, me)));
       return prs;
     },
   };
@@ -167,17 +207,34 @@ export function useLinkedRepos(): BitbucketRepoRef[] {
   return repos;
 }
 
-export function usePullRequest(ref: { workspace: string; slug: string; id: number } | null) {
-  const account = useBitbucketAccount();
+type PrId = { workspace: string; slug: string; id: number };
+
+/** A pull request by its place (the panel): with the account of the repository's link, else each account in turn. */
+export function usePullRequest(ref: PrId | null) {
+  const accounts = useBitbucketAccounts();
+  const { data: folders = [] } = useFolders();
+  const linked = ref ? folders.flatMap((f) => f.bitbucketRepos ?? []).find((r) => r.workspace === ref.workspace && r.slug === ref.slug) : undefined;
+  const first = linked ? accountForRepo(linked, accounts) : null;
+  const order = first ? [first, ...accounts.filter((a) => a !== first)] : accounts;
   return useQuery({
-    queryKey: ["bitbucket", account?.uuid, "pr", ref?.workspace, ref?.slug, ref?.id],
-    enabled: !!account && !!ref,
+    queryKey: ["bitbucket", "pr", ref?.workspace, ref?.slug, ref?.id, order.map((a) => a.uuid)],
+    enabled: order.length > 0 && !!ref,
     ...REMOTE,
-    queryFn: async () => toPullRequest(await get(account!, paths.pullRequest(ref!.workspace, ref!.slug, ref!.id)), account!.uuid),
+    queryFn: async () => {
+      let error: unknown = null;
+      for (const a of order) {
+        try {
+          return toPullRequest(await get(a, paths.pullRequest(ref!.workspace, ref!.slug, ref!.id)), a.uuid);
+        } catch (e) {
+          error ??= e;
+        }
+      }
+      throw error;
+    },
   });
 }
 
-type PrId = { workspace: string; slug: string; id: number };
+const idOf = (pr: PullRequest | null | undefined): PrId | null => (pr ? { workspace: pr.repo.workspace, slug: pr.repo.slug, id: pr.id } : null);
 
 function buildsQuery(account: BitbucketAccount | null, ref: PrId | null) {
   return {
@@ -189,22 +246,24 @@ function buildsQuery(account: BitbucketAccount | null, ref: PrId | null) {
 }
 
 /** The PR's builds (pipelines/CI). Also for list rows, so cached like the lists. */
-export function useBuilds(ref: PrId | null) {
-  const account = useBitbucketAccount();
-  return useQuery(buildsQuery(account, ref));
+export function useBuilds(pr: PullRequest | null | undefined) {
+  const accounts = useBitbucketAccounts();
+  return useQuery(buildsQuery(accountForPr(pr, accounts), idOf(pr)));
 }
 
 /** The builds of several PRs (the rows' own queries), in the same order. */
 export function useBuildsOf(prs: PullRequest[]): (Build[] | undefined)[] {
-  const account = useBitbucketAccount();
+  const accounts = useBitbucketAccounts();
   return useQueries({
-    queries: prs.map((p) => buildsQuery(account, { workspace: p.repo.workspace, slug: p.repo.slug, id: p.id })),
+    queries: prs.map((p) => buildsQuery(accountForPr(p, accounts), idOf(p))),
     combine: (results) => results.map((r) => r.data),
   });
 }
 
-export function useDiffStat(ref: { workspace: string; slug: string; id: number } | null) {
-  const account = useBitbucketAccount();
+export function useDiffStat(pr: PullRequest | null | undefined) {
+  const accounts = useBitbucketAccounts();
+  const account = accountForPr(pr, accounts);
+  const ref = idOf(pr);
   return useQuery({
     queryKey: ["bitbucket", account?.uuid, "diffstat", ref?.workspace, ref?.slug, ref?.id],
     enabled: !!account && !!ref,
@@ -222,23 +281,34 @@ async function workspaces(account: BitbucketAccount): Promise<string[]> {
   return [...new Set(list.filter(Boolean))];
 }
 
-/** Every repository I'm a member of, in all my workspaces (for linking to a folder). */
-export function useAllRepos(enabled: boolean) {
-  const account = useBitbucketAccount();
-  return useQuery({
-    queryKey: ["bitbucket", account?.uuid, "repos"],
-    enabled: !!account && enabled,
-    staleTime: 5 * 60_000,
-    queryFn: async (): Promise<BitbucketRepoRef[]> => {
-      const repos: BitbucketRepoRef[] = [];
-      for (const ws of await workspaces(account!)) {
-        for (const r of await all(account!, paths.repos(ws))) {
-          const x = r as { slug?: string; name?: string; full_name?: string };
-          const slug = x.slug ?? x.full_name?.split("/")[1] ?? "";
-          if (slug) repos.push({ workspace: ws, slug, name: x.name || slug });
+/** Every repository I'm a member of, in all my workspaces, on every account (for linking to a folder). */
+export function useAllRepos(enabled: boolean): { data: BitbucketRepoRef[] | undefined; isLoading: boolean; error: unknown } {
+  const accounts = useBitbucketAccounts();
+  return useQueries({
+    queries: accounts.map((account) => ({
+      queryKey: ["bitbucket", account.uuid, "repos"],
+      enabled,
+      staleTime: 5 * 60_000,
+      queryFn: async (): Promise<BitbucketRepoRef[]> => {
+        const repos: BitbucketRepoRef[] = [];
+        for (const ws of await workspaces(account)) {
+          for (const r of await all(account, paths.repos(ws))) {
+            const x = r as { slug?: string; name?: string; full_name?: string };
+            const slug = x.slug ?? x.full_name?.split("/")[1] ?? "";
+            if (slug) repos.push({ workspace: ws, slug, name: x.name || slug, account: account.uuid });
+          }
         }
-      }
-      return repos.sort((a, b) => a.name.localeCompare(b.name));
+        return repos;
+      },
+    })),
+    combine: (results) => {
+      const repos: BitbucketRepoRef[] = [];
+      for (const r of results) for (const repo of r.data ?? []) if (!repos.some((x) => sameRepo(x, repo))) repos.push(repo);
+      return {
+        data: results.some((r) => r.isLoading) ? undefined : repos.sort((a, b) => a.name.localeCompare(b.name)),
+        isLoading: results.some((r) => r.isLoading),
+        error: results.find((r) => r.error)?.error ?? null,
+      };
     },
   });
 }

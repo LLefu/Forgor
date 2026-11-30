@@ -34,10 +34,9 @@ export function FolderBitbucket({ folder }: { folder: Folder }) {
 const PREVIEW = 8;
 
 function FolderRepos({ folder, repos }: { folder: Folder; repos: BitbucketRepoRef[] }) {
-  const me = useBitbucketAccount()?.uuid ?? "";
   // Review requests I approved need nothing from me.
   const { data = [], isLoading, error } = usePullRequests(repos);
-  const prs = data.filter((p) => !approvedByMe(p, me));
+  const prs = data.filter((p) => !approvedByMe(p));
   // Inline like the Jira board picker (a popover from a menu closed right away).
   const [adding, setAdding] = useState(false);
   const linked = repos.length > 0;
