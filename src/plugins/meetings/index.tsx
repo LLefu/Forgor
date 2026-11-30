@@ -25,7 +25,7 @@ export const meetingsPlugin: Plugin = {
   id: "meetings",
   name: "Meeting recordings",
   description: "Record meetings and get a transcript and summary in a note, made on this computer: nothing is uploaded.",
-  version: "1.0.1",
+  version: "1.0.2",
   author: "Forgor",
   icon: AudioLines,
   builtIn: true,

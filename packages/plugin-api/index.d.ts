@@ -305,9 +305,46 @@ export interface AccessToken {
   scope: string | null;
 }
 
+export interface CompleteOptions {
+  /** How long the answer may get, in tokens (about ¾ of a word). Default 256, at most 1024. */
+  maxTokens?: number;
+  /** 0–1.5, default 0.2 (low: the same question gets the same answer). */
+  temperature?: number;
+  /** Your own system instruction instead of Forgor's "answer briefly". */
+  system?: string;
+  /**
+   * The answer is exactly one of these (2–50 options; case doesn't matter in the model's answer, you get your own
+   * spelling back): `["yes", "no"]`, a list of folder names. Name them in the prompt too.
+   */
+  choices?: string[];
+  /** Stops it (the promise rejects). */
+  signal?: AbortSignal;
+  /** What the AI activity list shows (default: the prompt's first line). */
+  label?: string;
+}
+
+export interface ModelsApi {
+  /** Whether the model is downloaded. Forgor never downloads one for a plugin: the user does, in your panel. */
+  available(model: ModelId): boolean;
+  /** The same as React state (changes when it's downloaded or deleted). */
+  useAvailable(model: ModelId): boolean;
+  language: {
+    /**
+     * A short answer from the local language model (Gemma 4 E4B: small, quick, good at short judgements and
+     * suggestions, not at long reasoning). Needs `{ "id": "language", "for": "…", "optional": true }` in your
+     * manifest's `models`, and the model downloaded (`available("language")`). It takes turns with Forgor's own AI
+     * work (one at a time, first come first served) and is listed in the AI activity list, where the user can stop
+     * it: then it rejects with "Stopped". The prompt may be up to 48,000 characters.
+     */
+    complete(prompt: string, options?: CompleteOptions): Promise<string>;
+  };
+}
+
 export interface PluginApi {
   /** This plugin's id (from its manifest). */
   id: string;
+  /** The local AI models, since 1.4.0. */
+  models: ModelsApi;
   /** The app's React (the one `require("react")` gives). */
   React: typeof React;
   app: {

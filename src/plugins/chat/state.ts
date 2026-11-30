@@ -5,6 +5,7 @@ import { todayStr } from "@/lib/dates";
 import { newId } from "@/lib/utils";
 import { chatModels, type ChatTurn } from "@/platform/chat";
 import { buildDocs, pluginItem, questionVector, vectorsFor } from "./indexer";
+import { streamInTurn } from "@/app/aiTasks";
 import { capAttached, citedNumbers, historyTurns, findSources, namedItems, queryText, questionTurn, refersToAttached, sticksToAttachment, systemPrompt, type ChatDoc } from "./search";
 
 /**
@@ -109,7 +110,8 @@ export async function ask(rawQuestion: string, attached: SourceRef[]) {
 
     let text = "";
     const turns: ChatTurn[] = [...historyTurns(before), { role: "user", text: questionTurn(question, found, attachedDocs.length) }];
-    for await (const piece of chatModels().answer({ system: systemPrompt(todayStr()), turns }, signal)) {
+    const label = question.length > 50 ? `Answer: ${question.slice(0, 47)}…` : `Answer: ${question}`;
+    for await (const piece of streamInTurn({ label, source: "AI chat" }, signal, (s) => chatModels().answer({ system: systemPrompt(todayStr()), turns }, s))) {
       text += piece;
       update(answer.id, { text });
     }

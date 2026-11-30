@@ -27,6 +27,7 @@ import * as notes from "@/data/notes";
 import { useShortcutLabel } from "./shortcuts";
 import { NavItem } from "@/components/NavItem";
 import { NotificationsMenu } from "@/features/notifications/NotificationsMenu";
+import { AIActivity } from "@/features/ai/AIActivity";
 import { usePluginSidebarItems } from "@/plugins/views";
 import { moveKey, orderKeys } from "@/lib/sidebarOrder";
 
@@ -162,6 +163,7 @@ export function Sidebar() {
       <div className="space-y-px border-t px-2 py-2">
         <UpdateNotice />
         <NavItem icon={Puzzle} label="Plugins" target={{ kind: "plugins" }} />
+        <AIActivity />
         <div className="flex items-center gap-1">
           <div className="min-w-0 flex-1">
             <NavItem icon={Settings} label="Settings" target={{ kind: "settings" }} />

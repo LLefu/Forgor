@@ -8,6 +8,7 @@ import { renameInSummary, type SpeakerNames } from "@/lib/meetingNote";
 import { showError, showNotice } from "@/components/Toasts";
 import { isTauri } from "@/platform/env";
 import { meetings, type ProcessProgress, type RecordingInfo } from "@/platform/meetings";
+import { track } from "@/app/aiTasks";
 import { modelReady, refreshModels, useModelReady, useModelsStore } from "@/app/models";
 
 /**
@@ -83,6 +84,7 @@ export function processMeeting(id: string): Promise<void> {
   inFlight.add(id);
   const run = async () => {
     await data.setStatus(id, "processing");
+    const untrack = track({ label: "Transcribe and summarize a recording", source: "Meeting recordings" });
     try {
       const result = await meetings().process(id, useUI.getState().settings.meetingLanguage, await knownVoices());
       await data.completeMeeting(id, result);
@@ -94,6 +96,7 @@ export function processMeeting(id: string): Promise<void> {
       await data.setStatus(id, "failed", String((e as Error)?.message ?? e));
       showError(e, "Could not transcribe the recording");
     } finally {
+      untrack();
       inFlight.delete(id);
       useMeetingsStore.setState((s) => {
         const { [id]: _, ...rest } = s.progress;

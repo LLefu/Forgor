@@ -305,7 +305,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
           buildAISuggestions: (b) => void b.clear(), // just the prompt
           buildContext: (c, instruction) => aiContext(c.get(editorViewCtx).state, c.get(serializerCtx), instruction),
           instructionPlaceholder: "What should AI do with this?",
-          onError: (e) => showError(e.cause ?? e, "Writing tools"),
+          // Stopped from the AI activity list: Crepe puts the text back, nothing to report.
+          onError: (e) => ((e.cause ?? e) as Error)?.name !== "StoppedError" && showError(e.cause ?? e, "Writing tools"),
         },
         [Crepe.Feature.Placeholder]: { text: "Start writing… type / for blocks, @ to link a note or todo, - [ ] for a todo", mode: "doc" },
         [Crepe.Feature.CodeMirror]: {

@@ -31,7 +31,11 @@ import { openExternal } from "@/platform/os";
 import { oauth, type OAuthProvider } from "@/platform/oauth";
 import { Setting } from "./ui";
 import { EmbeddedNote } from "@/features/editor/EmbeddedNote";
-import { openPluginSettings, pluginView, usePluginEnabled } from "./host";
+import { enabledPlugins, openPluginSettings, pluginView, usePluginEnabled } from "./host";
+import { modelReady, useModelReady } from "@/app/models";
+import { runInTurn } from "@/app/aiTasks";
+import { complete, type CompleteOptions } from "@/platform/language";
+import type { ModelId } from "@/platform/models";
 import type { Plugin } from "./types";
 
 // The data layer as is, minus what only the app may set.
@@ -59,9 +63,40 @@ export function createPluginApi(id: string) {
     },
   };
 
+  const plugin = () => enabledPlugins().find((p) => p.id === id);
+  const models = {
+    /** Whether a model is downloaded (Forgor never downloads one for a plugin: the user does, in its panel). */
+    available: (model: ModelId) => modelReady(model),
+    /** The same as React state. */
+    useAvailable: (model: ModelId) => useModelReady(model),
+    language: {
+      /**
+       * A short answer from the local language model. Takes turns with the app's own AI work (one at a time) and is
+       * listed in the AI activity list, where the user can stop it: then it rejects ("Stopped"), as on `signal`.
+       */
+      complete: async (prompt: string, options: CompleteOptions & { signal?: AbortSignal; label?: string } = {}): Promise<string> => {
+        const p = plugin();
+        if (!p) throw new Error("The plugin is off");
+        if (!p.models?.some((m) => m.id === "language"))
+          throw new Error('Add { "id": "language", "for": "…", "optional": true } to "models" in manifest.json to use the language model');
+        if (!modelReady("language")) throw new Error("The language model isn't downloaded: check api.models.available(\"language\") first");
+        if (typeof prompt !== "string") throw new Error("complete(prompt): the prompt must be text");
+        const { signal, label, ...rest } = options;
+        const firstLine = prompt.trim().split("\n")[0];
+        return runInTurn(
+          { label: label?.trim() || (firstLine.length > 60 ? `${firstLine.slice(0, 57)}…` : firstLine), source: p.name },
+          (s) => complete(prompt, rest, s),
+          signal,
+        );
+      },
+    },
+  };
+
   return {
     /** This plugin's id (from its manifest). */
     id,
+    /** The local AI models (Settings → AI models), since 1.4.0. */
+    models,
     React,
     app: {
       /** The app's UI store (tabs, panels, settings). */

@@ -112,9 +112,64 @@ pub struct Generation {
 /// Runs the model on `prompt` (see `chat`). `on_piece` gets the text as it is
 /// generated and returns false to stop early.
 pub fn generate(model: &LlamaModel, prompt: &str, g: &Generation, on_piece: &mut dyn FnMut(&str) -> bool) -> Result<String, String> {
+    let sampler = LlamaSampler::chain_simple([LlamaSampler::temp(g.temperature), LlamaSampler::top_p(0.9, 1), LlamaSampler::dist(g.seed)]);
+    run(model, prompt, g.max_output, sampler, on_piece)
+}
+
+/// The model's pick among `choices` (exact strings): its answer is held to them
+/// by a grammar, so it can't say anything else.
+pub fn choose(model: &LlamaModel, prompt: &str, choices: &[String], on_piece: &mut dyn FnMut(&str) -> bool) -> Result<String, String> {
+    let grammar = choice_grammar(choices);
+    let constrained = LlamaSampler::grammar(model, &grammar, "root").map_err(|e| format!("Couldn't hold the answer to the choices: {e}"))?;
+    let longest = choices.iter().map(|c| count_tokens(model, c).unwrap_or(c.len())).max().unwrap_or(1);
+    let sampler = LlamaSampler::chain_simple([constrained, LlamaSampler::greedy()]);
+    let out = run(model, prompt, longest + 4, sampler, on_piece)?;
+    let out = out.trim().to_lowercase();
+    choices
+        .iter()
+        .find(|c| c.to_lowercase() == out)
+        .or_else(|| choices.iter().filter(|c| out.starts_with(&c.to_lowercase())).max_by_key(|c| c.len()))
+        .cloned()
+        .ok_or_else(|| format!("The model's answer wasn't one of the choices: {out}"))
+}
+
+/// A GBNF grammar that only allows one of `choices`, in any case ("Yes" for
+/// "yes": held to lowercase, the model's preferred "Yes" was masked and it
+/// picked the other choice), after optional spaces.
+pub(crate) fn choice_grammar(choices: &[String]) -> String {
+    let literal = |c: &str| {
+        let mut parts: Vec<String> = Vec::new();
+        let mut text = String::new();
+        let flush = |text: &mut String, parts: &mut Vec<String>| {
+            if !text.is_empty() {
+                parts.push(format!("\"{text}\""));
+                text.clear();
+            }
+        };
+        for ch in c.chars() {
+            match ch {
+                c if c.is_ascii_alphabetic() => {
+                    flush(&mut text, &mut parts);
+                    parts.push(format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase()));
+                }
+                '"' => text.push_str("\\\""),
+                '\\' => text.push_str("\\\\"),
+                '\n' => text.push_str("\\n"),
+                '\r' => text.push_str("\\r"),
+                '\t' => text.push_str("\\t"),
+                c => text.push(c),
+            }
+        }
+        flush(&mut text, &mut parts);
+        format!("({})", parts.join(" "))
+    };
+    format!("root ::= \" \"? ({})", choices.iter().map(|c| literal(c)).collect::<Vec<_>>().join(" | "))
+}
+
+fn run(model: &LlamaModel, prompt: &str, max_output: usize, mut sampler: LlamaSampler, on_piece: &mut dyn FnMut(&str) -> bool) -> Result<String, String> {
     let backend = backend()?;
     let tokens = model.str_to_token(prompt, AddBos::Always).map_err(|e| e.to_string())?;
-    let n_ctx = (tokens.len() + g.max_output + 64) as u32;
+    let n_ctx = (tokens.len() + max_output + 64) as u32;
     let batch_size = 2048;
     let params = LlamaContextParams::default()
         .with_n_ctx(NonZeroU32::new(n_ctx))
@@ -135,12 +190,11 @@ pub fn generate(model: &LlamaModel, prompt: &str, g: &Generation, on_piece: &mut
         pos += chunk.len() as i32;
     }
 
-    let mut sampler = LlamaSampler::chain_simple([LlamaSampler::temp(g.temperature), LlamaSampler::top_p(0.9, 1), LlamaSampler::dist(g.seed)]);
     let mut decoder = encoding_rs::UTF_8.new_decoder();
     let mut out = String::new();
-    for _ in 0..g.max_output {
+    for _ in 0..max_output {
+        // sample() also accepts the token (llama_sampler_sample): accepting it again moved a grammar on twice.
         let token = sampler.sample(&ctx, batch.n_tokens() - 1);
-        sampler.accept(token);
         if model.is_eog_token(token) {
             break;
         }
@@ -156,4 +210,15 @@ pub fn generate(model: &LlamaModel, prompt: &str, g: &Generation, on_piece: &mut
     }
     touch();
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_choice_grammar_quotes_each_choice() {
+        let g = choice_grammar(&["yes".into(), "No".into(), "a \"1\"\\".into()]);
+        assert_eq!(g, r#"root ::= " "? (([yY] [eE] [sS]) | ([nN] [oO]) | ([aA] " \"1\"\\"))"#);
+    }
 }

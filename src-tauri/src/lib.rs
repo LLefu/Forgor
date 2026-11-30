@@ -8,6 +8,7 @@ mod language;
 mod meetings;
 mod models;
 mod oauth;
+mod plugin_model;
 mod secrets;
 mod sound;
 mod writing;
@@ -101,6 +102,8 @@ pub fn run() {
         .manage(meetings::MeetingsState::default())
         .manage(models::Downloads::default())
         .invoke_handler(tauri::generate_handler![
+            plugin_model::model_complete,
+            plugin_model::model_cancel,
             set_hotkey,
             access::vault_pick,
             access::vault_open,

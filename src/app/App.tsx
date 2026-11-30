@@ -19,6 +19,7 @@ import { fakeJira } from "@/platform/jira";
 import { fakeBitbucket } from "@/platform/bitbucket";
 import { fakeOAuthState } from "@/platform/oauth";
 import { playedSounds, sentNotifications } from "@/platform/notifications";
+import { fakeLanguage } from "@/platform/language";
 import { checkNotificationsNow } from "./notifications";
 
 export default function App() {
@@ -47,6 +48,7 @@ export default function App() {
             fakeJira,
             fakeBitbucket,
             fakeOAuth: fakeOAuthState,
+            fakeLanguage,
             notifications: {
               sent: sentNotifications,
               played: playedSounds,
