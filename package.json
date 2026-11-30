@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@codemirror/language": "^6.12.4",
+    "@codemirror/language-data": "^6.5.2",
     "@codemirror/view": "^6.43.13",
     "@lezer/highlight": "^1.2.4",
     "@milkdown/crepe": "^7.22.2",

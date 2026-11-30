@@ -6,6 +6,7 @@ import { replaceAll, insert } from "@milkdown/kit/utils";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import { AllSelection, NodeSelection, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
+import { closeHistory } from "@milkdown/kit/prose/history";
 import { Fragment } from "@milkdown/kit/prose/model";
 import { streamingPluginKey } from "@milkdown/kit/plugin/streaming";
 import { clearDiffReviewCmd, diffPluginKey } from "@milkdown/kit/plugin/diff";
@@ -47,7 +48,7 @@ import { linkedTodo, targetsFor, turnInto, type Block, type BlockKind } from "./
 import { BlockMenu, type BlockMenuState } from "./BlockMenu";
 import { chooseDialog } from "@/components/ConfirmDialog";
 import { deleteTodo } from "@/data/todos";
-import { codePreviews, runSafely, shows, type EditorExtensions } from "@/plugins/editor";
+import { codeLanguages, codePreviews, CodePreviewPortals, runSafely, shows, type CodePreviews, type EditorExtensions } from "@/plugins/editor";
 import type { PluginBlock, PluginEditorApi } from "@/plugins/types";
 import { codeTheme } from "./codeTheme";
 import { cleanMarkdown } from "@/lib/markdown";
@@ -121,6 +122,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
   const [onlyNotes, setOnlyNotes] = useState(false);
   const [menu, setMenu] = useState<MentionMenuState | null>(null);
   const [blockMenu, setBlockMenu] = useState<(BlockMenuState & { block: Block }) | null>(null);
+  const [previews, setPreviews] = useState<CodePreviews | null>(null);
   /** Made with each editor: what plugin items get. */
   const helpers = useRef<{ editorApi: () => PluginEditorApi; pluginBlock: (b: Block) => PluginBlock } | null>(null);
   const { data: notes = [] } = useNotes();
@@ -210,7 +212,33 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
       else if (choice?.type === "upload") upload(kind);
     };
 
-    const previews = codePreviews(() => live.current.extensions);
+    /** A plugin preview's way to change its code block: only the code, as one undo step. */
+    const setCodeFor = (el: HTMLElement) => {
+      const view = crepe.editor.action((c) => c.get(editorViewCtx));
+      if (!view.editable) return null;
+      const blockDom = el.closest(".milkdown-code-block");
+      if (!blockDom) return null;
+      return (code: string) => {
+        const v = crepe.editor.action((c) => c.get(editorViewCtx));
+        let at = -1;
+        v.state.doc.descendants((node, pos) => {
+          if (at >= 0) return false;
+          if (node.type.name === "code_block" && v.nodeDOM(pos) === blockDom) at = pos;
+          return node.isBlock && !node.isTextblock;
+        });
+        const node = at >= 0 ? v.state.doc.nodeAt(at) : null;
+        if (!node || typeof code !== "string" || node.textContent === code) return;
+        const tr = v.state.tr;
+        const from = at + 1;
+        const to = at + node.nodeSize - 1;
+        if (code) tr.replaceWith(from, to, v.state.schema.text(code));
+        else tr.delete(from, to);
+        v.dispatch(closeHistory(tr));
+      };
+    };
+    const previews = codePreviews(() => live.current.extensions, setCodeFor);
+    setPreviews(previews);
+    const languages = codeLanguages(live.current.extensions);
 
     /** What a plugin's editor items get: this note, and a way to change it. */
     const editorApi = (): PluginEditorApi => ({
@@ -280,6 +308,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
         [Crepe.Feature.Placeholder]: { text: "Start writing… type / for blocks, @ to link a note or todo, - [ ] for a todo", mode: "doc" },
         [Crepe.Feature.CodeMirror]: {
           theme: codeTheme,
+          languages: languages.languages,
+          renderLanguage: languages.label,
           // Plugins' previews (a diagram under a ```mermaid block…); no preview for other languages.
           renderPreview: (language: string, content: string) => previews.render(language, content),
         },
@@ -489,6 +519,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
       el.removeEventListener("keydown", onKeydown, true);
       window.removeEventListener("editor-command", onCommand);
       previews.destroy();
+      setPreviews((p) => (p === previews ? null : p));
       if (crepeRef.current === crepe) {
         crepeRef.current = null;
         void crepe.destroy();
@@ -561,6 +592,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
   return (
     <>
       <div ref={root} className="note-editor" data-testid="note-editor" />
+      <CodePreviewPortals previews={previews} />
       {suggest && (
         <MentionSuggest
           ref={suggestRef}

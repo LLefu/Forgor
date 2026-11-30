@@ -214,3 +214,47 @@ test("a plugin adds a code block preview, a / item and a block menu item", async
   await expect(editor(page)).toContainText("Stamped in Internal/Plugged.md");
   expect(errors).toEqual([]);
 });
+
+test("a code block preview runs inside the app, can change its code, and its language is in the picker", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  // api.ui.Tooltip needs the app's providers: in a separate React root it crashed the preview.
+  const main = `const React = require("react");
+  module.exports = (api) => ({
+    editor: {
+      codeBlockRenderers: {
+        counter: ({ code, setCode }) =>
+          React.createElement(api.ui.Tooltip, { content: "Add one" },
+            React.createElement("button", { "data-testid": "count", onClick: () => setCode(String(Number(code.trim()) + 1)) }, "Count " + code.trim())),
+      },
+    },
+  });`;
+  const manifest = JSON.stringify({ id: "counter", name: "Counter", version: "0.1.0", author: "Test", description: "Counts." });
+  const r = await page.evaluate(([m, js]) => (window as unknown as Wn).__wn.installPlugin({ "manifest.json": m, "main.js": js }), [manifest, main]);
+  expect(r.error).toBeUndefined();
+
+  await noteWith(page, "Counting", "Before\n\n```counter\n1\n```");
+  await expect(editor(page).getByTestId("count")).toHaveText("Count 1");
+  await editor(page).getByTestId("count").click();
+  await expect(editor(page).getByTestId("count")).toHaveText("Count 2");
+  await expect.poll(() => file(page, "Counting")).toContain("```counter\n2\n```");
+  // One undo step (in the note) puts the old code back.
+  await editor(page).locator("p", { hasText: "Before" }).click();
+  await page.keyboard.press(`${mod}+z`);
+  await expect(editor(page).getByTestId("count")).toHaveText("Count 1");
+
+  // Switch the block to another language and back again through the picker.
+  const block = editor(page).locator(".milkdown-code-block");
+  await block.locator(".language-button").click();
+  await block.locator(".search-input").fill("python");
+  await block.locator(".language-list-item", { hasText: /^Python$/ }).click();
+  await expect(editor(page).getByTestId("count")).toHaveCount(0);
+  await block.locator(".language-button").click();
+  await block.locator(".search-input").fill("counter");
+  // The current language comes first (Crepe's picker).
+  await expect(block.locator(".language-list-item")).toHaveText(["Python", "counter · Counter"]);
+  await block.locator(".language-list-item", { hasText: "counter · Counter" }).click();
+  await expect(editor(page).getByTestId("count")).toBeVisible();
+  await expect.poll(() => file(page, "Counting")).toContain("```counter\n");
+  expect(errors).toEqual([]);
+});

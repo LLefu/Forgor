@@ -484,13 +484,24 @@ export interface PluginDefinition {
   themes?: PluginTheme[];
 }
 
+export interface CodeBlockRendererProps {
+  /** The code inside the fence. */
+  code: string;
+  /** Replace the code (not the fence or language), as one undo step. Missing where the note can't be edited. Since 1.4.0. */
+  setCode?: (code: string) => void;
+}
+
 export interface PluginEditor {
   /**
-   * A preview under code blocks of a language: `{ mermaid: ({ code }) => <Diagram source={code} /> }`. Languages are
-   * matched without case. It renders in its own React root (with the app's query client); an error in it is caught.
-   * It's drawn again, from scratch, after each change to the code.
+   * A preview under code blocks of a language: `{ mermaid: ({ code, setCode }) => <Diagram source={code} /> }`.
+   * Languages are matched without case, and are offered in the code block's language picker (with your plugin's
+   * name) while your plugin is on. It renders inside the app (all of `api.ui` works there, since 1.4.0); an error in
+   * it is caught. It's drawn again, from scratch, after each change to the code.
+   *
+   * `setCode(code)` (since 1.4.0) replaces the block's code: the fence and language stay, and it's one undo step.
+   * It's missing where the note can't be edited.
    */
-  codeBlockRenderers?: Record<string, ComponentType<{ code: string }>>;
+  codeBlockRenderers?: Record<string, ComponentType<CodeBlockRendererProps>>;
   /** Items in the "/" menu, in a group with your plugin's name. */
   slashItems?: PluginSlashItem[];
   /** Items in a block's menu (click the drag handle left of a block), under "Turn into". */

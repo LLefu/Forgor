@@ -1,17 +1,17 @@
-import { useMemo, type ComponentType } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { queryClient } from "@/app/queries";
+import { useMemo, useSyncExternalStore, type ComponentType } from "react";
+import { createPortal } from "react-dom";
 import { useEnabledPlugins } from "./registry";
 import { PluginBoundary } from "./Boundary";
 import { reportPluginFault } from "./host";
+import { LanguageDescription, LanguageSupport, StreamLanguage } from "@codemirror/language";
+import { languages as builtInLanguages } from "@codemirror/language-data";
 import type { Plugin, PluginBlockMenuItem, PluginSlashItem } from "./types";
 
 /**
  * What enabled plugins add to the note editor (`editor`): previews under code
  * blocks, "/" items and drag-handle menu items. The editor never runs plugin
- * code bare: actions go through `runSafely`, previews render in their own
- * root inside a PluginBoundary, so a broken plugin is switched off (community)
+ * code bare: actions go through `runSafely`, previews render (as portals)
+ * inside a PluginBoundary, so a broken plugin is switched off (community)
  * or reported (built-in) and the note keeps working.
  */
 
@@ -20,14 +20,14 @@ export interface EditorExtensions {
   key: string;
   slashItems: { plugin: Plugin; item: PluginSlashItem }[];
   blockMenuItems: { plugin: Plugin; item: PluginBlockMenuItem }[];
-  renderers: Map<string, { plugin: Plugin; component: ComponentType<{ code: string }> }>;
+  renderers: Map<string, { plugin: Plugin; component: ComponentType<CodePreviewProps> }>;
 }
 
 export function useEditorExtensions(): EditorExtensions {
   const plugins = useEnabledPlugins();
   return useMemo(() => {
     const withEditor = plugins.filter((p) => p.editor);
-    const renderers = new Map<string, { plugin: Plugin; component: ComponentType<{ code: string }> }>();
+    const renderers = new Map<string, { plugin: Plugin; component: ComponentType<CodePreviewProps> }>();
     for (const p of withEditor)
       for (const [lang, component] of Object.entries(p.editor!.codeBlockRenderers ?? {})) {
         if (!renderers.has(lang.toLowerCase())) renderers.set(lang.toLowerCase(), { plugin: p, component });
@@ -39,6 +39,28 @@ export function useEditorExtensions(): EditorExtensions {
       renderers,
     };
   }, [plugins]);
+}
+
+let plainText: LanguageSupport | null = null;
+
+/**
+ * The code block language list: CodeMirror's, plus the languages plugins draw
+ * (``` mermaid ```…) as plain text, so a block switched to another language can
+ * be switched back. Their name is the fence word itself (Crepe writes the
+ * picked name into the fence); `label` shows the plugin's name next to it.
+ */
+export function codeLanguages(ext: EditorExtensions) {
+  plainText ??= new LanguageSupport(StreamLanguage.define({ token: (s) => (s.skipToEnd(), null) }));
+  const known = (lang: string) => builtInLanguages.some((l) => l.name.toLowerCase() === lang || l.alias.includes(lang));
+  const extra = [...ext.renderers.keys()].filter((lang) => !known(lang)).map((lang) => LanguageDescription.of({ name: lang, alias: [lang], support: plainText! }));
+  return {
+    // Crepe merges its default config into ours index by index (defaultsDeep), so the built-in list must come first, in order.
+    languages: [...builtInLanguages, ...extra],
+    label: (name: string) => {
+      const found = ext.renderers.get(name.toLowerCase());
+      return found ? `${name} · ${found.plugin.name}` : name;
+    },
+  };
 }
 
 /** Run a plugin's action; what it throws (now or later) is reported against the plugin. */
@@ -62,41 +84,56 @@ export function shows(plugin: Plugin, show: (() => boolean) | undefined): boolea
   }
 }
 
+/** What a code block renderer gets. `setCode` is missing where the note can't be edited. */
+export interface CodePreviewProps {
+  code: string;
+  setCode?: (code: string) => void;
+}
+
+export interface CodePreview {
+  id: string;
+  el: HTMLElement;
+  plugin: Plugin;
+  component: ComponentType<CodePreviewProps>;
+  code: string;
+  setCode?: (code: string) => void;
+}
+
 /**
  * Code block previews for one editor. Crepe puts what we return into the page
  * as sanitized HTML (an element would be copied, empty), so we return a
- * placeholder and mount the plugin's component into it once it's there. Roots
- * whose element left the page are unmounted on the next render, and all of
+ * placeholder, find it once it's there and list it here. The editor renders
+ * the list as React portals (`CodePreviewPortals`), so previews are part of
+ * the app's tree and get its providers (tooltips, theme, dialogs' portal
+ * container…): a separate React root had none and api.ui.Tooltip crashed.
+ * Placeholders that left the page are dropped on the next render, and all of
  * them when the editor goes.
+ *
+ * `setCodeFor(el)` gives the code block around a placeholder a way to change
+ * its code (null: not editable).
  */
-export function codePreviews(extensions: () => EditorExtensions) {
-  const roots = new Map<HTMLElement, Root>();
+export function codePreviews(extensions: () => EditorExtensions, setCodeFor: (el: HTMLElement) => ((code: string) => void) | null) {
+  let list: CodePreview[] = [];
+  const listeners = new Set<() => void>();
   let next = 0;
   let destroyed = false;
-  const sweep = (all = false) => {
-    for (const [el, root] of roots)
-      if (all || !el.isConnected) {
-        roots.delete(el);
-        // Not during React's own render (Crepe calls us from its own updates).
-        queueMicrotask(() => root.unmount());
-      }
+  const publish = (nextList: CodePreview[]) => {
+    list = nextList;
+    // Not during React's own render (Crepe calls us from its own updates).
+    queueMicrotask(() => listeners.forEach((l) => l()));
   };
-  const mount = (id: string, plugin: Plugin, Preview: ComponentType<{ code: string }>, code: string, tries = 10) => {
+  const sweep = () => {
+    if (list.some((p) => !p.el.isConnected)) publish(list.filter((p) => p.el.isConnected));
+  };
+  const mount = (id: string, plugin: Plugin, component: ComponentType<CodePreviewProps>, code: string, tries = 10) => {
     if (destroyed) return;
     const el = document.querySelector<HTMLElement>(`[data-preview-id="${id}"]`);
     if (!el) {
-      if (tries > 0) requestAnimationFrame(() => mount(id, plugin, Preview, code, tries - 1));
+      if (tries > 0) requestAnimationFrame(() => mount(id, plugin, component, code, tries - 1));
       return;
     }
-    const root = createRoot(el);
-    root.render(
-      <QueryClientProvider client={queryClient}>
-        <PluginBoundary id={plugin.id} plugin={plugin.name}>
-          <Preview code={code} />
-        </PluginBoundary>
-      </QueryClientProvider>,
-    );
-    roots.set(el, root);
+    const setCode = setCodeFor(el) ?? undefined;
+    publish([...list.filter((p) => p.el.isConnected), { id, el, plugin, component, code, setCode }]);
   };
   return {
     render(language: string, code: string): string | null {
@@ -107,9 +144,39 @@ export function codePreviews(extensions: () => EditorExtensions) {
       requestAnimationFrame(() => mount(id, found.plugin, found.component, code));
       return `<div class="plugin-code-preview" data-preview-id="${id}"></div>`;
     },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    get: () => list,
     destroy: () => {
       destroyed = true;
-      sweep(true);
+      publish([]);
     },
   };
+}
+
+export type CodePreviews = ReturnType<typeof codePreviews>;
+
+const NO_PREVIEWS: CodePreview[] = [];
+
+/** The previews of one editor, each rendered into its placeholder inside a PluginBoundary. */
+export function CodePreviewPortals({ previews }: { previews: CodePreviews | null }) {
+  const list = useSyncExternalStore(
+    (l) => previews?.subscribe(l) ?? (() => {}),
+    () => previews?.get() ?? NO_PREVIEWS,
+  );
+  return (
+    <>
+      {list.map(({ id, el, plugin, component: Preview, code, setCode }) =>
+        createPortal(
+          <PluginBoundary id={plugin.id} plugin={plugin.name}>
+            <Preview code={code} setCode={setCode} />
+          </PluginBoundary>,
+          el,
+          id,
+        ),
+      )}
+    </>
+  );
 }

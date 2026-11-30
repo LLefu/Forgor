@@ -99,8 +99,8 @@ export interface PluginTheme {
 }
 
 export interface PluginEditor {
-  /** A preview under code blocks of these languages (lowercase): { mermaid: ({ code }) => <Diagram … /> }. */
-  codeBlockRenderers?: Record<string, ComponentType<{ code: string }>>;
+  /** A preview under code blocks of these languages (lowercase): { mermaid: ({ code, setCode }) => <Diagram … /> }. */
+  codeBlockRenderers?: Record<string, ComponentType<{ code: string; setCode?: (code: string) => void }>>;
   /** Items in the "/" menu, under the plugin's name. */
   slashItems?: PluginSlashItem[];
   /** Items in a block's menu (click the drag handle). */
