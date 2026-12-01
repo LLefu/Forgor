@@ -43,7 +43,8 @@ export function NotificationsMenu() {
           </button>
         </PopoverTrigger>
       </Tooltip>
-      <PopoverContent side="top" align="start" className="w-80 p-0" data-testid="notifications-menu">
+      {/* Kept inside the sidebar: wider, it would reach over the Code page's webview, which then has to hide (it draws on top). */}
+      <PopoverContent side="top" align="end" className="w-[min(20rem,calc(var(--sidebar-width,20rem)-12px))] p-0" data-testid="notifications-menu">
         <div className="flex h-9 items-center justify-between border-b px-3">
           <span className="text-[13px] font-medium">Notifications</span>
           {entries.length > 0 && (

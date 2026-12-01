@@ -1,0 +1,116 @@
+import { isTauri } from "./env";
+
+/**
+ * The Code page: T3 Code's local web UI in a child webview inside the main
+ * window (src-tauri/src/code_view.rs). Desktop only.
+ */
+
+export interface CodeStatus {
+  /** T3 Code is installed (its launcher exists). */
+  installed: boolean;
+  /** A T3 server answers. */
+  running: boolean;
+  /** That server is the one Forgor started (stopped when Forgor quits). */
+  managed: boolean;
+  /** T3's own app runs a server too (also in the background after its window closed). */
+  external: boolean;
+}
+
+async function call<T = void>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(cmd, args);
+}
+
+export async function codeStatus(): Promise<CodeStatus> {
+  if (!isTauri()) return { installed: false, running: false, managed: false, external: false };
+  return call<CodeStatus>("code_status");
+}
+
+/** Starts T3's server when none runs; resolves once it answers. */
+export async function startCode() {
+  if (isTauri()) await call("code_start");
+}
+
+/** Shows the webview over this rectangle (CSS pixels of this page; `zoom` is the page zoom). */
+export async function placeCodeView(rect: { x: number; y: number; width: number; height: number }, zoom: number) {
+  if (!isTauri()) return;
+  await call("code_view_place", { x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: window.innerHeight * zoom });
+}
+
+export async function hideCodeView() {
+  if (isTauri()) await call("code_view_hide");
+}
+
+export async function reloadCodeView() {
+  if (isTauri()) await call("code_view_reload");
+}
+
+/** Pairs the webview with T3 again (the token stays in Rust). */
+export async function pairCodeView() {
+  if (isTauri()) await call("code_view_pair");
+}
+
+/** The installed T3 Code version ("0.1.13"). */
+export async function codeVersion(): Promise<string> {
+  return call<string>("code_version");
+}
+
+export interface CodeUpdateResult {
+  /** What T3's updater said. */
+  message: string;
+  /** The server Forgor started was restarted on the new version. */
+  restarted: boolean;
+  /** T3's own app runs the server; it uses the new version after that app restarts. */
+  external: boolean;
+}
+
+/** Updates T3 Code (its stable channel) and restarts the server Forgor started. */
+export async function updateCode(): Promise<CodeUpdateResult> {
+  return call<CodeUpdateResult>("code_update");
+}
+
+/** The newest stable T3 Code release ("0.1.14"), from its GitHub releases. */
+export async function latestCodeVersion(): Promise<string | null> {
+  const res = await fetch("https://api.github.com/repos/pingdotgg/t3code/releases/latest", { headers: { Accept: "application/vnd.github+json" } });
+  if (!res.ok) return null;
+  const tag = ((await res.json()) as { tag_name?: unknown }).tag_name;
+  return typeof tag === "string" ? tag.replace(/^v/, "") : null;
+}
+
+/** What a coding agent in T3 Code is doing (src-tauri/src/code_view.rs `code_agents`). */
+export interface CodeAgent {
+  /** T3's thread id. */
+  id: string;
+  title: string;
+  /** The project's name. */
+  project: string;
+  state: "working" | "needsYou" | "done" | "failed" | "stopped" | "idle";
+  /** When its current (or last) run started (ISO). */
+  startedAt: string | null;
+  /** Changes with every run and every question (for "already notified"). */
+  run: string;
+  error: string | null;
+}
+
+/** Every T3 agent; empty when T3 isn't running. Uses T3's internal API, so callers fail soft. */
+export async function codeAgents(): Promise<CodeAgent[]> {
+  if (!isTauri()) return [];
+  return call<CodeAgent[]>("code_agents");
+}
+
+/** Shows one thread in the Code webview. */
+export async function openCodeThread(thread: string) {
+  if (isTauri()) await call("code_view_open_thread", { thread });
+}
+
+/** A Forgor shortcut pressed inside T3's page (only the few T3 doesn't use; code_view.rs SHORTCUT_SCRIPT). */
+export async function onCodeShortcut(handler: (id: string) => void): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<string>("code://shortcut", (e) => handler(e.payload));
+}
+
+/** Quits T3's own app and its background server, then starts Forgor's. Agents working in it stop. */
+export async function takeOverCode() {
+  if (isTauri()) await call("code_take_over");
+}

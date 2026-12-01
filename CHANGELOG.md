@@ -5,6 +5,10 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### New
+- **T3 Code**: your coding agents inside Forgor. Turn on the T3 Code plugin and click **T3 Code** in the sidebar to get T3 Code (a free app for Claude Code, Codex and other agents) in Forgor's main window: chats, approvals and diffs for your projects, next to your notes. Install T3 Code and open it once; after that Forgor starts it in the background when needed and connects to it by itself, and the page offers T3 Code's updates, so you never have to open T3 Code itself. Ctrl+Tab, ⌘\\ (sidebar) and ⌘, (settings) keep working while you type in T3 Code; its other shortcuts stay its own. The plugin's card shows **Needs: T3 Code**, and switching it on without T3 Code installed offers to get it. Use T3 Code through Forgor only: when T3 Code's own app is running too (it keeps going in the background after you close its window), the page says so and can quit it for you.
+- **See what your agents are doing**: coding agents working in T3 Code show in the activity spinner above the bell, with how long they've been at it. One that waits for your approval or an answer shows as **needs you**, and clicking an agent opens its chat. The T3 Code item in the sidebar counts working agents and pulses an amber **!** when one needs you.
+
 ## 1.3.2 (2026-11-30)
 
 ### New

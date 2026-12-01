@@ -7,7 +7,8 @@ import { create } from "zustand";
  * first served, one at a time, since they share one model. The list can stop
  * a task (waiting or running) and move waiting ones up or down. Work that
  * runs on its own schedule (meeting recordings have their own queue) is
- * listed with `track` but doesn't take a turn.
+ * listed with `track` but doesn't take a turn, and so are coding agents
+ * working in T3 Code (the Code plugin), which can be opened from the list.
  */
 
 export interface AITask {
@@ -24,6 +25,10 @@ export interface AITask {
   startedAt: number | null;
   /** Missing: it can't be stopped. */
   stop?: () => void;
+  /** Clicking it in the list opens where it happens (a coding agent's thread). */
+  open?: () => void;
+  /** It waits for the user (an agent asking for approval): shown as such instead of a spinner. */
+  attention?: boolean;
 }
 
 interface AITasksState {
@@ -170,9 +175,12 @@ export function streamInTurn(meta: Meta, signal: AbortSignal, start: (signal: Ab
 }
 
 /** List work that runs on its own (no turn): returns how to take it off the list. */
-export function track(meta: { label: string; source: string; stop?: () => void }): () => void {
+export function track(meta: { label: string; source: string; stop?: () => void; open?: () => void; attention?: boolean; startedAt?: number }): () => void {
   const id = `ai${nextId++}`;
-  set((ts) => [...ts, { id, label: meta.label, source: meta.source, state: "running", turn: false, interactive: false, startedAt: Date.now(), stop: meta.stop }]);
+  set((ts) => [
+    ...ts,
+    { id, label: meta.label, source: meta.source, state: "running", turn: false, interactive: false, startedAt: meta.startedAt ?? Date.now(), stop: meta.stop, open: meta.open, attention: meta.attention },
+  ]);
   return () => set((ts) => ts.filter((t) => t.id !== id));
 }
 

@@ -1,0 +1,594 @@
+//! The Code page: T3 Code (a local GUI for coding agents, https://t3.codes)
+//! shown inside the main window as a child webview (Tauri's multiwebview,
+//! the `unstable` feature).
+//!
+//! Safety:
+//! - The child webview loads T3's own server on 127.0.0.1. That's a different
+//!   origin than the app's (`is_local_url` in Tauri), so it is "remote" and gets
+//!   none of the capabilities: T3's page can't call Forgor's commands.
+//! - The main page can't script it either (separate page and origin), so the
+//!   community plugins in the main page can't read or drive it.
+//! - Every command here only answers the main webview, never returns a secret
+//!   (the pairing token goes straight from `t3 pair` into the child webview's
+//!   URL), and only ever points the webview at a loopback address.
+//!
+//! The server: T3's desktop app writes a launcher (`~/.t3/bin/t3`) and, while a
+//! server runs, `~/.t3/userdata/server-runtime.json` with its address. When no
+//! server runs, we start `t3 serve` ourselves and stop it when Forgor quits.
+
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
+
+const LABEL: &str = "code";
+const DEFAULT_PORT: u16 = 3773;
+
+/// The `t3 serve` we started (none when T3's own app runs the server).
+#[derive(Default)]
+pub struct CodeState(Mutex<Option<Child>>);
+
+fn only_main(caller: &Webview) -> Result<(), String> {
+    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
+}
+
+fn t3_home(app: &AppHandle) -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("T3CODE_HOME").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    app.path().home_dir().ok().map(|h| h.join(".t3"))
+}
+
+/// T3's command-line launcher, written by its desktop app on first start.
+fn launcher(app: &AppHandle) -> Option<PathBuf> {
+    let bin = t3_home(app)?.join("bin");
+    let names: &[&str] = if cfg!(windows) { &["t3.exe", "t3.cmd", "t3.bat"] } else { &["t3"] };
+    names.iter().map(|n| bin.join(n)).find(|p| p.is_file())
+}
+
+fn t3_command(app: &AppHandle) -> Result<Command, String> {
+    let path = launcher(app).ok_or("T3 Code isn't installed (or hasn't been opened once yet).")?;
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let mut cmd = if ext == "exe" {
+            Command::new(&path)
+        } else {
+            let mut c = Command::new("cmd");
+            c.arg("/C").arg(&path);
+            c
+        };
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flashing up
+        cmd
+    };
+    #[cfg(not(windows))]
+    let mut cmd = Command::new(&path);
+    if let Some(home) = app.path().home_dir().ok() {
+        cmd.current_dir(home);
+    }
+    cmd.stdin(Stdio::null());
+    Ok(cmd)
+}
+
+/// Where the running server listens, from its runtime file. Only loopback
+/// http addresses are accepted, so the webview never goes anywhere else.
+fn server_origin(app: &AppHandle) -> Option<Url> {
+    let file = t3_home(app)?.join("userdata").join("server-runtime.json");
+    let text = std::fs::read_to_string(file).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let port = json.get("port").and_then(|p| p.as_u64()).and_then(|p| u16::try_from(p).ok())?;
+    Url::parse(&format!("http://127.0.0.1:{port}/")).ok()
+}
+
+fn listening(origin: &Url) -> bool {
+    let port = origin.port().unwrap_or(DEFAULT_PORT);
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(400)).is_ok()
+}
+
+fn running_origin(app: &AppHandle) -> Option<Url> {
+    server_origin(app).filter(listening)
+}
+
+#[derive(Serialize)]
+pub struct CodeStatus {
+    /// T3 Code's launcher exists.
+    installed: bool,
+    /// A T3 server answers.
+    running: bool,
+    /// That server is the one Forgor started.
+    managed: bool,
+    /// Another T3 server holds T3's data: T3's own app (open, or left running
+    /// in the background after its window closed), answering or not.
+    external: bool,
+}
+
+#[tauri::command]
+pub async fn code_status(app: AppHandle, webview: Webview) -> Result<CodeStatus, String> {
+    only_main(&webview)?;
+    let managed = {
+        let state = app.state::<CodeState>();
+        let mut child = state.0.lock().unwrap();
+        // Forget a server that has exited.
+        if child.as_mut().is_some_and(|c| !matches!(c.try_wait(), Ok(None))) {
+            *child = None;
+        }
+        child.is_some()
+    };
+    let running = running_origin(&app).is_some();
+    let external = !managed && external_server_pid(&app).is_some();
+    Ok(CodeStatus { installed: launcher(&app).is_some(), running, managed, external })
+}
+
+/// Starts `t3 serve` when no T3 server runs, and waits until it answers.
+#[tauri::command]
+pub async fn code_start(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    ensure_started(&app).await
+}
+
+async fn ensure_started(app: &AppHandle) -> Result<(), String> {
+    let app = app.clone();
+    if running_origin(&app).is_some() {
+        return Ok(());
+    }
+    {
+        let state = app.state::<CodeState>();
+        let mut child = state.0.lock().unwrap();
+        let alive = child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+        if !alive {
+            let log = app.path().app_log_dir().ok().and_then(|dir| {
+                std::fs::create_dir_all(&dir).ok()?;
+                std::fs::File::create(dir.join("t3-serve.log")).ok()
+            });
+            let mut cmd = t3_command(&app)?;
+            cmd.args(["serve", "--no-browser", "--host", "127.0.0.1"]);
+            match log.and_then(|f| f.try_clone().ok().map(|g| (f, g))) {
+                Some((out, err)) => cmd.stdout(out).stderr(err),
+                None => cmd.stdout(Stdio::null()).stderr(Stdio::null()),
+            };
+            *child = Some(cmd.spawn().map_err(|e| format!("Couldn't start T3 Code: {e}"))?);
+        }
+    }
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(30) {
+        if running_origin(&app).is_some() {
+            return Ok(());
+        }
+        let exited = app.state::<CodeState>().0.lock().unwrap().as_mut().and_then(|c| c.try_wait().ok().flatten());
+        if let Some(status) = exited {
+            *app.state::<CodeState>().0.lock().unwrap() = None;
+            let log = app.path().app_log_dir().ok().and_then(|d| std::fs::read_to_string(d.join("t3-serve.log")).ok()).unwrap_or_default();
+            // T3's app keeps its server running after its window closes, holding T3's data without answering.
+            if log.contains("ServerAlreadyRunningError") {
+                return Err("T3 Code's own app is still running (also when its window is closed, it keeps going in the background), and only one can use T3's data at a time.".into());
+            }
+            return Err(format!("T3 Code stopped right away ({status}). Its log: Forgor's log folder, t3-serve.log."));
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    Err("T3 Code didn't start within 30 seconds.".into())
+}
+
+/// The installed T3 version (`t3 --version` → "t3 v0.1.13" → "0.1.13").
+#[tauri::command]
+pub async fn code_version(app: AppHandle, webview: Webview) -> Result<String, String> {
+    only_main(&webview)?;
+    let out = t3_command(&app)?.arg("--version").output().map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.split_whitespace()
+        .find_map(|w| w.strip_prefix('v').filter(|v| v.chars().next().is_some_and(|c| c.is_ascii_digit())))
+        .map(str::to_string)
+        .ok_or_else(|| "Couldn't read T3 Code's version.".into())
+}
+
+#[derive(Serialize)]
+pub struct CodeUpdate {
+    /// What `t3 update` said (its last line).
+    message: String,
+    /// The server Forgor started was restarted on the new version.
+    restarted: bool,
+    /// T3's own app runs the server: it keeps the old version until that app restarts.
+    external: bool,
+}
+
+/// Updates T3 (`t3 update`, its stable channel) and restarts the server Forgor
+/// started, so the new version is used. Running agents in it stop.
+#[tauri::command]
+pub async fn code_update(app: AppHandle, webview: Webview) -> Result<CodeUpdate, String> {
+    only_main(&webview)?;
+    let mut cmd = t3_command(&app)?;
+    cmd.args(["update", "--yes"]);
+    let out = tauri::async_runtime::spawn_blocking(move || cmd.output())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Couldn't run the update: {e}"))?;
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let message = text.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("").to_string();
+    if !out.status.success() {
+        return Err(if message.is_empty() { "The update failed.".into() } else { message });
+    }
+    let managed = {
+        let state = app.state::<CodeState>();
+        let child = state.0.lock().unwrap();
+        child.is_some()
+    };
+    let running = running_origin(&app).is_some();
+    if managed {
+        stop(&app);
+        ensure_started(&app).await?;
+    }
+    Ok(CodeUpdate { message, restarted: managed, external: running && !managed })
+}
+
+/// The pid of a T3 server Forgor didn't start, from T3's runtime file, when that
+/// process is alive and is the server of T3's own app.
+fn external_server_pid(app: &AppHandle) -> Option<u32> {
+    let file = t3_home(app)?.join("userdata").join("server-runtime.json");
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    let pid = u32::try_from(json.get("pid")?.as_u64()?).ok()?;
+    let ours = app.state::<CodeState>().0.lock().unwrap().as_ref().map(|c| c.id());
+    if ours == Some(pid) {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        let out = Command::new("ps").args(["-o", "args=", "-p", &pid.to_string()]).output().ok()?;
+        let args = String::from_utf8_lossy(&out.stdout);
+        // T3's app starts its server with `--bootstrap-fd`; a `t3 serve` left by an
+        // earlier Forgor run (a dev rebuild, a crash) is Forgor's own and fine to use.
+        (args.contains("apps/server/dist/bin.mjs") && args.contains("--bootstrap-fd")).then_some(pid)
+    }
+    #[cfg(not(unix))]
+    {
+        // No cheap check of another process's command line here: trust the runtime file only while its port answers.
+        running_origin(app).map(|_| pid)
+    }
+}
+
+/// Quits T3's own app and its server (which stays running in the background
+/// after the app's window closes), so Forgor can run T3 itself. Agents working
+/// in that server stop. Then starts Forgor's own server.
+#[tauri::command]
+pub async fn code_take_over(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    #[cfg(target_os = "macos")]
+    if let Some(name) = launcher(&app).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|text| {
+        // The launcher names the app: app='/Applications/T3 Code (Beta).app/Contents/MacOS/…'
+        let start = text.find("app='")? + 5;
+        let path = &text[start..start + text[start..].find('\'')?];
+        let bundle = &path[..path.find(".app/")? + 4];
+        std::path::Path::new(bundle).file_stem().map(|s| s.to_string_lossy().to_string())
+    }) {
+        let _ = Command::new("osascript").args(["-e", &format!("tell application \"{}\" to quit", name.replace('"', ""))]).output();
+    }
+    let started = Instant::now();
+    while let Some(pid) = external_server_pid(&app) {
+        if started.elapsed() > Duration::from_secs(10) {
+            return Err("T3 Code didn't quit. Quit it from the Dock (right-click → Quit) and try again.".into());
+        }
+        #[cfg(unix)]
+        let _ = Command::new("kill").arg(pid.to_string()).output();
+        #[cfg(windows)]
+        let _ = Command::new("taskkill").args(["/PID", &pid.to_string()]).output();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    ensure_started(&app).await
+}
+
+/// Stops the server Forgor started (at quit). T3's own app's server is left alone.
+pub fn stop(app: &AppHandle) {
+    if let Some(state) = app.try_state::<CodeState>() {
+        if let Some(mut child) = state.0.lock().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// A one-time pairing URL from `t3 pair` (the token never leaves Rust).
+fn pairing_url(app: &AppHandle, origin: &Url) -> Result<Url, String> {
+    let out = t3_command(app)?
+        .args(["pair", "--label", "Forgor", "--ttl", "2m"])
+        .output()
+        .map_err(|e| format!("Couldn't pair with T3 Code: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let token = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Token:"))
+        .map(str::trim)
+        .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .ok_or("T3 Code didn't give a pairing token.")?;
+    let mut url = origin.join("pair").map_err(|e| e.to_string())?;
+    url.set_fragment(Some(&format!("token={token}")));
+    Ok(url)
+}
+
+/// Whether the child webview already has a T3 session cookie.
+fn paired(view: &Webview, origin: &Url) -> bool {
+    view.cookies_for_url(origin.clone()).map(|c| !c.is_empty()).unwrap_or(false)
+}
+
+/// On macOS wry places a child webview by flipping y against the height of
+/// the window's content view, which reaches under the title bar, while the
+/// page measures from below it. `viewport` is the page's own height (window
+/// pixels): the difference is how far down the webview must go (0 in full
+/// screen and on other systems).
+fn top_offset(window: &tauri::Window, viewport: f64) -> f64 {
+    if !cfg!(target_os = "macos") || viewport <= 0.0 {
+        return 0.0;
+    }
+    let (Ok(inner), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
+        return 0.0;
+    };
+    (inner.height as f64 / scale - viewport).max(0.0)
+}
+
+/// Forgor shortcuts T3 doesn't use itself (checked against its keybindings.json):
+/// pressed inside T3's page, they go to Forgor. Everything else stays T3's.
+/// The page has no Tauri access, so it signals by navigating to
+/// `forgor-shortcut://<id>`, which `navigation_allowed` cancels and forwards.
+/// Option+arrows (Forgor's back/forward) are left out: they move the caret by a word.
+const SHORTCUT_SCRIPT: &str = r#"
+(() => {
+  if (window.top !== window || !/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+  const mac = /Mac/.test(navigator.platform);
+  window.addEventListener("keydown", (e) => {
+    const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    let id = null;
+    if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") id = e.shiftKey ? "previous-tab" : "next-tab";
+    else if (mod && !e.altKey && !e.shiftKey && e.code === "Backslash") id = "toggle-sidebar";
+    else if (mod && !e.altKey && !e.shiftKey && e.code === "Comma") id = "go-settings";
+    if (!id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    location.href = "forgor-shortcut://" + id;
+  }, true);
+})();
+"#;
+
+/// Shortcut ids the page may send (anything else is ignored).
+const PASSED_SHORTCUTS: &[&str] = &["next-tab", "previous-tab", "toggle-sidebar", "go-settings"];
+
+/// The Code webview may only show T3's own (loopback) pages: a shortcut is
+/// forwarded to the main page, and other web addresses open in the browser.
+fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
+    match url.scheme() {
+        "forgor-shortcut" => {
+            let id = url.host_str().unwrap_or_default();
+            if PASSED_SHORTCUTS.contains(&id) {
+                let _ = app.emit_to("main", "code://shortcut", id);
+            }
+            false
+        }
+        "http" | "https" if matches!(url.host_str(), Some("127.0.0.1" | "localhost")) => true,
+        "about" | "blob" | "data" => true,
+        _ => {
+            open_outside(app, url);
+            false
+        }
+    }
+}
+
+fn open_outside(app: &AppHandle, url: &Url) {
+    if matches!(url.scheme(), "http" | "https" | "mailto") {
+        use tauri_plugin_opener::OpenerExt;
+        let _ = app.opener().open_url(url.as_str(), None::<&str>);
+    }
+}
+
+/// Shows the Code webview at this rectangle (logical pixels of the page;
+/// `viewport` is the page's height in the same pixels),
+/// creating it (and pairing it, the first time) when needed.
+#[tauri::command]
+pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64) -> Result<(), String> {
+    only_main(&webview)?;
+    let window = app.get_window("main").ok_or("No main window.")?;
+    let position = LogicalPosition::new(x, y + top_offset(&window, viewport));
+    let size = LogicalSize::new(width.max(1.0), height.max(1.0));
+    if let Some(view) = app.get_webview(LABEL) {
+        view.set_position(position).map_err(|e| e.to_string())?;
+        view.set_size(size).map_err(|e| e.to_string())?;
+        view.show().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    let origin = running_origin(&app).ok_or("T3 Code isn't running.")?;
+    let nav_app = app.clone();
+    let popup_app = app.clone();
+    let builder = WebviewBuilder::new(LABEL, WebviewUrl::External(origin.clone()))
+        // Same as the main window: let the page handle HTML5 drag and drop itself.
+        .disable_drag_drop_handler()
+        .initialization_script(SHORTCUT_SCRIPT)
+        .on_navigation(move |url| navigation_allowed(&nav_app, url))
+        // Links that open a new window (target=_blank): the system browser.
+        .on_new_window(move |url, _| {
+            open_outside(&popup_app, &url);
+            tauri::webview::NewWindowResponse::Deny
+        });
+    let view = window.add_child(builder, position, size).map_err(|e| e.to_string())?;
+    if !paired(&view, &origin) {
+        let url = pairing_url(&app, &origin)?;
+        view.navigate(url).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Hides the Code webview (it keeps running, so the chat stays where it was).
+#[tauri::command]
+pub async fn code_view_hide(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    if let Some(view) = app.get_webview(LABEL) {
+        view.hide().map_err(|e| e.to_string())?;
+        // Keys would otherwise keep going to the hidden webview.
+        let _ = webview.set_focus();
+    }
+    Ok(())
+}
+
+/// Loads T3's page again (after its server restarted, possibly on another port).
+#[tauri::command]
+pub async fn code_view_reload(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    if let Some(view) = app.get_webview(LABEL) {
+        let origin = running_origin(&app).ok_or("T3 Code isn't running.")?;
+        view.navigate(origin).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Pairs the webview again (when T3 asks for a pairing token).
+#[tauri::command]
+pub async fn code_view_pair(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    let view = app.get_webview(LABEL).ok_or("The Code page isn't open.")?;
+    let origin = running_origin(&app).ok_or("T3 Code isn't running.")?;
+    let url = pairing_url(&app, &origin)?;
+    view.navigate(url).map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------------ agent activity
+
+/// Keychain name of Forgor's read-only T3 session (Rust only: the `secret_*`
+/// commands refuse anything but `store:` names).
+const SESSION_SECRET: &str = "t3:session";
+
+/// A read-only bearer session (`orchestration:read`): Forgor can see what the
+/// agents do, nothing more. Issued once by `t3 auth session issue`, kept in the keychain.
+fn issue_session(app: &AppHandle) -> Result<String, String> {
+    let out = t3_command(app)?
+        .args(["auth", "session", "issue", "--scope", "orchestration:read", "--ttl", "365d", "--label", "Forgor", "--json"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let json = text.find('{').zip(text.rfind('}')).map(|(a, b)| &text[a..=b]).ok_or("T3 Code didn't issue a session.")?;
+    let token = serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v.get("token").and_then(|t| t.as_str()).map(str::to_string))
+        .ok_or("T3 Code didn't issue a session.")?;
+    crate::secrets::write(SESSION_SECRET.into(), token.clone())?;
+    Ok(token)
+}
+
+/// T3's own sidebar data (every project and thread). This is T3's internal API
+/// (the protocol header is what its app sends): callers must fail soft.
+async fn shell_snapshot(app: &AppHandle, origin: &Url) -> Result<serde_json::Value, String> {
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().map_err(|e| e.to_string())?;
+    let url = origin.join("api/orchestration/shell").map_err(|e| e.to_string())?;
+    let mut token = match crate::secrets::read(SESSION_SECRET.into())? {
+        Some(t) => t,
+        None => {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || issue_session(&app)).await.map_err(|e| e.to_string())??
+        }
+    };
+    for attempt in 0..2 {
+        let res = client
+            .get(url.clone())
+            .bearer_auth(&token)
+            .header("x-t3-orchestration-protocol", "2")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if res.status() == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
+            // Revoked or expired: issue a new one, once.
+            let app = app.clone();
+            token = tauri::async_runtime::spawn_blocking(move || issue_session(&app)).await.map_err(|e| e.to_string())??;
+            continue;
+        }
+        if !res.status().is_success() {
+            return Err(format!("T3 Code answered {}", res.status()));
+        }
+        return res.json().await.map_err(|e| e.to_string());
+    }
+    Err("T3 Code refused Forgor's session.".into())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Agent {
+    id: String,
+    title: String,
+    project: String,
+    /// "working", "needsYou", "done", "failed", "stopped" or "idle".
+    state: &'static str,
+    /// When the current (or last) run started (ISO).
+    started_at: Option<String>,
+    /// Changes with every run (and every question), for "seen" bookkeeping.
+    run: String,
+    error: Option<String>,
+}
+
+fn agent_state(thread: &serde_json::Value) -> &'static str {
+    let str_of = |k: &str| thread.get(k).and_then(|v| v.as_str()).unwrap_or("");
+    let pending = thread.get("pendingRuntimeRequest").filter(|p| !p.is_null());
+    let blocking = pending.is_some_and(|p| p.get("blocking").and_then(|b| b.as_bool()).unwrap_or(true));
+    if blocking || str_of("status") == "waiting" || str_of("activityRunStatus") == "waiting" {
+        return "needsYou";
+    }
+    match str_of("status") {
+        "preparing" | "queued" | "starting" | "running" => "working",
+        "completed" => "done",
+        "failed" => "failed",
+        "interrupted" | "cancelled" | "rolled_back" => "stopped",
+        _ if matches!(str_of("activityRunStatus"), "preparing" | "starting" | "running") => "working",
+        _ => "idle",
+    }
+}
+
+/// What every T3 agent is doing (empty when T3 isn't running or doesn't answer as expected).
+#[tauri::command]
+pub async fn code_agents(app: AppHandle, webview: Webview) -> Result<Vec<Agent>, String> {
+    only_main(&webview)?;
+    let Some(origin) = running_origin(&app) else { return Ok(vec![]) };
+    let snapshot = shell_snapshot(&app, &origin).await?;
+    let projects: std::collections::HashMap<String, String> = snapshot
+        .get("projects")
+        .and_then(|p| p.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p.get("id")?.as_str()?.to_string(), p.get("title")?.as_str()?.to_string())))
+        .collect();
+    let threads = snapshot.get("threads").and_then(|t| t.as_array()).cloned().unwrap_or_default();
+    Ok(threads
+        .iter()
+        .filter_map(|t| {
+            let s = |k: &str| t.get(k).and_then(|v| v.as_str()).map(str::to_string);
+            let id = s("id")?;
+            let state = agent_state(t);
+            let pending = t.get("pendingRuntimeRequest").and_then(|p| p.get("id")).and_then(|v| v.as_str()).unwrap_or("");
+            Some(Agent {
+                title: s("title").unwrap_or_else(|| "Untitled thread".into()),
+                project: s("projectId").and_then(|p| projects.get(&p).cloned()).unwrap_or_default(),
+                state,
+                started_at: s("activityRunStartedAt").or_else(|| s("latestRunStartedAt")),
+                run: format!("{}|{}", s("latestRunId").unwrap_or_default(), pending),
+                error: s("lastError"),
+                id,
+            })
+        })
+        .collect())
+}
+
+/// Opens one thread in the Code webview (from the activity list or a notification).
+#[tauri::command]
+pub async fn code_view_open_thread(app: AppHandle, webview: Webview, thread: String) -> Result<(), String> {
+    only_main(&webview)?;
+    if thread.is_empty() || !thread.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.')) {
+        return Err("Not a thread id.".into());
+    }
+    let view = app.get_webview(LABEL).ok_or("The Code page isn't open.")?;
+    let origin = running_origin(&app).ok_or("T3 Code isn't running.")?;
+    let env = t3_home(&app)
+        .and_then(|h| std::fs::read_to_string(h.join("userdata").join("environment-id")).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .ok_or("Couldn't find T3 Code's environment.")?;
+    let mut url = origin.clone();
+    url.path_segments_mut().map_err(|_| "Bad address.")?.extend(["threads", env.as_str(), thread.as_str()]);
+    view.navigate(url).map_err(|e| e.to_string())
+}

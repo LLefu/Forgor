@@ -35,6 +35,8 @@ export interface Plugin {
   styles?: string;
   /** Other plugins that must be enabled for this one to work (by id). */
   requires?: string[];
+  /** Apps it needs on this computer (built-in plugins only, not in the public API): shown under "Needs" like the models, offered when the plugin is switched on. */
+  apps?: PluginAppNeed[];
   /** AI models it uses (Settings → AI models). Optional ones add something but aren't needed. */
   models?: { id: ModelId; optional?: boolean; for: string }[];
 
@@ -219,6 +221,17 @@ export interface PluginShortcut {
   /** Default combos, e.g. ["Mod+Shift+R"] (Mod = ⌘ on macOS, Ctrl elsewhere). Leave empty to let the user pick. A combo the app already uses is skipped. */
   keys?: string[];
   run: () => void | Promise<void>;
+}
+
+/** An app a built-in plugin needs (T3 Code for the T3 Code plugin). */
+export interface PluginAppNeed {
+  name: string;
+  /** What it's for ("the chats with your coding agents"). */
+  for?: string;
+  /** Where to get it. */
+  url: string;
+  /** Whether it's installed. */
+  check: () => Promise<boolean>;
 }
 
 export interface PluginNotificationKind {

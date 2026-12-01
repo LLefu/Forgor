@@ -1,4 +1,5 @@
 mod access;
+mod code_view;
 #[cfg(test)]
 mod chat_eval;
 mod bitbucket;
@@ -101,6 +102,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(meetings::MeetingsState::default())
         .manage(models::Downloads::default())
+        .manage(code_view::CodeState::default())
         .invoke_handler(tauri::generate_handler![
             plugin_model::model_complete,
             plugin_model::model_cancel,
@@ -143,6 +145,17 @@ pub fn run() {
             oauth::oauth_sign_out,
             writing::writing_cancel,
             storage::storage_usage,
+            code_view::code_view_place,
+            code_view::code_view_hide,
+            code_view::code_view_reload,
+            code_view::code_view_pair,
+            code_view::code_status,
+            code_view::code_start,
+            code_view::code_version,
+            code_view::code_update,
+            code_view::code_agents,
+            code_view::code_take_over,
+            code_view::code_view_open_thread,
         ])
         .setup(|app| {
             models::migrate_folders(app.handle());
@@ -197,6 +210,8 @@ pub fn run() {
             // A language model still loaded at exit makes llama.cpp's Metal code abort ("quit unexpectedly").
             models::llm::unload();
             models::embed::unload();
+            // The T3 Code server Forgor started for the Code page (not T3's own app's).
+            code_view::stop(app);
         }
         // macOS: clicking the dock icon re-opens the hidden main window.
         #[cfg(target_os = "macos")]

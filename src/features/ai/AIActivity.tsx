@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Square } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleAlert, Loader2, Square } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,8 @@ export function AIActivity() {
   const running = tasks.filter((t) => t.state === "running");
   const waiting = tasks.filter((t) => t.state === "waiting");
   const first = running[0] ?? waiting[0];
+  // Something waiting for the user (an agent's question) comes first.
+  const needsYou = tasks.find((t) => t.attention);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -39,8 +41,8 @@ export function AIActivity() {
           data-testid="ai-activity"
           aria-label="AI activity"
         >
-          <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-          <span className="min-w-0 flex-1 truncate text-left">{first.label}</span>
+          {needsYou ? <CircleAlert className="size-4 shrink-0 text-amber-500" /> : <Loader2 className="size-4 shrink-0 animate-spin text-primary" />}
+          <span className="min-w-0 flex-1 truncate text-left">{(needsYou ?? first).label}</span>
           {tasks.length > 1 && (
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-testid="ai-activity-more">
               +{tasks.length - 1}
@@ -48,7 +50,8 @@ export function AIActivity() {
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-80 p-0" data-testid="ai-activity-menu">
+      {/* As wide as the sidebar: wider, it would reach over the Code page's webview, which then has to hide (it draws on top). */}
+      <PopoverContent side="top" align="start" className="w-[var(--radix-popover-trigger-width)] p-0" data-testid="ai-activity-menu">
         <div className="flex h-9 items-center border-b px-3">
           <span className="text-[13px] font-medium">AI activity</span>
           <span className="ml-auto text-xs text-muted-foreground">
@@ -57,21 +60,29 @@ export function AIActivity() {
         </div>
         <ul className="max-h-80 overflow-y-auto py-1">
           {tasks.map((t) => (
-            <TaskRow key={t.id} task={t} place={waiting.indexOf(t)} waitingCount={waiting.length} />
+            <TaskRow key={t.id} task={t} place={waiting.indexOf(t)} waitingCount={waiting.length} onOpen={t.open && (() => (setOpen(false), t.open?.()))} />
           ))}
         </ul>
-        <p className="border-t px-3 py-2 text-[11px] text-muted-foreground">The language model does one thing at a time, in this order.</p>
+        {tasks.some((t) => t.turn) && <p className="border-t px-3 py-2 text-[11px] text-muted-foreground">The language model does one thing at a time, in this order.</p>}
       </PopoverContent>
     </Popover>
   );
 }
 
-function TaskRow({ task, place, waitingCount }: { task: AITask; place: number; waitingCount: number }) {
+function TaskRow({ task, place, waitingCount, onOpen }: { task: AITask; place: number; waitingCount: number; onOpen?: () => void }) {
   const seconds = task.startedAt ? Math.max(0, Math.round((Date.now() - task.startedAt) / 1000)) : 0;
-  const status = task.state === "running" ? (seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`) : `waiting, #${place + 1}`;
+  const elapsed = seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min` : seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
+  const status = task.attention ? "needs you" : task.state === "running" ? elapsed : `waiting, #${place + 1}`;
+  const icon = task.attention ? (
+    <CircleAlert className="size-3.5 shrink-0 text-amber-500" />
+  ) : task.state === "running" ? (
+    <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
+  ) : (
+    <span className="size-3.5 shrink-0" />
+  );
   return (
-    <li className="group flex items-center gap-2 px-3 py-1.5" data-testid="ai-task" data-state={task.state}>
-      {task.state === "running" ? <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" /> : <span className="size-3.5 shrink-0" />}
+    <li className={cn("group flex items-center gap-2 px-3 py-1.5", onOpen && "cursor-pointer hover:bg-muted")} data-testid="ai-task" data-state={task.state} onClick={onOpen}>
+      {icon}
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13px]" title={task.label}>
           {task.label}

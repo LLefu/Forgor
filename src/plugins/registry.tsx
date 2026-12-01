@@ -17,13 +17,14 @@ import { writingPlugin } from "./writing";
 import { jiraPlugin } from "./jira";
 import { bitbucketPlugin } from "./bitbucket";
 import { chatPlugin } from "./chat";
+import { codePlugin } from "./code";
 
 /**
  * Every plugin the app knows, in the order their contributions appear:
  * the built-in ones, then community plugins (community.tsx). The app reads
  * contributions only through here (and only of enabled plugins).
  */
-export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin];
+export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin];
 const BUILT_IN = PLUGINS.length;
 
 addRemoteQueries(PLUGINS.flatMap((p) => p.remoteQueries ?? []));

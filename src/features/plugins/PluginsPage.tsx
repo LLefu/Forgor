@@ -15,6 +15,7 @@ import { PluginUpdate, StoreBrowser } from "./StoreBrowser";
 import { CreateProjectDialog } from "./CreateProjectDialog";
 import { PageHeader } from "@/features/todos/TodosPage";
 import { MODEL_INFO } from "@/features/models/ModelsSettings";
+import { AppNeedChip } from "./apps";
 import { PLUGINS, getPlugin, useEnabledPlugins } from "@/plugins/registry";
 import type { Plugin } from "@/plugins/types";
 import { cn } from "@/lib/utils";
@@ -232,7 +233,7 @@ function Requirements({ plugin: p }: { plugin: Plugin }) {
   return (
     <div className="mt-auto flex flex-wrap items-center gap-1 text-[11px]" data-testid={`plugin-needs-${p.id}`}>
       <span className="text-muted-foreground">Needs:</span>
-      {parts.length === 0 ? (
+      {parts.length === 0 && !p.apps?.length ? (
         <span className="text-muted-foreground">nothing else</span>
       ) : (
         parts.map((x) => (
@@ -242,6 +243,7 @@ function Requirements({ plugin: p }: { plugin: Plugin }) {
           </span>
         ))
       )}
+      {p.apps?.map((a) => <AppNeedChip key={`a:${a.name}`} need={a} />)}
     </div>
   );
 }

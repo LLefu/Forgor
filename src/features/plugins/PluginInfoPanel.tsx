@@ -6,6 +6,7 @@ import { useResizableWidth } from "@/components/ResizeHandle";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { RequiredModels } from "@/features/models/ModelsSettings";
+import { AppNeedLine } from "./apps";
 import { getPlugin } from "@/plugins/registry";
 import { togglePlugin } from "./toggle";
 import { sourceLabel } from "./PluginsPage";
@@ -85,6 +86,16 @@ export function PluginInfoPanel({ id }: { id: string }) {
                 <p className="text-[13px] text-muted-foreground">No other plugins</p>
               )}
             </div>
+            {plugin.apps?.length ? (
+              <div>
+                <div className="mb-1 text-xs font-medium text-muted-foreground">Apps</div>
+                <div className="space-y-2">
+                  {plugin.apps.map((a) => (
+                    <AppNeedLine key={a.name} need={a} />
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <div>
               <div className="mb-1 text-xs font-medium text-muted-foreground">AI models</div>
               {plugin.models?.length ? <RequiredModels models={plugin.models} testId="plugin-models" /> : <p className="text-[13px] text-muted-foreground">None</p>}
