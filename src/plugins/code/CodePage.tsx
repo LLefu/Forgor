@@ -185,6 +185,19 @@ function CodeView({ onReconnect }: { onReconnect: () => Promise<void> }) {
 
   const { installed, latest, refresh } = useVersions();
   const { external, check: checkExternal } = useExternalApp();
+
+  // T3 going away while the page is open (its app quit, or crashed): start
+  // Forgor's own server and reconnect, instead of showing a dead connection.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void codeStatus()
+        .then((s) => {
+          if (!s.running && s.installed && !s.external) void onReconnect();
+        })
+        .catch(() => {});
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [onReconnect]);
   const [updating, setUpdating] = useState(false);
   const canUpdate = !!installed && !!latest && newerVersion(latest, installed);
 

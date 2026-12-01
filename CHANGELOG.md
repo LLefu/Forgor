@@ -9,6 +9,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ### Fixed
 - The T3 Code page stayed on "Still connecting" in the installed app on macOS: macOS blocked its connection to T3 Code on your own computer. Forgor now allows connections to this computer (and only those).
+- After quitting the T3 Code app, the T3 Code page lost its connection and needed pairing again. Forgor now notices, starts T3 Code itself and reconnects, pairing again by itself when needed.
 
 ## 1.4.0 (2026-12-01)
 

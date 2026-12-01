@@ -309,9 +309,44 @@ fn pairing_url(app: &AppHandle, origin: &Url) -> Result<Url, String> {
     Ok(url)
 }
 
-/// Whether the child webview already has a T3 session cookie.
-fn paired(view: &Webview, origin: &Url) -> bool {
-    view.cookies_for_url(origin.clone()).map(|c| !c.is_empty()).unwrap_or(false)
+/// Which server the webview's page was loaded from (pid + start time from T3's
+/// runtime file). When the server changes (T3's app quit, Forgor started its
+/// own), the page is loaded again, or it keeps showing a dead connection.
+static LOADED_FROM: Mutex<Option<String>> = Mutex::new(None);
+
+fn server_identity(app: &AppHandle) -> Option<String> {
+    let file = t3_home(app)?.join("userdata").join("server-runtime.json");
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    Some(format!("{}|{}|{}", json.get("pid")?, json.get("startedAt")?, json.get("port")?))
+}
+
+/// Whether this server accepts the webview's session cookie. T3 names the cookie
+/// per server (`t3_session_<port>_<id>`), so one from another server (T3's app
+/// on another port) doesn't count. None: couldn't ask.
+async fn session_valid(view: &Webview, origin: &Url) -> Option<bool> {
+    let cookies = view.cookies_for_url(origin.clone()).ok()?;
+    if cookies.is_empty() {
+        return Some(false);
+    }
+    let header = cookies.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; ");
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().ok()?;
+    let res = client.get(origin.join("api/auth/session").ok()?).header("Cookie", header).send().await.ok()?;
+    let json: serde_json::Value = res.json().await.ok()?;
+    json.get("authenticated").and_then(|a| a.as_bool())
+}
+
+/// Loads T3's page from the running server, pairing first when the server
+/// doesn't accept the webview's session (the token never leaves Rust).
+async fn load(app: &AppHandle, view: &Webview) -> Result<(), String> {
+    let origin = running_origin(app).ok_or("T3 Code isn't running.")?;
+    let url = if session_valid(view, &origin).await == Some(false) {
+        let (app, origin) = (app.clone(), origin.clone());
+        tauri::async_runtime::spawn_blocking(move || pairing_url(&app, &origin)).await.map_err(|e| e.to_string())??
+    } else {
+        origin
+    };
+    *LOADED_FROM.lock().unwrap() = server_identity(app);
+    view.navigate(url).map_err(|e| e.to_string())
 }
 
 /// On macOS wry places a child webview by flipping y against the height of
@@ -384,7 +419,7 @@ fn open_outside(app: &AppHandle, url: &Url) {
 
 /// Shows the Code webview at this rectangle (logical pixels of the page;
 /// `viewport` is the page's height in the same pixels),
-/// creating it (and pairing it, the first time) when needed.
+/// creating it when needed, and loading it again when the server changed.
 #[tauri::command]
 pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64) -> Result<(), String> {
     only_main(&webview)?;
@@ -395,12 +430,28 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
         view.set_position(position).map_err(|e| e.to_string())?;
         view.set_size(size).map_err(|e| e.to_string())?;
         view.show().map_err(|e| e.to_string())?;
+        // Another server than the page came from: load it again (and pair when needed).
+        // Claimed under the lock: placements come in bursts (resizes), and each
+        // one pairing on its own left several sessions in T3's list.
+        let current = server_identity(&app);
+        let changed = {
+            let mut loaded = LOADED_FROM.lock().unwrap();
+            let changed = current.is_some() && *loaded != current;
+            if changed {
+                *loaded = current;
+            }
+            changed
+        };
+        if changed {
+            load(&app, &view).await?;
+        }
         return Ok(());
     }
-    let origin = running_origin(&app).ok_or("T3 Code isn't running.")?;
+    running_origin(&app).ok_or("T3 Code isn't running.")?;
+    let blank: Url = "about:blank".parse().map_err(|e: url::ParseError| e.to_string())?;
     let nav_app = app.clone();
     let popup_app = app.clone();
-    let builder = WebviewBuilder::new(LABEL, WebviewUrl::External(origin.clone()))
+    let builder = WebviewBuilder::new(LABEL, WebviewUrl::External(blank))
         // Same as the main window: let the page handle HTML5 drag and drop itself.
         .disable_drag_drop_handler()
         .initialization_script(SHORTCUT_SCRIPT)
@@ -411,11 +462,8 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
             tauri::webview::NewWindowResponse::Deny
         });
     let view = window.add_child(builder, position, size).map_err(|e| e.to_string())?;
-    if !paired(&view, &origin) {
-        let url = pairing_url(&app, &origin)?;
-        view.navigate(url).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    *LOADED_FROM.lock().unwrap() = server_identity(&app);
+    load(&app, &view).await
 }
 
 /// Hides the Code webview (it keeps running, so the chat stays where it was).
@@ -430,13 +478,12 @@ pub async fn code_view_hide(app: AppHandle, webview: Webview) -> Result<(), Stri
     Ok(())
 }
 
-/// Loads T3's page again (after its server restarted, possibly on another port).
+/// Loads T3's page again, pairing when the server doesn't accept the session.
 #[tauri::command]
 pub async fn code_view_reload(app: AppHandle, webview: Webview) -> Result<(), String> {
     only_main(&webview)?;
     if let Some(view) = app.get_webview(LABEL) {
-        let origin = running_origin(&app).ok_or("T3 Code isn't running.")?;
-        view.navigate(origin).map_err(|e| e.to_string())?;
+        load(&app, &view).await?;
     }
     Ok(())
 }
@@ -448,6 +495,7 @@ pub async fn code_view_pair(app: AppHandle, webview: Webview) -> Result<(), Stri
     let view = app.get_webview(LABEL).ok_or("The Code page isn't open.")?;
     let origin = running_origin(&app).ok_or("T3 Code isn't running.")?;
     let url = pairing_url(&app, &origin)?;
+    *LOADED_FROM.lock().unwrap() = server_identity(&app);
     view.navigate(url).map_err(|e| e.to_string())
 }
 
