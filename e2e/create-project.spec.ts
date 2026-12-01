@@ -25,7 +25,7 @@ test("create a plugin project: the browser build downloads it, with the example,
     expect(files).toContain(f);
   }
   const read = (f: string) => strFromU8(entries[`daily-quote/${f}`]);
-  expect(JSON.parse(read("manifest.json"))).toMatchObject({ id: "daily-quote", name: "Daily Quote!", author: "Sam", version: "1.0.0" });
+  expect(JSON.parse(read("manifest.json"))).toMatchObject({ id: "daily-quote", name: "Daily Quote!", author: "Sam", version: "0.1.0" });
   expect(JSON.parse(read("package.json")).scripts.zip).toBe("vite build && node scripts/zip.mjs");
   expect(read("src/index.tsx")).toContain('const NAME = "Daily Quote!";');
   expect(read("AGENTS.md")).toContain("# Daily Quote!: a Forgor plugin");
@@ -37,7 +37,7 @@ test("create a plugin project: the browser build downloads it, with the example,
 
 test("a project made from the template builds into a plugin that works", async ({ page }) => {
   // Built by `node scripts/plugin-template.mjs` (part of `npm run e2e`).
-  const zip = path.resolve(".plugin-template-check/template-check-1.0.0.zip");
+  const zip = path.resolve(".plugin-template-check/template-check-0.1.0.zip");
   await page.goto("/");
   await page.getByTestId("nav-plugins").click();
   await page.getByTestId("plugins-tab-installed").click();
@@ -46,7 +46,7 @@ test("a project made from the template builds into a plugin that works", async (
   await (await chooser).setFiles(zip);
   await page.getByTestId("confirm-dialog").getByRole("button", { name: "Install" }).click();
   const card = page.getByTestId("plugins-enabled").getByTestId("plugin-card-template-check");
-  await expect(card).toContainText("Forgor · v1.0.0 · Community");
+  await expect(card).toContainText("Forgor · v0.1.0 · Community");
   // Its icon.svg, drawn as a shape in the theme color
   await expect(card.locator('[style*="mask"]')).toBeVisible();
 

@@ -64,13 +64,13 @@ export function projectFiles(meta: ProjectMeta, src: ProjectSources): Record<str
   files["types/forgor-plugin-api.d.ts"] = src.types;
   files["forgor/theme.css"] = src.theme;
   files["manifest.json"] =
-    JSON.stringify({ id: meta.id, name: meta.name, version: "1.0.0", author: meta.author, description: meta.description, minAppVersion: meta.appVersion }, null, 2) + "\n";
+    JSON.stringify({ id: meta.id, name: meta.name, version: "0.1.0", author: meta.author, description: meta.description, minAppVersion: meta.appVersion }, null, 2) + "\n";
   files["package.json"] =
     JSON.stringify(
       {
         name: `forgor-plugin-${meta.id}`,
         private: true,
-        version: "1.0.0",
+        version: "0.1.0",
         description: meta.description,
         type: "module",
         scripts: { build: "vite build", zip: "vite build && node scripts/zip.mjs", typecheck: "tsc --noEmit" },

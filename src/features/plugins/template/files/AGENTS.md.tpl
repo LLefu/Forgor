@@ -20,18 +20,18 @@ A **plugin** adds things to Forgor: sidebar items (with a count), pages, right-h
 | `types/forgor-plugin-api.d.ts` | **The API's exact types.** Read it when unsure what something takes or returns. Don't edit it |
 | `forgor/theme.css` | Forgor's design tokens for Tailwind. Don't edit it |
 | `vite.config.ts` | The build. Keep the output format, file names and externals as they are |
-| `scripts/zip.mjs` | Packs `dist/` into `<id>-<version>.zip` |
+| `scripts/zip.mjs` | Packs `dist/` into `<id>-<version>.zip`, raising the version when something changed |
 
 Commands:
 
 ```sh
 npm install        # once
-npm run zip        # build + zip: <id>-<version>.zip, what Forgor installs
+npm run zip        # build + zip: <id>-<version>.zip, what Forgor installs (new version when something changed)
 npm run build      # only build into dist/
 npm run typecheck  # TypeScript, against the API types
 ```
 
-**Trying it:** `npm run zip`, then in Forgor **Plugins → Install from zip**, confirm the warning (every zip gets it), and turn it on. After a change: `npm run zip` again, click the plugin on the Plugins page and use **Update from zip** in its panel. With the same version number it asks to confirm first; that's fine while developing. Settings and stored data stay.
+**Trying it:** `npm run zip`, then in Forgor **Plugins → Install from zip**, confirm the warning (every zip gets it), and turn it on. After a change: `npm run zip` again, click the plugin on the Plugins page and use **Update from zip** in its panel, with the newest zip. Settings and stored data stay.
 
 ## How Forgor runs a plugin
 
@@ -59,7 +59,7 @@ Forgor limits what its page (and so every plugin) can do, so a mistake or a bad 
 {
   "id": "%%ID%%",
   "name": "%%NAME%%",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "author": "Your name",
   "description": "One or two sentences: what it does.",
   "minAppVersion": "%%APP_VERSION%%"
@@ -67,7 +67,7 @@ Forgor limits what its page (and so every plugin) can do, so a mistake or a bad 
 ```
 
 - **`id`** is lowercase letters, digits and dashes, and unique in the store. The built-in plugins' ids (`meetings`, `writing`, `jira`, `bitbucket`, `chat`) and `forgor` are taken. Never change it after publishing: it's how Forgor recognises the plugin, its updates and its stored data.
-- **`version`** is `x.y.z`. Raise it for every version you hand out or publish; the store refuses the same or a lower version.
+- **`version`** is `x.y.z`, starting at `0.1.0`. **Every change (or batch of changes) gets a new zip with a higher version in its name.** `npm run zip` does the patch part itself: when `<id>-<version>.zip` already exists and the build differs from it, it raises the last number in manifest.json (`0.1.0` → `0.1.1`) and writes `<id>-0.1.1.zip`; when nothing changed it writes nothing. Raise the middle number yourself for new features (`0.1.4` → `0.2.0`) and the first number for changes that break something for users (or `1.0.0` when it's ready for everyone), *before* `npm run zip`. Never lower it or reuse one: Forgor and the store tell versions apart by this number, and the store refuses the same or a lower version. Keep the old zips if you like (they're a simple version history; `*.zip` is in .gitignore).
 - **`requires`** lists ids of other plugins it needs; they're turned on along with it.
 - **`models`** lists the local AI models it uses: `[{ "id": "language", "for": "summaries", "optional": true }]`. The ids are `speech`, `speakers`, `language`, `search` (finds text by meaning). They're shown in the plugin's panel with a download button.
 
@@ -298,7 +298,7 @@ export default (pluginApi: PluginApi): PluginDefinition => {
 - **Zip:** `npm run zip` gives a file anyone can install with **Install from zip**.
 - **Store:** install the zip in Forgor, open the plugin's panel (Plugins → click it) and choose **Publish to store**. It's live for everyone right away.
   - The first publish gives a **publish key**. It's saved in that computer's keychain; keep a copy. Without it nobody can publish new versions of this id.
-  - **New version:** raise `version` in manifest.json, `npm run zip`, **Update from zip** in the panel, then **Publish vX** there. Users get "Update to vX" on the plugin's card.
+  - **New version:** `npm run zip` (it raises the version when something changed; raise it yourself first for a new feature), **Update from zip** in the panel, then **Publish vX** there. Users get "Update to vX" on the plugin's card.
 - Users see a warning before installing a plugin without the check mark (only Forgor's own and plugins it has checked have one), saying it can read and change their notes. The author name doesn't prove anything to them, so say what the plugin does clearly in `description`.
 - Plugins can be reported. Harmful ones are taken out of the store and turned off where they're installed.
 
@@ -308,4 +308,4 @@ export default (pluginApi: PluginApi): PluginDefinition => {
 - The plugin installs, turns on and off cleanly (nothing left behind when off), and still works after Forgor restarts.
 - It looks right in all four themes (Settings → Theme: Light, Light (soft), Dark, Dark (soft)).
 - Notifications: the first check after installing doesn't notify about what's already there, nothing notifies twice, and a click in the history (the bell) opens the right place.
-- `version` is raised since the last one you shared.
+- `version` is raised since the last one you shared (`npm run zip` after the last change took care of it).
