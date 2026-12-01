@@ -7,5 +7,13 @@
   <string>Forgor records your microphone when you record a meeting. The audio stays on this Mac and is deleted after transcription.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Forgor records the sound of your meeting apps (the other participants) when you record a meeting. The audio stays on this Mac and is deleted after transcription.</string>
+  <!-- The T3 Code page talks to T3's server on 127.0.0.1 over plain ws://. App Transport Security
+       blocked that WebSocket in the bundled app only (dev binaries aren't bundles), so the page hung on
+       "Still connecting". This allows local addresses only; everything else stays under ATS. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
 </dict>
 </plist>

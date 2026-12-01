@@ -75,4 +75,9 @@ describe("Info.plist (macOS)", () => {
     expect(plist).toContain("<key>NSMicrophoneUsageDescription</key>");
     expect(plist).toContain("<key>NSAudioCaptureUsageDescription</key>");
   });
+
+  it("allows local networking (the T3 Code page's WebSocket to 127.0.0.1; ATS blocks it in the bundled app)", () => {
+    expect(plist).toMatch(/<key>NSAppTransportSecurity<\/key>\s*<dict>\s*<key>NSAllowsLocalNetworking<\/key>\s*<true\/>/);
+    expect(plist).not.toContain("NSAllowsArbitraryLoads");
+  });
 });
