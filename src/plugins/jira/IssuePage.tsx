@@ -1,11 +1,10 @@
-import { ArrowLeft, ExternalLink, Loader2, RefreshCw, X } from "lucide-react";
+import { ExternalLink, Loader2, RefreshCw, Ticket } from "lucide-react";
 import { format } from "date-fns";
 import { useUI } from "@/app/store";
-import { openIssue, parseIssueRef, useComments, useFolderForIssue, useIssue } from "./state";
+import { parseIssueRef, useComments, useFolderForIssue, useIssue } from "./state";
 import { issueUrl, type JiraIssue } from "@/lib/jira";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useResizableWidth } from "@/components/ResizeHandle";
 import { FolderLabel } from "@/features/folder/folderColors";
 import { openExternal } from "@/platform/os";
 import { friendlyDate, todayStr } from "@/lib/dates";
@@ -14,28 +13,17 @@ import { StatusBadge } from "./IssueRow";
 
 const when = (iso: string) => (iso ? format(new Date(iso), "d MMM yyyy, HH:mm") : "");
 
-/** A Jira ticket in the right-hand panel: details, description and comments (read-only). */
-export function IssuePanel({ param: ref, fromFolder }: { param: string; fromFolder: string | null }) {
+/** A Jira ticket as a page (its own tab): details, description and comments (read-only). */
+export function IssuePage({ param: ref }: { param: string }) {
   const { data: issue, error, isLoading, refetch, isFetching } = useIssue(ref);
-  const { width, handle } = useResizableWidth("panelWidth", { min: 300, max: 720, edge: "left" });
   if (!ref) return null;
   const key = parseIssueRef(ref).key;
   const url = issue ? issueUrl(issue.site, issue.key) : undefined;
 
   return (
-    <aside className="relative flex h-full shrink-0 flex-col border-l bg-background" style={{ width }} data-testid="issue-panel">
-      {handle}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b px-3">
-        <div className="flex min-w-0 items-center gap-1">
-          {fromFolder && (
-            <Tooltip content="Back to the folder">
-              <Button size="icon" variant="ghost" onClick={() => useUI.getState().openFolder(fromFolder)} aria-label="Back to the folder">
-                <ArrowLeft />
-              </Button>
-            </Tooltip>
-          )}
-          <span className="truncate font-mono text-xs text-muted-foreground">{key}</span>
-        </div>
+    <div className="mx-auto max-w-3xl px-8 pb-12 pt-5" data-testid="issue-detail">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <span className="truncate font-mono text-xs text-muted-foreground">{key}</span>
         <div className="flex shrink-0 items-center">
           <Tooltip content="Refresh">
             <Button size="icon" variant="ghost" onClick={() => void refetch()} aria-label="Refresh" disabled={isFetching}>
@@ -47,24 +35,26 @@ export function IssuePanel({ param: ref, fromFolder }: { param: string; fromFold
               <ExternalLink /> Open in Jira
             </Button>
           )}
-          <Button size="icon" variant="ghost" onClick={() => openIssue(null)} aria-label="Close">
-            <X />
-          </Button>
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto px-4 pb-8 pt-4">
-        {isLoading ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> Loading…
-          </p>
-        ) : error || !issue ? (
-          <p className="text-sm text-destructive">{String((error as Error)?.message ?? error ?? "Not found")}</p>
-        ) : (
-          <IssueBody issue={issue} url={url} />
-        )}
-      </div>
-    </aside>
+      {isLoading ? (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" /> Loading…
+        </p>
+      ) : error || !issue ? (
+        <p className="text-sm text-destructive">{String((error as Error)?.message ?? error ?? "Not found")}</p>
+      ) : (
+        <IssueBody issue={issue} url={url} />
+      )}
+    </div>
   );
+}
+
+/** The ticket's tab: its key and title once loaded (from the same cached query as the page). */
+export function useIssueTab(ref: string | undefined) {
+  const { data: issue } = useIssue(ref ?? null);
+  const key = ref ? parseIssueRef(ref).key : "Ticket";
+  return { label: issue ? `${key} ${issue.summary}` : key, icon: Ticket };
 }
 
 function IssueBody({ issue, url }: { issue: JiraIssue; url?: string }) {
@@ -73,9 +63,9 @@ function IssueBody({ issue, url }: { issue: JiraIssue; url?: string }) {
   const today = todayStr();
   return (
     <>
-      <h2 className="text-lg font-semibold leading-snug tracking-tight" data-testid="issue-summary">
+      <h1 className="text-xl font-semibold leading-snug tracking-tight" data-testid="issue-summary">
         {issue.summary}
-      </h2>
+      </h1>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <StatusBadge issue={issue} />
         {issue.type && <span className="text-xs text-muted-foreground">{issue.type}</span>}

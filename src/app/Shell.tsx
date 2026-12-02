@@ -5,6 +5,8 @@ import { installPluginErrorListeners } from "@/plugins/listeners";
 import { useShortcuts } from "@/features/shortcuts/all";
 import { ShortcutsHelp } from "@/features/shortcuts/ShortcutsHelp";
 import { TodoDetail } from "@/features/todos/TodoDetail";
+import { NotificationsPanel } from "@/features/notifications/NotificationsPanel";
+import { ActivityPanel } from "@/features/ai/AIActivity";
 import { QuickAddDialog } from "@/features/todos/QuickAdd";
 import { FolderPanel } from "@/features/folder/FolderPanel";
 import { SearchOverlay } from "@/features/search/SearchOverlay";
@@ -112,12 +114,15 @@ export function Shell({ platform }: { platform: Platform }) {
   );
 }
 
-/** Todo details, a plugin's info, a plugin's own panel (e.g. a Jira ticket), or the open folder. */
+/** Todo details, a plugin's info, a plugin's own panel, the open folder, or the notifications / AI activity list. */
 function RightPanel() {
+  const list = useUI((s) => s.listPanel);
   const todoId = useUI((s) => s.selectedTodoId);
   const folderId = useUI((s) => s.selectedFolderId);
   const pluginId = useUI((s) => s.selectedPluginId);
   const pluginPanel = useUI((s) => !!s.pluginPanel);
+  if (list === "notifications") return <NotificationsPanel />;
+  if (list === "activity") return <ActivityPanel />;
   if (todoId) return <TodoDetail />;
   if (pluginId) return <PluginInfoPanel key={pluginId} id={pluginId} />;
   if (pluginPanel) return <PluginPanelView />;

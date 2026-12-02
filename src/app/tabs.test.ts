@@ -82,6 +82,84 @@ describe("tabs in split views", () => {
   });
 });
 
+describe("preview tabs", () => {
+  beforeEach(reset);
+  const note = (id: string) => ({ kind: "note" as const, id });
+  const previews = () => ui().tabs.filter((t) => t.preview).map((t) => (t.view.kind === "note" ? t.view.id : t.view.kind));
+
+  it("a one-click open replaces the split view's preview tab, in place", () => {
+    ui().setView(note("a"), { preview: true });
+    ui().setView({ kind: "all" });
+    ui().focusGroup("g1");
+    ui().setView(note("b"), { preview: true });
+    expect(titles("g1")).toEqual(["today", "b", "all"]);
+    expect(previews()).toEqual(["b"]);
+    expect(ui().view).toEqual(note("b"));
+    // going back shows "a" again: as the preview now
+    ui().goBack();
+    expect(ui().view).toEqual({ kind: "all" });
+  });
+
+  it("double-click (pinTab), editing (pinView), an open without preview or a drag keeps it", () => {
+    ui().setView(note("a"), { preview: true });
+    ui().pinView(note("a"));
+    ui().setView(note("b"), { preview: true });
+    expect(titles("g1")).toEqual(["today", "a", "b"]);
+
+    ui().pinTab(ui().tabs.find((t) => t.preview)!.id);
+    expect(previews()).toEqual([]);
+
+    ui().setView(note("c"), { preview: true });
+    ui().setView(note("c")); // e.g. a middle click on what's already shown
+    expect(previews()).toEqual([]);
+
+    ui().setView(note("d"), { preview: true });
+    const d = ui().tabs.find((t) => t.preview)!;
+    ui().moveTab(d.id, 0);
+    expect(previews()).toEqual([]);
+  });
+
+  it("opening an open tab as a preview doesn't turn it into one, and each split view has its own", () => {
+    ui().setView(note("a"));
+    ui().setView(note("a"), { preview: true });
+    expect(previews()).toEqual([]);
+    ui().setView(note("b"), { preview: true });
+    const b = ui().tabs.find((t) => t.preview)!;
+    ui().splitTab(b.id, "g1", "right"); // dragged: kept
+    ui().setView(note("c"), { preview: true });
+    ui().focusGroup("g1");
+    ui().setView(note("d"), { preview: true });
+    expect(previews().sort()).toEqual(["c", "d"]);
+  });
+
+  it("off in settings: every open gets its own tab", () => {
+    useUI.setState({ settings: { ...ui().settings, previewTabs: false } });
+    ui().setView(note("a"), { preview: true });
+    ui().setView(note("b"), { preview: true });
+    expect(titles("g1")).toEqual(["today", "a", "b"]);
+    expect(previews()).toEqual([]);
+    useUI.setState({ settings: { ...ui().settings, previewTabs: true } });
+  });
+
+  it("saved tabs keep their preview, one per split view", () => {
+    const saved = loadSaved({
+      groups: [
+        {
+          id: "g",
+          tabs: [
+            { id: "1", view: note("a"), preview: true },
+            { id: "2", view: note("b"), preview: true },
+          ],
+          activeTab: "1",
+        },
+      ],
+      layout: { kind: "group", id: "g" },
+      activeGroup: "g",
+    })!;
+    expect(saved.groups[0].tabs.map((t) => !!t.preview)).toEqual([true, false]);
+  });
+});
+
 describe("saved tabs", () => {
   it("reads the old single row of tabs (up to 1.4) into one split view", () => {
     const saved = loadSaved({ tabs: [{ id: "a", view: { kind: "today" } }, { id: "b", view: { kind: "inbox" } }, { id: "c", view: { kind: "calendar" } }], activeTab: "b" })!;

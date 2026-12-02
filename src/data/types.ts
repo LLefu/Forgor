@@ -104,6 +104,8 @@ export interface Settings {
   notionTyping: boolean;
   /** Long lists of short items flow into columns in wide notes (features/editor/listColumns.ts). */
   listColumns: boolean;
+  /** One click opens a preview tab that the next one-click open replaces (app/store.ts); off: every open gets its own tab. */
+  previewTabs: boolean;
   archiveAfterDays: number;
   hotkey: string;
   vaultPath: string | null;

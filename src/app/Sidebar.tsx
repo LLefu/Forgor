@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { TreeApi } from "react-arborist";
 import {
   ListTodo,
@@ -26,7 +26,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import * as notes from "@/data/notes";
 import { useShortcutLabel } from "./shortcuts";
 import { NavItem } from "@/components/NavItem";
-import { NotificationsMenu } from "@/features/notifications/NotificationsMenu";
+import { NotificationsButton } from "@/features/notifications/NotificationsPanel";
 import { AIActivity } from "@/features/ai/AIActivity";
 import { usePluginSidebarItems } from "@/plugins/views";
 import { moveKey, orderKeys } from "@/lib/sidebarOrder";
@@ -52,10 +52,6 @@ export function Sidebar() {
   const openCount = useMemo(() => todos.filter((t) => isOpen(t) && !t.parentId).length, [todos]);
 
   const { width, handle } = useResizableWidth("sidebarWidth", { min: 200, max: 520, edge: "right" });
-  // Menus opened from the sidebar (the bell) stay inside it: see NotificationsMenu.
-  useEffect(() => {
-    document.documentElement.style.setProperty("--sidebar-width", `${width}px`);
-  }, [width]);
 
   /** New notes/folders/todos go into the folder whose panel is open, else the top level. */
   const currentFolderPath = async () => notes.folderPathForId(useUI.getState().selectedFolderId);
@@ -172,7 +168,7 @@ export function Sidebar() {
           <div className="min-w-0 flex-1">
             <NavItem icon={Settings} label="Settings" target={{ kind: "settings" }} />
           </div>
-          <NotificationsMenu />
+          <NotificationsButton />
         </div>
       </div>
     </aside>

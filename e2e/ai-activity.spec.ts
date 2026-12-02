@@ -67,7 +67,7 @@ test("plugin calls take turns, show in the activity list, and can be reordered a
   await expect(activity).toContainText("first");
   await expect(activity.getByTestId("ai-activity-more")).toHaveText("+2");
   await activity.click();
-  const menu = page.getByTestId("ai-activity-menu");
+  const menu = page.getByTestId("ai-activity-panel");
   const rows = menu.getByTestId("ai-task");
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toHaveAttribute("data-state", "running");
@@ -85,10 +85,11 @@ test("plugin calls take turns, show in the activity list, and can be reordered a
   const prompts = await page.evaluate(() => (window as unknown as Wn).__wn.fakeLanguage.prompts);
   expect(prompts).toEqual(["Sort these thoughts", "Which client: Acme or Lucanet? It's about Lucanet."]);
   await expect(page.getByTestId("ai-activity")).toHaveCount(0);
+  // The panel stays open, empty, until it's closed.
+  await expect(menu).toContainText("Nothing running.");
 
   // Stopping the running one fails it.
   await start(page, "long", "Think long");
-  await page.getByTestId("ai-activity").click();
-  await page.getByTestId("ai-activity-menu").getByTestId("ai-task-stop").click();
+  await menu.getByTestId("ai-task-stop").click();
   await expect.poll(() => results(page)).toMatchObject({ long: "stopped" });
 });

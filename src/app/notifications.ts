@@ -34,7 +34,7 @@ export interface NotificationTarget {
   panelParam?: string;
 }
 
-/** A notification in the history (the bell in the sidebar). */
+/** A notification in the history (the bell in the sidebar opens it in the right-hand panel). */
 export interface HistoryEntry {
   /** Unique in the history. */
   id: string;
@@ -45,11 +45,14 @@ export interface HistoryEntry {
   /** ISO time it came in. */
   at: string;
   open?: NotificationTarget;
+  /** Clicked (or marked read): no longer highlighted in the list. */
   read: boolean;
+  /** Was in the list while it was open: the bell's dot only counts what hasn't been seen (missing before 1.5). */
+  seen?: boolean;
 }
 
-/** Kept in the history (newest). */
-const MAX_HISTORY = 100;
+/** Kept in the history per source (newest), so a busy plugin doesn't push the others out. */
+const MAX_PER_SOURCE = 50;
 const HISTORY_KEY = "notification_history";
 
 export const useNotificationHistory = create<{ entries: HistoryEntry[]; loaded: boolean }>(() => ({ entries: [], loaded: false }));
@@ -80,21 +83,44 @@ async function record(source: string, kind: string, items: (DesktopNotification 
   await loadNotificationHistory();
   const at = new Date().toISOString();
   const added = items.map((i, n) => ({ id: `${source}:${kind}:${i.id ?? n}:${at}`, source, kind, title: i.title, body: i.body, at, open: i.open, read: false }));
-  await saveHistory([...added.reverse(), ...useNotificationHistory.getState().entries].slice(0, MAX_HISTORY));
+  await saveHistory(capHistory([...added.reverse(), ...useNotificationHistory.getState().entries]));
 }
 
-export const markNotificationRead = (id: string) => saveHistory(useNotificationHistory.getState().entries.map((e) => (e.id === id && !e.read ? { ...e, read: true } : e)));
-export const deleteNotification = (id: string) => saveHistory(useNotificationHistory.getState().entries.filter((e) => e.id !== id));
-export const clearNotifications = () => saveHistory([]);
-
-/** Clicking one in the history: its source's page and/or panel. */
-export function openNotification(entry: HistoryEntry) {
-  const ui = useUI.getState();
-  const t = entry.open;
-  if (!t) return;
-  if (t.page) ui.setView({ kind: "plugin", plugin: entry.source, page: t.page, ...(t.pageParam ? { param: t.pageParam } : {}) });
-  if (t.panel && t.panelParam) ui.openPluginPanel({ plugin: entry.source, panel: t.panel, param: t.panelParam, fromFolder: null });
+/** Newest first, at most MAX_PER_SOURCE of each source. */
+export function capHistory(entries: HistoryEntry[]): HistoryEntry[] {
+  const count = new Map<string, number>();
+  return entries.filter((e) => {
+    const n = (count.get(e.source) ?? 0) + 1;
+    count.set(e.source, n);
+    return n <= MAX_PER_SOURCE;
+  });
 }
+
+const change = (ids: string[], fn: (e: HistoryEntry) => HistoryEntry) => {
+  const set = new Set(ids);
+  const entries = useNotificationHistory.getState().entries;
+  if (!entries.some((e) => set.has(e.id) && fn(e) !== e)) return Promise.resolve();
+  return saveHistory(entries.map((e) => (set.has(e.id) ? fn(e) : e)));
+};
+
+export const markNotificationsRead = (ids: string[]) => change(ids, (e) => (e.read ? e : { ...e, read: true, seen: true }));
+export const markNotificationRead = (id: string) => markNotificationsRead([id]);
+/** Everything in the list was seen (the panel is open): the bell's dot goes, the highlights stay until read. */
+export const markNotificationsSeen = () =>
+  change(
+    useNotificationHistory.getState().entries.map((e) => e.id),
+    (e) => (e.seen || e.read ? e : { ...e, seen: true }),
+  );
+export const deleteNotifications = (ids: string[]) => {
+  const set = new Set(ids);
+  return saveHistory(useNotificationHistory.getState().entries.filter((e) => !set.has(e.id)));
+};
+export const deleteNotification = (id: string) => deleteNotifications([id]);
+/** Clears the history, or one source's part of it. */
+export const clearNotifications = (source?: string) => saveHistory(source ? useNotificationHistory.getState().entries.filter((e) => e.source !== source) : []);
+
+/** Not yet seen in the list: the bell shows a dot. */
+export const isUnseen = (e: HistoryEntry) => !e.read && !e.seen;
 
 /** Up to this many at once are shown one by one; more become one summary. */
 const MAX_SINGLE = 3;

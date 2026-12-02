@@ -1,44 +1,32 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { format } from "date-fns";
-import { ArrowLeft, ArrowRight, CheckCircle2, CircleAlert, Clock, ExternalLink, GitBranch, Loader2, RefreshCw, Ticket, X } from "lucide-react";
+import { ArrowRight, GitPullRequest, CheckCircle2, CircleAlert, Clock, ExternalLink, GitBranch, Loader2, RefreshCw, Ticket } from "lucide-react";
 import { useUI } from "@/app/store";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useResizableWidth } from "@/components/ResizeHandle";
 import { FolderLabel } from "@/features/folder/folderColors";
 import { openExternal } from "@/platform/os";
 import { cn } from "@/lib/utils";
 import { jiraKeys, myReview, parsePrRef, plainDescription, type PullRequest, type ReviewState } from "@/lib/bitbucket";
 import { usePluginEnabled } from "../host";
-import { openPullRequest, useBuilds, useDiffStat, useFolderForPullRequest, usePullRequest } from "./state";
+import { useBuilds, useDiffStat, useFolderForPullRequest, usePullRequest } from "./state";
 import { LinkText } from "@/components/LinkText";
 import { BuildIcon, DraftChip, ReviewChip, ago, buildSummary } from "./PullRequestRow";
 
 const when = (iso: string) => (iso ? format(new Date(iso), "d MMM yyyy, HH:mm") : "");
 
-/** A pull request in the right-hand panel: what it is, who reviews, how big, the description (read-only). */
-export function PullRequestPanel({ param, fromFolder }: { param: string; fromFolder: string | null }) {
+/** A pull request as a page (its own tab): what it is, who reviews, how big, the description (read-only). */
+export function PullRequestPage({ param }: { param: string }) {
   const ref = parsePrRef(param);
   const { data: pr, error, isLoading, refetch, isFetching } = usePullRequest(ref);
-  const { width, handle } = useResizableWidth("panelWidth", { min: 300, max: 720, edge: "left" });
   if (!ref) return null;
 
   return (
-    <aside className="relative flex h-full shrink-0 flex-col border-l bg-background" style={{ width }} data-testid="pr-panel">
-      {handle}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b px-3">
-        <div className="flex min-w-0 items-center gap-1">
-          {fromFolder && (
-            <Tooltip content="Back to the folder">
-              <Button size="icon" variant="ghost" onClick={() => useUI.getState().openFolder(fromFolder)} aria-label="Back to the folder">
-                <ArrowLeft />
-              </Button>
-            </Tooltip>
-          )}
-          <span className="truncate font-mono text-xs text-muted-foreground">
-            {ref.slug} #{ref.id}
-          </span>
-        </div>
+    <div className="mx-auto max-w-3xl px-8 pb-12 pt-5" data-testid="pr-detail">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <span className="truncate font-mono text-xs text-muted-foreground">
+          {ref.slug} #{ref.id}
+        </span>
         <div className="flex shrink-0 items-center">
           <Tooltip content="Refresh">
             <Button size="icon" variant="ghost" onClick={() => void refetch()} aria-label="Refresh" disabled={isFetching}>
@@ -50,24 +38,26 @@ export function PullRequestPanel({ param, fromFolder }: { param: string; fromFol
               <ExternalLink /> Open in Bitbucket
             </Button>
           )}
-          <Button size="icon" variant="ghost" onClick={() => openPullRequest(null)} aria-label="Close">
-            <X />
-          </Button>
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto px-4 pb-8 pt-4">
-        {isLoading ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> Loading…
-          </p>
-        ) : error || !pr ? (
-          <p className="text-sm text-destructive">{String((error as Error)?.message ?? error ?? "Not found")}</p>
-        ) : (
-          <PullRequestBody pr={pr} />
-        )}
-      </div>
-    </aside>
+      {isLoading ? (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" /> Loading…
+        </p>
+      ) : error || !pr ? (
+        <p className="text-sm text-destructive">{String((error as Error)?.message ?? error ?? "Not found")}</p>
+      ) : (
+        <PullRequestBody pr={pr} />
+      )}
+    </div>
   );
+}
+
+/** The pull request's tab: its title once loaded (from the same cached query as the page). */
+export function usePullRequestTab(param: string | undefined) {
+  const ref = param ? parsePrRef(param) : null;
+  const { data: pr } = usePullRequest(ref);
+  return { label: pr ? pr.title : ref ? `${ref.slug} #${ref.id}` : "Pull request", icon: GitPullRequest };
 }
 
 const STATE_ICON: Record<ReviewState, { icon: typeof Clock; cls: string; label: string }> = {
@@ -87,9 +77,9 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
   const keys = jiraKeys(pr);
   return (
     <>
-      <h2 className="text-lg font-semibold leading-snug tracking-tight" data-testid="pr-title">
+      <h1 className="text-xl font-semibold leading-snug tracking-tight" data-testid="pr-title">
         {pr.title}
-      </h2>
+      </h1>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {pr.role === "review" ? (
           <ReviewChip state={myReview(pr)} />
@@ -182,7 +172,8 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
                   <button
                     key={k}
                     className="inline-flex items-center gap-1 rounded border px-1.5 font-mono text-xs hover:bg-muted"
-                    onClick={() => useUI.getState().openPluginPanel({ plugin: "jira", panel: "issue", param: k, fromFolder: null })}
+                    // The Jira plugin's ticket page, by id (plugins don't import each other).
+                    onClick={() => useUI.getState().setView({ kind: "plugin", plugin: "jira", page: "issue", param: k }, { preview: true })}
                     title="Open the ticket"
                   >
                     <Ticket className="size-3 text-muted-foreground" /> {k}

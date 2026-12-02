@@ -28,7 +28,7 @@ export function startBitbucketNotifications(): () => void {
       "bitbucket",
       "review",
       // In the history: Pull requests with the PR's panel.
-      reviews.map((p) => ({ id: prRef(p), title: `${p.author.name} asked you to review`, body: `${p.title} (${p.repo.name} #${p.id})`, open: { page: "overview", panel: "pr", panelParam: prRef(p) } })),
+      reviews.map((p) => ({ id: prRef(p), title: `${p.author.name} asked you to review`, body: `${p.title} (${p.repo.name} #${p.id})`, open: { page: "pr", pageParam: prRef(p) } })),
       { summary: (n) => ({ title: `${n} new review requests`, body: "Open Forgor to see them." }) },
     );
   });

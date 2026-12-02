@@ -30,9 +30,24 @@ async function newNote(page: Page, title: string) {
 
 test("tabs: notes open in tabs, reorder, middle-click and × close, right-click menu", async ({ page }) => {
   await page.goto("/");
-  await openNote(page, "Acme migration", "Project plan");
-  await openNote(page, "Internal", "1-on-1 notes");
   const tabs = page.getByTestId("tab");
+  // One click opens a preview tab (italic), which the next one-click open replaces
+  await openNote(page, "Acme migration", "Project plan");
+  await expect(tabs.nth(1)).toHaveAttribute("data-preview", "true");
+  await openNote(page, "Internal", "1-on-1 notes");
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toHaveAttribute("data-title", "1-on-1 notes");
+  // Typing in it keeps it; so does a double-click on the tab (or the note in the explorer)
+  await page.getByTestId("note-title").press("End");
+  await page.getByTestId("note-title").pressSequentially("!");
+  await expect(tabs.nth(1)).not.toHaveAttribute("data-preview", "true");
+  await page.getByTestId("note-title").press("Backspace");
+  await openNote(page, "Acme migration", "Project plan");
+  await expect(tabs).toHaveCount(3);
+  await tabs.nth(2).dblclick();
+  await expect(tabs.nth(2)).not.toHaveAttribute("data-preview", "true");
+  // Reorder to the order the rest of this test expects
+  await tabs.nth(2).dragTo(tabs.nth(1), { targetPosition: { x: 5, y: 10 } });
   await expect(tabs).toHaveCount(3); // Today + 2 notes
   await expect(tabs.nth(1)).toHaveAttribute("data-title", "Project plan");
   await expect(tabs.nth(2)).toHaveAttribute("data-title", "1-on-1 notes");

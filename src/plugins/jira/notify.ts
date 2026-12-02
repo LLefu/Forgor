@@ -19,8 +19,8 @@ export const JIRA_NOTIFICATIONS: PluginNotificationKind[] = [
 
 const short = (text: string, max = 160) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const time = (iso: string) => Date.parse(iso) || 0;
-/** In the history: the overview with the ticket's panel. */
-const ticket = (ref: string) => ({ page: "overview", panel: "issue", panelParam: ref });
+/** In the history: the ticket's page (a panel up to 1.4; openNotification still reads those). */
+const ticket = (ref: string) => ({ page: "issue", pageParam: ref });
 
 /**
  * Every few minutes (the plugin's `start`, main window): my open tickets, and

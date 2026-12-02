@@ -5,7 +5,7 @@ import { basename } from "@/lib/paths";
 import type { Plugin } from "../types";
 import { pluginView } from "../host";
 import { PullRequestsFolderPage, PullRequestsOverview } from "./PullRequestPages";
-import { PullRequestPanel } from "./PullRequestPanel";
+import { PullRequestPage, usePullRequestTab } from "./PullRequestPage";
 import { FolderBitbucket } from "./FolderBitbucket";
 import { BitbucketTodayCards, BitbucketTodaySection } from "./Today";
 import { BitbucketSettings } from "./BitbucketSettings";
@@ -28,7 +28,7 @@ export const bitbucketPlugin: Plugin = {
   name: "Bitbucket",
   description:
     "See your open pull requests and the ones waiting for your review: per folder (link repositories in the folder's panel) and all together. Read-only: Forgor never changes anything in Bitbucket.",
-  version: "1.3.0",
+  version: "1.4.0",
   author: "Forgor",
   icon: GitPullRequest,
   builtIn: true,
@@ -44,8 +44,9 @@ export const bitbucketPlugin: Plugin = {
       },
       component: ({ param }) => (param ? <PullRequestsFolderPage key={param} folderId={param} /> : null),
     },
+    // One pull request (param: workspace/slug/id). A panel up to 1.4; now a tab.
+    pr: { useTab: usePullRequestTab, component: ({ param }) => (param ? <PullRequestPage param={param} /> : null) },
   },
-  panels: { pr: PullRequestPanel },
   folderSection: FolderBitbucket,
   today: { cards: BitbucketTodayCards, section: BitbucketTodaySection },
   remoteQueries: ["bitbucket"],

@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useUI } from "@/app/store";
+import { useUI, type PluginView } from "@/app/store";
 import { usePluginEnabled } from "../host";
 import { queryClient, useFolders } from "@/app/queries";
 import type { Folder } from "@/data/types";
@@ -57,11 +57,12 @@ function get<T>(account: JiraAccount, path: string) {
   return jira().get<T>(account, path);
 }
 
-/** A ticket in the right-hand panel (null closes it); `fromFolder` gives the panel a back button. */
-export function openIssue(issue: { key: string; site: string } | string | null, fromFolder: string | null = null) {
-  const ui = useUI.getState();
-  if (issue) ui.openPluginPanel({ plugin: "jira", panel: "issue", param: typeof issue === "string" ? issue : issueRef(issue), fromFolder });
-  else if (ui.pluginPanel?.plugin === "jira") ui.openPluginPanel(null);
+/** The page of a ticket (`issue`, param: its ref). */
+export const issueView = (issue: { key: string; site: string } | string): PluginView => ({ kind: "plugin", plugin: "jira", page: "issue", param: typeof issue === "string" ? issue : issueRef(issue) });
+
+/** Opens a ticket's page: in a preview tab, unless `preview: false` (a middle click). */
+export function openIssue(issue: { key: string; site: string } | string, { preview = true } = {}) {
+  useUI.getState().setView(issueView(issue), { preview });
 }
 
 /** Save the accounts; the first is also kept as `jiraAccount`, so going back to 1.3.1 keeps it. */
@@ -85,7 +86,6 @@ export async function connectJira(site: string, email: string, token: string) {
 export async function disconnectJira(account: JiraAccount) {
   await jira().disconnect(account);
   await saveAccounts(jiraAccounts().filter((a) => accountId(a) !== accountId(account)));
-  openIssue(null);
   queryClient.removeQueries({ queryKey: ["jira"] });
 }
 

@@ -5,7 +5,7 @@ import { basename } from "@/lib/paths";
 import type { Plugin } from "../types";
 import { pluginView } from "../host";
 import { JiraFolderPage, JiraOverview } from "./JiraPages";
-import { IssuePanel } from "./IssuePanel";
+import { IssuePage, useIssueTab } from "./IssuePage";
 import { FolderJira } from "./FolderJira";
 import { JiraTodayCards, JiraTodaySection } from "./Today";
 import { JiraSettings } from "./JiraSettings";
@@ -25,7 +25,7 @@ export const jiraPlugin: Plugin = {
   id: "jira",
   name: "Jira",
   description: "See the Jira tickets assigned to you: per folder (link boards in the folder's panel) and all together. Read-only: Forgor never changes anything in Jira.",
-  version: "1.4.0",
+  version: "1.5.0",
   author: "Forgor",
   icon: Ticket,
   builtIn: true,
@@ -41,8 +41,9 @@ export const jiraPlugin: Plugin = {
       },
       component: ({ param }) => (param ? <JiraFolderPage key={param} folderId={param} /> : null),
     },
+    // One ticket (param: its ref, see issueRef). A panel up to 1.4; now a tab, so several can be open and split.
+    issue: { useTab: useIssueTab, component: ({ param }) => (param ? <IssuePage param={param} /> : null) },
   },
-  panels: { issue: IssuePanel },
   folderSection: FolderJira,
   today: { cards: JiraTodayCards, section: JiraTodaySection },
   remoteQueries: ["jira"],

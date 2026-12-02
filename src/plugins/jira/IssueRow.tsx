@@ -1,5 +1,5 @@
-import { useUI } from "@/app/store";
-import { issueRef, openIssue, useFolderForIssue } from "./state";
+import { sameView, useUI } from "@/app/store";
+import { issueView, openIssue, useFolderForIssue } from "./state";
 import { FolderGlyph } from "@/features/folder/folderColors";
 import { basename } from "@/lib/paths";
 import { priorityRank, type JiraIssue, type StatusCategory } from "@/lib/jira";
@@ -29,35 +29,37 @@ export function PriorityMark({ priority }: { priority: string | null }) {
 }
 
 /**
- * One ticket in a list; clicking opens it in the right-hand panel. With
+ * One ticket in a list; a click opens its page in a preview tab (double-click
+ * keeps it, middle-click opens a tab of its own). With
  * `showProject` (the overview), a ticket whose project's board is linked to a
  * folder with an icon shows that icon instead of its priority bar, to tell the
  * projects apart at a glance (the priority is in its tooltip and the panel).
  */
 export function IssueRow({
   issue,
-  fromFolder = null,
   showProject = false,
   iconSlot = false,
 }: {
   issue: JiraIssue;
-  fromFolder?: string | null;
   showProject?: boolean;
   /** Keep room for a folder icon when there is none, so titles line up with the rows that have one. */
   iconSlot?: boolean;
 }) {
   const folder = useFolderForIssue(issue);
   const icon = showProject ? folder?.icon : null;
-  const selected = useUI((s) => s.pluginPanel?.plugin === "jira" && s.pluginPanel.param === issueRef(issue));
+  const selected = useUI((s) => !!s.view && sameView(s.view, issueView(issue)));
   const today = todayStr();
   const done = issue.statusCategory === "done";
   const overdue = !!issue.due && issue.due < today && !done;
-  const open = () => openIssue(issue, fromFolder);
+  const open = () => openIssue(issue);
   return (
     <div
       role="button"
       tabIndex={0}
       onClick={open}
+      onDoubleClick={() => useUI.getState().pinView(issueView(issue))}
+      onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+      onAuxClick={(e) => e.button === 1 && openIssue(issue, { preview: false })}
       onKeyDown={(e) => e.key === "Enter" && open()}
       className={cn("group flex cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 outline-none", selected ? "bg-accent" : "hover:bg-muted/70 focus-visible:bg-muted/70")}
       data-testid="issue-row"

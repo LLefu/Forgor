@@ -107,6 +107,6 @@ test("a plugin gets Jira tickets and pull requests as one list, with folders, an
 
   // open() shows the item in the app
   await rows.filter({ hasText: "WEB-12" }).click();
-  await expect(page.getByTestId("issue-panel")).toContainText("Homepage hero loads slowly on mobile");
+  await expect(page.getByTestId("issue-detail")).toContainText("Homepage hero loads slowly on mobile");
   expect(errors).toEqual([]);
 });

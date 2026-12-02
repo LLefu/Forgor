@@ -85,7 +85,7 @@ function FolderBoards({ folder, boards }: { folder: Folder; boards: JiraBoardRef
         ) : issues.length === 0 ? (
           <p className="px-2 py-1.5 text-xs text-muted-foreground">No open tickets assigned to you on {boards.length === 1 ? "this board" : "these boards"}.</p>
         ) : (
-          issues.slice(0, PREVIEW).map((i) => <IssueRow key={`${i.site} ${i.key}`} issue={i} fromFolder={folder.id} />)
+          issues.slice(0, PREVIEW).map((i) => <IssueRow key={`${i.site} ${i.key}`} issue={i} />)
         )}
         {linked && (
           <Button

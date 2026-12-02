@@ -82,7 +82,7 @@ test("overview: my open PRs everywhere; review requests from linked repositories
   const popup = page.waitForEvent("popup");
   await review.getByTestId("pr-review-chip").click();
   expect((await popup).url()).toBe("https://bitbucket.org/acme/mobile-app/pull-requests/17");
-  await expect(page.getByTestId("pr-panel")).toHaveCount(0);
+  await expect(page.getByTestId("pr-detail")).toHaveCount(0);
 
   // The filter: Review requested hides mine (and back)
   await page.getByTestId("pr-filter-review").click();
@@ -134,7 +134,7 @@ test("Today: numbers and lists from Jira and Bitbucket, only while connected", a
   expect(errors).toEqual([]);
 });
 
-test("the detail panel: branches, reviewers, comments, files changed, a short description, the ticket, open in Bitbucket", async ({ page }) => {
+test("the PR page: branches, reviewers, comments, files changed, a short description, the ticket, open in Bitbucket", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "jira");
   await page.getByTestId("jira-connect").click();
@@ -147,7 +147,7 @@ test("the detail panel: branches, reviewers, comments, files changed, a short de
   await connect(page);
   await page.getByTestId("nav-pull-requests").click();
   await page.locator('[data-ref="acme/website/42"]').click();
-  const panel = page.getByTestId("pr-panel");
+  const panel = page.getByTestId("pr-detail");
   await expect(panel.getByTestId("pr-title")).toHaveText("WEB-12 Faster hero image on mobile");
   await expect(panel.getByTestId("pr-branches")).toContainText("feature/WEB-12-hero-image");
   await expect(panel.getByTestId("pr-branches")).toContainText("main");
@@ -170,9 +170,10 @@ test("the detail panel: branches, reviewers, comments, files changed, a short de
   await expect(panel.getByTestId("pr-description-toggle")).toHaveText("Show less");
   expect(await height()).toBeGreaterThan(short);
 
-  // The ticket opens in the Jira panel
+  // The ticket opens as Jira's ticket page (in the preview tab, in place of the PR)
   await panel.getByTestId("pr-tickets").getByRole("button", { name: "WEB-12" }).click();
-  await expect(page.getByTestId("issue-panel").getByTestId("issue-summary")).toHaveText("Homepage hero loads slowly on mobile");
+  await expect(page.getByTestId("issue-detail").getByTestId("issue-summary")).toHaveText("Homepage hero loads slowly on mobile");
+  await expect(page.getByTestId("pr-detail")).toHaveCount(0);
 });
 
 test("a second account (another email) adds its own workspaces; each repository is read with the account that linked it", async ({ page }) => {

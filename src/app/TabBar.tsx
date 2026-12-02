@@ -181,6 +181,7 @@ function TabButton({
   const closeOtherTabs = useUI((s) => s.closeOtherTabs);
   const closeAllTabs = useUI((s) => s.closeAllTabs);
   const splitTab = useUI((s) => s.splitTab);
+  const pinTab = useUI((s) => s.pinTab);
   const count = useUI((s) => s.groups.find((g) => g.id === groupId)?.tabs.length ?? 0);
   const { data: notes = [] } = useNotes();
 
@@ -198,6 +199,7 @@ function TabButton({
           draggable
           title={note ? note.path : title}
           onClick={() => activateTab(tab.id)}
+          onDoubleClick={() => pinTab(tab.id)}
           onMouseDown={(e) => e.button === 1 && e.preventDefault() /* no autoscroll */}
           onAuxClick={(e) => {
             if (e.button === 1) {
@@ -227,6 +229,7 @@ function TabButton({
           data-testid="tab"
           data-title={title}
           data-index={index}
+          data-preview={tab.preview || undefined}
         >
           {active && <span className={cn("absolute inset-x-0 top-0 h-0.5", focused || !split ? "bg-primary" : "bg-muted-foreground/40")} />}
           {/* The active tab covers the bar's bottom border so it joins the page below. */}
@@ -234,7 +237,7 @@ function TabButton({
           {dropBefore && <span className="absolute inset-y-1 -left-px w-0.5 rounded bg-ring" />}
           {dropAfter && <span className="absolute inset-y-1 -right-px w-0.5 rounded bg-ring" />}
           <Icon className="size-3.5 shrink-0" />
-          <span className="truncate">{title}</span>
+          <span className={cn("truncate", tab.preview && "italic")}>{title}</span>
           <button
             type="button"
             onClick={(e) => {
@@ -254,6 +257,7 @@ function TabButton({
       </ContextMenuTrigger>
       <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
         <ContextMenuItem onSelect={() => closeTab(tab.id)}>Close</ContextMenuItem>
+        {tab.preview && <ContextMenuItem onSelect={() => pinTab(tab.id)}>Keep open</ContextMenuItem>}
         <ContextMenuItem disabled={count < 2} onSelect={() => closeOtherTabs(tab.id)}>
           Close other tabs
         </ContextMenuItem>

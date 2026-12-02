@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useUI } from "@/app/store";
+import { useUI, type PluginView } from "@/app/store";
 import { queryClient, useFolders } from "@/app/queries";
 import type { Folder } from "@/data/types";
 import { bitbucket, type BitbucketAccount } from "@/platform/bitbucket";
@@ -77,11 +77,12 @@ async function all(account: BitbucketAccount, path: string, max = 10): Promise<u
   return out;
 }
 
-/** A pull request in the right-hand panel (null closes it); `fromFolder` gives the panel a back button. */
-export function openPullRequest(ref: string | null, fromFolder: string | null = null) {
-  const ui = useUI.getState();
-  if (ref) ui.openPluginPanel({ plugin: "bitbucket", panel: "pr", param: ref, fromFolder });
-  else if (ui.pluginPanel?.plugin === "bitbucket") ui.openPluginPanel(null);
+/** The page of a pull request (`pr`, param: workspace/slug/id). */
+export const pullRequestView = (ref: string): PluginView => ({ kind: "plugin", plugin: "bitbucket", page: "pr", param: ref });
+
+/** Opens a pull request's page: in a preview tab, unless `preview: false` (a middle click). */
+export function openPullRequest(ref: string, { preview = true } = {}) {
+  useUI.getState().setView(pullRequestView(ref), { preview });
 }
 
 /** Save the accounts; the first is also kept as `bitbucketAccount`, so going back to 1.3.1 keeps it. */
@@ -105,7 +106,6 @@ export async function connectBitbucket(email: string, token: string) {
 export async function disconnectBitbucket(account: BitbucketAccount) {
   await bitbucket().disconnect(account);
   await saveAccounts(bitbucketAccounts().filter((a) => a.uuid !== account.uuid));
-  openPullRequest(null);
   queryClient.removeQueries({ queryKey: ["bitbucket"] });
 }
 

@@ -84,7 +84,7 @@ function FolderRepos({ folder, repos }: { folder: Folder; repos: BitbucketRepoRe
           <p className="px-2 py-1.5 text-xs text-muted-foreground">No open pull requests of yours or waiting for your review.</p>
         ) : (
           // Review requests first: they're waiting on you.
-          [...prs.filter((p) => p.role === "review"), ...prs.filter((p) => p.role === "mine")].slice(0, PREVIEW).map((p) => <PullRequestRow key={prRef(p)} pr={p} fromFolder={folder.id} />)
+          [...prs.filter((p) => p.role === "review"), ...prs.filter((p) => p.role === "mine")].slice(0, PREVIEW).map((p) => <PullRequestRow key={prRef(p)} pr={p} />)
         )}
         {linked && (
           <Button

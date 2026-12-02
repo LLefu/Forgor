@@ -1,14 +1,14 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { ArrowRight, CheckCircle2, CircleAlert, CircleCheck, CircleSlash, CircleX, Clock, Eye, GitPullRequest, LoaderCircle, MessageSquare } from "lucide-react";
-import { useUI } from "@/app/store";
+import { sameView, useUI } from "@/app/store";
 import { Tooltip } from "@/components/ui/tooltip";
 import { openExternal } from "@/platform/os";
 import { FolderGlyph } from "@/features/folder/folderColors";
 import { basename } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 import { myReview, prRef, summarizeBuilds, type Build, type BuildSummary, type PullRequest, type ReviewState } from "@/lib/bitbucket";
-import { openPullRequest, useBuilds, useFolderForPullRequest } from "./state";
+import { openPullRequest, pullRequestView, useBuilds, useFolderForPullRequest } from "./state";
 
 export const ago = (iso: string) => (iso ? formatDistanceToNowStrict(new Date(iso), { addSuffix: true }) : "");
 
@@ -99,21 +99,25 @@ export function DraftChip() {
 }
 
 /**
- * One pull request in a list; clicking opens it on the right. Review requests
+ * One pull request in a list; a click opens its page in a preview tab
+ * (double-click keeps it, middle-click opens a tab of its own). Review requests
  * have an accent bar and where my review stands; mine show the approvals. The
  * left shows the icon of the folder it belongs to (its project).
  */
-export function PullRequestRow({ pr, fromFolder = null, iconSlot = false }: { pr: PullRequest; fromFolder?: string | null; iconSlot?: boolean }) {
+export function PullRequestRow({ pr, iconSlot = false }: { pr: PullRequest; iconSlot?: boolean }) {
   const folder = useFolderForPullRequest(pr);
   const ref = prRef(pr);
-  const selected = useUI((s) => s.pluginPanel?.plugin === "bitbucket" && s.pluginPanel.param === ref);
+  const selected = useUI((s) => !!s.view && sameView(s.view, pullRequestView(ref)));
   const review = pr.role === "review";
-  const open = () => openPullRequest(ref, fromFolder);
+  const open = () => openPullRequest(ref);
   return (
     <div
       role="button"
       tabIndex={0}
       onClick={open}
+      onDoubleClick={() => useUI.getState().pinView(pullRequestView(ref))}
+      onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+      onAuxClick={(e) => e.button === 1 && openPullRequest(ref, { preview: false })}
       onKeyDown={(e) => e.key === "Enter" && open()}
       className={cn(
         "group relative flex cursor-pointer items-center gap-2.5 rounded py-1.5 pl-3 pr-2 outline-none",

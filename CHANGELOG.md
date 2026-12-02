@@ -26,10 +26,16 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
   - Back / forward on macOS: **⌃- / ⌃⇧-**, was ⌥← / ⌥→ (those move the cursor by a word while typing). Windows keeps Alt+← / Alt+→.
 
   Keys you changed yourself in **Settings → Shortcuts** stay as you set them, and win over a new default that uses the same keys. Split down, focus the next/previous split view and close all tabs in a split view have no keys yet (VS Code uses two-step keys for them): give them any keys in Settings → Shortcuts. In T3 Code's page, ⌘B, ⌘1–⌘8 and back/forward stay T3 Code's own.
+- **Preview tabs**, like in VS Code: one click on a note (in the explorer, search, a list) or a ticket or pull request opens it in a preview tab, in italics, which the next one-click open replaces, so browsing doesn't leave a trail of tabs. Double-click it (the tab or what you clicked), start typing in it or drag it to keep it open; middle-click opens a tab of its own straight away. Switch it off under **Settings → Appearance → Preview tabs**.
+- **Jira tickets and pull requests open as tabs** instead of in the panel on the right: keep several open, put one next to your notes in a split view, or reopen a closed one with ⇧⌘T. The folder's panel stays open when you open a ticket from it.
+- **Notifications in the side panel.** The bell now opens a full-height list on the right instead of a small menu: grouped by where they came from (Jira, Bitbucket, your plugins), each group collapsible with its own **Mark as read**, **Clear** and on/off switches for its kinds; several notifications about the same thing (three comments on one ticket) are one row. **Latest** shows them all newest first. Opening the list clears the bell's dot; a notification stays highlighted until you click it. The 50 newest are kept per plugin, so a busy one no longer pushes the others out.
+- **AI activity in the side panel** too: the button above Settings opens the list of everything running and waiting on the right, with room for long names.
 - **T3 Code in Forgor's colors**: the T3 Code page now takes Forgor's theme (your theme preset or highlight color, soft colors, light or dark) and changes along when you change it in Forgor. On by default; switch it off under Plugins → T3 Code → **Match Forgor's theme** to get T3 Code's own theme back.
 
 ### Plugin API
 - `api.app.openPage` opens a page in its own tab (in the split view the user last clicked in) instead of the one shared page tab, or shows it where it's already open. `useUI`'s `tabs` lists the tabs of all split views and `view` is what the focused one shows. Several pages can be on screen at once: keep window-wide listeners to the one in front.
+- `api.ui.noteLinkProps(noteId)` opens the note in a preview tab on a click (double-click keeps it, middle-click opens a tab of its own); before, every click opened a tab.
+- Notifications: a target with a `page` opens it in a preview tab, and notifications with the same `open` show as one row in the history. The bell's list is now a right-hand panel, one of the things the panel shows one at a time (like a todo or your `panels`).
 - The app's default keys changed to VS Code's (see above). A plugin shortcut whose default is now taken by the app (⌘B, ⌃/Alt + digit, ⇧⌘F…) loses that default, as before for any taken key; the user can still give it keys.
 
 ## 1.4.2 (2026-12-01)

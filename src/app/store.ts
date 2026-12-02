@@ -15,6 +15,17 @@ export type View = { kind: PageKind } | { kind: "note"; id: string } | PluginVie
 export interface Tab {
   id: string;
   view: View;
+  /**
+   * A preview tab (italic): opened with one click, and the next one-click open
+   * in its split view replaces it. Double-click, editing it or dragging it keeps
+   * it (`pinTab`). At most one per split view.
+   */
+  preview?: true;
+}
+
+/** How `setView` opens a view: `preview` reuses the split view's preview tab (settings.previewTabs). */
+export interface OpenOptions {
+  preview?: boolean;
 }
 
 export const sameView = (a: View, b: View) =>
@@ -29,6 +40,8 @@ export interface PluginPanel {
   param: string;
   fromFolder?: string | null;
 }
+
+export type ListPanel = "notifications" | "activity";
 
 /** One split view: its own row of tabs, one of them shown. */
 export interface Group {
@@ -55,7 +68,11 @@ interface UIState {
   view: View | null;
   back: View[];
   forward: View[];
-  setView: (v: View) => void;
+  setView: (v: View, opts?: OpenOptions) => void;
+  /** Keeps a preview tab open (it stops being replaced). */
+  pinTab: (id: string) => void;
+  /** Keeps the tab showing `v` open, if it's a preview tab (cheap when it isn't: called on every edit). */
+  pinView: (v: View) => void;
   goBack: () => void;
   goForward: () => void;
   activateTab: (id: string) => void;
@@ -75,7 +92,10 @@ interface UIState {
   closedTabs: View[];
   reopenClosedTab: () => void;
 
-  /** The right-hand detail panel shows one thing at a time: a todo, a folder, a plugin's info or a plugin's own panel. */
+  /**
+   * The right-hand panel shows one thing at a time: a todo, a folder, a plugin's
+   * info, a plugin's own panel, or one of the sidebar's lists (`listPanel`).
+   */
   selectedTodoId: string | null;
   openTodo: (id: string | null) => void;
   selectedFolderId: string | null;
@@ -86,6 +106,10 @@ interface UIState {
   openPluginInfo: (id: string | null) => void;
   pluginPanel: PluginPanel | null;
   openPluginPanel: (panel: PluginPanel | null) => void;
+  /** The notifications or AI activity list (the bell and the activity button in the sidebar). */
+  listPanel: ListPanel | null;
+  /** Shows that list, or closes it when it's already shown. */
+  toggleListPanel: (panel: ListPanel) => void;
   closePanel: () => void;
 
   /** Explorer item ("f:<id>" / "n:<id>") to put into rename mode once it appears in the tree. */
@@ -158,7 +182,7 @@ function parseTabs(list: unknown): Tab[] {
   // Drops tabs of pages that no longer exist (the calendar was removed in 0.5).
   return list.flatMap((t) => {
     const view = t && typeof t.id === "string" ? migrateView(t.view) : null;
-    return view ? [{ id: t.id as string, view }] : [];
+    return view ? [{ id: t.id as string, view, ...(t.preview === true ? { preview: true as const } : {}) }] : [];
   });
 }
 
@@ -193,7 +217,11 @@ export function loadSaved(raw: unknown): Saved | null {
 export function tidy({ groups, layout, activeGroup }: Saved): Saved {
   const seen = new Set<string>();
   let list = groups.map((g) => {
-    const tabs = g.tabs.filter((t) => !seen.has(t.id) && seen.add(t.id));
+    let previews = 0;
+    const tabs = g.tabs
+      .filter((t) => !seen.has(t.id) && seen.add(t.id))
+      // One preview tab per split view (the first stays one).
+      .map((t) => (t.preview && previews++ > 0 ? { id: t.id, view: t.view } : t));
     return { ...g, tabs, activeTab: tabs.some((t) => t.id === g.activeTab) ? g.activeTab : (tabs[0]?.id ?? null) };
   });
   const inLayout = new Set(groupIds(layout));
@@ -265,6 +293,9 @@ export function setViewRedirects(fns: { view: (v: View) => View | null; folderPa
   folderPage = fns.folderPage;
 }
 
+/** Everything the right-hand panel can show, closed (it shows one at a time). */
+const NO_PANEL = { selectedTodoId: null, selectedFolderId: null, selectedPluginId: null, pluginPanel: null, listPanel: null } as const;
+
 export const useUI = create<UIState>((set, get) => {
   const commit = (saved: Saved) => {
     const next = tidy(saved);
@@ -278,14 +309,33 @@ export const useUI = create<UIState>((set, get) => {
   const groupOf = (tabId: string) => get().groups.find((g) => g.tabs.some((t) => t.id === tabId));
   const update = (groups: Group[], id: string, change: (g: Group) => Group) => groups.map((g) => (g.id === id ? change(g) : g));
 
-  /** Show `v`: where it's already open, else in a new tab in the active group, after its shown tab. */
-  const navigate = (v: View) => {
+  const unpreview = (t: Tab): Tab => ({ id: t.id, view: t.view });
+
+  /**
+   * Show `v`: where it's already open (an open preview tab is kept unless this
+   * is a preview open too), else in the active group: in place of its preview
+   * tab for a preview open, otherwise in a new tab after its shown tab.
+   */
+  const navigate = (v: View, preview = false) => {
     const { groups, activeGroup, layout } = get();
     for (const g of groups) {
       const tab = g.tabs.find((t) => sameView(t.view, v));
-      if (tab) return commit({ layout, activeGroup: g.id, groups: update(groups, g.id, (x) => ({ ...x, activeTab: tab.id })) });
+      if (tab)
+        return commit({
+          layout,
+          activeGroup: g.id,
+          groups: update(groups, g.id, (x) => ({ ...x, activeTab: tab.id, tabs: preview ? x.tabs : x.tabs.map((t) => (t.id === tab.id ? unpreview(t) : t)) })),
+        });
     }
-    const tab = { id: newId(), view: v };
+    const group = groups.find((g) => g.id === activeGroup);
+    const reuse = preview ? group?.tabs.find((t) => t.preview) : undefined;
+    if (reuse)
+      return commit({
+        layout,
+        activeGroup,
+        groups: update(groups, activeGroup, (g) => ({ ...g, activeTab: reuse.id, tabs: g.tabs.map((t) => (t.id === reuse.id ? { ...t, view: v } : t)) })),
+      });
+    const tab: Tab = preview ? { id: newId(), view: v, preview: true } : { id: newId(), view: v };
     commit({
       layout,
       activeGroup,
@@ -296,6 +346,12 @@ export const useUI = create<UIState>((set, get) => {
         return { ...g, tabs, activeTab: tab.id };
       }),
     });
+  };
+
+  const pin = (match: (t: Tab) => boolean) => {
+    const s = snapshot();
+    if (!s.groups.some((g) => g.tabs.some((t) => t.preview && match(t)))) return;
+    commit({ ...s, groups: s.groups.map((g) => ({ ...g, tabs: g.tabs.map((t) => (t.preview && match(t) ? unpreview(t) : t)) })) });
   };
 
   /** Closes the tabs `close` picks; a group's shown tab is replaced by the one that slid into its place. */
@@ -332,13 +388,19 @@ export const useUI = create<UIState>((set, get) => {
     back: [],
     forward: [],
     // Global browser-style history over everything shown in any tab.
-    setView: (asked) => {
+    setView: (asked, opts) => {
       const v = redirect(asked) ?? asked;
+      const preview = !!opts?.preview && get().settings.previewTabs;
       const cur = get().view;
-      if (cur && sameView(cur, v)) return;
+      if (cur && sameView(cur, v)) {
+        if (!preview) get().pinView(v);
+        return;
+      }
       set({ back: cur ? [...get().back.slice(-50), cur] : get().back, forward: [] });
-      navigate(v);
+      navigate(v, preview);
     },
+    pinTab: (id) => pin((t) => t.id === id),
+    pinView: (v) => pin((t) => sameView(t.view, v)),
     goBack: () => {
       const back = [...get().back];
       const prev = back.pop();
@@ -375,11 +437,12 @@ export const useUI = create<UIState>((set, get) => {
       const from = groupOf(id);
       if (!from) return;
       const target = toGroup ?? from.id;
-      const tab = from.tabs.find((t) => t.id === id)!;
+      // Dragging a preview tab keeps it.
+      const tab = unpreview(from.tabs.find((t) => t.id === id)!);
       const s = snapshot();
       let groups = update(s.groups, from.id, (g) => {
         const tabs = g.tabs.filter((t) => t.id !== id);
-        return { ...g, tabs, activeTab: g.activeTab === id && target !== from.id ? (tabs[Math.min(g.tabs.indexOf(tab), tabs.length - 1)]?.id ?? null) : g.activeTab };
+        return { ...g, tabs, activeTab: g.activeTab === id && target !== from.id ? (tabs[Math.min(g.tabs.findIndex((t) => t.id === id), tabs.length - 1)]?.id ?? null) : g.activeTab };
       });
       groups = update(groups, target, (g) => {
         const tabs = [...g.tabs];
@@ -393,13 +456,13 @@ export const useUI = create<UIState>((set, get) => {
       const from = groupOf(id);
       if (!from || !get().groups.some((g) => g.id === targetGroup)) return;
       if (from.id === targetGroup && from.tabs.length === 1) return; // nothing would be left to split from
-      const tab = from.tabs.find((t) => t.id === id)!;
+      const tab = unpreview(from.tabs.find((t) => t.id === id)!);
       const s = snapshot();
       const fresh: Group = { id: newId(), tabs: [tab], activeTab: id };
       const groups = [
         ...update(s.groups, from.id, (g) => {
           const tabs = g.tabs.filter((t) => t.id !== id);
-          return { ...g, tabs, activeTab: g.activeTab === id ? (tabs[Math.min(g.tabs.indexOf(tab), tabs.length - 1)]?.id ?? null) : g.activeTab };
+          return { ...g, tabs, activeTab: g.activeTab === id ? (tabs[Math.min(g.tabs.findIndex((t) => t.id === id), tabs.length - 1)]?.id ?? null) : g.activeTab };
         }),
         fresh,
       ];
@@ -419,19 +482,21 @@ export const useUI = create<UIState>((set, get) => {
     },
 
     selectedTodoId: null,
-    openTodo: (id) => set({ selectedTodoId: id, selectedFolderId: null, selectedPluginId: null, pluginPanel: null }),
+    openTodo: (id) => set({ ...NO_PANEL, selectedTodoId: id }),
     selectedFolderId: null,
     openFolder: (id, opts) => {
       const page = id && !opts?.panel ? folderPage(id) : null;
       if (page) get().setView(page);
-      else set({ selectedFolderId: id, selectedTodoId: null, selectedPluginId: null, pluginPanel: null });
+      else set({ ...NO_PANEL, selectedFolderId: id });
       if (id) emitAppEvent("folder-open", id);
     },
     selectedPluginId: null,
-    openPluginInfo: (id) => set({ selectedPluginId: id, selectedTodoId: null, selectedFolderId: null, pluginPanel: null }),
+    openPluginInfo: (id) => set({ ...NO_PANEL, selectedPluginId: id }),
     pluginPanel: null,
-    openPluginPanel: (panel) => set({ pluginPanel: panel, selectedTodoId: null, selectedFolderId: null, selectedPluginId: null }),
-    closePanel: () => set({ selectedFolderId: null, selectedTodoId: null, selectedPluginId: null, pluginPanel: null }),
+    openPluginPanel: (panel) => set({ ...NO_PANEL, pluginPanel: panel }),
+    listPanel: null,
+    toggleListPanel: (panel) => set({ ...NO_PANEL, listPanel: get().listPanel === panel ? null : panel }),
+    closePanel: () => set(NO_PANEL),
 
     pendingRename: null,
     requestRename: (treeId) => set({ pendingRename: treeId }),

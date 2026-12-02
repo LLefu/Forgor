@@ -133,6 +133,12 @@ export function SettingsView({ platform }: { platform: Platform }) {
             <Row label="Lists in columns" hint="Long lists of short items fill the width of a wide note in columns. The note itself doesn't change.">
               <Switch checked={settings.listColumns} onCheckedChange={(v) => void update("listColumns", v)} aria-label="Lists in columns" data-testid="list-columns" />
             </Row>
+            <Row
+              label="Preview tabs"
+              hint="One click on a note, ticket or pull request opens it in a preview tab (in italics), which the next one replaces. Double-click, edit or drag it to keep it open."
+            >
+              <Switch checked={settings.previewTabs} onCheckedChange={(v) => void update("previewTabs", v)} aria-label="Preview tabs" data-testid="preview-tabs" />
+            </Row>
             <Row label="Sidebar order" hint="Drag the pages at the top of the sidebar to put them in another order.">
               <Button variant="outline" size="sm" disabled={!settings.sidebarOrder.length} onClick={() => void update("sidebarOrder", [])} data-testid="reset-sidebar-order">
                 Reset

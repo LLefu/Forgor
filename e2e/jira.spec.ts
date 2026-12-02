@@ -27,7 +27,7 @@ test("the calendar is gone; Jira is off until turned on", async ({ page }) => {
   await expect(page.getByTestId("folder-panel")).not.toContainText("Jira");
 });
 
-test("overview: all my tickets, with search, filters and sorting; a ticket opens on the right", async ({ page }) => {
+test("overview: all my tickets, with search, filters and sorting; a ticket opens in a preview tab", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
@@ -50,22 +50,28 @@ test("overview: all my tickets, with search, filters and sorting; a ticket opens
   await page.getByLabel("Search tickets").fill("dark mode");
   await expect.poll(keys).toEqual(["WEB-15"]);
 
+  // One click: the ticket's page in a preview tab
   await list.getByTestId("issue-row").first().click();
-  const panel = page.getByTestId("issue-panel");
+  const panel = page.getByTestId("issue-detail");
+  await expect(page.locator('[data-testid="tab"][aria-selected="true"]')).toHaveAttribute("data-preview", "true");
+  await expect(page.locator('[data-testid="tab"][aria-selected="true"]')).toHaveAttribute("data-title", "WEB-15 Add dark mode to the marketing site");
   await expect(panel.getByTestId("issue-summary")).toHaveText("Add dark mode to the marketing site");
   await expect(panel.getByTestId("issue-description")).toContainText("Description of WEB-15.");
   await expect(panel.getByTestId("issue-comments")).toContainText("Can you look at this before Friday?");
   await expect(panel.getByTestId("open-in-jira")).toBeVisible();
 
-  // Images in the description are shown (fetched with the login), not linked
+  // Images in the description are shown (fetched with the login), not linked.
+  // Back to the list (its tab): the next ticket takes the preview tab's place.
+  await page.locator('[data-testid="tab"][data-title="Jira"]').click();
   await page.getByLabel("Search tickets").fill("");
   await list.locator('[data-key="WEB-12"]').click();
+  await expect(page.locator('[data-testid="tab"][data-preview="true"]')).toHaveCount(1);
   await expect(panel.getByTestId("jira-image")).toHaveAttribute("alt", "hero.svg");
   await expect.poll(() => panel.getByTestId("jira-image").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(320);
   expect(errors).toEqual([]);
 });
 
-test("a folder links one or more boards: my tickets under the notes, View all, back from a ticket", async ({ page }) => {
+test("a folder links one or more boards: my tickets under the notes, View all, a ticket opens as a page", async ({ page }) => {
   await page.goto("/");
   await connect(page);
   await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
@@ -113,10 +119,9 @@ test("a folder links one or more boards: my tickets under the notes, View all, b
   await expect(section.getByTestId("jira-board-option")).toHaveText([/Team 60 board/]);
   await section.getByLabel("Search boards").press("Escape");
 
-  // A ticket opens in the panel, with a way back to the folder
+  // A ticket opens as a page, the folder's panel stays
   await section.getByTestId("issue-row").first().click();
-  await expect(page.getByTestId("issue-panel")).toBeVisible();
-  await page.getByRole("button", { name: "Back to the folder" }).click();
+  await expect(page.getByTestId("issue-detail")).toBeVisible();
   await expect(section).toBeVisible();
 
   // View all → the folder's page with both boards
@@ -195,6 +200,7 @@ test("several accounts: tickets from all sites together, each opening on its own
   await expect(page.getByTestId("nav-jira")).toContainText("7"); // 5 + 2
   await rows.filter({ hasText: "contact form sends twice" }).click();
   await expect(page.getByTestId("issue-summary")).toHaveText("Client site: contact form sends twice");
+  await page.getByTestId("nav-jira").click();
   await rows.filter({ hasText: "Homepage hero loads slowly" }).click();
   await expect(page.getByTestId("issue-summary")).toHaveText("Homepage hero loads slowly on mobile");
 

@@ -65,7 +65,7 @@ test("new review requests, assigned tickets and comments notify once; the first 
   expect(await played(page)).toHaveLength(1);
 });
 
-test("the bell keeps a history: unread dot, newest first, a click opens the ticket or the PR", async ({ page }) => {
+test("the bell keeps a history in the side panel: grouped by source, repeats merged, a click opens the ticket or the PR", async ({ page }) => {
   await setUp(page);
   const bell = page.getByTestId("notifications-button");
   await expect(bell).toHaveAttribute("data-unread", "false");
@@ -76,44 +76,66 @@ test("the bell keeps a history: unread dot, newest first, a click opens the tick
     w.fakeJira.comment("WEB-12", "Sanne de Vries", "Looks good to me");
   });
   await check(page);
+  await page.evaluate(() => (window as unknown as Wn).__wn.fakeJira.comment("WEB-12", "Joost Bakker", "Me too"));
+  await check(page);
   await expect(page.getByTestId("notifications-unread")).toBeVisible();
 
-  // The menu lists them; opening it doesn't mark them read, clicking one does
+  // The panel groups them by plugin; opening it clears the bell's dot, the rows stay unread until clicked
   await bell.click();
-  const menu = page.getByTestId("notifications-menu");
-  await expect(menu.getByTestId("notification-entry")).toHaveCount(2);
-  await expect(menu).toContainText("Lisa Jansen asked you to review");
-  await expect(menu).toContainText("Offline mode (Mobile app #60)");
-  await expect(menu).toContainText("Sanne de Vries commented on WEB-12");
-  await expect(bell).toHaveAttribute("data-unread", "true");
-
-  // A comment opens the Jira overview with that ticket's panel
-  await menu.getByTestId("notification-entry").filter({ hasText: "commented on WEB-12" }).click();
-  await expect(menu).toHaveCount(0);
-  await expect(bell).toHaveAttribute("data-unread", "true"); // the review request is still unread
-  await expect(page.getByTestId("jira-page")).toBeVisible();
-  await expect(page.getByTestId("issue-panel").getByTestId("issue-summary")).toHaveText("Homepage hero loads slowly on mobile");
-
-  // A review request opens Pull requests with the PR's panel
-  await bell.click();
-  await menu.getByTestId("notification-entry").filter({ hasText: "asked you to review" }).click();
-  await expect(page.getByTestId("pr-page")).toBeVisible();
-  await expect(page.getByTestId("pr-panel").getByTestId("pr-title")).toHaveText("Offline mode");
+  const panel = page.getByTestId("notifications-panel");
+  const jira = panel.locator('[data-testid="notification-group"][data-source="jira"]');
+  const bitbucket = panel.locator('[data-testid="notification-group"][data-source="bitbucket"]');
+  await expect(jira).toContainText("Jira");
+  await expect(bitbucket).toContainText("Lisa Jansen asked you to review");
+  await expect(bitbucket).toContainText("Offline mode (Mobile app #60)");
   await expect(bell).toHaveAttribute("data-unread", "false");
+  await expect(panel.locator('[data-unread="true"]')).toHaveCount(2);
 
-  // One can be deleted on its own
-  await bell.click();
-  const row = menu.locator("li").filter({ hasText: "commented on WEB-12" });
+  // Two comments on WEB-12 are one row
+  await expect(jira.getByTestId("notification-entry")).toHaveCount(1);
+  await expect(jira.getByTestId("notification-count")).toHaveText("×2");
+  await expect(jira.getByTestId("notification-group-unread")).toHaveText("2");
+  await expect(jira).toContainText("Joost Bakker commented on WEB-12");
+  // …and two in the Latest list
+  await page.getByTestId("notifications-mode-latest").click();
+  await expect(panel.getByTestId("notification-entry")).toHaveCount(3);
+  await page.getByTestId("notifications-mode-source").click();
+
+  // A comment opens the ticket's page in a preview tab; the panel stays
+  await jira.getByTestId("notification-entry").click();
+  await expect(page.getByTestId("issue-detail").getByTestId("issue-summary")).toHaveText("Homepage hero loads slowly on mobile");
+  await expect(panel).toBeVisible();
+  await expect(jira.getByTestId("notification-entry")).toHaveAttribute("data-unread", "false");
+
+  // A review request opens the PR in that same preview tab
+  await bitbucket.getByTestId("notification-entry").click();
+  await expect(page.getByTestId("pr-detail").getByTestId("pr-title")).toHaveText("Offline mode");
+  await expect(page.getByTestId("issue-detail")).toHaveCount(0);
+
+  // A group collapses; its menu mutes a kind
+  await jira.getByTestId("notification-group-toggle").click();
+  await expect(jira.getByTestId("notification-entry")).toHaveCount(0);
+  await jira.getByTestId("notification-group-toggle").click();
+  await jira.getByTestId("notification-group-menu").click();
+  await page.getByTestId("notification-kind-toggle").filter({ hasText: "New comments" }).click();
+  await jira.getByTestId("notification-group-menu").click();
+  await expect(page.getByTestId("notification-kind-toggle").filter({ hasText: "New comments" })).toHaveAttribute("data-on", "false");
+  await page.getByTestId("notification-kind-toggle").filter({ hasText: "New comments" }).click();
+
+  // A row can be deleted (both merged notifications go)
+  const row = jira.locator("li").first();
   await row.hover();
   await row.getByTestId("notification-delete").click();
-  await expect(menu.getByTestId("notification-entry")).toHaveCount(1);
-  await page.keyboard.press("Escape");
+  await expect(jira).toHaveCount(0);
 
   // Cleared (it's kept in the database; the browser build's is in memory, so no reload here)
-  await bell.click();
-  await expect(menu.getByTestId("notification-entry")).toHaveCount(1);
+  await expect(panel.getByTestId("notification-entry")).toHaveCount(1);
   await page.getByTestId("notifications-clear").click();
-  await expect(page.getByTestId("notifications-menu")).toContainText("No notifications yet.");
+  await expect(panel).toContainText("No notifications yet.");
+
+  // The bell closes it again
+  await bell.click();
+  await expect(panel).toHaveCount(0);
 });
 
 test("the notification sound: chosen in Settings (it plays as a preview), or none", async ({ page }) => {

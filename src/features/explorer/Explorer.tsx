@@ -204,8 +204,9 @@ export function Explorer({ treeRef }: { treeRef?: React.MutableRefObject<TreeApi
           openByDefault={false}
           selection={activeId}
           disableDrop={({ parentNode }) => !!parentNode && !parentNode.isRoot && parentNode.data.kind !== "folder"}
+          // One click: a preview tab (double-click on the row keeps it, see Row).
           onActivate={(node) => {
-            if (node.data.kind === "note") setView({ kind: "note", id: node.data.refId });
+            if (node.data.kind === "note") setView({ kind: "note", id: node.data.refId }, { preview: true });
           }}
           onRename={async ({ id, name }) => {
             const item = findItem(data, id);
@@ -328,7 +329,8 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
               openFolder(item.refId);
             }
           }}
-          // Middle click: open the note in a tab (browsers would start auto-scrolling on mousedown).
+          onDoubleClick={() => !isFolder && !node.isEditing && useUI.getState().pinView({ kind: "note", id: item.refId })}
+          // Middle click: open the note in a tab of its own (browsers would start auto-scrolling on mousedown).
           onMouseDown={(e) => e.button === 1 && e.preventDefault()}
           onAuxClick={(e) => {
             if (e.button !== 1) return;
