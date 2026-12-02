@@ -1,5 +1,6 @@
 mod access;
 mod code_view;
+mod disclaim;
 #[cfg(test)]
 mod chat_eval;
 mod bitbucket;

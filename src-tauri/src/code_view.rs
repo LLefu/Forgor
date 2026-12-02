@@ -18,7 +18,9 @@
 
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
+
+use crate::disclaim::{self, Process};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -30,7 +32,7 @@ const DEFAULT_PORT: u16 = 3773;
 
 /// The `t3 serve` we started (none when T3's own app runs the server).
 #[derive(Default)]
-pub struct CodeState(Mutex<Option<Child>>);
+pub struct CodeState(Mutex<Option<Process>>);
 
 fn only_main(caller: &Webview) -> Result<(), String> {
     if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
@@ -148,11 +150,9 @@ async fn ensure_started(app: &AppHandle) -> Result<(), String> {
             });
             let mut cmd = t3_command(&app)?;
             cmd.args(["serve", "--no-browser", "--host", "127.0.0.1"]);
-            match log.and_then(|f| f.try_clone().ok().map(|g| (f, g))) {
-                Some((out, err)) => cmd.stdout(out).stderr(err),
-                None => cmd.stdout(Stdio::null()).stderr(Stdio::null()),
-            };
-            *child = Some(cmd.spawn().map_err(|e| format!("Couldn't start T3 Code: {e}"))?);
+            let (out, err) = log.and_then(|f| f.try_clone().ok().map(|g| (f, g))).unzip();
+            // Disclaimed: T3's server and the agents it runs count as T3 Code for macOS, not Forgor.
+            *child = Some(disclaim::spawn(&mut cmd, out, err).map_err(|e| format!("Couldn't start T3 Code: {e}"))?);
         }
     }
     let started = Instant::now();
@@ -179,7 +179,7 @@ async fn ensure_started(app: &AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn code_version(app: AppHandle, webview: Webview) -> Result<String, String> {
     only_main(&webview)?;
-    let out = t3_command(&app)?.arg("--version").output().map_err(|e| e.to_string())?;
+    let out = disclaim::output(t3_command(&app)?.arg("--version")).map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout);
     text.split_whitespace()
         .find_map(|w| w.strip_prefix('v').filter(|v| v.chars().next().is_some_and(|c| c.is_ascii_digit())))
@@ -204,7 +204,7 @@ pub async fn code_update(app: AppHandle, webview: Webview) -> Result<CodeUpdate,
     only_main(&webview)?;
     let mut cmd = t3_command(&app)?;
     cmd.args(["update", "--yes"]);
-    let out = tauri::async_runtime::spawn_blocking(move || cmd.output())
+    let out = tauri::async_runtime::spawn_blocking(move || disclaim::output(&mut cmd))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("Couldn't run the update: {e}"))?;
@@ -293,9 +293,7 @@ pub fn stop(app: &AppHandle) {
 
 /// A one-time pairing URL from `t3 pair` (the token never leaves Rust).
 fn pairing_url(app: &AppHandle, origin: &Url) -> Result<Url, String> {
-    let out = t3_command(app)?
-        .args(["pair", "--label", "Forgor", "--ttl", "2m"])
-        .output()
+    let out = disclaim::output(t3_command(app)?.args(["pair", "--label", "Forgor", "--ttl", "2m"]))
         .map_err(|e| format!("Couldn't pair with T3 Code: {e}"))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let token = text
@@ -641,9 +639,7 @@ const SESSION_SECRET: &str = "t3:session";
 /// A read-only bearer session (`orchestration:read`): Forgor can see what the
 /// agents do, nothing more. Issued once by `t3 auth session issue`, kept in the keychain.
 fn issue_session(app: &AppHandle) -> Result<String, String> {
-    let out = t3_command(app)?
-        .args(["auth", "session", "issue", "--scope", "orchestration:read", "--ttl", "365d", "--label", "Forgor", "--json"])
-        .output()
+    let out = disclaim::output(t3_command(app)?.args(["auth", "session", "issue", "--scope", "orchestration:read", "--ttl", "365d", "--label", "Forgor", "--json"]))
         .map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout);
     let json = text.find('{').zip(text.rfind('}')).map(|(a, b)| &text[a..=b]).ok_or("T3 Code didn't issue a session.")?;
