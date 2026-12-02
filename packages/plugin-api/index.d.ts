@@ -271,7 +271,7 @@ export interface UiApi {
     /** Put the cursor in the note once it's shown (at its start). Since 1.3.2. */
     autoFocus?: boolean;
   }>;
-  /** Props for anything that opens a note (click; middle-click too). */
+  /** Props for anything that opens a note: a click opens it in a preview tab (the next one-click open replaces it; double-click keeps it), middle-click in a tab of its own. */
   noteLinkProps(noteId: string, after?: () => void): { onClick(): void; onMouseDown(e: React.MouseEvent): void; onAuxClick(e: React.MouseEvent): void };
   /** Join class names (falsy ones are skipped; later Tailwind classes win). */
   cn(...classes: (string | false | null | undefined)[]): string;
