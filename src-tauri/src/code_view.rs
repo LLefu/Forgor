@@ -456,6 +456,13 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
         .disable_drag_drop_handler()
         .initialization_script(SHORTCUT_SCRIPT)
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
+        // Forgor's theme: T3 keeps it in its page's storage, so after the first
+        // load it starts in it; this catches changes made while it wasn't loaded.
+        .on_page_load(|view, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                apply_theme(&view);
+            }
+        })
         // Links that open a new window (target=_blank): the system browser.
         .on_new_window(move |url, _| {
             open_outside(&popup_app, &url);
@@ -497,6 +504,102 @@ pub async fn code_view_pair(app: AppHandle, webview: Webview) -> Result<(), Stri
     let url = pairing_url(&app, &origin)?;
     *LOADED_FROM.lock().unwrap() = server_identity(&app);
     view.navigate(url).map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------------ theme
+
+/// Forgor's theme for T3's page: None = never told (leave T3 alone),
+/// Some(None) = matching is off (put T3's own choice back once),
+/// Some(Some(theme)) = T3's theme JSON, built here from checked parts.
+static THEME: Mutex<Option<Option<serde_json::Value>>> = Mutex::new(None);
+
+/// Writes the theme into T3's own storage (as a custom theme "Forgor", selected)
+/// and fires a `storage` event, which T3 listens to, so it changes at once.
+/// T3's choice from before is kept in `forgor:t3-theme-before` and put back
+/// when matching is switched off. These keys are T3's internals: when they
+/// change, this does nothing visible.
+const THEME_SCRIPT: &str = r#"
+((theme, theme_id) => {
+  if (window.top !== window || !/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+  const ls = window.localStorage;
+  const THEMES = "t3code:themes:v1", SAVED = "forgor:t3-theme-before";
+  const KEYS = ["t3code:theme", "t3code:theme-appearance-mode", "t3code:theme-follow-system", "t3code:theme-halves:v1"];
+  let themes = [];
+  try { const t = JSON.parse(ls.getItem(THEMES) || "[]"); if (Array.isArray(t)) themes = t; } catch {}
+  const others = themes.filter((t) => !(t && t.id === theme_id));
+  const before = JSON.stringify(Object.fromEntries([THEMES, ...KEYS].map((k) => [k, ls.getItem(k)])));
+  const set = (k, v) => (v === null || v === undefined ? ls.removeItem(k) : ls.setItem(k, v));
+  if (theme) {
+    if (ls.getItem(SAVED) === null) ls.setItem(SAVED, JSON.stringify(Object.fromEntries(KEYS.map((k) => [k, ls.getItem(k)]))));
+    ls.setItem(THEMES, JSON.stringify([...others, theme]));
+    ls.setItem("t3code:theme", theme.id);
+    ls.setItem("t3code:theme-appearance-mode", theme.appearance);
+    ls.setItem("t3code:theme-follow-system", "false");
+    ls.removeItem("t3code:theme-halves:v1");
+  } else {
+    const saved = ls.getItem(SAVED);
+    if (saved === null && ls.getItem("t3code:theme") !== theme_id && others.length === themes.length) return;
+    let old = {};
+    try { old = JSON.parse(saved || "{}") || {}; } catch {}
+    for (const k of KEYS) set(k, old[k]);
+    if (ls.getItem("t3code:theme") === theme_id) ls.removeItem("t3code:theme");
+    if (others.length) ls.setItem(THEMES, JSON.stringify(others)); else ls.removeItem(THEMES);
+    ls.removeItem(SAVED);
+  }
+  const after = JSON.stringify(Object.fromEntries([THEMES, ...KEYS].map((k) => [k, ls.getItem(k)])));
+  if (after !== before) window.dispatchEvent(new StorageEvent("storage", { key: null }));
+})
+"#;
+
+const THEME_ID: &str = "forgor";
+
+/// T3's color slots Forgor may set (T3 fills the rest with its defaults).
+fn valid_slot(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 40 && name.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+fn valid_color(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// T3's theme from what the page sent: only `#rrggbb` colors under plain slot names.
+fn build_theme(appearance: &str, colors: &std::collections::HashMap<String, String>) -> Result<serde_json::Value, String> {
+    if !matches!(appearance, "light" | "dark") {
+        return Err("Unknown appearance.".into());
+    }
+    if colors.is_empty() || colors.len() > 100 || !colors.iter().all(|(k, v)| valid_slot(k) && valid_color(v)) {
+        return Err("Not a theme.".into());
+    }
+    Ok(serde_json::json!({ "id": THEME_ID, "label": "Forgor", "appearance": appearance, "colors": colors }))
+}
+
+fn apply_theme(view: &Webview) {
+    let theme = THEME.lock().unwrap().clone();
+    let Some(theme) = theme else { return };
+    let payload = theme.unwrap_or(serde_json::Value::Null);
+    let script = format!("{}({payload}, {:?})", THEME_SCRIPT.trim(), THEME_ID);
+    let _ = view.eval(script);
+}
+
+/// Forgor's current theme for T3 (`appearance` "light"/"dark" and T3's color
+/// slots as `#rrggbb`), or none to give T3 its own theme back.
+#[tauri::command]
+pub async fn code_view_theme(
+    app: AppHandle,
+    webview: Webview,
+    appearance: Option<String>,
+    colors: Option<std::collections::HashMap<String, String>>,
+) -> Result<(), String> {
+    only_main(&webview)?;
+    let theme = match (appearance, colors) {
+        (Some(a), Some(c)) => Some(build_theme(&a, &c)?),
+        _ => None,
+    };
+    *THEME.lock().unwrap() = Some(theme);
+    if let Some(view) = app.get_webview(LABEL) {
+        apply_theme(&view);
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------ agent activity
@@ -639,4 +742,27 @@ pub async fn code_view_open_thread(app: AppHandle, webview: Webview, thread: Str
     let mut url = origin.clone();
     url.path_segments_mut().map_err(|_| "Bad address.")?.extend(["threads", env.as_str(), thread.as_str()]);
     view.navigate(url).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn colors(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn theme_takes_only_plain_colors() {
+        let theme = build_theme("dark", &colors(&[("canvas", "#131316"), ("accent", "#6366F1")])).unwrap();
+        assert_eq!(theme["id"], "forgor");
+        assert_eq!(theme["appearance"], "dark");
+        assert_eq!(theme["colors"]["canvas"], "#131316");
+        assert!(build_theme("sepia", &colors(&[("canvas", "#131316")])).is_err());
+        assert!(build_theme("dark", &colors(&[])).is_err());
+        assert!(build_theme("dark", &colors(&[("canvas", "red")])).is_err());
+        assert!(build_theme("dark", &colors(&[("canvas", "#fff\");alert(1)//")])).is_err());
+        assert!(build_theme("dark", &colors(&[("can-vas", "#131316")])).is_err());
+    }
 }

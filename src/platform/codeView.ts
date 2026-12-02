@@ -110,6 +110,11 @@ export async function onCodeShortcut(handler: (id: string) => void): Promise<() 
   return listen<string>("code://shortcut", (e) => handler(e.payload));
 }
 
+/** Forgor's theme for T3's page (T3's color slots as `#rrggbb`), or null to give T3 its own theme back. */
+export async function setCodeTheme(theme: { appearance: "light" | "dark"; colors: Record<string, string> } | null) {
+  if (isTauri()) await call("code_view_theme", theme ? { appearance: theme.appearance, colors: theme.colors } : {});
+}
+
 /** Quits T3's own app and its background server, then starts Forgor's. Agents working in it stop. */
 export async function takeOverCode() {
   if (isTauri()) await call("code_take_over");

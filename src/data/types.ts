@@ -127,6 +127,8 @@ export interface Settings {
   meetingMic: string | null;
   /** Language of the summary; speech in Dutch and English is recognized either way. */
   meetingLanguage: "auto" | "nl" | "en";
+  /** T3 Code plugin: T3's page takes Forgor's colors and light/dark (plugins/code/theme.ts). */
+  codeMatchTheme: boolean;
   /** @deprecated Up to 0.5.1: the writing plugin's on/off (see `plugins`). */
   writingEnabled: boolean;
   /** @deprecated Up to 0.5.1: the Jira plugin's on/off (see `plugins`). */

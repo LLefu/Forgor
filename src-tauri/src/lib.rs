@@ -149,6 +149,7 @@ pub fn run() {
             code_view::code_view_hide,
             code_view::code_view_reload,
             code_view::code_view_pair,
+            code_view::code_view_theme,
             code_view::code_status,
             code_view::code_start,
             code_view::code_version,

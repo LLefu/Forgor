@@ -7,13 +7,15 @@ import { CodePage } from "./CodePage";
 import { APP_SHORTCUTS } from "@/app/shortcuts";
 import { codeStatus, onCodeShortcut } from "@/platform/codeView";
 import { startAgentWatch, useAgentCounts } from "./agents";
+import { startThemeSync } from "./theme";
+import { CodeSettings } from "./CodeSettings";
 
 /**
  * T3 Code (plugin id `code`): T3 Code (https://t3.codes, a local app for coding agents) inside
  * Forgor. Its UI runs in a separate webview laid over the page (see
  * src-tauri/src/code_view.rs for why that is safe); Forgor starts its server
  * when it isn't running and pairs the webview with it, and lists working
- * agents in the AI activity list (agents.ts).
+ * agents in the AI activity list (agents.ts), and keeps T3 in Forgor's theme (theme.ts).
  */
 /** Working agents as a count; agents waiting for an approval or answer as a pulsing badge. */
 function CodeNavItem() {
@@ -42,11 +44,12 @@ export const codePlugin: Plugin = {
   id: "code",
   name: "T3 Code",
   description: "Your coding agents (Claude Code, Codex…) inside Forgor, through T3 Code. Needs T3 Code installed on this computer.",
-  version: "1.0.0",
+  version: "1.1.0",
   author: "Forgor",
   icon: SquareCode,
   builtIn: true,
   sidebar: () => <CodeNavItem />,
+  settings: CodeSettings,
   pages: {
     main: {
       useTab: () => ({ label: "T3 Code", icon: SquareCode }),
@@ -56,6 +59,7 @@ export const codePlugin: Plugin = {
   },
   start: () => {
     const stopWatch = startAgentWatch();
+    const stopTheme = startThemeSync();
     // The Forgor shortcuts T3 doesn't use, pressed inside its page (Ctrl+Tab…).
     let stopKeys: (() => void) | null = null;
     let stopped = false;
@@ -63,6 +67,7 @@ export const codePlugin: Plugin = {
     return () => {
       stopped = true;
       stopWatch();
+      stopTheme();
       stopKeys?.();
     };
   },

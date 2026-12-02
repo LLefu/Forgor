@@ -5,6 +5,9 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### New
+- **T3 Code in Forgor's colors**: the T3 Code page now takes Forgor's theme (your theme preset or highlight color, soft colors, light or dark) and changes along when you change it in Forgor. On by default; switch it off under Plugins → T3 Code → **Match Forgor's theme** to get T3 Code's own theme back.
+
 ## 1.4.2 (2026-12-01)
 
 ### Fixed
