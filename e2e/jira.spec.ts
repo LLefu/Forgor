@@ -121,7 +121,7 @@ test("a folder links one or more boards: my tickets under the notes, View all, b
 
   // View all → the folder's page with both boards
   await section.getByTestId("jira-view-all").click();
-  await expect(page.getByTestId("tab").first()).toHaveAttribute("data-title", "Jira · Acme migration");
+  await expect(page.locator('[data-testid="tab"][aria-selected="true"]')).toHaveAttribute("data-title", "Jira · Acme migration");
   await expect(page.getByTestId("jira-page")).toContainText("WEB board · APP board");
   await expect(page.getByTestId("jira-list").getByTestId("issue-row")).toHaveCount(5);
 

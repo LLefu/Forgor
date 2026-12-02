@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { create } from "zustand";
 import { X, FileText, Sun, ListTodo, Search, Trash2, Settings, Puzzle, PanelLeftOpen } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useShortcutLabel } from "./shortcuts";
 import { useUI, type PageKind, type PluginView, type Tab } from "./store";
+import { groupIds } from "./layout";
 import { useNotes } from "./queries";
 import { usePluginTab } from "@/plugins/views";
 import { PluginBoundary } from "@/plugins/Boundary";
@@ -39,29 +41,52 @@ function PluginTabButton(props: TabButtonProps & { tab: { view: PluginView } }) 
   );
 }
 
-/**
- * Tabs across the top. Drag to reorder, middle-click or × to close,
- * right-click for the same menu as in the explorer.
- */
-export function TabBar() {
-  const tabs = useUI((s) => s.tabs);
-  const moveTab = useUI((s) => s.moveTab);
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [dropAt, setDropAt] = useState<number | null>(null);
+/** The tab being dragged (from any split view's bar), so every bar and group can take it. */
+export const useTabDrag = create<{ tabId: string | null }>(() => ({ tabId: null }));
+const endDrag = () => useTabDrag.setState({ tabId: null });
 
-  // Tabs are restored from the last session; drop the ones whose note is gone (once, at startup).
-  const { data: notes, isFetched } = useNotes();
-  const pruned = useRef(false);
+/** Clears the drag when it ends anywhere (the dragged tab may have unmounted, so its own dragend never comes). */
+export function useTabDragCleanup() {
+  const dragging = useTabDrag((s) => !!s.tabId);
   useEffect(() => {
-    if (!isFetched || !notes || pruned.current) return;
-    pruned.current = true;
-    const ids = new Set(notes.map((n) => n.id));
-    const ui = useUI.getState();
-    for (const t of ui.tabs) if (t.view.kind === "note" && !ids.has(t.view.id)) useUI.getState().closeTab(t.id);
-    useUI.setState({ closedTabs: [] }); // not something to reopen
-  }, [isFetched, notes]);
+    if (!dragging) return;
+    window.addEventListener("dragend", endDrag, true);
+    window.addEventListener("drop", endDrag);
+    return () => {
+      window.removeEventListener("dragend", endDrag, true);
+      window.removeEventListener("drop", endDrag);
+    };
+  }, [dragging]);
+}
+
+/**
+ * A split view's tabs. Drag to reorder or to another split view's bar (or onto
+ * its page, see Workspace.tsx), middle-click or × to close, right-click for the
+ * same menu as in the explorer.
+ */
+export function TabBar({ groupId }: { groupId: string }) {
+  const tabs = useUI((s) => s.groups.find((g) => g.id === groupId)?.tabs ?? NO_TABS);
+  const moveTab = useUI((s) => s.moveTab);
+  const dragging = useTabDrag((s) => s.tabId);
+  const [dropAt, setDropAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (!dragging) setDropAt(null);
+  }, [dragging]);
+
+  // The show-sidebar button sits in the first (top-left) split view only.
+  const first = useUI((s) => groupIds(s.layout)[0] === groupId);
   const sidebarHidden = useUI((s) => s.settings.sidebarHidden);
   const toggleLabel = useShortcutLabel("toggle-sidebar");
+
+  const drop = () => {
+    if (dragging && dropAt !== null) {
+      const from = tabs.findIndex((t) => t.id === dragging);
+      // Within this bar, the tab's own old place doesn't count.
+      moveTab(dragging, from >= 0 && dropAt > from ? dropAt - 1 : dropAt, groupId);
+    }
+    endDrag();
+    setDropAt(null);
+  };
 
   return (
     <div
@@ -74,17 +99,15 @@ export function TabBar() {
         // Tabs handle their own dragover; anywhere else in the bar means "move to the end".
         setDropAt(tabs.length);
       }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt(null);
+      }}
       onDrop={(e) => {
         e.preventDefault();
-        if (dragging && dropAt !== null) {
-          const from = tabs.findIndex((t) => t.id === dragging);
-          moveTab(dragging, dropAt > from ? dropAt - 1 : dropAt);
-        }
-        setDragging(null);
-        setDropAt(null);
+        drop();
       }}
     >
-      {sidebarHidden && (
+      {first && sidebarHidden && (
         <Tooltip content={`Show sidebar${toggleLabel ? ` (${toggleLabel})` : ""}`}>
           <button
             onClick={() => void useUI.getState().updateSetting("sidebarHidden", false)}
@@ -99,13 +122,14 @@ export function TabBar() {
       {tabs.map((tab, i) => {
         const props = {
           tab,
+          groupId,
           index: i,
           dragging: dragging === tab.id,
           dropBefore: dropAt === i && !!dragging,
           dropAfter: dropAt === tabs.length && i === tabs.length - 1 && !!dragging,
-          onDragStart: () => setDragging(tab.id),
+          onDragStart: () => useTabDrag.setState({ tabId: tab.id }),
           onDragEnd: () => {
-            setDragging(null);
+            endDrag();
             setDropAt(null);
           },
           onDragOverTab: (before: boolean) => setDropAt(before ? i : i + 1),
@@ -122,8 +146,11 @@ export function TabBar() {
   );
 }
 
+const NO_TABS: Tab[] = [];
+
 function TabButton({
   tab,
+  groupId,
   index,
   dragging,
   dropBefore,
@@ -134,6 +161,7 @@ function TabButton({
   label,
 }: {
   tab: Tab;
+  groupId: string;
   index: number;
   dragging: boolean;
   dropBefore: boolean;
@@ -144,12 +172,16 @@ function TabButton({
   /** Set for a plugin page (see PluginTabButton). */
   label?: { label: string; icon: React.ComponentType<{ className?: string }> };
 }) {
-  const active = useUI((s) => s.activeTab === tab.id);
+  const active = useUI((s) => s.groups.find((g) => g.id === groupId)?.activeTab === tab.id);
+  // The focused split view's shown tab gets the colored line; the others' a grey one.
+  const focused = useUI((s) => s.activeGroup === groupId);
+  const split = useUI((s) => s.groups.length > 1);
   const activateTab = useUI((s) => s.activateTab);
   const closeTab = useUI((s) => s.closeTab);
   const closeOtherTabs = useUI((s) => s.closeOtherTabs);
   const closeAllTabs = useUI((s) => s.closeAllTabs);
-  const count = useUI((s) => s.tabs.length);
+  const splitTab = useUI((s) => s.splitTab);
+  const count = useUI((s) => s.groups.find((g) => g.id === groupId)?.tabs.length ?? 0);
   const { data: notes = [] } = useNotes();
 
   const note = tab.view.kind === "note" ? notes.find((n) => n.id === (tab.view as { id: string }).id) : null;
@@ -175,11 +207,13 @@ function TabButton({
           }}
           onDragStart={(e) => {
             e.dataTransfer.effectAllowed = "move";
-            e.dataTransfer.setData("text/plain", title);
+            // Not text/plain: dropped in an editor, that would type the title.
+            e.dataTransfer.setData("application/x-forgor-tab", tab.id);
             onDragStart();
           }}
           onDragEnd={onDragEnd}
           onDragOver={(e) => {
+            if (!useTabDrag.getState().tabId) return;
             e.preventDefault();
             e.stopPropagation();
             const r = e.currentTarget.getBoundingClientRect();
@@ -194,7 +228,7 @@ function TabButton({
           data-title={title}
           data-index={index}
         >
-          {active && <span className="absolute inset-x-0 top-0 h-0.5 bg-primary" />}
+          {active && <span className={cn("absolute inset-x-0 top-0 h-0.5", focused || !split ? "bg-primary" : "bg-muted-foreground/40")} />}
           {/* The active tab covers the bar's bottom border so it joins the page below. */}
           {active && <span className="absolute inset-x-0 -bottom-px h-px bg-background" />}
           {dropBefore && <span className="absolute inset-y-1 -left-px w-0.5 rounded bg-ring" />}
@@ -223,7 +257,14 @@ function TabButton({
         <ContextMenuItem disabled={count < 2} onSelect={() => closeOtherTabs(tab.id)}>
           Close other tabs
         </ContextMenuItem>
-        <ContextMenuItem onSelect={closeAllTabs}>Close all</ContextMenuItem>
+        <ContextMenuItem onSelect={() => closeAllTabs(groupId)}>Close all</ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem disabled={count < 2} onSelect={() => splitTab(tab.id, groupId, "right")} data-testid="tab-split-right">
+          Split right
+        </ContextMenuItem>
+        <ContextMenuItem disabled={count < 2} onSelect={() => splitTab(tab.id, groupId, "bottom")} data-testid="tab-split-down">
+          Split down
+        </ContextMenuItem>
         {note && (
           <>
             <ContextMenuSeparator />

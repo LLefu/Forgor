@@ -4,20 +4,12 @@ import { Sidebar } from "./Sidebar";
 import { installPluginErrorListeners } from "@/plugins/listeners";
 import { useShortcuts } from "@/features/shortcuts/all";
 import { ShortcutsHelp } from "@/features/shortcuts/ShortcutsHelp";
-import { TodayPage } from "@/features/today/TodayPage";
-import { AllTasks } from "@/features/todos/AllTasks";
 import { TodoDetail } from "@/features/todos/TodoDetail";
 import { QuickAddDialog } from "@/features/todos/QuickAdd";
-import { NoteView } from "@/features/editor/NoteView";
 import { FolderPanel } from "@/features/folder/FolderPanel";
-import { TabBar } from "./TabBar";
-import { NothingOpen } from "./NothingOpen";
 import { SearchOverlay } from "@/features/search/SearchOverlay";
 import { AddColorDialogHost } from "@/components/ColorPicker";
 import { AttachmentPickerHost } from "@/components/AttachmentPicker";
-import { SearchView } from "@/features/search/SearchView";
-import { TrashView } from "@/features/history/TrashView";
-import { SettingsView } from "@/features/settings/SettingsView";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Platform } from "@/platform/types";
 import { applyHotkey, listenForPopupRequests } from "./hotkey";
@@ -31,8 +23,8 @@ import { ZoomIndicator } from "./zoom";
 import { startModels } from "./models";
 import { PluginRuntime } from "@/plugins/registry";
 import { startStoreChecks } from "@/plugins/store";
-import { PluginPageView, PluginPanelView } from "@/plugins/views";
-import { PluginsPage } from "@/features/plugins/PluginsPage";
+import { PluginPanelView } from "@/plugins/views";
+import { Workspace } from "./Workspace";
 import { PluginInfoPanel } from "@/features/plugins/PluginInfoPanel";
 
 export function Shell({ platform }: { platform: Platform }) {
@@ -103,12 +95,7 @@ export function Shell({ platform }: { platform: Platform }) {
     <TooltipProvider>
       <div className="flex h-full">
         {!sidebarHidden && <Sidebar />}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <TabBar />
-          <main className="min-h-0 flex-1 overflow-y-auto" data-testid="main">
-            <MainView platform={platform} />
-          </main>
-        </div>
+        <Workspace platform={platform} />
         <RightPanel />
       </div>
       <QuickAddDialog />
@@ -123,29 +110,6 @@ export function Shell({ platform }: { platform: Platform }) {
       <PluginRuntime />
     </TooltipProvider>
   );
-}
-
-function MainView({ platform }: { platform: Platform }) {
-  const view = useUI((s) => s.view);
-  if (!view) return <NothingOpen />;
-  switch (view.kind) {
-    case "today":
-      return <TodayPage />;
-    case "all":
-      return <AllTasks />;
-    case "plugins":
-      return <PluginsPage />;
-    case "plugin":
-      return <PluginPageView key={`${view.plugin}/${view.page}/${view.param ?? ""}`} view={view} />;
-    case "search":
-      return <SearchView />;
-    case "trash":
-      return <TrashView />;
-    case "settings":
-      return <SettingsView platform={platform} />;
-    case "note":
-      return <NoteView key={view.id} id={view.id} />;
-  }
 }
 
 /** Todo details, a plugin's info, a plugin's own panel (e.g. a Jira ticket), or the open folder. */

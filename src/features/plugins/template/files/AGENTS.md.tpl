@@ -80,7 +80,7 @@ All optional. The exact types are in `PluginDefinition` in `types/forgor-plugin-
 | `icon` | Component for its card (lucide-react icons work: `import { X } from "lucide-react"`) |
 | `settings` | Component shown in its panel on the Plugins page. Stack `api.ui.Setting` blocks; the panel is narrow (~400 px) |
 | `sidebar` | Component rendered in the sidebar below Todos. Use `api.ui.NavItem`; its `count` shows a number on the right (like Jira's open tickets), `alert` makes it red. Only count what needs the user's attention |
-| `pages` | `{ [name]: { useTab(param) → { label, icon }, component({ param }) } }`. Open with `api.app.openPage(name, param)` or a `NavItem` with `target={{ kind: "plugin", plugin: api.id, page: name }}`. Pages share the page tab; `param` is a string (e.g. a folder id) |
+| `pages` | `{ [name]: { useTab(param) → { label, icon }, component({ param }) } }`. Open with `api.app.openPage(name, param)` or a `NavItem` with `target={{ kind: "plugin", plugin: api.id, page: name }}`. Each page (per `param`) gets its own tab, opened in the split view the user last clicked in, or shown where it's already open; `param` is a string (e.g. a folder id). Several pages can be on screen at once (split views), so don't assume yours is the only one, and keep anything global (window listeners, shortcuts) to the one in front |
 | `panels` | Right-hand panels: `{ [name]: ({ param, fromFolder }) => … }`. One panel shows at a time (todo, folder, plugin info, or yours) |
 | `folderSection` | `({ folder }) => …`, a section in a folder's panel (use `api.ui.Section`) |
 | `folderView` | `(folder) => pageName \| null` (since 1.3.0): clicking a folder opens that page of yours, with the folder id as `param`, instead of the folder panel. Decide per folder (your own setting, e.g. in `api.storage`); null keeps the panel. Give users a button to the panel: `api.app.openFolder(id, { panel: true })` (that's where Jira boards and repositories are linked) |
@@ -108,7 +108,7 @@ Keep it in a module variable (`let api: PluginApi;` assigned in the factory), so
 
 - **`api.id`**: your plugin id.
 - **`api.app`:**
-  - `useUI(selector)` / `useUI.getState()`: the app's UI state (`view`, `tabs`, `settings`, `selectedFolderId`…, plus `setView`, `openFolder`, `openTodo`, `closePanel`).
+  - `useUI(selector)` / `useUI.getState()`: the app's UI state (`view`: what the focused split view shows, `tabs`: every open tab, `settings`, `selectedFolderId`…, plus `setView`, `openFolder`, `openTodo`, `closePanel`).
   - `openPage(page, param?)`, `openPanel(name | null, param?)` (one of your `panels` on the right, since 1.3.2), `chooseCover(noteId)` (Forgor's own cover picker, since 1.3.2), `openNote(id)`, `openFolder(id | null, { panel? })` (the folder's page when a plugin's `folderView` gives one, else its panel; `panel: true` always the panel), `openTodo(id | null)`, `openSettings()` (your panel).
   - `on("folder-open", folderId => …)` returns an unsubscribe function; use it in `start`.
   - `useEnabled()`.

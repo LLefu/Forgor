@@ -9,14 +9,20 @@ import { cn } from "@/lib/utils";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/menu";
 import { effectiveFolderColor } from "@/lib/folderColors";
 import { FolderGlyph } from "@/features/folder/folderColors";
-import { moveTreeItems, useRootDropZone } from "./move";
+import { reorderTreeItems, useRootDropZone } from "./move";
 import { useFolderNotesInUse } from "@/plugins/registry";
 import { isFolderNotePath } from "@/lib/folderNote";
 import { ItemMenuItems, trashItems, type TreeItem } from "./ItemMenu";
+import { runShortcutKey } from "@/features/shortcuts/all";
 
 export type { TreeItem };
 
-function buildTree(folders: { id: string; path: string }[], noteList: { id: string; path: string; title: string }[], hideFolderNotes: boolean): TreeItem[] {
+export function buildTree(
+  folders: { id: string; path: string }[],
+  noteList: { id: string; path: string; title: string }[],
+  hideFolderNotes: boolean,
+  order: Record<string, string[]> = {},
+): TreeItem[] {
   const root: TreeItem[] = [];
   const byPath = new Map<string, TreeItem>();
   for (const f of [...folders].sort((a, b) => a.path.localeCompare(b.path))) {
@@ -30,11 +36,19 @@ function buildTree(folders: { id: string; path: string }[], noteList: { id: stri
     const item: TreeItem = { id: `n:${n.id}`, kind: "note", refId: n.id, name: n.title, path: n.path };
     (byPath.get(dirname(n.path))?.children ?? root).push(item);
   }
-  const sort = (items: TreeItem[]) => {
+  // By name (folders first); then, where the user dragged things into place, that order
+  // (items it doesn't list yet, e.g. new ones, go last, still by name).
+  const sort = (items: TreeItem[], parent: string) => {
     items.sort((a, b) => (a.kind !== b.kind ? (a.kind === "folder" ? -1 : 1) : a.name.localeCompare(b.name, undefined, { numeric: true })));
-    items.forEach((i) => i.children && sort(i.children));
+    const own = order[parent];
+    if (own?.length) {
+      const at = new Map(own.map((id, i) => [id, i]));
+      const rank = (i: TreeItem) => at.get(i.id) ?? Infinity;
+      items.sort((a, b) => rank(a) - rank(b));
+    }
+    items.forEach((i) => i.children && sort(i.children, i.refId));
   };
-  sort(root);
+  sort(root, "");
   return root;
 }
 
@@ -42,7 +56,8 @@ export function Explorer({ treeRef }: { treeRef?: React.MutableRefObject<TreeApi
   const { data: folders = [] } = useFolders();
   const { data: noteList = [] } = useNotes();
   const hideFolderNotes = useFolderNotesInUse();
-  const data = useMemo(() => buildTree(folders, noteList, hideFolderNotes), [folders, noteList, hideFolderNotes]);
+  const order = useUI((s) => s.settings.explorerOrder);
+  const data = useMemo(() => buildTree(folders, noteList, hideFolderNotes, order), [folders, noteList, hideFolderNotes, order]);
   const view = useUI((s) => s.view);
   const setView = useUI((s) => s.setView);
   const box = useRef<HTMLDivElement>(null);
@@ -109,7 +124,11 @@ export function Explorer({ treeRef }: { treeRef?: React.MutableRefObject<TreeApi
       if (!item) return;
       e.preventDefault();
       useUI.getState().requestRename(item.id);
+      return;
     }
+    // The tree takes keys for itself (⌘A selects all, ⌃Tab and arrows move in it…)
+    // before they reach the window: Forgor's shortcuts go first (⇧⌘A = new todo).
+    if (runShortcutKey(e.nativeEvent)) e.stopPropagation();
   };
   const closePanel = useUI((s) => s.closePanel);
   const openQuickAdd = useUI((s) => s.openQuickAdd);
@@ -194,10 +213,10 @@ export function Explorer({ treeRef }: { treeRef?: React.MutableRefObject<TreeApi
             if (item.kind === "note") await notes.renameNote(item.refId, name);
             else await notes.relocateFolder(item.refId, joinPath(dirname(item.path), name.trim()));
           }}
-          onMove={async ({ dragIds, parentNode }) => {
-            const targetPath = parentNode && !parentNode.isRoot ? parentNode.data.path : "";
+          onMove={async ({ dragIds, parentNode, index }) => {
+            const parent = parentNode && !parentNode.isRoot ? parentNode.data : null;
             const items = dragIds.map((id) => findItem(data, id)).filter((i): i is TreeItem => !!i);
-            await moveTreeItems(items, targetPath);
+            await reorderTreeItems(items, parent, parent ? (parent.children ?? []) : data, index);
           }}
         >
           {Row}

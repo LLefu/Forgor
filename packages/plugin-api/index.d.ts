@@ -152,7 +152,9 @@ export type View =
 
 /** Part of the app's UI state (read it with `api.app.useUI(s => …)`). */
 export interface AppState {
+  /** What the focused split view shows (the user can split the main area, each part with its own tabs); null when nothing is open. */
   view: View | null;
+  /** Every open tab, in all split views. A page or note is open in at most one tab. */
   tabs: { id: string; view: View }[];
   selectedFolderId: string | null;
   selectedTodoId: string | null;
@@ -358,7 +360,7 @@ export interface PluginApi {
   React: typeof React;
   app: {
     useUI: AppStore;
-    /** Show one of this plugin's pages (`pages[page]`). */
+    /** Show one of this plugin's pages (`pages[page]`): where it's already open, else in a new tab of the focused split view. */
     openPage(page: string, param?: string): void;
     /** Show one of this plugin's panels (`panels[name]`) on the right, with `param`; null closes yours. Since 1.3.2. */
     openPanel(name: string | null, param?: string): void;

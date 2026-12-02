@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, saveSetting } from "@/data/settings";
 import { ctx } from "@/data/context";
 import { newId } from "@/lib/utils";
 import { emitAppEvent } from "./events";
+import { groupIds, insertBeside, normalize, parseLayout, withSizes, type DropSide, type Layout } from "./layout";
 
 export type PageKind = "today" | "all" | "search" | "trash" | "settings" | "plugins";
 /** A page of a plugin (src/plugins): `page` is one of its `pages`, `param` e.g. a folder id. */
@@ -29,12 +30,28 @@ export interface PluginPanel {
   fromFolder?: string | null;
 }
 
-interface UIState {
-  /** Tabs across the top. Every note gets its own tab; the pages (Today, Search…) share one. */
+/** One split view: its own row of tabs, one of them shown. */
+export interface Group {
+  id: string;
   tabs: Tab[];
-  /** null = no tabs open (the "nothing open" state). */
   activeTab: string | null;
-  /** The active tab's view (kept in sync with `tabs`); null when nothing is open. */
+}
+
+interface UIState {
+  /**
+   * The main area: split views (layout.ts), each a group with its own tabs.
+   * Every page and note gets a tab of its own, and each is open at most once
+   * (opening it again shows it where it is).
+   */
+  groups: Group[];
+  layout: Layout;
+  /** The group last clicked or typed in: new tabs open there. */
+  activeGroup: string;
+  /** Every open tab, in all groups (reading order). */
+  tabs: Tab[];
+  /** The active group's shown tab; null = it has none (the "nothing open" state). */
+  activeTab: string | null;
+  /** What the active group shows (kept in sync); null when nothing is open. */
   view: View | null;
   back: View[];
   forward: View[];
@@ -42,10 +59,18 @@ interface UIState {
   goBack: () => void;
   goForward: () => void;
   activateTab: (id: string) => void;
+  /** Makes a group the active one (a click or focus inside it). */
+  focusGroup: (id: string) => void;
   closeTab: (id: string) => void;
+  /** Closes the other tabs of that tab's group. */
   closeOtherTabs: (id: string) => void;
-  closeAllTabs: () => void;
-  moveTab: (id: string, toIndex: number) => void;
+  /** Closes a group's tabs (all tabs when no group is given). */
+  closeAllTabs: (groupId?: string) => void;
+  /** Moves a tab to `toIndex` in a group (its own when not given) and shows it there. */
+  moveTab: (id: string, toIndex: number, toGroup?: string) => void;
+  /** Moves a tab into a new group on `side` of `targetGroup`. */
+  splitTab: (id: string, targetGroup: string, side: Exclude<DropSide, "center">) => void;
+  resizeSplit: (splitId: string, sizes: number[]) => void;
   /** Views of closed tabs, newest last (Mod+Shift+T reopens them). */
   closedTabs: View[];
   reopenClosedTab: () => void;
@@ -122,33 +147,110 @@ export function migrateView(v: unknown): View | null {
   return { kind } as View;
 }
 
-function loadTabs(): { tabs: Tab[]; activeTab: string | null } {
+interface Saved {
+  groups: Group[];
+  layout: Layout;
+  activeGroup: string;
+}
+
+function parseTabs(list: unknown): Tab[] {
+  if (!Array.isArray(list)) return [];
+  // Drops tabs of pages that no longer exist (the calendar was removed in 0.5).
+  return list.flatMap((t) => {
+    const view = t && typeof t.id === "string" ? migrateView(t.view) : null;
+    return view ? [{ id: t.id as string, view }] : [];
+  });
+}
+
+/** The saved tabs: split views since 1.5, one row of tabs before. */
+export function loadSaved(raw: unknown): Saved | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (Array.isArray(r.groups)) {
+    const groups: Group[] = r.groups.flatMap((g) => {
+      if (!g || typeof g.id !== "string") return [];
+      const tabs = parseTabs(g.tabs);
+      return [{ id: g.id as string, tabs, activeTab: tabs.some((t) => t.id === g.activeTab) ? (g.activeTab as string) : (tabs[0]?.id ?? null) }];
+    });
+    const layout = parseLayout(r.layout);
+    if (!layout || !groups.length) return null;
+    return tidy({ groups, layout, activeGroup: typeof r.activeGroup === "string" ? r.activeGroup : "" });
+  }
+  if (Array.isArray(r.tabs)) {
+    const tabs = parseTabs(r.tabs);
+    const id = newId();
+    const activeTab = tabs.some((t) => t.id === r.activeTab) ? (r.activeTab as string) : (tabs[0]?.id ?? null);
+    return { groups: [{ id, tabs, activeTab }], layout: { kind: "group", id }, activeGroup: id };
+  }
+  return null;
+}
+
+/**
+ * Groups and layout in step: empty groups closed (the last one stays, as
+ * "nothing open"), groups missing from the layout dropped, a tab open twice
+ * kept once, and an active group that exists.
+ */
+export function tidy({ groups, layout, activeGroup }: Saved): Saved {
+  const seen = new Set<string>();
+  let list = groups.map((g) => {
+    const tabs = g.tabs.filter((t) => !seen.has(t.id) && seen.add(t.id));
+    return { ...g, tabs, activeTab: tabs.some((t) => t.id === g.activeTab) ? g.activeTab : (tabs[0]?.id ?? null) };
+  });
+  const inLayout = new Set(groupIds(layout));
+  list = list.filter((g) => inLayout.has(g.id));
+  const withTabs = list.filter((g) => g.tabs.length);
+  const keep = new Set((withTabs.length ? withTabs : list.slice(0, 1)).map((g) => g.id));
+  let next = normalize(layout, (id) => keep.has(id));
+  if (!next) {
+    const id = list[0]?.id ?? newId();
+    next = { kind: "group", id };
+    if (!list.length) list = [{ id, tabs: [], activeTab: null }];
+    keep.clear();
+    keep.add(id);
+  }
+  const order = groupIds(next);
+  list = order.map((id) => list.find((g) => g.id === id)!).filter(Boolean);
+  return { groups: list, layout: next, activeGroup: order.includes(activeGroup) ? activeGroup : order[0] };
+}
+
+function loadTabs(): Saved {
   try {
-    const raw = JSON.parse(localStorage.getItem(TABS_KEY) ?? "null") as { tabs: Tab[]; activeTab: string | null } | null;
-    if (raw && Array.isArray(raw.tabs)) {
-      // Drops tabs of pages that no longer exist (the calendar was removed in 0.5).
-      const tabs = raw.tabs.flatMap((t) => {
-        const view = t && t.id ? migrateView(t.view) : null;
-        return view ? [{ id: t.id, view }] : [];
-      });
-      return { tabs, activeTab: tabs.some((t) => t.id === raw.activeTab) ? raw.activeTab : (tabs[0]?.id ?? null) };
-    }
+    const saved = loadSaved(JSON.parse(localStorage.getItem(TABS_KEY) ?? "null"));
+    if (saved) return saved;
   } catch {
     // unavailable or corrupt: start fresh
   }
   const id = newId();
-  return { tabs: [{ id, view: { kind: "today" } }], activeTab: id };
+  const tab = newId();
+  return { groups: [{ id, tabs: [{ id: tab, view: { kind: "today" } }], activeTab: tab }], layout: { kind: "group", id }, activeGroup: id };
 }
 
-function saveTabs(tabs: Tab[], activeTab: string | null) {
+function saveTabs(saved: Saved) {
   try {
-    localStorage.setItem(TABS_KEY, JSON.stringify({ tabs, activeTab }));
+    localStorage.setItem(TABS_KEY, JSON.stringify(saved));
   } catch {
     // ignore
   }
 }
 
+/** The state's derived fields for these groups. */
+function derived(groups: Group[], activeGroup: string) {
+  const group = groups.find((g) => g.id === activeGroup);
+  const activeTab = group?.activeTab ?? null;
+  return {
+    tabs: groups.flatMap((g) => g.tabs),
+    activeTab,
+    view: group?.tabs.find((t) => t.id === activeTab)?.view ?? null,
+  };
+}
+
 const initial = loadTabs();
+
+/** The active group's tabs (Ctrl+Tab, ⌘1…⌘9 go through these). */
+export function activeGroupTabs(): Tab[] {
+  const { groups, activeGroup } = useUI.getState();
+  return groups.find((g) => g.id === activeGroup)?.tabs ?? [];
+}
 
 /**
  * Plugins can show a folder as a page (`folderView`), and its folder note opens
@@ -164,45 +266,69 @@ export function setViewRedirects(fns: { view: (v: View) => View | null; folderPa
 }
 
 export const useUI = create<UIState>((set, get) => {
-  /** Show `v`: reuse a tab that already shows it, else a note opens a new tab and a page reuses the page tab. */
+  const commit = (saved: Saved) => {
+    const next = tidy(saved);
+    set({ ...next, ...derived(next.groups, next.activeGroup) });
+    saveTabs(next);
+  };
+  const snapshot = (): Saved => {
+    const { groups, layout, activeGroup } = get();
+    return { groups, layout, activeGroup };
+  };
+  const groupOf = (tabId: string) => get().groups.find((g) => g.tabs.some((t) => t.id === tabId));
+  const update = (groups: Group[], id: string, change: (g: Group) => Group) => groups.map((g) => (g.id === id ? change(g) : g));
+
+  /** Show `v`: where it's already open, else in a new tab in the active group, after its shown tab. */
   const navigate = (v: View) => {
-    const { tabs, activeTab } = get();
-    const existing = tabs.find((t) => sameView(t.view, v));
-    if (existing) return commit(tabs, existing.id);
-    const at = tabs.findIndex((t) => t.id === activeTab);
-    const active = tabs[at];
-    if (v.kind !== "note") {
-      const page = active && active.view.kind !== "note" ? active : tabs.find((t) => t.view.kind !== "note");
-      if (page) return commit(tabs.map((t) => (t.id === page.id ? { ...t, view: v } : t)), page.id);
+    const { groups, activeGroup, layout } = get();
+    for (const g of groups) {
+      const tab = g.tabs.find((t) => sameView(t.view, v));
+      if (tab) return commit({ layout, activeGroup: g.id, groups: update(groups, g.id, (x) => ({ ...x, activeTab: tab.id })) });
     }
     const tab = { id: newId(), view: v };
-    const next = [...tabs];
-    next.splice(at < 0 ? next.length : at + 1, 0, tab);
-    commit(next, tab.id);
+    commit({
+      layout,
+      activeGroup,
+      groups: update(groups, activeGroup, (g) => {
+        const tabs = [...g.tabs];
+        const at = tabs.findIndex((t) => t.id === g.activeTab);
+        tabs.splice(at < 0 ? tabs.length : at + 1, 0, tab);
+        return { ...g, tabs, activeTab: tab.id };
+      }),
+    });
   };
-  const commit = (tabs: Tab[], activeTab: string | null) => {
-    const view = tabs.find((t) => t.id === activeTab)?.view ?? null;
-    set({ tabs, activeTab, view });
-    saveTabs(tabs, activeTab);
-  };
-  const remove = (keep: (t: Tab, i: number) => boolean, preferActive?: string) => {
-    const { tabs, activeTab } = get();
-    const next = tabs.filter(keep);
-    const closed = tabs.filter((t, i) => !keep(t, i)).map((t) => t.view);
+
+  /** Closes the tabs `close` picks; a group's shown tab is replaced by the one that slid into its place. */
+  const remove = (close: (t: Tab, g: Group) => boolean) => {
+    const { groups, layout, activeGroup } = get();
+    const closed: View[] = [];
+    const next = groups.map((g) => {
+      const tabs = g.tabs.filter((t) => !close(t, g));
+      closed.push(...g.tabs.filter((t) => close(t, g)).map((t) => t.view));
+      if (tabs.some((t) => t.id === g.activeTab)) return { ...g, tabs };
+      const old = g.tabs.findIndex((t) => t.id === g.activeTab);
+      return { ...g, tabs, activeTab: tabs[Math.min(Math.max(old, 0), tabs.length - 1)]?.id ?? null };
+    });
     if (closed.length) set({ closedTabs: [...get().closedTabs, ...closed].slice(-20) });
-    if (!next.length) return commit([], null);
-    let active = next.some((t) => t.id === activeTab) ? activeTab : preferActive && next.some((t) => t.id === preferActive) ? preferActive : null;
-    if (!active) {
-      // Like a browser: activate the tab that slid into the closed one's place.
-      const oldIndex = tabs.findIndex((t) => t.id === activeTab);
-      active = next[Math.min(oldIndex, next.length - 1)].id;
+    // A group that empties closes; the active one hands over to its neighbour.
+    let active = activeGroup;
+    if (!next.find((g) => g.id === activeGroup)?.tabs.length) {
+      const order = groupIds(layout);
+      const i = order.indexOf(activeGroup);
+      const alive = order.filter((id) => id === activeGroup || next.find((g) => g.id === id)?.tabs.length);
+      const j = alive.indexOf(activeGroup);
+      active = alive[j - 1] ?? alive[j + 1] ?? order[i];
     }
-    commit(next, active);
+    commit({ groups: next, layout, activeGroup: active });
+  };
+
+  const history = (view: View | null) => {
+    if (view) set({ back: [...get().back.slice(-50), view], forward: [] });
   };
 
   return {
     ...initial,
-    view: initial.tabs.find((t) => t.id === initial.activeTab)?.view ?? null,
+    ...derived(initial.groups, initial.activeGroup),
     back: [],
     forward: [],
     // Global browser-style history over everything shown in any tab.
@@ -229,22 +355,59 @@ export const useUI = create<UIState>((set, get) => {
       navigate(redirect(next) ?? next);
     },
     activateTab: (id) => {
-      const { tabs, view } = get();
-      const tab = tabs.find((t) => t.id === id);
-      if (!tab || id === get().activeTab) return;
-      if (view) set({ back: [...get().back.slice(-50), view], forward: [] });
-      commit(tabs, id);
+      const group = groupOf(id);
+      if (!group || (group.id === get().activeGroup && group.activeTab === id)) return;
+      history(get().view);
+      const s = snapshot();
+      commit({ ...s, activeGroup: group.id, groups: update(s.groups, group.id, (g) => ({ ...g, activeTab: id })) });
     },
-    closeTab: (id) => remove((t) => t.id !== id),
-    closeOtherTabs: (id) => remove((t) => t.id === id, id),
-    closeAllTabs: () => remove(() => false),
-    moveTab: (id, toIndex) => {
-      const tabs = [...get().tabs];
-      const from = tabs.findIndex((t) => t.id === id);
-      if (from < 0) return;
-      const [tab] = tabs.splice(from, 1);
-      tabs.splice(Math.max(0, Math.min(toIndex, tabs.length)), 0, tab);
-      commit(tabs, get().activeTab);
+    focusGroup: (id) => {
+      if (id === get().activeGroup || !get().groups.some((g) => g.id === id)) return;
+      commit({ ...snapshot(), activeGroup: id });
+    },
+    closeTab: (id) => remove((t) => t.id === id),
+    closeOtherTabs: (id) => {
+      const group = groupOf(id);
+      if (group) remove((t, g) => g.id === group.id && t.id !== id);
+    },
+    closeAllTabs: (groupId) => remove((_, g) => !groupId || g.id === groupId),
+    moveTab: (id, toIndex, toGroup) => {
+      const from = groupOf(id);
+      if (!from) return;
+      const target = toGroup ?? from.id;
+      const tab = from.tabs.find((t) => t.id === id)!;
+      const s = snapshot();
+      let groups = update(s.groups, from.id, (g) => {
+        const tabs = g.tabs.filter((t) => t.id !== id);
+        return { ...g, tabs, activeTab: g.activeTab === id && target !== from.id ? (tabs[Math.min(g.tabs.indexOf(tab), tabs.length - 1)]?.id ?? null) : g.activeTab };
+      });
+      groups = update(groups, target, (g) => {
+        const tabs = [...g.tabs];
+        tabs.splice(Math.max(0, Math.min(toIndex, tabs.length)), 0, tab);
+        return { ...g, tabs, activeTab: id };
+      });
+      if (target !== from.id) history(get().view);
+      commit({ ...s, groups, activeGroup: target });
+    },
+    splitTab: (id, targetGroup, side) => {
+      const from = groupOf(id);
+      if (!from || !get().groups.some((g) => g.id === targetGroup)) return;
+      if (from.id === targetGroup && from.tabs.length === 1) return; // nothing would be left to split from
+      const tab = from.tabs.find((t) => t.id === id)!;
+      const s = snapshot();
+      const fresh: Group = { id: newId(), tabs: [tab], activeTab: id };
+      const groups = [
+        ...update(s.groups, from.id, (g) => {
+          const tabs = g.tabs.filter((t) => t.id !== id);
+          return { ...g, tabs, activeTab: g.activeTab === id ? (tabs[Math.min(g.tabs.indexOf(tab), tabs.length - 1)]?.id ?? null) : g.activeTab };
+        }),
+        fresh,
+      ];
+      commit({ groups, layout: insertBeside(s.layout, targetGroup, fresh.id, side, newId), activeGroup: fresh.id });
+    },
+    resizeSplit: (splitId, sizes) => {
+      const s = snapshot();
+      commit({ ...s, layout: withSizes(s.layout, splitId, sizes) });
     },
     closedTabs: [],
     reopenClosedTab: () => {

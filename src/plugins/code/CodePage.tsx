@@ -15,10 +15,11 @@ const T3_SITE = "https://t3.codes";
 
 /**
  * Things from the main page that must not end up behind the Code webview
- * (a child webview always draws on top of the page). Tooltips are left out:
+ * (a child webview always draws on top of the page), and the drop zones of
+ * a dragged tab (Workspace.tsx). Tooltips are left out:
  * they'd make it flicker while hovering the buttons above it.
  */
-const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]:not(:has([role="tooltip"]))';
+const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]:not(:has([role="tooltip"])), [data-drop-overlay]';
 
 type State = { kind: "checking" } | { kind: "missing" } | { kind: "starting" } | { kind: "ready" } | { kind: "failed"; message: string; external: boolean };
 

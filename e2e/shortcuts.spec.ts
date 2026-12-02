@@ -2,7 +2,10 @@ import { test, expect, type Page } from "@playwright/test";
 import { enablePlugin } from "./plugins";
 
 // Mod = ⌘ on macOS, Ctrl elsewhere ("ControlOrMeta" in Playwright); "Ctrl+Tab" is the Control key on both.
+// The defaults are VS Code's, some per platform: TAB is ⌃ on macOS and Alt elsewhere (go to tab n).
 const press = (page: Page, keys: string) => page.keyboard.press(keys);
+const mac = process.platform === "darwin";
+const TAB = mac ? "Control" : "Alt";
 const tabs = (page: Page) => page.getByTestId("tab");
 
 async function openNote(page: Page, folder: string, note: string) {
@@ -68,13 +71,17 @@ test("tabs: close, reopen, jump by number, next/previous; go to pages", async ({
   await expect(tabs(page)).toHaveCount(n);
   await expect(page.locator('[data-testid="tab"][data-title="1-on-1 notes"]')).toHaveCount(1);
 
-  await press(page, "ControlOrMeta+1");
+  await press(page, `${TAB}+1`);
   await expect(tabs(page).nth(0)).toHaveAttribute("aria-selected", "true");
-  await press(page, "ControlOrMeta+9");
+  await press(page, `${TAB}+0`);
   await expect(tabs(page).nth(n - 1)).toHaveAttribute("aria-selected", "true");
   await press(page, "Control+Tab");
   await expect(tabs(page).nth(0)).toHaveAttribute("aria-selected", "true");
   await press(page, "Control+Shift+Tab");
+  await expect(tabs(page).nth(n - 1)).toHaveAttribute("aria-selected", "true");
+  await press(page, mac ? "Meta+Alt+ArrowRight" : "Control+PageDown");
+  await expect(tabs(page).nth(0)).toHaveAttribute("aria-selected", "true");
+  await press(page, mac ? "Meta+Alt+ArrowLeft" : "Control+PageUp");
   await expect(tabs(page).nth(n - 1)).toHaveAttribute("aria-selected", "true");
 
   await page.getByTestId("main").click({ position: { x: 5, y: 5 } });
@@ -89,13 +96,19 @@ test("tabs: close, reopen, jump by number, next/previous; go to pages", async ({
 test("the sidebar hides and comes back; ⌘/ shows every shortcut", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("today-page")).toBeVisible(); // settings loaded
-  await press(page, "ControlOrMeta+Backslash");
+  await press(page, "ControlOrMeta+b");
   await expect(page.getByTestId("nav-today")).toHaveCount(0);
   await page.getByTestId("show-sidebar").click();
   await expect(page.getByTestId("nav-today")).toBeVisible();
   await page.getByTestId("hide-sidebar").click();
   await expect(page.getByTestId("nav-today")).toHaveCount(0);
-  await press(page, "ControlOrMeta+Backslash");
+  await press(page, "ControlOrMeta+b");
+  await expect(page.getByTestId("nav-today")).toBeVisible();
+
+  // In a note ⌘B is bold, the sidebar stays
+  await openNote(page, "Acme migration", "Project plan");
+  await page.locator(".ProseMirror").first().click();
+  await press(page, "ControlOrMeta+b");
   await expect(page.getByTestId("nav-today")).toBeVisible();
 
   await press(page, "ControlOrMeta+/");
@@ -117,7 +130,7 @@ test("changing a shortcut: new keys work, old ones don't; taken and reserved key
   // Taken: refused, with who has it
   await row.getByRole("button", { name: /^Change / }).click();
   await expect(row.getByTestId("shortcut-recording")).toBeVisible();
-  await press(page, "ControlOrMeta+k");
+  await press(page, "ControlOrMeta+Shift+f");
   await expect(row.getByTestId("shortcut-error")).toContainText("Search page");
   // Reserved
   await press(page, "ControlOrMeta+c");
@@ -164,4 +177,52 @@ test("a plugin's shortcut is listed under its name while enabled (Meeting record
   // Without the speech model it says what's missing
   await press(page, "ControlOrMeta+Shift+r");
   await expect(page.getByTestId("notice").filter({ hasText: "Can't record yet" })).toBeVisible();
+});
+
+test("shortcuts work while the explorer has focus (its tree takes ⌘A, ⌃Tab… for itself)", async ({ page }) => {
+  await page.goto("/");
+  await openNote(page, "Acme migration", "Project plan");
+  await page.getByTestId("tree-note-Project plan").click(); // focus in the tree
+  await press(page, "ControlOrMeta+Shift+a");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await press(page, "Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByTestId("tree-note-Project plan").click();
+  const n = await tabs(page).count();
+  const selected = page.locator('[data-testid="tab"][aria-selected="true"]');
+  const before = await selected.getAttribute("data-title");
+  await press(page, "Control+Tab");
+  if (n > 1) await expect(selected).not.toHaveAttribute("data-title", before ?? "");
+  // The tree keeps its own keys
+  await page.getByTestId("tree-note-Project plan").click();
+  await press(page, "ArrowUp");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("split views from the keyboard: split right, focus by number, move a tab across", async ({ page }) => {
+  await page.goto("/");
+  await openNote(page, "Acme migration", "Project plan");
+  await openNote(page, "Internal", "1-on-1 notes");
+  const groups = page.getByTestId("group");
+  await expect(groups).toHaveCount(1);
+
+  await page.getByTestId("main").click({ position: { x: 5, y: 5 } });
+  await press(page, "ControlOrMeta+Backslash");
+  await expect(groups).toHaveCount(2);
+  await expect(groups.nth(1)).toHaveAttribute("data-active", "true");
+  await expect(groups.nth(1).getByTestId("tab")).toHaveAttribute("data-title", "1-on-1 notes");
+
+  await press(page, "ControlOrMeta+1");
+  await expect(groups.nth(0)).toHaveAttribute("data-active", "true");
+  await press(page, "ControlOrMeta+2");
+  await expect(groups.nth(1)).toHaveAttribute("data-active", "true");
+
+  // Back to the first split view: the second is empty then, so it closes
+  await press(page, mac ? "Meta+Control+ArrowLeft" : "Control+Alt+ArrowLeft");
+  await expect(groups).toHaveCount(1);
+  await expect(page.locator('[data-testid="tab"][data-title="1-on-1 notes"]')).toHaveAttribute("aria-selected", "true");
+  // Past the last one: a new split view
+  await press(page, mac ? "Meta+Control+ArrowRight" : "Control+Alt+ArrowRight");
+  await expect(groups).toHaveCount(2);
 });

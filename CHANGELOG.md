@@ -8,8 +8,29 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 ### Fixed
 - **Far fewer "allow access" questions on macOS.** Every update used to make macOS ask again for the keychain (once per saved token) and for folders and the microphone, because each version looked like a new app to macOS. Forgor is now signed with its own certificate, so macOS recognizes each new version as the same app and remembers your answers, and all of Forgor's saved tokens are kept together, so the keychain asks once instead of once per token. After installing this update macOS asks one last time: choose **Always Allow**.
 
+- **"Forgor was prevented from modifying apps" while using T3 Code.** macOS counted T3 Code's server (which Forgor starts) and the coding agents it runs as Forgor, so T3 Code updating files in its own app showed that notice, and agents reading your files asked for access in Forgor's name. They now count as T3 Code. You may be asked once whether T3 Code may access a folder; Forgor's own access (your notes, the microphone) doesn't change. Takes effect the next time Forgor starts T3 Code's server.
+- **Shortcuts in the explorer.** While the explorer had focus, it took some keys for itself: ⇧⌘A selected every folder and note instead of adding a todo, and ⌃Tab moved within the explorer instead of switching tabs. Forgor's shortcuts now come first; arrows, Enter and Delete still work in the explorer.
+
 ### New
+- **Split views**: put tabs next to each other or above each other, like in VS Code. Drag a tab onto the edge of the page to split it there, onto the middle of another split to move it in, or into another split's tab bar; or right-click a tab → **Split right** / **Split down**. Drag the line between them to resize (double-click makes them equal). New tabs open in the split you last clicked in, and a split closes with its last tab. Your splits are kept between restarts.
+- **Every page gets its own tab**: Today, Todos, Search, Settings, Plugins and plugin pages no longer replace each other in one shared tab, so you can keep as many open as you like. Opening one that's already open shows it where it is.
+- **Your own order in the explorer**: drag folders and notes up and down to put them in the order you want, also notes between folders. A folder you never rearrange stays sorted by name, folders first; in one you did, new items go at the end. Dragging used to do nothing unless you dropped onto another folder.
+- **VS Code's keyboard shortcuts.** Forgor now uses the same keys as VS Code, so you don't have to remember two sets. Changed (macOS; Windows in brackets):
+  - Show or hide the sidebar: **⌘B** (Ctrl+B), was ⌘\\. In a note, ⌘B is still bold.
+  - Go to tab 1–9: **⌃1–⌃9** (Alt+1–9), was ⌘1–⌘9. **⌃0** (Alt+0) goes to the last tab.
+  - Go to split view 1–8: **⌘1–⌘8** (Ctrl+1–8).
+  - Split right: **⌘\\** (Ctrl+\\).
+  - Next/previous tab: **⌥⌘→ / ⌥⌘←** (Ctrl+PageDown / Ctrl+PageUp). ⌃Tab / ⌃⇧Tab still work.
+  - Move the tab to the next/previous split view: **⌃⌘→ / ⌃⌘←** (Ctrl+Alt+→ / ←), making a new split past the last one.
+  - Search page: **⇧⌘F** (Ctrl+Shift+F), was ⌘K. Quick open stays ⌘P / ⌘O.
+  - Back / forward on macOS: **⌃- / ⌃⇧-**, was ⌥← / ⌥→ (those move the cursor by a word while typing). Windows keeps Alt+← / Alt+→.
+
+  Keys you changed yourself in **Settings → Shortcuts** stay as you set them, and win over a new default that uses the same keys. Split down, focus the next/previous split view and close all tabs in a split view have no keys yet (VS Code uses two-step keys for them): give them any keys in Settings → Shortcuts. In T3 Code's page, ⌘B, ⌘1–⌘8 and back/forward stay T3 Code's own.
 - **T3 Code in Forgor's colors**: the T3 Code page now takes Forgor's theme (your theme preset or highlight color, soft colors, light or dark) and changes along when you change it in Forgor. On by default; switch it off under Plugins → T3 Code → **Match Forgor's theme** to get T3 Code's own theme back.
+
+### Plugin API
+- `api.app.openPage` opens a page in its own tab (in the split view the user last clicked in) instead of the one shared page tab, or shows it where it's already open. `useUI`'s `tabs` lists the tabs of all split views and `view` is what the focused one shows. Several pages can be on screen at once: keep window-wide listeners to the one in front.
+- The app's default keys changed to VS Code's (see above). A plugin shortcut whose default is now taken by the app (⌘B, ⌃/Alt + digit, ⇧⌘F…) loses that default, as before for any taken key; the user can still give it keys.
 
 ## 1.4.2 (2026-12-01)
 

@@ -127,6 +127,11 @@ export interface Settings {
   meetingMic: string | null;
   /** Language of the summary; speech in Dutch and English is recognized either way. */
   meetingLanguage: "auto" | "nl" | "en";
+  /**
+   * The explorer's own order, per folder (folder id; "" = top level): item ids
+   * ("f:<id>" / "n:<id>") as dragged. Folders without one are sorted by name.
+   */
+  explorerOrder: Record<string, string[]>;
   /** T3 Code plugin: T3's page takes Forgor's colors and light/dark (plugins/code/theme.ts). */
   codeMatchTheme: boolean;
   /** @deprecated Up to 0.5.1: the writing plugin's on/off (see `plugins`). */
@@ -150,7 +155,7 @@ export interface Settings {
   bitbucketAccounts: BitbucketAccount[];
   /** Keyboard shortcuts the user changed: shortcut id → combos ([] = off). Others use their defaults (app/shortcuts.ts). */
   shortcuts: Record<string, string[]>;
-  /** The left sidebar is hidden (Mod+\\). */
+  /** The left sidebar is hidden (Mod+B). */
   sidebarHidden: boolean;
   /** The sidebar's pages in the user's order: "today", "all", "search", "plugin:<id>"; [] = the default order. */
   sidebarOrder: string[];

@@ -105,7 +105,7 @@ export function createPluginApi(id: string) {
     app: {
       /** The app's UI store (tabs, panels, settings). */
       useUI,
-      /** Show a page of this plugin (`pages[page]`), in the page tab. */
+      /** Show a page of this plugin (`pages[page]`): where it's open, else in a new tab of the focused split view. */
       openPage: (page: string, param?: string) => useUI.getState().setView(pluginView(id, page, param)),
       /** Show one of this plugin's panels (`panels[name]`) on the right; null closes it. */
       openPanel: (name: string | null, param?: string) => {

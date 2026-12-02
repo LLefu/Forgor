@@ -4,7 +4,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import type { Plugin } from "../types";
 import { pluginView } from "../host";
 import { CodePage } from "./CodePage";
-import { APP_SHORTCUTS } from "@/app/shortcuts";
+import { runShortcutById } from "@/app/shortcuts";
 import { codeStatus, onCodeShortcut } from "@/platform/codeView";
 import { startAgentWatch, useAgentCounts } from "./agents";
 import { startThemeSync } from "./theme";
@@ -63,7 +63,7 @@ export const codePlugin: Plugin = {
     // The Forgor shortcuts T3 doesn't use, pressed inside its page (Ctrl+Tab…).
     let stopKeys: (() => void) | null = null;
     let stopped = false;
-    void onCodeShortcut((id) => void APP_SHORTCUTS.find((s) => s.id === id)?.run()).then((un) => (stopped ? un() : (stopKeys = un)));
+    void onCodeShortcut((id) => void runShortcutById(id)).then((un) => (stopped ? un() : (stopKeys = un)));
     return () => {
       stopped = true;
       stopWatch();

@@ -6,14 +6,15 @@ import type { NoteEditorHandle } from "./NoteEditor";
  * Ctrl/⌘+F inside a note. Enter / Shift+Enter jump to the next / previous
  * match, Escape closes and puts the cursor back in the note.
  */
-export function FindBar({ editor }: { editor: React.RefObject<NoteEditorHandle | null> }) {
+export function FindBar({ editor, noteId }: { editor: React.RefObject<NoteEditorHandle | null>; noteId: string }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [pos, setPos] = useState({ index: 0, count: 0 });
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const onFind = () => {
+    const onFind = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== noteId) return; // another split view's note
       const selected = editor.current?.selectedText().trim();
       setOpen(true);
       if (selected && !selected.includes("\n")) {
@@ -24,7 +25,7 @@ export function FindBar({ editor }: { editor: React.RefObject<NoteEditorHandle |
     };
     window.addEventListener("find-in-note", onFind);
     return () => window.removeEventListener("find-in-note", onFind);
-  }, [editor]);
+  }, [editor, noteId]);
 
   const close = () => {
     setOpen(false);

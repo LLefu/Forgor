@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   meetingMic: null,
   meetingLanguage: "auto",
   codeMatchTheme: true,
+  explorerOrder: {},
   writingEnabled: false,
   jiraEnabled: false,
   jiraAccount: null,

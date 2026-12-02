@@ -42,14 +42,19 @@ test("tabs: notes open in tabs, reorder, middle-click and × close, right-click 
   await expect(tabs).toHaveCount(3);
   await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
 
-  // Pages share one tab
+  // Every page gets its own tab (after the shown one); clicking it again shows that tab
   await page.getByTestId("nav-all").click();
-  await expect(tabs).toHaveCount(3);
-  await expect(tabs.nth(0)).toHaveAttribute("data-title", "Todos");
+  await expect(tabs).toHaveCount(4);
+  await expect(tabs.nth(2)).toHaveAttribute("data-title", "Todos");
+  await page.getByTestId("nav-today").click();
+  await page.getByTestId("nav-all").click();
+  await expect(tabs).toHaveCount(4);
+  await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
 
   // Drag "1-on-1 notes" before "Project plan"
-  await tabs.nth(2).dragTo(tabs.nth(1), { targetPosition: { x: 5, y: 10 } });
+  await tabs.nth(3).dragTo(tabs.nth(1), { targetPosition: { x: 5, y: 10 } });
   await expect(tabs.nth(1)).toHaveAttribute("data-title", "1-on-1 notes");
+  await expect(tabs.nth(2)).toHaveAttribute("data-title", "Project plan");
 
   // Right-click shows the explorer menu too
   await tabs.nth(1).click({ button: "right" });
@@ -59,15 +64,15 @@ test("tabs: notes open in tabs, reorder, middle-click and × close, right-click 
 
   // Middle click closes, × closes
   await tabs.nth(1).click({ button: "middle" });
-  await expect(tabs).toHaveCount(2);
+  await expect(tabs).toHaveCount(3);
   await tabs.nth(1).hover();
   await tabs.nth(1).getByTestId("tab-close").click();
-  await expect(tabs).toHaveCount(1);
+  await expect(tabs).toHaveCount(2);
 
   // Middle click on a note in the explorer opens it in a tab
   await page.getByTestId("tree-note-Project plan").click({ button: "middle" });
-  await expect(tabs).toHaveCount(2);
-  await expect(tabs.nth(1)).toHaveAttribute("data-title", "Project plan");
+  await expect(tabs).toHaveCount(3);
+  await expect(tabs.filter({ hasText: "Project plan" })).toHaveCount(1);
 
   // "Close all", and the last tab can be closed too: nothing is open
   await tabs.nth(0).click({ button: "right" });
@@ -78,6 +83,91 @@ test("tabs: notes open in tabs, reorder, middle-click and × close, right-click 
   await page.getByTestId("tabbar").click({ position: { x: 300, y: 10 } });
   await page.getByTestId("nav-today").click();
   await expect(tabs).toHaveCount(1);
+});
+
+test("split views: split from the menu, new tabs open in the focused one, drag tabs between them and to an edge, resize", async ({ page }) => {
+  await page.goto("/");
+  await openNote(page, "Acme migration", "Project plan");
+  await openNote(page, "Internal", "1-on-1 notes");
+  const groups = page.getByTestId("group");
+  const tabsIn = (i: number) => groups.nth(i).getByTestId("tab");
+  await expect(groups).toHaveCount(1);
+
+  // Split right from a tab's menu: that tab moves into a new split view, which gets the focus
+  await page.getByTestId("tab").filter({ hasText: "1-on-1 notes" }).click({ button: "right" });
+  await page.getByTestId("tab-split-right").click();
+  await expect(groups).toHaveCount(2);
+  await expect(page.getByTestId("split")).toHaveAttribute("data-dir", "row");
+  await expect(tabsIn(1)).toHaveCount(1);
+  await expect(groups.nth(1)).toHaveAttribute("data-active", "true");
+
+  // A new tab opens in the split view last clicked in
+  await page.getByTestId("nav-all").click();
+  await expect(tabsIn(1).filter({ hasText: "Todos" })).toHaveCount(1);
+  await groups.nth(0).getByTestId("main").click({ position: { x: 5, y: 5 } });
+  await expect(groups.nth(0)).toHaveAttribute("data-active", "true");
+  await page.getByTestId("nav-search").click();
+  await expect(tabsIn(0).filter({ hasText: "Search" })).toHaveCount(1);
+  // One already open elsewhere is shown where it is
+  await page.getByTestId("nav-all").click();
+  await expect(groups.nth(1)).toHaveAttribute("data-active", "true");
+  await expect(page.getByTestId("tab").filter({ hasText: "Todos" })).toHaveCount(1);
+
+  // Drag a tab onto the bottom edge of the right split view: a third one, below it
+  const right = (await groups.nth(1).getByTestId("main").boundingBox())!;
+  await tabsIn(0).filter({ hasText: "Search" }).dragTo(groups.nth(1).getByTestId("main"), { targetPosition: { x: right.width / 2, y: right.height - 20 } });
+  await expect(groups).toHaveCount(3);
+  await expect(page.locator('[data-testid="split"][data-dir="column"]')).toHaveCount(1);
+  await expect(tabsIn(2)).toHaveText(["Search"]);
+
+  // Drag a tab into another split view's tab bar
+  await tabsIn(1).filter({ hasText: "Todos" }).dragTo(groups.nth(0).getByTestId("tabbar"), { targetPosition: { x: 400, y: 10 } });
+  await expect(tabsIn(0).filter({ hasText: "Todos" })).toHaveCount(1);
+  await expect(tabsIn(1)).toHaveCount(1);
+
+  // The middle of a split view's page moves the tab in; a split view whose last tab leaves closes
+  await tabsIn(2).filter({ hasText: "Search" }).dragTo(groups.nth(0).getByTestId("main"));
+  await expect(groups).toHaveCount(2);
+  await expect(tabsIn(0).filter({ hasText: "Search" })).toHaveCount(1);
+
+  // Resize by dragging the line between them
+  const left = (await groups.nth(0).boundingBox())!.width;
+  const handle = (await page.getByTestId("split-handle").boundingBox())!;
+  await page.mouse.move(handle.x, handle.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(handle.x - 150, handle.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await groups.nth(0).boundingBox())!.width).toBeLessThan(left - 100);
+
+  // Closing the right one's last tab closes it
+  await tabsIn(1).first().click({ button: "middle" });
+  await expect(groups).toHaveCount(1);
+  await expect(page.getByTestId("split")).toHaveCount(0);
+});
+
+test("explorer: drag folders and notes up and down to put them in your own order", async ({ page }) => {
+  await page.goto("/");
+  const tree = page.getByTestId("explorer");
+  const names = () => tree.locator('[data-testid^="tree-"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
+  await expect(page.getByTestId("tree-folder-Internal")).toBeVisible();
+  const before = await names();
+  expect(before.indexOf("tree-folder-Acme migration")).toBeLessThan(before.indexOf("tree-folder-Internal"));
+
+  // "Internal" above "Acme migration"
+  await page.getByTestId("tree-folder-Internal").dragTo(page.getByTestId("tree-folder-Acme migration"), { targetPosition: { x: 40, y: 2 } });
+  await expect.poll(async () => {
+    const now = await names();
+    return now.indexOf("tree-folder-Internal") < now.indexOf("tree-folder-Acme migration");
+  }).toBe(true);
+
+  // Inside a folder: a note above a subfolder
+  await page.getByTestId("tree-folder-Acme migration").getByTestId("tree-toggle").click();
+  await expect(page.getByTestId("tree-note-Project plan")).toBeVisible();
+  await page.getByTestId("tree-note-Project plan").dragTo(page.getByTestId("tree-folder-Meetings"), { targetPosition: { x: 40, y: 2 } });
+  await expect.poll(async () => {
+    const now = await names();
+    return now.indexOf("tree-note-Project plan") < now.indexOf("tree-folder-Meetings");
+  }).toBe(true);
 });
 
 test("folder panel on the right, delete confirmations, reveal in explorer", async ({ page }) => {
@@ -244,10 +334,10 @@ test("slash shorthands, @ links (sync on rename, embed), find in note", async ({
   expect(errors).toEqual([]);
 });
 
-test("Ctrl/⌘+Shift+F floating search finds notes, folders and todos", async ({ page }) => {
+test("Ctrl/⌘+P floating search finds notes, folders and todos", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("tab")).toHaveCount(1); // app booted
-  await page.keyboard.press(`${mod}+Shift+f`);
+  await page.keyboard.press(`${mod}+p`);
   const overlay = page.getByTestId("search-overlay");
   await expect(overlay.getByTestId("search-input")).toBeFocused();
   await page.keyboard.type("acme");
@@ -256,14 +346,14 @@ test("Ctrl/⌘+Shift+F floating search finds notes, folders and todos", async ({
   await page.keyboard.press("Escape");
   await expect(overlay).toHaveCount(0);
 
-  await page.keyboard.press(`${mod}+Shift+f`);
+  await page.keyboard.press(`${mod}+p`);
   await page.keyboard.type("acme");
   await page.getByTestId("search-overlay").getByTestId("search-folder-hit").first().click();
   await expect(page.getByTestId("search-overlay")).toHaveCount(0);
   await expect(page.getByTestId("folder-panel")).toBeVisible();
 
   // Click outside closes
-  await page.keyboard.press(`${mod}+Shift+f`);
+  await page.keyboard.press(`${mod}+p`);
   await page.mouse.click(10, 700);
   await expect(page.getByTestId("search-overlay")).toHaveCount(0);
 });

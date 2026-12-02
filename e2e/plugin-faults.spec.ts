@@ -160,7 +160,7 @@ test("the app-wide boundary: a crash from a plugin's code in the app's own scree
   await install(page, wrap(``, `window.__bomb = { toString() { if (window.__wn.ui.getState().settings.plugins.bad) throw new Error("bomb boom"); return "tab-bomb"; } };`));
   await page.evaluate(() => {
     const w = window as unknown as Ui & { __bomb: unknown };
-    w.__wn.ui.setState({ tabs: [{ id: w.__bomb, view: { kind: "plugin", plugin: "bad", page: "p" } }], activeTab: null });
+    w.__wn.ui.setState({ groups: [{ id: "g", tabs: [{ id: w.__bomb, view: { kind: "plugin", plugin: "bad", page: "p" } }], activeTab: null }], layout: { kind: "group", id: "g" }, activeGroup: "g" });
   });
   await expectSwitchedOff(page, "bomb boom");
   await expect(page.getByTestId("app-crashed")).toHaveCount(0); // drawn again, no crash screen
@@ -169,7 +169,9 @@ test("the app-wide boundary: a crash from a plugin's code in the app's own scree
 test("the app-wide boundary: a crash with no plugin in it shows a screen with a way out, not a white page", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("nav-plugins")).toBeVisible();
-  await page.evaluate(() => (window as unknown as Ui).__wn.ui.setState({ tabs: [{ id: "x", view: null }], activeTab: null }));
+  await page.evaluate(() =>
+    (window as unknown as Ui).__wn.ui.setState({ groups: [{ id: "g", tabs: [{ id: "x", view: null }], activeTab: null }], layout: { kind: "group", id: "g" }, activeGroup: "g" }),
+  );
   await expect(page.getByTestId("app-crashed")).toContainText("Something went wrong");
   await expect(page.getByTestId("app-crashed-safe")).toBeVisible();
   await page.getByTestId("app-crashed-safe").click();

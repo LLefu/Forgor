@@ -66,9 +66,10 @@ function LoadedNote({ id, initialBody }: { id: string; initialBody: string }) {
     if (!meta || !folderNotes) return;
     const target = redirectView({ kind: "note", id });
     if (!target) return;
-    const { activeTab, setView, closeTab } = useUI.getState();
+    const { setView, closeTab } = useUI.getState();
+    const own = useUI.getState().tabs.find((t) => t.view.kind === "note" && t.view.id === id);
     setView(target);
-    if (activeTab) closeTab(activeTab);
+    if (own) closeTab(own.id);
   }, [meta, folderNotes, id]);
 
   if (meta === null) return <p className="p-8 text-sm text-muted-foreground">This note was moved to the trash or deleted.</p>;
@@ -80,7 +81,7 @@ function LoadedNote({ id, initialBody }: { id: string; initialBody: string }) {
         onHistory={() => setHistoryOpen(true)}
         editor={editorParts}
       />
-      <FindBar editor={editor} />
+      <FindBar editor={editor} noteId={id} />
       <div className="min-h-0 flex-1 overflow-y-auto" id="note-scroll">
         <NoteCover noteId={id} notePath={meta.path} />
         <PluginNoteHeader slot="top" note={meta} editor={editorParts} />

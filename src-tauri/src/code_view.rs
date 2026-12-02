@@ -368,17 +368,30 @@ fn top_offset(window: &tauri::Window, viewport: f64) -> f64 {
 /// pressed inside T3's page, they go to Forgor. Everything else stays T3's.
 /// The page has no Tauri access, so it signals by navigating to
 /// `forgor-shortcut://<id>`, which `navigation_allowed` cancels and forwards.
-/// Option+arrows (Forgor's back/forward) are left out: they move the caret by a word.
+/// Back/forward (⌃- on macOS, Alt+arrows elsewhere) and the sidebar (⌘B, T3's
+/// own sidebar) are left out, so are ⌘1–8 (T3's). The keys are fixed here:
+/// changes in Forgor's settings don't reach T3's page.
 const SHORTCUT_SCRIPT: &str = r#"
 (() => {
   if (window.top !== window || !/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
   const mac = /Mac/.test(navigator.platform);
   window.addEventListener("keydown", (e) => {
     const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    const plainMod = mod && !e.altKey && !e.shiftKey;
+    // ⌃⌘ on macOS, Ctrl+Alt elsewhere (move a tab between split views).
+    const moveMods = mac ? e.metaKey && e.ctrlKey && !e.altKey && !e.shiftKey : e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey;
+    // ⌥⌘ on macOS (next/previous tab).
+    const tabMods = mac && e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey;
+    // ⌃ + digit on macOS, Alt + digit elsewhere (tab n): T3 uses ⌘/Ctrl + digit.
+    const digitMods = mac ? e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey : e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
     let id = null;
     if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") id = e.shiftKey ? "previous-tab" : "next-tab";
-    else if (mod && !e.altKey && !e.shiftKey && e.code === "Backslash") id = "toggle-sidebar";
-    else if (mod && !e.altKey && !e.shiftKey && e.code === "Comma") id = "go-settings";
+    else if (!mac && e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && (e.key === "PageDown" || e.key === "PageUp")) id = e.key === "PageDown" ? "next-tab" : "previous-tab";
+    else if (tabMods && (e.key === "ArrowRight" || e.key === "ArrowLeft")) id = e.key === "ArrowRight" ? "next-tab" : "previous-tab";
+    else if (moveMods && (e.key === "ArrowRight" || e.key === "ArrowLeft")) id = e.key === "ArrowRight" ? "move-tab-next-split" : "move-tab-previous-split";
+    else if (digitMods && /^Digit[0-9]$/.test(e.code)) id = "tab-" + e.code.slice(5);
+    else if (plainMod && e.code === "Backslash") id = "split-right";
+    else if (plainMod && e.code === "Comma") id = "go-settings";
     if (!id) return;
     e.preventDefault();
     e.stopPropagation();
@@ -388,7 +401,24 @@ const SHORTCUT_SCRIPT: &str = r#"
 "#;
 
 /// Shortcut ids the page may send (anything else is ignored).
-const PASSED_SHORTCUTS: &[&str] = &["next-tab", "previous-tab", "toggle-sidebar", "go-settings"];
+const PASSED_SHORTCUTS: &[&str] = &[
+    "next-tab",
+    "previous-tab",
+    "move-tab-next-split",
+    "move-tab-previous-split",
+    "split-right",
+    "go-settings",
+    "tab-0",
+    "tab-1",
+    "tab-2",
+    "tab-3",
+    "tab-4",
+    "tab-5",
+    "tab-6",
+    "tab-7",
+    "tab-8",
+    "tab-9",
+];
 
 /// The Code webview may only show T3's own (loopback) pages: a shortcut is
 /// forwarded to the main page, and other web addresses open in the browser.
