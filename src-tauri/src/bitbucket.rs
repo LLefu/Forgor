@@ -4,13 +4,8 @@
 //! can't call Bitbucket: CORS, and the token must stay out of it).
 
 use serde::Serialize;
-use std::{
-    collections::HashMap,
-    sync::{Mutex, OnceLock},
-    time::Duration,
-};
+use std::time::Duration;
 
-const SERVICE: &str = "Forgor Bitbucket";
 const API: &str = "https://api.bitbucket.org";
 
 #[derive(Serialize)]
@@ -22,13 +17,9 @@ pub struct Account {
     pub email: String,
 }
 
-fn cache() -> &'static Mutex<HashMap<String, String>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    CACHE.get_or_init(Default::default)
-}
-
-fn entry(email: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, email).map_err(|e| format!("Keychain unavailable: {e}"))
+/// The token's name in the keychain (secrets.rs, which caches it per run).
+fn secret(email: &str) -> String {
+    format!("bitbucket:{email}")
 }
 
 /// Only GETs on the API's own paths.
@@ -67,24 +58,7 @@ fn message(body: &str) -> Option<String> {
 }
 
 fn token(email: &str) -> Result<String, String> {
-    let cached = || cache().lock().unwrap_or_else(|e| e.into_inner()).get(email).cloned();
-    if let Some(t) = cached() {
-        return Ok(t);
-    }
-    // One keychain read at a time: a page fires several requests at once, and each would prompt.
-    static READING: Mutex<()> = Mutex::new(());
-    let _reading = READING.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(t) = cached() {
-        return Ok(t);
-    }
-    match entry(email)?.get_password() {
-        Ok(t) => {
-            cache().lock().unwrap_or_else(|e| e.into_inner()).insert(email.to_string(), t.clone());
-            Ok(t)
-        }
-        Err(keyring::Error::NoEntry) => Err("Not connected to Bitbucket. Connect your account in the Bitbucket plugin's settings.".into()),
-        Err(e) => Err(format!("Couldn't read the token from the keychain: {e}")),
-    }
+    crate::secrets::read(secret(email))?.ok_or_else(|| "Not connected to Bitbucket. Connect your account in the Bitbucket plugin's settings.".into())
 }
 
 /// Checks the token with Bitbucket and stores it in the keychain.
@@ -95,8 +69,7 @@ pub async fn bitbucket_connect(email: String, token: String) -> Result<Account, 
         return Err("Enter your email and an API token".into());
     }
     let me = get(&email, &token, "/2.0/user").await?;
-    entry(&email)?.set_password(&token).map_err(|e| format!("Couldn't save the token in the keychain: {e}"))?;
-    cache().lock().unwrap_or_else(|e| e.into_inner()).insert(email.clone(), token);
+    crate::secrets::write(secret(&email), token)?;
     Ok(Account {
         uuid: me["uuid"].as_str().unwrap_or_default().to_string(),
         display_name: me["display_name"].as_str().unwrap_or(&email).to_string(),
@@ -107,11 +80,7 @@ pub async fn bitbucket_connect(email: String, token: String) -> Result<Account, 
 /// Forgets the token.
 #[tauri::command]
 pub fn bitbucket_disconnect(email: String) -> Result<(), String> {
-    cache().lock().unwrap_or_else(|e| e.into_inner()).remove(&email);
-    match entry(&email)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("Couldn't remove the token from the keychain: {e}")),
-    }
+    crate::secrets::remove(secret(&email))
 }
 
 /// GET an API path ("/2.0/…") on api.bitbucket.org. Read-only.

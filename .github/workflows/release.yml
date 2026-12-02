@@ -5,7 +5,8 @@ name: Release
 # release with latest.json. Installed apps then see it under Settings → Updates.
 #
 # Trigger: `npm run release 0.2.0` (bumps versions, commits, tags, pushes).
-# Needs repo secret TAURI_SIGNING_PRIVATE_KEY (contents of ~/.tauri/forgor.key).
+# Needs repo secret TAURI_SIGNING_PRIVATE_KEY (contents of ~/.tauri/forgor.key),
+# and for macOS MACOS_CERTIFICATE / MACOS_CERTIFICATE_PASSWORD (see below).
 #
 # Flow: create a draft release → both platforms upload into it → publish.
 # The release only becomes "latest" (visible to the updater) once complete.
@@ -87,9 +88,35 @@ jobs:
             echo "CHANGELOG_EOF"
           } >> "$GITHUB_OUTPUT"
 
+      # macOS: sign with Forgor's own (self-signed) certificate, the same for every
+      # build, so macOS remembers keychain and privacy answers across updates.
+      # Ad-hoc signing (no certificate) made every build a new app to macOS.
+      # Secrets: MACOS_CERTIFICATE (base64 of ~/.tauri/forgor-codesign.p12) and
+      # MACOS_CERTIFICATE_PASSWORD (~/.tauri/forgor-codesign.password).
+      - name: Import the signing certificate
+        if: matrix.platform == 'macos-latest'
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$CERTIFICATE" ]; then echo "::error::MACOS_CERTIFICATE secret missing: the build would be ad-hoc signed"; exit 1; fi
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          KC_PASSWORD="$(openssl rand -hex 16)"
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$KC_PASSWORD" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASSWORD" "$KC"
+          security import "$RUNNER_TEMP/signing.p12" -k "$KC" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASSWORD" "$KC"
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/signing.p12"
+          security find-identity -p codesigning "$KC"
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Only read on macOS (empty elsewhere).
+          APPLE_SIGNING_IDENTITY: ${{ matrix.platform == 'macos-latest' && 'Forgor Code Signing' || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:

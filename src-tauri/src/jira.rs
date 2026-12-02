@@ -4,13 +4,7 @@
 //! because the webview can't call Atlassian directly (CORS).
 
 use serde::Serialize;
-use std::{
-    collections::HashMap,
-    sync::{Mutex, OnceLock},
-    time::Duration,
-};
-
-const SERVICE: &str = "Forgor Jira";
+use std::time::Duration;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,20 +28,9 @@ fn normalize_site(input: &str) -> Result<String, String> {
     Ok(format!("https://{host}"))
 }
 
-/// Tokens read from the keychain this run. Reading it on every request made
-/// macOS ask for keychain access again and again (each read can prompt, and
-/// "Always allow" doesn't survive a new build).
-fn cache() -> &'static Mutex<HashMap<String, String>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    CACHE.get_or_init(Default::default)
-}
-
-fn cache_key(site: &str, email: &str) -> String {
-    format!("{email} @ {site}")
-}
-
-fn entry(site: &str, email: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, &format!("{email} @ {site}")).map_err(|e| format!("Keychain unavailable: {e}"))
+/// The token's name in the keychain (secrets.rs, which caches it per run).
+fn secret(site: &str, email: &str) -> String {
+    format!("jira:{email} @ {site}")
 }
 
 fn client() -> Result<reqwest::Client, String> {
@@ -97,8 +80,7 @@ pub async fn jira_connect(site: String, email: String, token: String) -> Result<
         return Err("Enter your email and an API token".into());
     }
     let me = get(&site, &email, &token, "/rest/api/3/myself").await?;
-    entry(&site, &email)?.set_password(&token).map_err(|e| format!("Couldn't save the token in the keychain: {e}"))?;
-    cache().lock().unwrap_or_else(|e| e.into_inner()).insert(cache_key(&site, &email), token);
+    crate::secrets::write(secret(&site, &email), token)?;
     Ok(Account {
         site,
         account_id: me["accountId"].as_str().unwrap_or_default().to_string(),
@@ -110,11 +92,7 @@ pub async fn jira_connect(site: String, email: String, token: String) -> Result<
 /// Forgets the token.
 #[tauri::command]
 pub fn jira_disconnect(site: String, email: String) -> Result<(), String> {
-    cache().lock().unwrap_or_else(|e| e.into_inner()).remove(&cache_key(&site, &email));
-    match entry(&site, &email)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("Couldn't remove the token from the keychain: {e}")),
-    }
+    crate::secrets::remove(secret(&site, &email))
 }
 
 /// GET a Jira REST path ("/rest/api/3/…" or "/rest/agile/1.0/…") on the connected site. Read-only.
@@ -129,24 +107,7 @@ pub async fn jira_get(site: String, email: String, path: String) -> Result<serde
 }
 
 fn token(site: &str, email: &str) -> Result<String, String> {
-    let cached = || cache().lock().unwrap_or_else(|e| e.into_inner()).get(&cache_key(site, email)).cloned();
-    if let Some(t) = cached() {
-        return Ok(t);
-    }
-    // One keychain read at a time: a page fires several requests at once, and each would prompt.
-    static READING: Mutex<()> = Mutex::new(());
-    let _reading = READING.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(t) = cached() {
-        return Ok(t);
-    }
-    match entry(site, email)?.get_password() {
-        Ok(t) => {
-            cache().lock().unwrap_or_else(|e| e.into_inner()).insert(cache_key(site, email), t.clone());
-            Ok(t)
-        }
-        Err(keyring::Error::NoEntry) => Err("Not connected to Jira. Connect your account in Settings → Jira.".into()),
-        Err(e) => Err(format!("Couldn't read the token from the keychain: {e}")),
-    }
+    crate::secrets::read(secret(site, email))?.ok_or_else(|| "Not connected to Jira. Connect your account in Settings → Jira.".into())
 }
 
 /// Larger attachments aren't shown inline (they open in Jira).

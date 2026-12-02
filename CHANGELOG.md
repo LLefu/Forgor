@@ -5,6 +5,9 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Fixed
+- **Far fewer "allow access" questions on macOS.** Every update used to make macOS ask again for the keychain (once per saved token) and for folders and the microphone, because each version looked like a new app to macOS. Forgor is now signed with its own certificate, so macOS recognizes each new version as the same app and remembers your answers, and all of Forgor's saved tokens are kept together, so the keychain asks once instead of once per token. After installing this update macOS asks one last time: choose **Always Allow**.
+
 ### New
 - **T3 Code in Forgor's colors**: the T3 Code page now takes Forgor's theme (your theme preset or highlight color, soft colors, light or dark) and changes along when you change it in Forgor. On by default; switch it off under Plugins → T3 Code → **Match Forgor's theme** to get T3 Code's own theme back.
 
