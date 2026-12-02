@@ -20,6 +20,8 @@ const issue = (key: string, patch: Partial<JiraIssue> = {}): JiraIssue => ({
   labels: [],
   description: null,
   attachments: [],
+  assigneeId: null,
+  sprint: null,
   ...patch,
 });
 

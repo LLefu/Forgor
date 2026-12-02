@@ -2,8 +2,10 @@ import { isTauri } from "./env";
 
 /**
  * Jira Cloud (src-tauri/src/jira.rs): email + API token, the token kept in the
- * OS keychain. Read-only GETs on the REST API. The browser build (demo, e2e)
- * gets a fake site that answers the same paths with the same shapes.
+ * OS keychain. GETs on the REST API, plus the few changes Forgor makes
+ * (`send`: fields, status, assignee, sprint, comments; Rust only allows
+ * those). The browser build (demo, e2e) gets a fake site that answers the
+ * same paths with the same shapes.
  */
 
 export interface JiraAccount {
@@ -20,6 +22,8 @@ export interface JiraBackend {
   disconnect(account: JiraAccount): Promise<void>;
   /** GET a REST path ("/rest/api/3/…", "/rest/agile/1.0/…"). */
   get<T>(account: JiraAccount, path: string): Promise<T>;
+  /** A change (PUT/POST on one of the paths jira.rs allows). Answers Jira's JSON, or null. */
+  send<T = unknown>(account: JiraAccount, method: "POST" | "PUT", path: string, body?: unknown): Promise<T>;
   /** An attachment's bytes (they need the login, so the webview can't load them itself). */
   attachment(account: JiraAccount, id: string): Promise<ArrayBuffer>;
 }
@@ -37,6 +41,7 @@ function tauriBackend(): JiraBackend {
     connect: (site, email, token) => invoke("jira_connect", { site, email, token }),
     disconnect: (a) => invoke("jira_disconnect", { site: a.site, email: a.email }),
     get: (a, path) => invoke("jira_get", { site: a.site, email: a.email, path }),
+    send: (a, method, path, body) => invoke("jira_send", { site: a.site, email: a.email, method, path, body: body ?? null }),
     attachment: (a, id) => invoke("jira_attachment", { site: a.site, email: a.email, id }),
   };
 }
@@ -106,6 +111,34 @@ const CLIENT_ISSUES: typeof FAKE_ISSUES = [
 const CLIENT_BOARDS = [{ id: 1, name: "Client portal board", type: "kanban", location: { projectKey: "CL", projectName: "Client portal", displayName: "Client portal (CL)" } }];
 const isClient = (a: JiraAccount) => /client/i.test(a.site);
 
+/** People on the fake site (assignee picker, mentions). */
+const PEOPLE = [ME, person("Sanne de Vries"), person("Joost Bakker"), person("Lisa Jansen")];
+
+const PRIORITIES = ["Highest", "High", "Medium", "Low", "Lowest"].map((name, i) => ({ id: String(i + 1), name }));
+
+/** WEB's scrum board has sprints; the fake's sprint field is customfield_10020 like on most sites. */
+const SPRINT_FIELD = "customfield_10020";
+const SPRINTS = [
+  { id: 11, name: "WEB Sprint 7", state: "active", boardId: 1 },
+  { id: 12, name: "WEB Sprint 8", state: "future", boardId: 1 },
+];
+
+/** Changes made through the fake (send): per ticket key. */
+const EDITS = new Map<string, { summary?: string; description?: unknown; status?: (typeof STATUS)[keyof typeof STATUS]; assignee?: ReturnType<typeof person> | null; priority?: string; sprint?: number | null }>();
+const edit = (key: string) => {
+  const e = EDITS.get(key) ?? {};
+  EDITS.set(key, e);
+  return e;
+};
+
+/** The transitions every ticket has (any status to any other). */
+const TRANSITIONS = [
+  { id: "11", name: "To Do", to: STATUS.todo },
+  { id: "21", name: "In Progress", to: STATUS.progress },
+  { id: "31", name: "In Review", to: STATUS.review },
+  { id: "41", name: "Done", to: STATUS.done },
+];
+
 /** Comments added while the fake runs (fakeJira.comment). */
 const EXTRA_COMMENTS = new Map<string, { id: string; author: ReturnType<typeof person>; created: string; updated: string; body: unknown }[]>();
 
@@ -126,16 +159,18 @@ export const fakeJira = {
 };
 
 function fakeIssue(i: (typeof FAKE_ISSUES)[number]) {
+  const e = EDITS.get(i.key) ?? {};
+  const sprint = e.sprint !== undefined ? e.sprint : i.project.key === "WEB" && i.status !== STATUS.done ? 11 : null;
   return {
     id: i.key,
     key: i.key,
     fields: {
-      summary: i.summary,
-      status: i.status,
-      priority: { name: i.priority },
+      summary: e.summary ?? i.summary,
+      status: e.status ?? i.status,
+      priority: { name: e.priority ?? i.priority },
       issuetype: { name: i.type },
       project: i.project,
-      assignee: ME,
+      assignee: e.assignee !== undefined ? e.assignee : ME,
       reporter: person("Sanne de Vries"),
       created: "2026-09-30T10:00:00.000+0200",
       updated: i.updated,
@@ -143,8 +178,11 @@ function fakeIssue(i: (typeof FAKE_ISSUES)[number]) {
       resolutiondate: ("resolved" in i ? i.resolved : null) ?? null,
       timeestimate: ESTIMATES[i.key] ?? null,
       labels: i.key === "WEB-12" ? ["performance"] : [],
+      [SPRINT_FIELD]: sprint ? SPRINTS.filter((x) => x.id === sprint) : null,
       description:
-        i.key === "WEB-12"
+        e.description !== undefined
+          ? e.description
+          : i.key === "WEB-12"
           ? { ...doc(`Description of ${i.key}.`), content: [...doc(`Description of ${i.key}.`).content, { type: "mediaSingle", content: [{ type: "media", attrs: { id: "abc", type: "file", alt: "hero.svg" } }] }] }
           : doc(`Description of ${i.key}.`, "Steps to reproduce: open the page on a phone."),
       attachment: i.key === "WEB-12" ? [{ id: "10001", filename: "hero.svg", mimeType: "image/svg+xml", size: 300 }] : [],
@@ -154,13 +192,16 @@ function fakeIssue(i: (typeof FAKE_ISSUES)[number]) {
 
 /** What the fake understands of a JQL query: open only, project, and "assigned to me" (always true here). */
 function fakeSearch(jql: string, all = FAKE_ISSUES) {
+  // Changes made through the fake count: a ticket moved to Done or given to someone else leaves "mine, open".
+  const status = (i: (typeof FAKE_ISSUES)[number]) => EDITS.get(i.key)?.status ?? i.status;
+  const mine = (i: (typeof FAKE_ISSUES)[number]) => !/currentUser\(\)/.test(jql) || EDITS.get(i.key)?.assignee === undefined || EDITS.get(i.key)?.assignee?.accountId === ME.accountId;
   if (/statusCategory\s*=\s*Done/i.test(jql)) {
     const since = Date.now() - 7 * 86_400_000;
-    return all.filter((i) => i.status === STATUS.done && "resolved" in i && i.resolved && Date.parse(i.resolved) >= since).map(fakeIssue);
+    return all.filter((i) => mine(i) && status(i) === STATUS.done && "resolved" in i && i.resolved && Date.parse(i.resolved) >= since).map(fakeIssue);
   }
   const open = /statusCategory\s*!=\s*Done/i.test(jql) && !/OR updated/i.test(jql);
   const project = /project\s*=\s*"?(\w+)"?/i.exec(jql)?.[1];
-  return all.filter((i) => (!open || i.status !== STATUS.done) && (!project || i.project.key === project)).map(fakeIssue);
+  return all.filter((i) => mine(i) && (!open || status(i) !== STATUS.done) && (!project || i.project.key === project)).map(fakeIssue);
 }
 
 function fakeBackend(): JiraBackend {
@@ -179,6 +220,58 @@ function fakeBackend(): JiraBackend {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"><rect width="320" height="120" fill="#6366f1"/><text x="20" y="70" font-size="28" fill="white">hero.svg</text></svg>`;
       return new TextEncoder().encode(svg).buffer as ArrayBuffer;
     },
+    send: async <T,>(account: JiraAccount, method: string, path: string, body?: unknown): Promise<T> => {
+      await tick();
+      const ISSUES = isClient(account) ? CLIENT_ISSUES : FAKE_ISSUES;
+      const b = (body ?? {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const now = new Date().toISOString();
+      const touch = (key: string) => {
+        const issue = ISSUES.find((i) => i.key === key);
+        if (!issue) throw new Error("Not found in Jira (deleted, or no access).");
+        issue.updated = now;
+        return edit(key);
+      };
+      let m: RegExpExecArray | null;
+      if (method === "PUT" && (m = /^\/rest\/api\/3\/issue\/([\w-]+)$/.exec(path))) {
+        const e = touch(m[1]);
+        const f = b.fields ?? {};
+        if (typeof f.summary === "string") {
+          if (!f.summary.trim()) throw new Error("Jira refused this: You must specify a summary of the issue.");
+          e.summary = f.summary;
+        }
+        if ("description" in f) e.description = f.description;
+        if (f.priority) e.priority = PRIORITIES.find((x) => x.id === f.priority.id)?.name;
+        if (SPRINT_FIELD in f) e.sprint = f[SPRINT_FIELD];
+        return null as T;
+      }
+      if (method === "POST" && (m = /^\/rest\/api\/3\/issue\/([\w-]+)\/transitions$/.exec(path))) {
+        const t = TRANSITIONS.find((x) => x.id === b.transition?.id);
+        if (!t) throw new Error("Jira refused this: Transition id is not valid for this issue.");
+        touch(m[1]).status = t.to;
+        return null as T;
+      }
+      if (method === "PUT" && (m = /^\/rest\/api\/3\/issue\/([\w-]+)\/assignee$/.exec(path))) {
+        touch(m[1]).assignee = b.accountId ? (PEOPLE.find((x) => x.accountId === b.accountId) ?? null) : null;
+        return null as T;
+      }
+      if (method === "POST" && (m = /^\/rest\/api\/3\/issue\/([\w-]+)\/comment$/.exec(path))) {
+        touch(m[1]);
+        const list = EXTRA_COMMENTS.get(m[1]) ?? [];
+        const c = { id: `x${Date.now()}${list.length}`, author: ME, created: now, updated: now, body: b.body };
+        list.push(c);
+        EXTRA_COMMENTS.set(m[1], list);
+        return c as T;
+      }
+      if (method === "POST" && (m = /^\/rest\/agile\/1\.0\/sprint\/(\d+)\/issue$/.exec(path))) {
+        for (const key of b.issues ?? []) touch(key).sprint = Number(m[1]);
+        return null as T;
+      }
+      if (method === "POST" && path === "/rest/agile/1.0/backlog/issue") {
+        for (const key of b.issues ?? []) touch(key).sprint = null;
+        return null as T;
+      }
+      throw new Error(`Forgor doesn't make this change in Jira: ${method} ${path}`);
+    },
     get: async <T,>(account: JiraAccount, path: string): Promise<T> => {
       await tick();
       const ISSUES = isClient(account) ? CLIENT_ISSUES : FAKE_ISSUES;
@@ -188,6 +281,9 @@ function fakeBackend(): JiraBackend {
       const q = url.searchParams;
       let m: RegExpExecArray | null;
       if (p === "/rest/api/3/myself") return { ...ME, emailAddress: "demo@example.com" } as T;
+      if (p === "/rest/agile/1.0/board" && q.get("projectKeyOrId")) {
+        return { values: BOARDS.filter((b) => b.type === "scrum" && b.location.projectKey === q.get("projectKeyOrId")) } as T;
+      }
       if (p === "/rest/agile/1.0/board") {
         const start = Number(q.get("startAt") ?? 0);
         const size = Number(q.get("maxResults") ?? 50);
@@ -210,6 +306,23 @@ function fakeBackend(): JiraBackend {
           total: 2 + (EXTRA_COMMENTS.get(m[1])?.length ?? 0),
         } as T;
       }
+      if (p === "/rest/api/3/field") return [{ id: "summary", name: "Summary", schema: { type: "string" } }, { id: SPRINT_FIELD, name: "Sprint", schema: { type: "array", custom: "com.pyxis.greenhopper.jira:gh-sprint" } }] as T;
+      if ((m = /^\/rest\/api\/3\/issue\/([\w-]+)\/transitions$/.exec(p))) return { transitions: TRANSITIONS } as T;
+      if ((m = /^\/rest\/api\/3\/issue\/([\w-]+)\/editmeta$/.exec(p))) {
+        return {
+          fields: {
+            summary: { schema: { type: "string" } },
+            description: { schema: { type: "doc" } },
+            priority: { schema: { type: "priority" }, allowedValues: PRIORITIES },
+            [SPRINT_FIELD]: { schema: { type: "array", custom: "com.pyxis.greenhopper.jira:gh-sprint" } },
+          },
+        } as T;
+      }
+      if (p === "/rest/api/3/user/assignable/search" || p === "/rest/api/3/user/viewissue/search") {
+        const query = (q.get("query") ?? "").toLowerCase();
+        return PEOPLE.filter((x) => x.displayName.toLowerCase().includes(query)) as T;
+      }
+      if ((m = /^\/rest\/agile\/1\.0\/board\/(\d+)\/sprint$/.exec(p))) return { values: SPRINTS.filter((x) => x.boardId === Number(m![1])), isLast: true } as T;
       if ((m = /^\/rest\/api\/3\/issue\/([\w-]+)$/.exec(p))) {
         const issue = ISSUES.find((i) => i.key === m![1]);
         if (!issue) throw new Error("Not found in Jira (deleted, or no access).");

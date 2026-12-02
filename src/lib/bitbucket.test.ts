@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { summarizeBuilds, toBuilds, jiraKeys, mergePullRequests, myReview, nextPath, parsePrRef, paths, plainDescription, prRef, sumDiffstat, toPullRequest } from "./bitbucket";
+import { commentThreads, mentionNames, summarizeBuilds, toBuilds, toComment, toCommit, toEvents, jiraKeys, mergePullRequests, myReview, nextPath, parsePrRef, paths, plainDescription, prRef, sumDiffstat, toPullRequest, withMentionIds } from "./bitbucket";
 
 const ME = "{me}";
 const raw = (over: Record<string, unknown> = {}) => ({
@@ -94,5 +94,70 @@ describe("helpers", () => {
   it("sums the diffstat and turns markdown into plain text", () => {
     expect(sumDiffstat([{ lines_added: 3, lines_removed: 1 }, { lines_added: 2 }])).toEqual({ files: 2, added: 5, removed: 1 });
     expect(plainDescription("## What\n**Bold** and [a link](https://x) with `code`\n![img](y.png)")).toBe("What\nBold and a link with code");
+  });
+});
+
+describe("the PR page's data", () => {
+  const user = (name: string, id: string) => ({ uuid: `{${id}}`, display_name: name, account_id: `acc-${id}` });
+
+  it("reads comments, inline and resolved ones, and threads replies under their top comment", () => {
+    const c = (id: number, more: Record<string, unknown> = {}) => ({ id, user: user("Ann", "a"), content: { raw: `#${id}` }, created_on: `2026-10-0${id}T10:00:00+00:00`, updated_on: "", deleted: false, ...more });
+    const comments = [
+      c(3, { parent: { id: 2 } }),
+      c(1, { inline: { path: "src/a.ts", to: 12, from: null }, resolution: { type: "comment_resolution" } }),
+      c(2, { parent: { id: 1 } }),
+      c(4, { deleted: true }),
+      c(5),
+    ].map(toComment);
+    expect(comments[1]).toMatchObject({ id: 1, raw: "#1", author: { name: "Ann", accountId: "acc-a" }, inline: { path: "src/a.ts", to: 12, from: null }, resolved: true, parentId: null });
+    const threads = commentThreads(comments);
+    // A reply to a reply still belongs to the top comment; a thread with only deleted comments is gone.
+    expect(threads.map((t) => [t.root.id, t.replies.map((r) => r.id)])).toEqual([
+      [1, [2, 3]],
+      [5, []],
+    ]);
+  });
+
+  it("turns the activity into events, oldest first: opened, reviewers added and removed, reviews, merged", () => {
+    const ann = user("Ann", "a");
+    const bob = user("Bob", "b");
+    const update = (date: string, reviewers: unknown[], state = "OPEN") => ({ update: { date, author: ann, reviewers, state } });
+    // Bitbucket sends the newest first
+    const events = toEvents([
+      update("2026-10-05", [bob], "MERGED"),
+      { approval: { date: "2026-10-04", user: bob } },
+      { comment: { id: 1 } },
+      update("2026-10-03", [bob]),
+      update("2026-10-02", [ann, bob]),
+      update("2026-10-01", []),
+    ]);
+    expect(events.map((e) => e.kind)).toEqual(["opened", "reviewers", "reviewers", "approved", "state"]);
+    expect(events[1]).toMatchObject({ added: [{ name: "Ann" }, { name: "Bob" }], removed: [] });
+    expect(events[2]).toMatchObject({ added: [], removed: [{ name: "Ann" }] });
+    expect(events[4]).toMatchObject({ state: "MERGED" });
+  });
+
+  it("reads commits, also by authors without a Bitbucket account", () => {
+    expect(toCommit({ hash: "abc", message: "Fix\n\nbody\n", date: "d", author: { raw: "Joe <joe@x.nl>" } })).toEqual({ hash: "abc", message: "Fix\n\nbody", author: "Joe", date: "d" });
+    expect(toCommit({ hash: "abc", message: "x", date: "d", author: { raw: "J <j@x>", user: { display_name: "Joe Bloggs" } } }).author).toBe("Joe Bloggs");
+  });
+
+  it("shows @{account} mentions as names and writes picked names back as ids", () => {
+    const people = [{ uuid: "{a}", name: "Ann Lee", accountId: "acc-a" }];
+    expect(mentionNames("@{acc-a} look, @{unknown}", people)).toBe("@Ann Lee look, @{unknown}");
+    const picked = [
+      { accountId: "acc-a", name: "Ann" },
+      { accountId: "acc-al", name: "Ann Lee" },
+    ];
+    expect(withMentionIds("@Ann Lee and @Ann, not mail@Ann or @Annie", picked)).toBe("@{acc-al} and @{acc-a}, not mail@Ann or @Annie");
+  });
+
+  it("reads what merging needs from the PR", () => {
+    const pr = toPullRequest(
+      { ...raw(), close_source_branch: true, destination: { branch: { name: "main", merge_strategies: ["merge_commit", "squash"], default_merge_strategy: "squash" }, repository: { full_name: "acme/website" } } },
+      ME,
+    );
+    expect(pr).toMatchObject({ closeSourceBranch: true, mergeStrategies: ["merge_commit", "squash"], defaultMergeStrategy: "squash" });
+    expect(pr.people.map((p) => p.name)).toEqual(["Me", "Ann", "Bob", "Cas"]);
   });
 });

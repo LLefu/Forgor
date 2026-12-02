@@ -20,11 +20,11 @@ function JiraNav() {
   return <NavItem icon={Ticket} label="Jira" count={data?.length} target={pluginView("jira", "overview")} testId="nav-jira" />;
 }
 
-/** Jira Cloud, read-only: my tickets per folder (linked boards) and all together. */
+/** Jira Cloud: my tickets per folder (linked boards) and all together; a ticket's page changes its fields, status, assignee and sprint and adds comments. */
 export const jiraPlugin: Plugin = {
   id: "jira",
   name: "Jira",
-  description: "See the Jira tickets assigned to you: per folder (link boards in the folder's panel) and all together. Read-only: Forgor never changes anything in Jira.",
+  description: "See the Jira tickets assigned to you: per folder (link boards in the folder's panel) and all together. On a ticket's page: edit the title and description, change the status, assignee, priority and sprint, and comment with @mentions.",
   version: "1.5.0",
   author: "Forgor",
   icon: Ticket,

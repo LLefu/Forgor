@@ -4,7 +4,25 @@ import { usePluginEnabled } from "../host";
 import { queryClient, useFolders } from "@/app/queries";
 import type { Folder } from "@/data/types";
 import { jira, type JiraAccount } from "@/platform/jira";
-import { MY_DONE_JQL, MY_OPEN_JQL, MY_RECENT_JQL, paths, toComment, toIssue, type JiraAttachment, type JiraBoardRef, type JiraComment, type JiraIssue } from "@/lib/jira";
+import {
+  MY_DONE_JQL,
+  MY_OPEN_JQL,
+  MY_RECENT_JQL,
+  SPRINT_SCHEMA,
+  paths,
+  toComment,
+  toEditMeta,
+  toIssue,
+  toTransitions,
+  toUser,
+  type AdfNode,
+  type JiraAttachment,
+  type JiraBoardRef,
+  type JiraComment,
+  type JiraIssue,
+  type JiraSprint,
+  type JiraUser,
+} from "@/lib/jira";
 
 /**
  * Jira at runtime: the connected accounts and the queries. Each account is an
@@ -191,12 +209,25 @@ async function findIssue(ref: string): Promise<JiraIssue> {
   let error: unknown = null;
   for (const a of accounts) {
     try {
-      return toIssue(await get(a, paths.issue(key)), a.site);
+      const sprintField = await queryClient.fetchQuery(sprintFieldQuery(a)).catch(() => null);
+      return toIssue(await get(a, paths.issue(key, sprintField)), a.site, sprintField);
     } catch (e) {
       error ??= e;
     }
   }
   throw error;
+}
+
+/** The site's sprint field id (a custom field; null on sites without Jira Software). Asked once per run. */
+function sprintFieldQuery(account: JiraAccount) {
+  return {
+    queryKey: ["jira", accountId(account), "sprint-field"],
+    staleTime: Infinity,
+    queryFn: async () => {
+      const fields = await get<{ id: string; schema?: { custom?: string } }[]>(account, paths.fields());
+      return fields.find((f) => f.schema?.custom === SPRINT_SCHEMA)?.id ?? null;
+    },
+  };
 }
 
 export function useIssue(ref: string | null) {
@@ -300,4 +331,89 @@ export function useFolderForIssue(issue: { project: { key: string }; site: strin
 export function useFolderForProject(projectKey: string): Folder | null {
   const { data: folders = [] } = useFolders();
   return folders.find((f) => f.jiraBoards?.some((b) => b.projectKey === projectKey)) ?? null;
+}
+
+// ---------------------------------------------------------------- changes (the ticket page)
+
+/** The account a ticket was fetched with (its site's). */
+function accountOf(issue: { site: string }): JiraAccount {
+  const a = accountFor(issue.site);
+  if (!a) throw new Error(`Not connected to ${host(issue.site)}`);
+  return a;
+}
+
+/** What may be changed on the ticket: fields, priorities, the sprint field. */
+export function useEditMeta(issue: JiraIssue | null) {
+  const accounts = useJiraAccounts();
+  const account = issue ? accountFor(issue.site, accounts) : null;
+  return useQuery({
+    queryKey: ["jira", account && accountId(account), "editmeta", issue?.key],
+    enabled: !!account && !!issue,
+    staleTime: 5 * 60_000,
+    queryFn: async () => toEditMeta(await get(account!, paths.editMeta(issue!.key))),
+  });
+}
+
+/** The status changes the ticket can make now (asked when the menu opens). */
+export function useTransitions(issue: JiraIssue | null, enabled: boolean) {
+  const accounts = useJiraAccounts();
+  const account = issue ? accountFor(issue.site, accounts) : null;
+  return useQuery({
+    queryKey: ["jira", account && accountId(account), "transitions", issue?.key, issue?.status],
+    enabled: enabled && !!account && !!issue,
+    staleTime: 60_000,
+    queryFn: async () => toTransitions(await get(account!, paths.transitions(issue!.key))),
+  });
+}
+
+/** Open sprints (active, future) of the ticket's board: its sprint's board, else the project's first scrum board. */
+export function useSprints(issue: JiraIssue | null, enabled: boolean) {
+  const accounts = useJiraAccounts();
+  const account = issue ? accountFor(issue.site, accounts) : null;
+  return useQuery({
+    queryKey: ["jira", account && accountId(account), "sprints", issue?.project.key, issue?.sprint?.boardId],
+    enabled: enabled && !!account && !!issue,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<JiraSprint[]> => {
+      let boardId = issue!.sprint?.boardId ?? null;
+      if (!boardId) boardId = (await get<{ values?: { id: number }[] }>(account!, paths.projectBoards(issue!.project.key))).values?.[0]?.id ?? null;
+      if (!boardId) return [];
+      const r = await get<{ values?: { id: number; name?: string; state?: string; originBoardId?: number }[] }>(account!, paths.boardSprints(boardId));
+      return (r.values ?? []).map((x) => ({ id: x.id, name: x.name ?? `Sprint ${x.id}`, state: (x.state ?? "").toLowerCase(), boardId: x.originBoardId ?? boardId }));
+    },
+  });
+}
+
+/** People to assign the ticket to (`assignable`) or to mention (`mention`), by name. */
+export async function searchUsers(issue: { key: string; site: string }, query: string, purpose: "assign" | "mention"): Promise<JiraUser[]> {
+  const a = accountOf(issue);
+  const list = await get<{ accountId?: string; displayName?: string; accountType?: string }[]>(a, purpose === "assign" ? paths.assignable(issue.key, query) : paths.mentionable(issue.key, query));
+  // Apps and bots aren't people to mention or assign.
+  return list.filter((u) => !u.accountType || u.accountType === "atlassian").map(toUser);
+}
+
+/** Makes a change, then refreshes everything Jira (lists, the ticket, comments): a status or assignee changes lists too. */
+async function change(issue: { site: string }, method: "POST" | "PUT", path: string, body: unknown) {
+  const result = await jira().send(accountOf(issue), method, path, body);
+  await queryClient.invalidateQueries({ queryKey: ["jira"] });
+  return result;
+}
+
+export const transitionIssue = (issue: JiraIssue, transitionId: string) => change(issue, "POST", paths.transitions(issue.key), { transition: { id: transitionId } });
+
+/** null: unassigned. */
+export const assignIssue = (issue: JiraIssue, accountId: string | null) => change(issue, "PUT", paths.assignee(issue.key), { accountId });
+
+export const editIssueFields = (issue: JiraIssue, fields: Record<string, unknown>) => change(issue, "PUT", paths.edit(issue.key), { fields });
+
+/** Into a sprint, or (null) back to the backlog. */
+export const moveToSprint = (issue: JiraIssue, sprintId: number | null) =>
+  sprintId === null ? change(issue, "POST", paths.toBacklog(), { issues: [issue.key] }) : change(issue, "POST", paths.toSprint(sprintId), { issues: [issue.key] });
+
+export const addIssueComment = (issue: JiraIssue, body: AdfNode) => change(issue, "POST", paths.addComment(issue.key), { body });
+
+/** My account on the ticket's site (for "Assign to me"). */
+export function useMyAccount(issue: { site: string } | null): JiraAccount | null {
+  const accounts = useJiraAccounts();
+  return issue ? accountFor(issue.site, accounts) : null;
 }

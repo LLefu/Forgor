@@ -134,7 +134,7 @@ test("Today: numbers and lists from Jira and Bitbucket, only while connected", a
   expect(errors).toEqual([]);
 });
 
-test("the PR page: branches, reviewers, comments, files changed, a short description, the ticket, open in Bitbucket", async ({ page }) => {
+test("the PR page: branches, reviewers, builds, the description, the ticket, open in Bitbucket; files and commits tabs", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "jira");
   await page.getByTestId("jira-connect").click();
@@ -151,29 +151,130 @@ test("the PR page: branches, reviewers, comments, files changed, a short descrip
   await expect(panel.getByTestId("pr-title")).toHaveText("WEB-12 Faster hero image on mobile");
   await expect(panel.getByTestId("pr-branches")).toContainText("feature/WEB-12-hero-image");
   await expect(panel.getByTestId("pr-branches")).toContainText("main");
+  await expect(panel.getByTestId("pr-state")).toHaveText("Open");
   await expect(panel.getByTestId("pr-reviewers").locator("li")).toHaveCount(2);
   await expect(panel.locator('[data-state="approved"]')).toContainText("Sanne de Vries");
   await expect(panel.locator('[data-state="waiting"]')).toContainText("Joost Bakker");
-  await expect(panel.getByTestId("pr-comments")).toHaveText("3");
-  await expect(panel.getByTestId("pr-files")).toHaveText("3 files +128 −46");
+  await expect(panel.getByTestId("pr-comments")).toContainText("3");
+  await expect(panel.getByTestId("pr-tab-files")).toContainText("3");
   await expect(panel.getByTestId("open-in-bitbucket")).toBeVisible();
   await expect(panel.getByTestId("pr-builds").locator("li")).toHaveCount(2);
   await expect(panel.getByTestId("pr-builds")).toContainText("Pipeline #311");
+  // My own PR: no review buttons
+  await expect(panel.getByTestId("pr-approve")).toHaveCount(0);
 
-  // The description is cut off with "Show more"; markdown markers are gone
+  // The description is markdown: headings and lists, no markers
   const description = panel.getByTestId("pr-description");
   await expect(description).toContainText("The hero image was loaded at full size");
+  await expect(description).toContainText("What changed");
   await expect(description).not.toContainText("##");
-  const height = () => description.locator("div").first().evaluate((el) => el.clientHeight);
-  const short = await height();
-  await panel.getByTestId("pr-description-toggle").click();
-  await expect(panel.getByTestId("pr-description-toggle")).toHaveText("Show less");
-  expect(await height()).toBeGreaterThan(short);
+  await expect(description.locator("li")).toHaveCount(3);
+
+  // The activity: what happened and the comments, a mention shown as a name, a line comment with its file
+  const timeline = panel.getByTestId("pr-timeline");
+  await expect(timeline.locator('[data-testid="pr-event"][data-kind="opened"]')).toContainText("Demo User");
+  await expect(timeline.locator('[data-testid="pr-event"][data-kind="approved"]')).toContainText("Sanne de Vries");
+  await expect(timeline.getByTestId("pr-thread")).toHaveCount(2);
+  await expect(timeline).toContainText("@Demo User Looks good");
+  await expect(timeline).toContainText("src/components/Hero.tsx:12");
+
+  // Files changed: the tree, the diffs, the line comment under its line
+  await panel.getByTestId("pr-tab-files").click();
+  await expect(panel.getByTestId("pr-tree-file")).toHaveCount(3);
+  await expect(panel.getByTestId("pr-file")).toHaveCount(3);
+  const hero = panel.locator('[data-testid="pr-file"][data-path="src/components/Hero.tsx"]');
+  await expect(hero.locator('[data-kind="add"]')).toHaveCount(6);
+  await expect(hero.getByTestId("pr-thread")).toContainText("Could this be eager");
+
+  // Commits: behind the destination, the commits
+  await panel.getByTestId("pr-tab-commits").click();
+  await expect(panel.getByTestId("pr-behind")).toContainText("3 commits behind");
+  await expect(panel.getByTestId("pr-commit")).toHaveCount(2);
 
   // The ticket opens as Jira's ticket page (in the preview tab, in place of the PR)
+  await panel.getByTestId("pr-tab-overview").click();
   await panel.getByTestId("pr-tickets").getByRole("button", { name: "WEB-12" }).click();
   await expect(page.getByTestId("issue-detail").getByTestId("issue-summary")).toHaveText("Homepage hero loads slowly on mobile");
   await expect(page.getByTestId("pr-detail")).toHaveCount(0);
+});
+
+test("reviewing a PR: approve, request changes, comment with a mention, reply, resolve, a line comment, reviewers, merge", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
+  await linkRepo(page, "Mobile app");
+  await page.getByTestId("nav-pull-requests").click();
+  await page.locator('[data-ref="acme/mobile-app/17"]').first().click();
+  const panel = page.getByTestId("pr-detail");
+  await expect(panel.getByTestId("pr-title")).toHaveText("Skip button in onboarding");
+
+  // Approve, take it back, request changes
+  await panel.getByTestId("pr-approve").click();
+  await expect(panel.getByTestId("pr-approve")).toHaveText("Approved");
+  await expect(panel.locator('[data-state="approved"]')).toContainText("Demo User");
+  await panel.getByTestId("pr-approve").click();
+  await expect(panel.getByTestId("pr-approve")).toHaveText("Approve");
+  await panel.getByTestId("pr-request-changes").click();
+  await expect(panel.getByTestId("pr-request-changes")).toHaveText("Changes requested");
+  await expect(panel.locator('[data-testid="pr-event"][data-kind="changes_requested"]').first()).toContainText("Demo User");
+
+  // A comment with a mention: written as @{account id}, shown as the name
+  await panel.getByTestId("pr-comment-open").click();
+  const box = panel.getByTestId("pr-comment-box").locator("textarea");
+  await box.pressSequentially("@San");
+  await page.getByTestId("mention-list").getByRole("option", { name: "Sanne de Vries" }).click();
+  await box.pressSequentially("why a skip on every step?");
+  await panel.getByTestId("pr-comment-box-save").click();
+  await expect(panel.getByTestId("pr-thread").filter({ hasText: "why a skip" })).toContainText("@Sanne de Vries why a skip on every step?");
+  const id = await panel.getByTestId("pr-thread").filter({ hasText: "why a skip" }).getAttribute("data-id");
+  const thread = panel.locator(`[data-testid="pr-thread"][data-id="${id}"]`);
+
+  // Reply, edit my reply, resolve the thread (it folds), reopen
+  await thread.getByTestId("pr-comment-reply").first().click();
+  await thread.getByTestId("pr-reply-box").locator("textarea").fill("Never mind, found it.");
+  await thread.getByTestId("pr-reply-box-save").click();
+  await expect(thread.getByTestId("pr-comment")).toHaveCount(2);
+  await thread.getByTestId("pr-comment").nth(1).getByTestId("pr-comment-edit").click();
+  await thread.getByTestId("pr-comment-edit-box").locator("textarea").fill("Never mind, found it in the design.");
+  await thread.getByTestId("pr-comment-edit-box-save").click();
+  await expect(thread).toContainText("found it in the design");
+  await thread.getByTestId("pr-comment-resolve").click();
+  await expect(thread.getByTestId("pr-thread-resolved")).toBeVisible();
+  await thread.getByTestId("pr-thread-resolved").click();
+  await thread.getByTestId("pr-comment-reopen").click();
+  await expect(thread).toHaveAttribute("data-resolved", "false");
+
+  // A comment on a line in Files changed
+  await panel.getByTestId("pr-tab-files").click();
+  const line = panel.locator('[data-testid="pr-diff-line"][data-kind="add"]').first();
+  await line.hover();
+  await line.getByTestId("pr-line-comment").click();
+  await panel.getByTestId("pr-line-comment-box").locator("textarea").fill("Bump the major too?");
+  await panel.getByTestId("pr-line-comment-box-save").click();
+  await expect(panel.getByTestId("pr-file").first().getByTestId("pr-thread")).toContainText("Bump the major too?");
+  await panel.getByTestId("pr-tab-overview").click();
+
+  // Reviewers: add one, remove one
+  await panel.getByTestId("pr-add-reviewer").click();
+  await page.getByTestId("pr-reviewer-picker").getByRole("button", { name: /Joost Bakker/ }).click();
+  await expect(panel.getByTestId("pr-reviewers")).toContainText("Joost Bakker");
+  await expect(panel.locator('[data-testid="pr-event"][data-kind="reviewers"]').first()).toContainText("added Joost Bakker");
+  const lisa = panel.getByTestId("pr-reviewers").locator("li", { hasText: "Lisa Jansen" });
+  await lisa.hover();
+  await lisa.getByTestId("pr-reviewer-remove").click();
+  await expect(panel.getByTestId("pr-reviewers")).not.toContainText("Lisa Jansen");
+
+  // Merge: the dialog warns about the requested changes, then it's merged
+  await panel.getByTestId("pr-merge").click();
+  const dialog = page.getByTestId("pr-merge-dialog");
+  await expect(dialog).toContainText("A reviewer requested changes.");
+  await dialog.getByLabel("Merge strategy").selectOption("squash");
+  await dialog.getByTestId("pr-merge-confirm").click();
+  await expect(panel.getByTestId("pr-state")).toHaveText("Merged");
+  await expect(panel.getByTestId("pr-actions")).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test("a second account (another email) adds its own workspaces; each repository is read with the account that linked it", async ({ page }) => {

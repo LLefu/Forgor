@@ -11,12 +11,21 @@ import {
   sameRepo,
   sumDiffstat,
   toBuilds,
+  toComment,
+  toCommit,
+  toEvents,
+  toPerson,
   toPullRequest,
   type BitbucketRepoRef,
   type Build,
   type DiffStat,
+  type PrComment,
+  type PrCommit,
+  type PrEvent,
+  type PrPerson,
   type PullRequest,
 } from "@/lib/bitbucket";
+import { parseDiff, type DiffFile } from "@/lib/unifiedDiff";
 import { usePluginEnabled } from "../host";
 
 /**
@@ -271,6 +280,130 @@ export function useDiffStat(pr: PullRequest | null | undefined) {
     queryFn: async (): Promise<DiffStat> => sumDiffstat((await all(account!, paths.diffstat(ref!.workspace, ref!.slug, ref!.id))) as { lines_added?: number; lines_removed?: number }[]),
   });
 }
+
+// ---------------------------------------------------------------- the PR page
+
+/** A PR's own query: with the account it came with, refreshed when the PR changes (`updated`). */
+function prQuery<T>(name: string, pr: PullRequest | null | undefined, accounts: BitbucketAccount[], queryFn: (account: BitbucketAccount, ref: PrId) => Promise<T>, enabled = true) {
+  const account = accountForPr(pr, accounts);
+  const ref = idOf(pr);
+  return {
+    queryKey: ["bitbucket", account?.uuid, name, ref?.workspace, ref?.slug, ref?.id, pr?.updated],
+    enabled: enabled && !!account && !!ref,
+    ...REMOTE,
+    queryFn: () => queryFn(account!, ref!),
+  };
+}
+
+export function usePrComments(pr: PullRequest | null | undefined) {
+  const accounts = useBitbucketAccounts();
+  return useQuery(prQuery("comments", pr, accounts, async (a, r): Promise<PrComment[]> => (await all(a, paths.comments(r.workspace, r.slug, r.id), 5)).map(toComment)));
+}
+
+export function usePrActivity(pr: PullRequest | null | undefined) {
+  const accounts = useBitbucketAccounts();
+  return useQuery(prQuery("activity", pr, accounts, async (a, r): Promise<PrEvent[]> => toEvents(await all(a, paths.activity(r.workspace, r.slug, r.id), 4))));
+}
+
+export function usePrCommits(pr: PullRequest | null | undefined) {
+  const accounts = useBitbucketAccounts();
+  return useQuery(prQuery("commits", pr, accounts, async (a, r): Promise<PrCommit[]> => (await all(a, paths.commits(r.workspace, r.slug, r.id), 3)).map(toCommit)));
+}
+
+/** The changed files with their lines (only while the Files tab is open). */
+export function usePrDiff(pr: PullRequest | null | undefined, enabled: boolean) {
+  const accounts = useBitbucketAccounts();
+  return useQuery(prQuery("diff", pr, accounts, async (a, r): Promise<DiffFile[]> => parseDiff(await bitbucket().text(a, paths.diff(r.workspace, r.slug, r.id))), enabled));
+}
+
+/** How many commits the destination branch has that the source doesn't (100: "100+"); null when unknown. Fails soft. */
+export function useBehind(pr: PullRequest | null | undefined) {
+  const accounts = useBitbucketAccounts();
+  return useQuery(
+    prQuery("behind", pr, accounts, async (a, r): Promise<number | null> => {
+      try {
+        return ((await get<Page>(a, paths.behind(r.workspace, r.slug, pr!.destination, pr!.source))).values ?? []).length;
+      } catch {
+        return null;
+      }
+    }, !!pr && pr.state === "OPEN"),
+  );
+}
+
+/** People to add as reviewer or mention: the workspace's members, else the people already on the PR. */
+export function usePrPeople(pr: PullRequest | null | undefined, enabled: boolean) {
+  const accounts = useBitbucketAccounts();
+  const account = accountForPr(pr, accounts);
+  return useQuery({
+    queryKey: ["bitbucket", account?.uuid, "members", pr?.repo.workspace],
+    enabled: enabled && !!account && !!pr,
+    staleTime: 10 * 60_000,
+    queryFn: async (): Promise<PrPerson[]> => {
+      let members: PrPerson[] = [];
+      try {
+        members = (await all(account!, paths.members(pr!.repo.workspace), 5)).map((m) => toPerson((m as { user?: unknown }).user));
+      } catch {
+        // Listing members needs more access than reading pull requests: the people on the PR still work.
+      }
+      const people = [...members, ...pr!.people];
+      return people.filter((p, i) => p.uuid && people.findIndex((q) => q.uuid === p.uuid) === i).sort((a, b) => a.name.localeCompare(b.name));
+    },
+  });
+}
+
+function accountOf(pr: PullRequest): BitbucketAccount {
+  const a = accountForPr(pr);
+  if (!a) throw new Error("This pull request's Bitbucket account isn't connected any more");
+  return a;
+}
+
+/** Makes a change, then refreshes everything Bitbucket (lists, counts, the page). */
+async function change<T = unknown>(pr: PullRequest, method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+  const result = await bitbucket().send<T>(accountOf(pr), method, path, body);
+  await queryClient.invalidateQueries({ queryKey: ["bitbucket"] });
+  return result;
+}
+
+const refOf = (pr: PullRequest) => idOf(pr)!;
+
+/** Approve (or take it back). */
+export const approvePr = (pr: PullRequest, on: boolean) => change(pr, on ? "POST" : "DELETE", paths.approve(refOf(pr)));
+
+/** Request changes (or take it back). */
+export const requestChangesPr = (pr: PullRequest, on: boolean) => change(pr, on ? "POST" : "DELETE", paths.requestChanges(refOf(pr)));
+
+/** A comment on the PR, a reply (`parentId`) or on a line (`inline`: `to` = new side's line, `from` = old side's). */
+export const addPrComment = (pr: PullRequest, raw: string, opts: { parentId?: number; inline?: { path: string; from?: number | null; to?: number | null } } = {}) =>
+  change<unknown>(pr, "POST", paths.addComment(refOf(pr)), {
+    content: { raw },
+    ...(opts.parentId ? { parent: { id: opts.parentId } } : {}),
+    ...(opts.inline ? { inline: { path: opts.inline.path, ...(opts.inline.to ? { to: opts.inline.to } : { from: opts.inline.from }) } } : {}),
+  });
+
+export const editPrComment = (pr: PullRequest, commentId: number, raw: string) => change(pr, "PUT", paths.comment(refOf(pr), commentId), { content: { raw } });
+
+export const resolvePrComment = (pr: PullRequest, commentId: number, on: boolean) => change(pr, on ? "POST" : "DELETE", paths.resolve(refOf(pr), commentId));
+
+/**
+ * Title, description and reviewers: a PUT with all three (Bitbucket drops the
+ * reviewers when a PUT leaves them out).
+ */
+export const updatePr = (pr: PullRequest, patch: { title?: string; description?: string; reviewers?: string[] }) =>
+  change(pr, "PUT", paths.update(refOf(pr)), {
+    title: patch.title ?? pr.title,
+    description: patch.description ?? pr.description,
+    reviewers: (patch.reviewers ?? pr.reviewers.map((r) => r.person.uuid)).map((uuid) => ({ uuid })),
+  });
+
+export const mergePr = (pr: PullRequest, opts: { strategy: string | null; closeSourceBranch: boolean; message?: string }) =>
+  change(pr, "POST", paths.merge(refOf(pr)), {
+    type: "pullrequest_merge_parameters",
+    close_source_branch: opts.closeSourceBranch,
+    ...(opts.strategy ? { merge_strategy: opts.strategy } : {}),
+    ...(opts.message?.trim() ? { message: opts.message.trim() } : {}),
+  });
+
+export const declinePr = (pr: PullRequest) => change(pr, "POST", paths.decline(refOf(pr)));
 
 /** The slugs of my workspaces. */
 async function workspaces(account: BitbucketAccount): Promise<string[]> {

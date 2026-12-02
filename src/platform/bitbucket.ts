@@ -2,9 +2,11 @@ import { isTauri } from "./env";
 
 /**
  * Bitbucket Cloud (src-tauri/src/bitbucket.rs): Atlassian email + an API token
- * with Bitbucket scopes, the token kept in the OS keychain. Read-only GETs on
- * api.bitbucket.org/2.0. The browser build (demo, e2e) gets a fake that answers
- * the same paths with the same shapes.
+ * with Bitbucket scopes, the token kept in the OS keychain. GETs on
+ * api.bitbucket.org/2.0, plus the few changes Forgor makes on a pull request
+ * (`send`: review, comments, reviewers, title/description, merge, decline;
+ * Rust only allows those). The browser build (demo, e2e) gets a fake that
+ * answers the same paths with the same shapes.
  */
 
 export interface BitbucketAccount {
@@ -20,6 +22,10 @@ export interface BitbucketBackend {
   disconnect(account: BitbucketAccount): Promise<void>;
   /** GET an API path ("/2.0/…"). */
   get<T>(account: BitbucketAccount, path: string): Promise<T>;
+  /** GET a path that answers text (a pull request's diff). */
+  text(account: BitbucketAccount, path: string): Promise<string>;
+  /** A change on a pull request (one of the paths bitbucket.rs allows). Answers Bitbucket's JSON, or null. */
+  send<T = unknown>(account: BitbucketAccount, method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T>;
 }
 
 let backend: BitbucketBackend | null = null;
@@ -35,12 +41,17 @@ function tauriBackend(): BitbucketBackend {
     connect: (email, token) => invoke("bitbucket_connect", { email, token }),
     disconnect: (a) => invoke("bitbucket_disconnect", { email: a.email }),
     get: (a, path) => invoke("bitbucket_get", { email: a.email, path }),
+    text: (a, path) => invoke("bitbucket_text", { email: a.email, path }),
+    send: (a, method, path, body) => invoke("bitbucket_send", { email: a.email, method, path, body: body ?? null }),
   };
 }
 
 // ---------------------------------------------------------------- browser fake
 
-const user = (name: string) => ({ uuid: `{${name.toLowerCase().replace(/\s+/g, "-")}}`, display_name: name, nickname: name.split(" ")[0].toLowerCase() });
+const user = (name: string) => {
+  const slug = name.toLowerCase().replace(/\s+/g, "-");
+  return { uuid: `{${slug}}`, account_id: `acc-${slug}`, display_name: name, nickname: name.split(" ")[0].toLowerCase() };
+};
 const ME = user("Demo User");
 const SANNE = user("Sanne de Vries");
 const JOOST = user("Joost Bakker");
@@ -150,6 +161,125 @@ export const fakeBitbucket = {
   },
 };
 
+const PEOPLE = [ME, SANNE, JOOST, LISA, CLIENT_ME];
+const MEMBERS: Record<string, (typeof ME)[]> = { acme: [ME, SANNE, JOOST, LISA], "side-projects": [ME], bigclient: [CLIENT_ME, SANNE] };
+const keyOf = (p: FakePr) => `${p.repo.workspace}/${p.repo.slug}/${p.id}`;
+const CREATED = "2026-10-15T09:00:00.000000+00:00";
+
+type FakeComment = {
+  id: number;
+  user: typeof ME;
+  content: { raw: string };
+  created_on: string;
+  updated_on: string;
+  deleted: boolean;
+  parent?: { id: number };
+  inline?: { path: string; from: number | null; to: number | null };
+  resolution?: { user: typeof ME; created_on: string };
+};
+
+/** Comments per PR (key "ws/slug/id"), made on first use; #42 starts with a thread, a reply and a comment on a line. */
+const COMMENTS = new Map<string, FakeComment[]>();
+let nextCommentId = 500;
+function commentsOf(p: FakePr): FakeComment[] {
+  let list = COMMENTS.get(keyOf(p));
+  if (!list) {
+    const c = (id: number, u: typeof ME, raw: string, at: string, more: Partial<FakeComment> = {}): FakeComment => ({ id, user: u, content: { raw }, created_on: at, updated_on: at, deleted: false, ...more });
+    list =
+      p.id === 42 && p.repo.slug === "website"
+        ? [
+            c(101, SANNE, `@{${ME.account_id}} Looks good, one question: do we still need the **old** placeholder?`, "2026-10-19T10:00:00.000000+00:00"),
+            c(102, ME, "No, it's removed in the second commit.", "2026-10-19T10:30:00.000000+00:00", { parent: { id: 101 } }),
+            c(103, JOOST, "Could this be `eager` for the first image?", "2026-10-20T09:00:00.000000+00:00", { inline: { path: "src/components/Hero.tsx", from: null, to: 12 } }),
+          ]
+        : [];
+    COMMENTS.set(keyOf(p), list);
+  }
+  return list;
+}
+
+/** Changes made through the fake, as activity entries (newest last). */
+const LOG = new Map<string, unknown[]>();
+function logOf(p: FakePr): unknown[] {
+  let list = LOG.get(keyOf(p));
+  if (!list) {
+    // How it started: opened, reviewers added, the reviews it already has.
+    const reviewers = p.reviewers.map((r) => r.user);
+    const at = "2026-10-19T11:00:00.000000+00:00";
+    list = [
+      { update: { state: "OPEN", author: p.author, date: CREATED, reviewers: [], title: p.title } },
+      ...(reviewers.length ? [{ update: { state: "OPEN", author: p.author, date: "2026-10-15T09:05:00.000000+00:00", reviewers, title: p.title } }] : []),
+      ...p.reviewers.filter((r) => r.state).map((r) => (r.state === "approved" ? { approval: { date: at, user: r.user } } : { changes_requested: { date: at, user: r.user } })),
+    ];
+    LOG.set(keyOf(p), list);
+  }
+  return list;
+}
+/** Bitbucket sends the newest first; comments are in the activity too. */
+const activityOf = (p: FakePr) => [...logOf(p), ...commentsOf(p).map((c) => ({ comment: c }))].reverse();
+const log = (p: FakePr, entry: unknown) => logOf(p).push(entry);
+
+const HERO_DIFF = `diff --git a/src/components/Hero.tsx b/src/components/Hero.tsx
+index 3b18e51..a9c2f4d 100644
+--- a/src/components/Hero.tsx
++++ b/src/components/Hero.tsx
+@@ -1,13 +1,17 @@
+ import { useState } from "react";
+-import hero from "../assets/hero.jpg";
++import hero480 from "../assets/hero-480.jpg";
++import hero960 from "../assets/hero-960.jpg";
++import hero1920 from "../assets/hero-1920.jpg";
+ 
+ export function Hero({ title }: { title: string }) {
+   const [loaded, setLoaded] = useState(false);
+   return (
+     <section className="hero">
+       <img
+-        src={hero}
++        src={hero960}
++        srcSet={\`\${hero480} 480w, \${hero960} 960w, \${hero1920} 1920w\`}
++        sizes="100vw"
+         loading="lazy"
+         onLoad={() => setLoaded(true)}
+       />
+       <h1>{title}</h1>
+diff --git a/src/styles/hero.css b/src/styles/hero.css
+index 1d2e3f4..5a6b7c8 100644
+--- a/src/styles/hero.css
++++ b/src/styles/hero.css
+@@ -1,4 +1,5 @@
+ .hero {
+   position: relative;
+-  min-height: 60vh;
++  min-height: 50vh;
++  background: #e5e7eb;
+ }
+diff --git a/src/assets/placeholder.svg b/src/assets/placeholder.svg
+deleted file mode 100644
+index 9f8e7d6..0000000
+--- a/src/assets/placeholder.svg
++++ /dev/null
+@@ -1,3 +0,0 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9">
+-  <rect width="16" height="9" fill="#ccc"/>
+-</svg>
+`;
+
+function diffOf(p: FakePr): string {
+  if (p.id === 42 && p.repo.slug === "website") return HERO_DIFF;
+  return p.files
+    .map((_, i) => {
+      const path = `src/file-${i + 1}.ts`;
+      return `diff --git a/${path} b/${path}\nindex 1111111..2222222 100644\n--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,3 @@\n export const name = "${p.title.replace(/"/g, "")}";\n-export const version = ${i};\n+export const version = ${i + 1};\n export default name;\n`;
+    })
+    .join("");
+}
+
+function commitsOf(p: FakePr) {
+  const c = (hash: string, message: string, date: string) => ({ hash, message, date, author: { raw: `${p.author.display_name} <x@example.com>`, user: p.author } });
+  return [c(`5aa7fb2${p.id}e1c0d3`, `Address review comments on ${p.source}`, p.updated), c(`df9573d${p.id}a4b2c1`, p.title, CREATED)];
+}
+
 function rawPr(p: FakePr) {
   const repository = { full_name: `${p.repo.workspace}/${p.repo.slug}`, name: p.repo.name };
   return {
@@ -159,10 +289,11 @@ function rawPr(p: FakePr) {
     draft: !!p.draft,
     author: p.author,
     source: { branch: { name: p.source }, repository },
-    destination: { branch: { name: p.destination }, repository },
-    comment_count: p.comments,
+    destination: { branch: { name: p.destination, merge_strategies: ["merge_commit", "squash", "fast_forward"], default_merge_strategy: "merge_commit" }, repository },
+    close_source_branch: true,
+    comment_count: commentsOf(p).filter((c) => !c.deleted).length || p.comments,
     task_count: p.tasks ?? 0,
-    created_on: "2026-10-15T09:00:00.000000+00:00",
+    created_on: CREATED,
     updated_on: p.updated,
     description: p.description,
     links: { html: { href: `https://bitbucket.org/${p.repo.workspace}/${p.repo.slug}/pull-requests/${p.id}` } },
@@ -204,7 +335,7 @@ function fakeBackend(): BitbucketBackend {
       let m: RegExpExecArray | null;
       const visible = workspacesOf(account);
       const noAccess = () => new Error("Not found in Bitbucket (deleted, or no access).");
-      if (p === "/2.0/user") return { ...(isClient(account) ? CLIENT_ME : ME), account_id: "demo" } as T;
+      if (p === "/2.0/user") return (isClient(account) ? CLIENT_ME : ME) as T;
       if (p === "/2.0/user/workspaces") {
         return { values: visible.map((slug) => ({ workspace: { slug, name: slug } })) } as T;
       }
@@ -227,13 +358,92 @@ function fakeBackend(): BitbucketBackend {
         const since = /updated_on >= (\S+)/.exec(q.get("q") ?? "")?.[1];
         return { values: PRS.filter((x) => x.repo.workspace === ws && x.author.uuid === uuid && (!since || Date.parse(x.updated) >= Date.parse(since))).map(rawPr) } as T;
       }
-      if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pullrequests\/(\d+)(\/diffstat|\/statuses)?$/.exec(p))) {
-        const pr = PRS.find((x) => x.repo.workspace === decodeURIComponent(m![1]) && x.repo.slug === decodeURIComponent(m![2]) && x.id === Number(m![3]));
-        if (!pr) throw new Error("Not found in Bitbucket (deleted, or no access).");
+      if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pullrequests\/(\d+)(\/diffstat|\/statuses|\/comments|\/activity|\/commits)?$/.exec(p))) {
+        const pr = findPr(m);
         if (m[4] === "/statuses") return { values: (pr.builds ?? []).map((b) => ({ ...b, url: `https://bitbucket.org/${pr.repo.workspace}/${pr.repo.slug}/pipelines` })) } as T;
-        return (m[4] ? { values: pr.files.map((f) => ({ ...f, status: "modified" })) } : rawPr(pr)) as T;
+        if (m[4] === "/diffstat") return { values: pr.files.map((f) => ({ ...f, status: "modified" })) } as T;
+        if (m[4] === "/comments") return { values: commentsOf(pr) } as T;
+        if (m[4] === "/activity") return { values: activityOf(pr) } as T;
+        if (m[4] === "/commits") return { values: commitsOf(pr) } as T;
+        return rawPr(pr) as T;
       }
+      // How far behind the destination the source branch is: #42 a few commits, the rest none.
+      if (/^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/commits\/([^/]+)$/.test(p)) {
+        const source = q.get("exclude") ?? "";
+        const behind = PRS.some((x) => x.source === source && x.id === 42) ? 3 : 0;
+        return { values: Array.from({ length: behind }, (_, i) => ({ hash: `b${i}` })) } as T;
+      }
+      if ((m = /^\/2\.0\/workspaces\/([^/]+)\/members$/.exec(p))) return { values: (MEMBERS[decodeURIComponent(m[1])] ?? []).map((u) => ({ user: u })) } as T;
       throw new Error(`Fake Bitbucket doesn't know ${p}`);
     },
+    text: async (account: BitbucketAccount, path: string) => {
+      await tick();
+      const m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pullrequests\/(\d+)\/diff$/.exec(path);
+      if (!m || !workspacesOf(account).includes(decodeURIComponent(m[1]))) throw new Error(`Fake Bitbucket doesn't know ${path}`);
+      return diffOf(findPr(m));
+    },
+    send: async <T,>(account: BitbucketAccount, method: string, path: string, body?: unknown): Promise<T> => {
+      await tick();
+      const m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pullrequests\/(\d+)(?:\/(.+))?$/.exec(path);
+      if (!m || !workspacesOf(account).includes(decodeURIComponent(m[1]))) throw new Error(`Forgor doesn't make this change in Bitbucket: ${method} ${path}`);
+      const pr = findPr(m);
+      const me = isClient(account) ? CLIENT_ME : ME;
+      const b = (body ?? {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const now = new Date().toISOString();
+      const rest = m[4] ?? "";
+      const review = (state: "approved" | "changes_requested" | null) => {
+        if (pr.author.uuid === me.uuid) throw new Error("Bitbucket refused this: You can't approve your own pull request.");
+        const r = pr.reviewers.find((x) => x.user.uuid === me.uuid);
+        if (r) r.state = state;
+        else if (state) pr.reviewers.push({ user: me, state });
+        if (state) log(pr, state === "approved" ? { approval: { date: now, user: me } } : { changes_requested: { date: now, user: me } });
+      };
+      pr.updated = now;
+      if (rest === "approve") review(method === "POST" ? "approved" : null);
+      else if (rest === "request-changes") review(method === "POST" ? "changes_requested" : null);
+      else if (method === "POST" && rest === "comments") {
+        const raw = String(b.content?.raw ?? "").trim();
+        if (!raw) throw new Error("Bitbucket refused this: content.raw: This field is required.");
+        const c: FakeComment = { id: nextCommentId++, user: me, content: { raw }, created_on: now, updated_on: now, deleted: false };
+        if (b.parent?.id) c.parent = { id: Number(b.parent.id) };
+        if (b.inline?.path) c.inline = { path: b.inline.path, from: b.inline.from ?? null, to: b.inline.to ?? null };
+        commentsOf(pr).push(c);
+        return c as T;
+      } else if (/^comments\/\d+(\/resolve)?$/.test(rest)) {
+        const c = commentsOf(pr).find((x) => x.id === Number(rest.split("/")[1]));
+        if (!c) throw new Error("Not found in Bitbucket (deleted, or no access).");
+        if (rest.endsWith("/resolve")) c.resolution = method === "POST" ? { user: me, created_on: now } : undefined;
+        else if (method === "PUT") {
+          if (c.user.uuid !== me.uuid) throw new Error("Bitbucket refused this: You can only edit your own comments.");
+          c.content = { raw: String(b.content?.raw ?? "") };
+          c.updated_on = now;
+        }
+        return c as T;
+      } else if (method === "PUT" && !rest) {
+        if (typeof b.title === "string") pr.title = b.title;
+        if (typeof b.description === "string") pr.description = b.description;
+        if (Array.isArray(b.reviewers)) {
+          const uuids: string[] = b.reviewers.map((r: { uuid: string }) => r.uuid);
+          pr.reviewers = uuids.flatMap((u) => {
+            const was = pr.reviewers.find((r) => r.user.uuid === u);
+            const who = PEOPLE.find((x) => x.uuid === u);
+            return was ? [was] : who ? [{ user: who, state: null }] : [];
+          });
+          log(pr, { update: { state: pr.state ?? "OPEN", author: me, date: now, reviewers: pr.reviewers.map((r) => r.user), title: pr.title } });
+        }
+        return rawPr(pr) as T;
+      } else if (method === "POST" && (rest === "merge" || rest === "decline")) {
+        pr.state = rest === "merge" ? "MERGED" : "DECLINED";
+        log(pr, { update: { state: pr.state, author: me, date: now, reviewers: pr.reviewers.map((r) => r.user), title: pr.title } });
+        return rawPr(pr) as T;
+      } else throw new Error(`Forgor doesn't make this change in Bitbucket: ${method} ${path}`);
+      return null as T;
+    },
   };
+}
+
+function findPr(m: RegExpExecArray): FakePr {
+  const pr = PRS.find((x) => x.repo.workspace === decodeURIComponent(m[1]) && x.repo.slug === decodeURIComponent(m[2]) && x.id === Number(m[3]));
+  if (!pr) throw new Error("Not found in Bitbucket (deleted, or no access).");
+  return pr;
 }

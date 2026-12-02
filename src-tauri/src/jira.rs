@@ -38,17 +38,25 @@ fn client() -> Result<reqwest::Client, String> {
 }
 
 async fn get(site: &str, email: &str, token: &str, path: &str) -> Result<serde_json::Value, String> {
-    let response = client()?
-        .get(format!("{site}{path}"))
-        .basic_auth(email, Some(token))
-        .header("Accept", "application/json")
+    request(site, email, token, reqwest::Method::GET, path, None).await
+}
+
+async fn request(site: &str, email: &str, token: &str, method: reqwest::Method, path: &str, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    let mut req = client()?.request(method, format!("{site}{path}")).basic_auth(email, Some(token)).header("Accept", "application/json");
+    if let Some(body) = body {
+        req = req.json(&body);
+    }
+    let response = req
         .send()
         .await
         .map_err(|e| if e.is_timeout() { "Jira didn't answer in time".to_string() } else { format!("Couldn't reach Jira: {e}") })?;
     let status = response.status().as_u16();
     let body = response.text().await.map_err(|e| e.to_string())?;
     match status {
+        // Changes answer 204 without a body.
+        200..=299 if body.trim().is_empty() => Ok(serde_json::Value::Null),
         200..=299 => serde_json::from_str(&body).map_err(|e| format!("Unexpected answer from Jira: {e}")),
+        400 => Err(format!("Jira refused this: {}", jira_message(&body))),
         401 => Err("Jira didn't accept the email and API token (wrong, expired or revoked). Connect again in Settings → Jira.".into()),
         403 => Err("Your Jira account has no access to this.".into()),
         404 => Err("Not found in Jira (deleted, or no access).".into()),
@@ -95,7 +103,7 @@ pub fn jira_disconnect(site: String, email: String) -> Result<(), String> {
     crate::secrets::remove(secret(&site, &email))
 }
 
-/// GET a Jira REST path ("/rest/api/3/…" or "/rest/agile/1.0/…") on the connected site. Read-only.
+/// GET a Jira REST path ("/rest/api/3/…" or "/rest/agile/1.0/…") on the connected site.
 #[tauri::command]
 pub async fn jira_get(site: String, email: String, path: String) -> Result<serde_json::Value, String> {
     if !path.starts_with("/rest/") || path.contains("..") {
@@ -104,6 +112,36 @@ pub async fn jira_get(site: String, email: String, path: String) -> Result<serde
     let site = normalize_site(&site)?;
     let token = token(&site, &email)?;
     get(&site, &email, &token, &path).await
+}
+
+/// The changes Forgor makes in Jira, and nothing else: a ticket's fields, its
+/// status, assignee and sprint, and new comments. Plugins share the webview, so
+/// a general "send anything" would let any of them delete tickets with the
+/// user's token.
+fn valid_change(method: &str, path: &str) -> bool {
+    let key = |s: &str| !s.is_empty() && s.len() <= 40 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let id = |s: &str| !s.is_empty() && s.len() <= 20 && s.chars().all(|c| c.is_ascii_digit());
+    let parts: Vec<&str> = path.split('/').collect();
+    match (method, parts.as_slice()) {
+        ("PUT", ["", "rest", "api", "3", "issue", k]) => key(k),
+        ("POST", ["", "rest", "api", "3", "issue", k, "transitions" | "comment"]) => key(k),
+        ("PUT", ["", "rest", "api", "3", "issue", k, "assignee"]) => key(k),
+        ("POST", ["", "rest", "agile", "1.0", "sprint", s, "issue"]) => id(s),
+        ("POST", ["", "rest", "agile", "1.0", "backlog", "issue"]) => true,
+        _ => false,
+    }
+}
+
+/// A change in Jira (see `valid_change` for which). Answers Jira's JSON, or null.
+#[tauri::command]
+pub async fn jira_send(site: String, email: String, method: String, path: String, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    if !valid_change(&method, &path) {
+        return Err(format!("Forgor doesn't make this change in Jira: {method} {path}"));
+    }
+    let site = normalize_site(&site)?;
+    let token = token(&site, &email)?;
+    let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
+    request(&site, &email, &token, method, &path, body).await
 }
 
 fn token(site: &str, email: &str) -> Result<String, String> {
@@ -150,6 +188,22 @@ mod tests {
         assert_eq!(normalize_site("https://acme.atlassian.net/jira/software/projects/X/boards/1").unwrap(), "https://acme.atlassian.net");
         assert!(normalize_site("").is_err());
         assert!(normalize_site("bad host!").is_err());
+    }
+
+    #[test]
+    fn only_known_changes() {
+        assert!(valid_change("PUT", "/rest/api/3/issue/WEB-12"));
+        assert!(valid_change("POST", "/rest/api/3/issue/WEB-12/transitions"));
+        assert!(valid_change("POST", "/rest/api/3/issue/WEB-12/comment"));
+        assert!(valid_change("PUT", "/rest/api/3/issue/WEB-12/assignee"));
+        assert!(valid_change("POST", "/rest/agile/1.0/sprint/12/issue"));
+        assert!(valid_change("POST", "/rest/agile/1.0/backlog/issue"));
+        assert!(!valid_change("DELETE", "/rest/api/3/issue/WEB-12"));
+        assert!(!valid_change("PUT", "/rest/api/3/issue/WEB-12?notifyUsers=false"));
+        assert!(!valid_change("POST", "/rest/api/3/issue"));
+        assert!(!valid_change("PUT", "/rest/api/3/user"));
+        assert!(!valid_change("POST", "/rest/agile/1.0/sprint/x/issue"));
+        assert!(!valid_change("PUT", "/rest/api/3/issue/../user"));
     }
 
     #[test]

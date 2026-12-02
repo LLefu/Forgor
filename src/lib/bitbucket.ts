@@ -14,6 +14,8 @@ export type ReviewState = "approved" | "changes_requested" | "waiting";
 export interface PrPerson {
   uuid: string;
   name: string;
+  /** Atlassian account id: what `@{…}` mentions in comments name people by. */
+  accountId?: string;
 }
 
 export interface PrReviewer {
@@ -45,7 +47,51 @@ export interface PullRequest {
   me: string;
   /** OPEN, MERGED, DECLINED or SUPERSEDED. */
   state: string;
+  /** Delete the branch after merging (the author's choice when opening it). */
+  closeSourceBranch: boolean;
+  /** What the destination branch allows ("merge_commit", "squash", "fast_forward", …; detail only). */
+  mergeStrategies: string[];
+  defaultMergeStrategy: string | null;
+  /** Everyone on the PR (author, reviewers, participants): names for `@{…}` mentions. */
+  people: PrPerson[];
 }
+
+export interface PrComment {
+  id: number;
+  author: PrPerson;
+  /** Markdown, as written. */
+  raw: string;
+  created: string;
+  updated: string;
+  deleted: boolean;
+  parentId: number | null;
+  /** On a line of a file (null: on the pull request). `to` is the new side's line, `from` the old side's. */
+  inline: { path: string; from: number | null; to: number | null } | null;
+  resolved: boolean;
+}
+
+export interface PrCommit {
+  hash: string;
+  message: string;
+  author: string;
+  date: string;
+}
+
+/** The timeline besides comments: who opened, reviewed, changed reviewers, merged. */
+export type PrEvent =
+  | { kind: "opened"; at: string; who: PrPerson }
+  | { kind: "approved" | "changes_requested"; at: string; who: PrPerson }
+  | { kind: "reviewers"; at: string; who: PrPerson; added: PrPerson[]; removed: PrPerson[] }
+  | { kind: "state"; at: string; who: PrPerson; state: string };
+
+export const MERGE_STRATEGY_LABELS: Record<string, string> = {
+  merge_commit: "Merge commit",
+  squash: "Squash",
+  fast_forward: "Fast forward",
+  squash_fast_forward: "Squash, fast forward only",
+  rebase_fast_forward: "Rebase, fast forward",
+  rebase_merge: "Rebase, merge",
+};
 
 /** Lists only ever show open pull requests, whatever an endpoint sends. */
 export const isOpen = (pr: PullRequest) => pr.state === "OPEN";
@@ -101,7 +147,27 @@ export const paths = {
   pullRequest: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}`,
   statuses: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/statuses?pagelen=100`,
   diffstat: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/diffstat?pagelen=500`,
+  diff: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/diff`,
+  comments: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/comments?pagelen=100`,
+  activity: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/activity?pagelen=50`,
+  commits: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/commits?pagelen=100`,
+  /** Commits on the destination branch that the source branch doesn't have: how far behind it is. */
+  behind: (workspace: string, slug: string, destination: string, source: string) =>
+    `/2.0/repositories/${enc(workspace)}/${enc(slug)}/commits/${enc(destination)}?exclude=${enc(source)}&pagelen=100&fields=${enc("values.hash,next")}`,
+  members: (workspace: string) => `/2.0/workspaces/${enc(workspace)}/members?pagelen=100`,
+  // Changes (src-tauri/src/bitbucket.rs#valid_change lists the same ones)
+  approve: (r: PrRef) => `${prPath(r)}/approve`,
+  requestChanges: (r: PrRef) => `${prPath(r)}/request-changes`,
+  addComment: (r: PrRef) => `${prPath(r)}/comments`,
+  comment: (r: PrRef, commentId: number) => `${prPath(r)}/comments/${commentId}`,
+  resolve: (r: PrRef, commentId: number) => `${prPath(r)}/comments/${commentId}/resolve`,
+  update: (r: PrRef) => prPath(r),
+  merge: (r: PrRef) => `${prPath(r)}/merge`,
+  decline: (r: PrRef) => `${prPath(r)}/decline`,
 };
+
+export type PrRef = { workspace: string; slug: string; id: number };
+const prPath = (r: PrRef) => `/2.0/repositories/${enc(r.workspace)}/${enc(r.slug)}/pullrequests/${r.id}`;
 
 /** A `next` link from a page ("https://api.bitbucket.org/2.0/…") as a path for the backend, or null. */
 export function nextPath(next: unknown): string | null {
@@ -114,9 +180,13 @@ type Raw = Record<string, unknown>;
 const obj = (v: unknown): Raw => (v && typeof v === "object" ? (v as Raw) : {});
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
+/** Bitbucket's user object (an author, reviewer, workspace member). */
+export const toPerson = (v: unknown) => person(v);
+
 function person(v: unknown): PrPerson {
   const p = obj(v);
-  return { uuid: str(p.uuid), name: str(p.display_name) || str(p.nickname) || "Unknown" };
+  const accountId = str(p.account_id);
+  return { uuid: str(p.uuid), name: str(p.display_name) || str(p.nickname) || "Unknown", ...(accountId ? { accountId } : {}) };
 }
 
 /** Bitbucket's pull request (list or detail) → Forgor's, from my point of view (`me` is my uuid). */
@@ -171,7 +241,106 @@ export function toPullRequest(raw: unknown, me: string): PullRequest {
     role: author.uuid && author.uuid === me ? "mine" : "review",
     me,
     state: str(r.state).toUpperCase(),
+    closeSourceBranch: r.close_source_branch === true,
+    mergeStrategies: (Array.isArray(obj(obj(r.destination).branch).merge_strategies) ? (obj(obj(r.destination).branch).merge_strategies as unknown[]) : []).map(str).filter(Boolean),
+    defaultMergeStrategy: str(obj(obj(r.destination).branch).default_merge_strategy) || null,
+    people: [author, ...reviewers.map((x) => x.person), ...(Array.isArray(r.participants) ? r.participants : []).map((x) => person(obj(x).user))].filter(
+      (p, i, all) => p.uuid && all.findIndex((q) => q.uuid === p.uuid) === i,
+    ),
   };
+}
+
+export function toComment(raw: unknown): PrComment {
+  const c = obj(raw);
+  const inline = c.inline ? obj(c.inline) : null;
+  const num = (v: unknown) => (typeof v === "number" ? v : null);
+  return {
+    id: Number(c.id),
+    author: person(c.user),
+    raw: str(obj(c.content).raw),
+    created: str(c.created_on),
+    updated: str(c.updated_on),
+    deleted: c.deleted === true,
+    parentId: c.parent ? Number(obj(c.parent).id) || null : null,
+    inline: inline && str(inline.path) ? { path: str(inline.path), from: num(inline.from), to: num(inline.to) } : null,
+    resolved: !!c.resolution,
+  };
+}
+
+/** Comments as threads: top-level ones (oldest first) with their replies (oldest first, nested replies flattened in order). */
+export function commentThreads(comments: PrComment[]): { root: PrComment; replies: PrComment[] }[] {
+  const byId = new Map(comments.map((c) => [c.id, c]));
+  const rootOf = (c: PrComment): PrComment => {
+    let x = c;
+    for (let i = 0; x.parentId && byId.has(x.parentId) && i < 50; i++) x = byId.get(x.parentId)!;
+    return x;
+  };
+  const threads = new Map<number, { root: PrComment; replies: PrComment[] }>();
+  const sorted = [...comments].sort((a, b) => a.created.localeCompare(b.created) || a.id - b.id);
+  for (const c of sorted) {
+    const root = rootOf(c);
+    if (!threads.has(root.id)) threads.set(root.id, { root, replies: [] });
+    if (root.id !== c.id) threads.get(root.id)!.replies.push(c);
+  }
+  // A thread whose every comment is deleted is gone.
+  return [...threads.values()].filter((t) => !t.root.deleted || t.replies.some((r) => !r.deleted));
+}
+
+/** The activity list (newest first, as Bitbucket sends it) as events, oldest first. Comments come from their own list. */
+export function toEvents(values: unknown[]): PrEvent[] {
+  const events: PrEvent[] = [];
+  let previous: { reviewers: PrPerson[]; state: string } | null = null;
+  for (const v of [...values].reverse()) {
+    const x = obj(v);
+    if (x.approval) {
+      const a = obj(x.approval);
+      events.push({ kind: "approved", at: str(a.date), who: person(a.user) });
+    } else if (x.changes_requested) {
+      const a = obj(x.changes_requested);
+      events.push({ kind: "changes_requested", at: str(a.date), who: person(a.user) });
+    } else if (x.update) {
+      const u = obj(x.update);
+      const reviewers = (Array.isArray(u.reviewers) ? u.reviewers : []).map(person).filter((p) => p.uuid);
+      const state = str(u.state).toUpperCase();
+      const who = person(u.author);
+      const at = str(u.date);
+      if (!previous) events.push({ kind: "opened", at, who });
+      else {
+        const added = reviewers.filter((r) => !previous!.reviewers.some((p) => p.uuid === r.uuid));
+        const removed = previous.reviewers.filter((p) => !reviewers.some((r) => r.uuid === p.uuid));
+        if (added.length || removed.length) events.push({ kind: "reviewers", at, who, added, removed });
+        if (state && state !== previous.state && state !== "OPEN") events.push({ kind: "state", at, who, state });
+      }
+      previous = { reviewers, state };
+    }
+  }
+  return events;
+}
+
+export function toCommit(raw: unknown): PrCommit {
+  const c = obj(raw);
+  const a = obj(c.author);
+  // "Name <email>" when the commit's author has no Bitbucket account
+  const name = str(obj(a.user).display_name) || str(a.raw).replace(/\s*<[^>]*>\s*$/, "") || "Unknown";
+  return { hash: str(c.hash), message: str(c.message).trim(), author: name, date: str(c.date) };
+}
+
+/** `@{account id}` mentions in a comment as `@Name` (the people on the PR), else as written. */
+export function mentionNames(text: string, people: PrPerson[]): string {
+  return text.replace(/@\{([^}\s]+)\}/g, (all, id: string) => {
+    const p = people.find((x) => x.accountId === id || x.uuid === `{${id}}` || x.uuid === id);
+    return p ? `@${p.name}` : all;
+  });
+}
+
+/** People picked in a comment box (`@Name` in the text) as Bitbucket's `@{account id}`; longer names first, so "Ann Lee" wins over "Ann". */
+export function withMentionIds(text: string, picked: { accountId: string; name: string }[]): string {
+  let out = text;
+  for (const p of [...picked].sort((a, b) => b.name.length - a.name.length)) {
+    const name = p.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`(^|[\\s(])@${name}(?![\\p{L}\\p{N}])`, "gu"), `$1@{${p.accountId}}`);
+  }
+  return out;
 }
 
 /** How my own review stands (on a PR I'm asked to review). */

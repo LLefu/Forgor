@@ -230,3 +230,59 @@ test("several accounts: tickets from all sites together, each opening on its own
   await expect(rows.filter({ hasText: "CL-7" })).toHaveCount(0);
   await expect(rows.filter({ hasText: "WEB-12" })).toHaveCount(1);
 });
+
+test("the ticket page changes the ticket: title, description, status, assignee, priority, sprint, a comment with a mention", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("nav-jira").click();
+  await page.getByTestId("jira-list").locator('[data-key="WEB-15"]').click();
+  const panel = page.getByTestId("issue-detail");
+
+  // Title: click, type, Enter (editable once Jira said so)
+  await expect(panel.getByTestId("issue-summary")).toHaveAttribute("title", "Click to edit");
+  await panel.getByTestId("issue-summary").click();
+  await panel.getByTestId("issue-summary-input").fill("Dark mode for the marketing site");
+  await panel.getByTestId("issue-summary-input").press("Enter");
+  await expect(panel.getByTestId("issue-summary")).toHaveText("Dark mode for the marketing site");
+
+  // Description: Edit, markdown, save
+  await panel.getByTestId("issue-description-edit").click();
+  await panel.getByTestId("issue-description-editor").locator("textarea").fill("Follow the **system** setting.");
+  await panel.getByTestId("issue-description-editor-save").click();
+  await expect(panel.getByTestId("issue-description")).toContainText("Follow the system setting.");
+
+  // Status: the ticket's transitions
+  await panel.getByTestId("issue-status-button").click();
+  await page.getByTestId("issue-status-menu").getByRole("menuitem", { name: /In Progress/ }).click();
+  await expect(panel.getByTestId("issue-status")).toHaveText("In Progress");
+
+  // Assignee: someone else, then back with "Assign to me"
+  await panel.getByTestId("issue-assignee").click();
+  await page.getByTestId("issue-assignee-picker").getByRole("button", { name: "Sanne de Vries" }).click();
+  await expect(panel.getByTestId("issue-assignee")).toContainText("Sanne de Vries");
+  await panel.getByTestId("issue-assign-me").click();
+  await expect(panel.getByTestId("issue-assignee")).toContainText("Demo User");
+  await expect(panel.getByTestId("issue-assign-me")).toHaveCount(0);
+
+  // Priority and sprint
+  await panel.getByTestId("issue-priority").click();
+  await page.getByRole("menuitem", { name: "Priority: Low Low", exact: true }).click();
+  await expect(panel.getByTestId("issue-priority")).toContainText("Low");
+  await expect(panel.getByTestId("issue-sprint")).toContainText("WEB Sprint 7");
+  await panel.getByTestId("issue-sprint").click();
+  await page.getByRole("menuitem", { name: /WEB Sprint 8/ }).click();
+  await expect(panel.getByTestId("issue-sprint")).toContainText("WEB Sprint 8");
+
+  // A comment: "@" picks a person
+  await panel.getByTestId("issue-comment-open").click();
+  const box = panel.getByTestId("issue-comment-box").locator("textarea");
+  await box.pressSequentially("@San");
+  await page.getByTestId("mention-list").getByRole("option", { name: "Sanne de Vries" }).click();
+  await box.pressSequentially("can you check?");
+  await expect(box).toHaveValue("@Sanne de Vries can you check?");
+  await panel.getByTestId("issue-comment-box-save").click();
+  await expect(panel.getByTestId("issue-comments").getByTestId("issue-comment").first()).toContainText("Sanne de Vries can you check?");
+  expect(errors).toEqual([]);
+});

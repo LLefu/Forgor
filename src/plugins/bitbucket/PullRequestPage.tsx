@@ -1,31 +1,79 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { format } from "date-fns";
-import { ArrowRight, GitPullRequest, CheckCircle2, CircleAlert, Clock, ExternalLink, GitBranch, Loader2, RefreshCw, Ticket } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { format, isToday, isYesterday } from "date-fns";
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  CircleAlert,
+  Clock,
+  ExternalLink,
+  GitMerge,
+  GitPullRequest,
+  GitPullRequestClosed,
+  Loader2,
+  MessageSquare,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Ticket,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
 import { useUI } from "@/app/store";
 import { Button } from "@/components/ui/button";
+import { Input, Textarea } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Avatar, ComposeBox, CollapsedCompose, Section } from "@/components/Compose";
+import { confirmDialog } from "@/components/ConfirmDialog";
 import { FolderLabel } from "@/features/folder/folderColors";
 import { openExternal } from "@/platform/os";
 import { cn } from "@/lib/utils";
-import { jiraKeys, myReview, parsePrRef, plainDescription, type PullRequest, type ReviewState } from "@/lib/bitbucket";
+import { MERGE_STRATEGY_LABELS, commentThreads, jiraKeys, myReview, parsePrRef, type PrEvent, type PrPerson, type PullRequest, type ReviewState } from "@/lib/bitbucket";
 import { usePluginEnabled } from "../host";
-import { useBuilds, useDiffStat, useFolderForPullRequest, usePullRequest } from "./state";
-import { LinkText } from "@/components/LinkText";
-import { BuildIcon, DraftChip, ReviewChip, ago, buildSummary } from "./PullRequestRow";
+import {
+  approvePr,
+  declinePr,
+  mergePr,
+  requestChangesPr,
+  updatePr,
+  useBitbucketAccounts,
+  useBuilds,
+  useDiffStat,
+  useFolderForPullRequest,
+  usePrActivity,
+  usePrComments,
+  usePrCommits,
+  usePrPeople,
+  usePullRequest,
+} from "./state";
+import { BuildIcon, DraftChip, buildSummary } from "./PullRequestRow";
+import { CommentText, CommentThread, NewComment, ago, run, when } from "./PrComments";
+import { PrFiles } from "./PrFiles";
+import { PrCommits } from "./PrCommits";
 
-const when = (iso: string) => (iso ? format(new Date(iso), "d MMM yyyy, HH:mm") : "");
-
-/** A pull request as a page (its own tab): what it is, who reviews, how big, the description (read-only). */
+/** A pull request as a page (its own tab), laid out like Bitbucket's: overview (description, activity), files changed, commits; reviewers and details on the right. */
 export function PullRequestPage({ param }: { param: string }) {
   const ref = parsePrRef(param);
   const { data: pr, error, isLoading, refetch, isFetching } = usePullRequest(ref);
   if (!ref) return null;
 
   return (
-    <div className="mx-auto max-w-3xl px-8 pb-12 pt-5" data-testid="pr-detail">
+    <div className="mx-auto max-w-6xl px-8 pb-12 pt-5" data-testid="pr-detail">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <span className="truncate font-mono text-xs text-muted-foreground">
-          {ref.slug} #{ref.id}
+        <span className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
+          <span>{ref.workspace}</span>
+          <span>/</span>
+          <span>{pr?.repo.name ?? ref.slug}</span>
+          <span>/</span>
+          <span>Pull requests</span>
         </span>
         <div className="flex shrink-0 items-center">
           <Tooltip content="Refresh">
@@ -60,112 +108,586 @@ export function usePullRequestTab(param: string | undefined) {
   return { label: pr ? pr.title : ref ? `${ref.slug} #${ref.id}` : "Pull request", icon: GitPullRequest };
 }
 
-const STATE_ICON: Record<ReviewState, { icon: typeof Clock; cls: string; label: string }> = {
+type Tab = "overview" | "files" | "commits";
+
+function PullRequestBody({ pr }: { pr: PullRequest }) {
+  const [tab, setTab] = useState<Tab>("overview");
+  const { data: diff } = useDiffStat(pr);
+  const { data: commits } = usePrCommits(pr);
+  return (
+    <>
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1">
+          <Title pr={pr} />
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            <Avatar name={pr.author.name} size={22} />
+            <span className="flex min-w-0 items-center gap-1.5 font-mono" data-testid="pr-branches">
+              <span className="max-w-72 truncate rounded bg-muted px-1.5 py-0.5" title={pr.source}>
+                {pr.source}
+              </span>
+              <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="max-w-72 truncate rounded bg-muted px-1.5 py-0.5" title={pr.destination}>
+                {pr.destination}
+              </span>
+            </span>
+            <StateBadge state={pr.state} />
+            {pr.draft && <DraftChip />}
+          </div>
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            #{pr.id} · {pr.author.name} · Created <span title={when(pr.created)}>{ago(pr.created)}</span> · Last updated <span title={when(pr.updated)}>{ago(pr.updated)}</span>
+          </p>
+        </div>
+        <ReviewActions pr={pr} />
+      </div>
+
+      <div className="mt-5 flex gap-1 border-b text-sm" role="tablist">
+        <TabButton active={tab === "overview"} onClick={() => setTab("overview")} testId="pr-tab-overview">
+          Overview
+        </TabButton>
+        <TabButton active={tab === "files"} onClick={() => setTab("files")} count={diff?.files} testId="pr-tab-files">
+          Files changed
+        </TabButton>
+        <TabButton active={tab === "commits"} onClick={() => setTab("commits")} count={commits?.length} testId="pr-tab-commits">
+          Commits
+        </TabButton>
+      </div>
+
+      <div className="mt-5">
+        {tab === "overview" ? (
+          <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+            <div className="min-w-0">
+              <Description pr={pr} />
+              <Activity pr={pr} />
+            </div>
+            <aside className="min-w-0 space-y-4">
+              <Builds pr={pr} />
+              <Reviewers pr={pr} />
+              <Details pr={pr} />
+            </aside>
+          </div>
+        ) : tab === "files" ? (
+          <PrFiles pr={pr} />
+        ) : (
+          <PrCommits pr={pr} />
+        )}
+      </div>
+    </>
+  );
+}
+
+function TabButton({ active, onClick, count, children, testId }: { active: boolean; onClick: () => void; count?: number; children: ReactNode; testId: string }) {
+  return (
+    <button
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={cn("-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2", active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+      data-testid={testId}
+    >
+      {children}
+      {count !== undefined && <span className="rounded bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{count}</span>}
+    </button>
+  );
+}
+
+const STATE_BADGE: Record<string, { label: string; cls: string }> = {
+  OPEN: { label: "Open", cls: "bg-primary/15 text-primary" },
+  MERGED: { label: "Merged", cls: "bg-success/15 text-success" },
+  DECLINED: { label: "Declined", cls: "bg-destructive/15 text-destructive" },
+  SUPERSEDED: { label: "Superseded", cls: "bg-muted text-muted-foreground" },
+};
+
+function StateBadge({ state }: { state: string }) {
+  const s = STATE_BADGE[state] ?? { label: state, cls: "bg-muted text-muted-foreground" };
+  return (
+    <span className={cn("rounded px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide", s.cls)} data-testid="pr-state">
+      {s.label}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------- title
+
+function Title({ pr }: { pr: PullRequest }) {
+  const editable = pr.role === "mine" && pr.state === "OPEN";
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const text = draft?.trim();
+    if (!text || text === pr.title) return setDraft(null);
+    setBusy(true);
+    if (await run("Couldn't rename the pull request", () => updatePr(pr, { title: text }))) setDraft(null);
+    setBusy(false);
+  };
+  if (draft !== null)
+    return (
+      <Input
+        autoFocus
+        value={draft}
+        disabled={busy}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => void save()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void save();
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            setDraft(null);
+          }
+        }}
+        className="h-auto py-1 text-xl font-semibold"
+        aria-label="Title"
+        data-testid="pr-title-input"
+      />
+    );
+  return (
+    <h1
+      className={cn("-mx-1 rounded px-1 text-xl font-semibold leading-snug tracking-tight", editable && "cursor-text hover:bg-muted/60")}
+      onClick={() => editable && setDraft(pr.title)}
+      title={editable ? "Click to edit" : undefined}
+      data-testid="pr-title"
+    >
+      {pr.title}
+    </h1>
+  );
+}
+
+// ---------------------------------------------------------------- review, merge, decline
+
+function ReviewActions({ pr }: { pr: PullRequest }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [merging, setMerging] = useState(false);
+  if (pr.state !== "OPEN") return null;
+  const review = myReview(pr);
+  const mine = pr.role === "mine";
+  const act = async (what: string, label: string, fn: () => Promise<unknown>) => {
+    setBusy(what);
+    await run(label, fn);
+    setBusy(null);
+  };
+  const decline = async () => {
+    if (!(await confirmDialog({ title: "Decline this pull request?", message: `“${pr.title}” is closed without merging. It can't be reopened from Forgor.`, confirmLabel: "Decline", destructive: true }))) return;
+    await act("decline", "Couldn't decline the pull request", () => declinePr(pr));
+  };
+  return (
+    <div className="flex shrink-0 items-center gap-2" data-testid="pr-actions">
+      {!mine && (
+        <>
+          <Button
+            size="sm"
+            variant="outline"
+            className={cn(review === "changes_requested" && "border-warning/60 bg-warning/10 text-warning hover:bg-warning/20")}
+            disabled={!!busy}
+            onClick={() => void act("changes", "Couldn't change your review", () => requestChangesPr(pr, review !== "changes_requested"))}
+            aria-pressed={review === "changes_requested"}
+            data-testid="pr-request-changes"
+          >
+            {busy === "changes" ? <Loader2 className="animate-spin" /> : <CircleAlert />}
+            {review === "changes_requested" ? "Changes requested" : "Request changes"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className={cn(review === "approved" && "border-success/60 bg-success/10 text-success hover:bg-success/20")}
+            disabled={!!busy}
+            onClick={() => void act("approve", "Couldn't change your review", () => approvePr(pr, review !== "approved"))}
+            aria-pressed={review === "approved"}
+            data-testid="pr-approve"
+          >
+            {busy === "approve" ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
+            {review === "approved" ? "Approved" : "Approve"}
+          </Button>
+        </>
+      )}
+      <Button size="sm" disabled={!!busy || pr.draft} onClick={() => setMerging(true)} title={pr.draft ? "A draft can't be merged" : undefined} data-testid="pr-merge">
+        <GitMerge /> Merge
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="icon" variant="ghost" aria-label="More" disabled={!!busy} data-testid="pr-more">
+            {busy === "decline" ? <Loader2 className="animate-spin" /> : <MoreHorizontal />}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => void openExternal(pr.url)}>
+            <ExternalLink /> Open in Bitbucket
+          </DropdownMenuItem>
+          <DropdownMenuItem destructive onSelect={() => void decline()} data-testid="pr-decline">
+            <GitPullRequestClosed /> Decline
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {merging && <MergeDialog pr={pr} onClose={() => setMerging(false)} />}
+    </div>
+  );
+}
+
+function MergeDialog({ pr, onClose }: { pr: PullRequest; onClose: () => void }) {
+  const strategies = pr.mergeStrategies.length ? pr.mergeStrategies : [];
+  const [strategy, setStrategy] = useState(pr.defaultMergeStrategy ?? strategies[0] ?? "");
+  const [closeSource, setCloseSource] = useState(pr.closeSourceBranch);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const approvals = pr.reviewers.filter((r) => r.state === "approved").length;
+  const changes = pr.reviewers.some((r) => r.state === "changes_requested");
+  const merge = async () => {
+    setBusy(true);
+    const ok = await run("Couldn't merge the pull request", () => mergePr(pr, { strategy: strategy || null, closeSourceBranch: closeSource, message }));
+    setBusy(false);
+    if (ok) onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent title="Merge pull request" data-testid="pr-merge-dialog">
+        <div className="space-y-4 text-sm">
+          <p className="flex min-w-0 items-center gap-1.5 font-mono text-xs">
+            <span className="truncate rounded bg-muted px-1.5 py-0.5">{pr.source}</span>
+            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate rounded bg-muted px-1.5 py-0.5">{pr.destination}</span>
+          </p>
+          {(changes || (pr.reviewers.length > 0 && approvals === 0)) && (
+            <p className="flex items-start gap-2 rounded border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs">
+              <CircleAlert className="mt-px size-3.5 shrink-0 text-warning" />
+              {changes ? "A reviewer requested changes." : "Nobody has approved it yet."}
+            </p>
+          )}
+          {strategies.length > 0 && (
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-muted-foreground">Merge strategy</span>
+              <Select value={strategy} onChange={setStrategy} options={strategies.map((s) => ({ value: s, label: MERGE_STRATEGY_LABELS[s] ?? s }))} className="w-full" aria-label="Merge strategy" />
+            </label>
+          )}
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-muted-foreground">Commit message (optional)</span>
+            <Textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder={`Merged in ${pr.source} (pull request #${pr.id})`} />
+          </label>
+          <label className="flex items-center gap-2">
+            <Switch checked={closeSource} onCheckedChange={setCloseSource} aria-label="Delete the source branch" />
+            Delete <span className="font-mono text-xs">{pr.source}</span> after merging
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
+            <Button onClick={() => void merge()} disabled={busy} data-testid="pr-merge-confirm">
+              {busy ? <Loader2 className="animate-spin" /> : <GitMerge />} Merge
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- description
+
+function Description({ pr }: { pr: PullRequest }) {
+  const editable = pr.role === "mine" && pr.state === "OPEN";
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (draft === null) return;
+    setBusy(true);
+    if (await run("Couldn't save the description", () => updatePr(pr, { description: draft }))) setDraft(null);
+    setBusy(false);
+  };
+  return (
+    <Section
+      title="Description"
+      className="mt-0"
+      testId="pr-description-section"
+      right={
+        editable &&
+        draft === null && (
+          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setDraft(pr.description)} data-testid="pr-description-edit">
+            <Pencil /> Edit
+          </Button>
+        )
+      }
+    >
+      {draft !== null ? (
+        <ComposeBox value={draft} onChange={setDraft} onSubmit={() => void save()} onCancel={() => setDraft(null)} busy={busy} autoFocus hint="Markdown" testId="pr-description-editor" />
+      ) : pr.description.trim() ? (
+        <div data-testid="pr-description">
+          <CommentText raw={pr.description} people={pr.people} />
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground" data-testid="pr-description">
+          No description.
+        </p>
+      )}
+    </Section>
+  );
+}
+
+// ---------------------------------------------------------------- activity
+
+type Entry = { at: string; key: string } & ({ kind: "event"; event: PrEvent } | { kind: "thread"; thread: ReturnType<typeof commentThreads>[number] });
+
+const dayLabel = (iso: string) => {
+  const d = new Date(iso);
+  return isToday(d) ? "Today" : isYesterday(d) ? "Yesterday" : format(d, "d MMMM yyyy");
+};
+
+/** Newest first, by day: comment threads (on the PR and on lines) and what happened (opened, reviews, reviewers, merged). */
+function Activity({ pr }: { pr: PullRequest }) {
+  const { data: comments = [], isLoading } = usePrComments(pr);
+  const { data: events = [] } = usePrActivity(pr);
+  const me = useBitbucketAccounts().find((a) => a.uuid === pr.me);
+  const [writing, setWriting] = useState(false);
+  const entries = useMemo(() => {
+    const list: Entry[] = [
+      ...events.map((event, i): Entry => ({ kind: "event", event, at: event.at, key: `e${i}` })),
+      ...commentThreads(comments).map((thread): Entry => ({ kind: "thread", thread, at: thread.root.created, key: `c${thread.root.id}` })),
+    ];
+    return list.sort((a, b) => b.at.localeCompare(a.at));
+  }, [comments, events]);
+  const days: { label: string; entries: Entry[] }[] = [];
+  for (const e of entries) {
+    const label = e.at ? dayLabel(e.at) : "Earlier";
+    if (days[days.length - 1]?.label === label) days[days.length - 1].entries.push(e);
+    else days.push({ label, entries: [e] });
+  }
+  return (
+    <Section title={`Activity${comments.length ? ` · ${comments.filter((c) => !c.deleted).length}` : ""}`} testId="pr-activity">
+      <div className="flex gap-3">
+        <Avatar name={me?.displayName ?? "Me"} className="mt-0.5" />
+        <div className="min-w-0 flex-1">
+          {writing ? (
+            <NewComment pr={pr} onDone={() => setWriting(false)} testId="pr-comment-box" />
+          ) : (
+            <CollapsedCompose placeholder="What do you want to say?" onOpen={() => setWriting(true)} testId="pr-comment-open" />
+          )}
+        </div>
+      </div>
+      {isLoading ? (
+        <p className="mt-4 text-sm text-muted-foreground">Loading…</p>
+      ) : (
+        <div className="mt-5 space-y-5" data-testid="pr-timeline">
+          {days.map((d) => (
+            <div key={d.label}>
+              <p className="mb-2.5 text-xs font-semibold text-muted-foreground">{d.label}</p>
+              <ul className="space-y-3">
+                {d.entries.map((e) => (
+                  <li key={e.key}>{e.kind === "event" ? <EventLine event={e.event} /> : <CommentThread pr={pr} root={e.thread.root} replies={e.thread.replies} showPath />}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function EventLine({ event: e }: { event: PrEvent }) {
+  const [Icon, text] = eventText(e);
+  return (
+    <div className="flex items-center gap-2 text-[13px]" data-testid="pr-event" data-kind={e.kind}>
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted">
+        <Icon className="size-3.5 text-muted-foreground" />
+      </span>
+      <span className="min-w-0">
+        <span className="font-semibold">{e.who.name}</span> {text}
+        {(e.kind === "opened" || e.kind === "state") && " the pull request"}{" "}
+        <span className="text-xs text-muted-foreground" title={when(e.at)}>
+          {ago(e.at)}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+function eventText(e: PrEvent): [typeof Users, ReactNode] {
+  const names = (people: PrPerson[]) => people.map((p) => p.name).join(", ");
+  switch (e.kind) {
+    case "opened":
+      return [GitPullRequest, <Tag cls="bg-primary/15 text-primary">Opened</Tag>];
+    case "approved":
+      return [CheckCircle2, <Tag cls="bg-success/15 text-success">Approved</Tag>];
+    case "changes_requested":
+      return [CircleAlert, <Tag cls="bg-warning/15 text-warning">Requested changes</Tag>];
+    case "reviewers":
+      return [
+        Users,
+        <>
+          {e.added.length > 0 && <>added {names(e.added)} as {e.added.length === 1 ? "reviewer" : "reviewers"}</>}
+          {e.added.length > 0 && e.removed.length > 0 && "; "}
+          {e.removed.length > 0 && <>removed {names(e.removed)}</>}
+        </>,
+      ];
+    case "state":
+      return [e.state === "MERGED" ? GitMerge : GitPullRequestClosed, <Tag cls={STATE_BADGE[e.state]?.cls ?? "bg-muted"}>{STATE_BADGE[e.state]?.label ?? e.state}</Tag>];
+  }
+}
+
+function Tag({ cls, children }: { cls: string; children: ReactNode }) {
+  return <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", cls)}>{children}</span>;
+}
+
+// ---------------------------------------------------------------- sidebar
+
+function Box({ title, right, children, testId }: { title: ReactNode; right?: ReactNode; children: ReactNode; testId?: string }) {
+  return (
+    <div className="rounded-md border p-4" data-testid={testId}>
+      <div className="mb-3 flex items-center gap-2">
+        <p className="text-sm font-semibold">{title}</p>
+        <div className="ml-auto">{right}</div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Builds({ pr }: { pr: PullRequest }) {
+  const { data: builds = [] } = useBuilds(pr);
+  if (!builds.length) return null;
+  return (
+    <Box title={`${builds.length} ${builds.length === 1 ? "build" : "builds"}`}>
+      <ul className="space-y-1.5 text-[13px]" data-testid="pr-builds">
+        {builds.map((b) => (
+          <li key={b.key} className="flex min-w-0 items-center gap-1.5">
+            <BuildIcon summary={buildSummary(b)} />
+            {b.url ? (
+              <button className="min-w-0 truncate text-left hover:underline" onClick={() => void openExternal(b.url)} title="Open the build">
+                {b.name}
+              </button>
+            ) : (
+              <span className="min-w-0 truncate">{b.name}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Box>
+  );
+}
+
+const REVIEW_ICON: Record<ReviewState, { icon: typeof Clock; cls: string; label: string }> = {
   approved: { icon: CheckCircle2, cls: "text-success", label: "Approved" },
   changes_requested: { icon: CircleAlert, cls: "text-warning", label: "Changes requested" },
   waiting: { icon: Clock, cls: "text-muted-foreground", label: "Not reviewed yet" },
 };
 
-function PullRequestBody({ pr }: { pr: PullRequest }) {
-  const { data: diff, isLoading: diffLoading, error: diffError } = useDiffStat(pr);
-  const { data: builds = [] } = useBuilds(pr);
+function Reviewers({ pr }: { pr: PullRequest }) {
+  const [busy, setBusy] = useState(false);
+  const editable = pr.state === "OPEN";
+  const set = async (uuids: string[], label: string) => {
+    setBusy(true);
+    await run(label, () => updatePr(pr, { reviewers: uuids }));
+    setBusy(false);
+  };
+  const uuids = pr.reviewers.map((r) => r.person.uuid);
+  return (
+    <Box title={`${pr.reviewers.length} ${pr.reviewers.length === 1 ? "reviewer" : "reviewers"}`} right={busy && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />} testId="pr-reviewers-box">
+      {pr.reviewers.length === 0 ? (
+        <p className="text-[13px] text-muted-foreground">None</p>
+      ) : (
+        <ul className="space-y-2 text-[13px]" data-testid="pr-reviewers">
+          {pr.reviewers.map((r) => {
+            const s = REVIEW_ICON[r.state];
+            return (
+              <li key={r.person.uuid} className="group flex min-w-0 items-center gap-2" title={s.label} data-state={r.state}>
+                <s.icon className={cn("size-4 shrink-0", s.cls)} aria-label={s.label} />
+                <Avatar name={r.person.name} size={22} />
+                <span className="min-w-0 flex-1 truncate">
+                  {r.person.name}
+                  {r.person.uuid === pr.me && <span className="text-muted-foreground"> (you)</span>}
+                </span>
+                {editable && (
+                  <button
+                    className="invisible rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground group-hover:visible"
+                    onClick={() => void set(uuids.filter((u) => u !== r.person.uuid), "Couldn't remove the reviewer")}
+                    disabled={busy}
+                    aria-label={`Remove ${r.person.name}`}
+                    data-testid="pr-reviewer-remove"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {editable && <AddReviewer pr={pr} disabled={busy} onAdd={(uuid) => void set([...uuids, uuid], "Couldn't add the reviewer")} />}
+    </Box>
+  );
+}
+
+function AddReviewer({ pr, disabled, onAdd }: { pr: PullRequest; disabled: boolean; onAdd: (uuid: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const { data: people = [], isLoading } = usePrPeople(pr, open);
+  const q = query.trim().toLowerCase();
+  const shown = people.filter((p) => p.uuid !== pr.author.uuid && !pr.reviewers.some((r) => r.person.uuid === p.uuid) && p.name.toLowerCase().includes(q)).slice(0, 30);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) setQuery("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button className="mt-3 flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground disabled:opacity-50" disabled={disabled} data-testid="pr-add-reviewer">
+          <UserPlus className="size-3.5" /> Add reviewer
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 p-1" data-testid="pr-reviewer-picker">
+        <div className="relative mb-1">
+          <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search people" className="h-8 pl-7" aria-label="Search people" />
+        </div>
+        <ul className="max-h-64 overflow-y-auto text-sm">
+          {isLoading && <li className="px-2 py-1.5 text-muted-foreground">Loading…</li>}
+          {!isLoading && shown.length === 0 && <li className="px-2 py-1.5 text-muted-foreground">Nobody found.</li>}
+          {shown.map((p) => (
+            <li key={p.uuid}>
+              <button
+                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-muted"
+                onClick={() => {
+                  setOpen(false);
+                  onAdd(p.uuid);
+                }}
+                data-testid="pr-reviewer-option"
+              >
+                <Avatar name={p.name} size={20} /> <span className="truncate">{p.name}</span>
+                <Plus className="ml-auto size-3.5 text-muted-foreground" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function Details({ pr }: { pr: PullRequest }) {
   const folder = useFolderForPullRequest(pr);
-  // Clickable when Jira is on and connected (its panel shows the ticket).
+  // Clickable when Jira is on and connected (its page shows the ticket).
   const jiraEnabled = usePluginEnabled("jira");
   const jiraConnected = useUI((s) => s.settings.jiraAccounts.length > 0);
   const jiraOn = jiraEnabled && jiraConnected;
   const keys = jiraKeys(pr);
   return (
-    <>
-      <h1 className="text-xl font-semibold leading-snug tracking-tight" data-testid="pr-title">
-        {pr.title}
-      </h1>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        {pr.role === "review" ? (
-          <ReviewChip state={myReview(pr)} />
-        ) : (
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">Yours</span>
-        )}
-        {pr.draft && <DraftChip />}
-      </div>
-
-      {/* source → destination */}
-      <div className="mt-3 flex min-w-0 items-center gap-1.5 rounded border bg-muted/40 px-2 py-1.5 font-mono text-xs" data-testid="pr-branches">
-        <GitBranch className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 truncate" title={pr.source}>
-          {pr.source}
-        </span>
-        <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 truncate" title={pr.destination}>
-          {pr.destination}
-        </span>
-      </div>
-
-      <dl className="mt-4 grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-[13px]">
-        <Prop label="Repository">
-          {pr.repo.name}
-          {folder && (
-            <button className="ml-2 inline-flex" onClick={() => useUI.getState().openFolder(folder.id)} title="Open the linked folder">
-              <FolderLabel folderId={folder.id} className="text-xs [&_svg]:size-3.5" />
-            </button>
-          )}
-        </Prop>
-        <Prop label="Author">{pr.author.name}</Prop>
-        <Prop label="Reviewers">
-          {pr.reviewers.length === 0 ? (
-            <span className="text-muted-foreground">None</span>
-          ) : (
-            <ul className="space-y-0.5" data-testid="pr-reviewers">
-              {pr.reviewers.map((r) => {
-                const s = STATE_ICON[r.state];
-                return (
-                  <li key={r.person.uuid} className="flex min-w-0 items-center gap-1.5" title={s.label} data-state={r.state}>
-                    <s.icon className={cn("size-3.5 shrink-0", s.cls)} aria-label={s.label} />
-                    <span className="truncate">
-                      {r.person.name}
-                      {r.person.uuid === pr.me && <span className="text-muted-foreground"> (you)</span>}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Prop>
-        <Prop label="Comments">
-          <span data-testid="pr-comments">{pr.commentCount}</span>
-          {pr.taskCount > 0 && <span className="text-muted-foreground"> · {pr.taskCount} open {pr.taskCount === 1 ? "task" : "tasks"}</span>}
-        </Prop>
-        <Prop label="Files changed">
-          {diffLoading ? (
-            <span className="text-muted-foreground">…</span>
-          ) : diffError || !diff ? (
-            <span className="text-muted-foreground">Unknown</span>
-          ) : (
-            <span className="tabular-nums" data-testid="pr-files">
-              {diff.files} {diff.files === 1 ? "file" : "files"} <span className="text-success">+{diff.added}</span> <span className="text-destructive">−{diff.removed}</span>
-            </span>
-          )}
-        </Prop>
-        {builds.length > 0 && (
-          <Prop label="Builds">
-            <ul className="space-y-0.5" data-testid="pr-builds">
-              {builds.map((b) => (
-                <li key={b.key} className="flex min-w-0 items-center gap-1.5">
-                  <BuildIcon summary={buildSummary(b)} />
-                  {b.url ? (
-                    <button className="min-w-0 truncate text-left hover:underline" onClick={() => void openExternal(b.url)} title="Open the build">
-                      {b.name}
-                    </button>
-                  ) : (
-                    <span className="min-w-0 truncate">{b.name}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </Prop>
-        )}
+    <Box title="Details">
+      <dl className="space-y-3.5 text-[13px]">
+        <Field label="Repository">
+          <span className="flex flex-wrap items-center gap-2">
+            {pr.repo.name}
+            {folder && (
+              <button className="inline-flex" onClick={() => useUI.getState().openFolder(folder.id)} title="Open the linked folder">
+                <FolderLabel folderId={folder.id} className="text-xs [&_svg]:size-3.5" />
+              </button>
+            )}
+          </span>
+        </Field>
+        <Field label="Author">
+          <span className="flex min-w-0 items-center gap-2">
+            <Avatar name={pr.author.name} size={22} /> <span className="truncate">{pr.author.name}</span>
+          </span>
+        </Field>
         {keys.length > 0 && (
-          <Prop label={keys.length === 1 ? "Ticket" : "Tickets"}>
+          <Field label={keys.length === 1 ? "Ticket" : "Tickets"}>
             <span className="flex flex-wrap gap-1.5" data-testid="pr-tickets">
               {keys.map((k) =>
                 jiraOn ? (
@@ -185,49 +707,36 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
                 ),
               )}
             </span>
-          </Prop>
+          </Field>
         )}
-        <Prop label="Created">{when(pr.created)}</Prop>
-        <Prop label="Updated">
-          {when(pr.updated)} <span className="text-muted-foreground">({ago(pr.updated)})</span>
-        </Prop>
+        <Field label="Comments">
+          <span className="flex items-center gap-1.5" data-testid="pr-comments">
+            <MessageSquare className="size-3.5 text-muted-foreground" /> {pr.commentCount}
+            {pr.taskCount > 0 && (
+              <span className="text-muted-foreground">
+                · {pr.taskCount} open {pr.taskCount === 1 ? "task" : "tasks"}
+              </span>
+            )}
+          </span>
+        </Field>
+        {pr.state === "OPEN" && (
+          <Field label="After merging">
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              {pr.closeSourceBranch ? <Check className="size-3.5" /> : <X className="size-3.5" />}
+              {pr.closeSourceBranch ? "The branch is deleted" : "The branch stays"}
+            </span>
+          </Field>
+        )}
       </dl>
-
-      <h3 className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Description</h3>
-      <Description text={plainDescription(pr.description)} />
-    </>
+    </Box>
   );
 }
 
-/** At most a few lines; "Show more" when there's more. */
-function Description({ text }: { text: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1);
-  }, [text, open]);
-  if (!text) return <p className="text-sm text-muted-foreground">No description.</p>;
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div data-testid="pr-description">
-      <div ref={ref} className={cn("whitespace-pre-wrap break-words text-[13px] leading-relaxed", !open && "line-clamp-6")}>
-        <LinkText text={text} />
-      </div>
-      {(long || open) && (
-        <button className="mt-1 text-xs text-primary hover:underline" onClick={() => setOpen(!open)} data-testid="pr-description-toggle">
-          {open ? "Show less" : "Show more"}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function Prop({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <>
-      <dt className="text-muted-foreground">{label}</dt>
+    <div>
+      <dt className="mb-1 text-xs font-medium text-muted-foreground">{label}</dt>
       <dd className="min-w-0">{children}</dd>
-    </>
+    </div>
   );
 }

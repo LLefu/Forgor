@@ -12,7 +12,7 @@ import { isTauri } from "@/platform/env";
 import { connectBitbucket, disconnectBitbucket } from "./state";
 
 const TOKEN_PAGE = "https://id.atlassian.com/manage-profile/security/api-tokens";
-const SCOPES = ["read:user:bitbucket", "read:workspace:bitbucket", "read:repository:bitbucket", "read:pullrequest:bitbucket"];
+const SCOPES = ["read:user:bitbucket", "read:workspace:bitbucket", "read:repository:bitbucket", "read:pullrequest:bitbucket", "write:pullrequest:bitbucket"];
 
 /** The Bitbucket plugin's settings: the connected accounts. */
 export function BitbucketSettings() {
@@ -109,7 +109,7 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
               <button type="button" className="inline-flex items-center gap-0.5 text-primary underline underline-offset-2" onClick={() => void openExternal(TOKEN_PAGE)}>
                 Atlassian account → Security → API tokens <ExternalLink className="size-3" />
               </button>
-              , choose <b>Create API token with scopes</b>, pick <b>Bitbucket</b>, and give it these (all read-only):
+              , choose <b>Create API token with scopes</b>, pick <b>Bitbucket</b>, and give it these (the last lets Forgor approve, comment and merge; without it pull requests are read-only):
             </p>
             <p className="flex flex-wrap gap-1">
               {SCOPES.map((s) => (

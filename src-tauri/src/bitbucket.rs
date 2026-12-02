@@ -1,4 +1,4 @@
-//! Bitbucket Cloud: read-only requests with the user's Atlassian email + an API
+//! Bitbucket Cloud: requests with the user's Atlassian email + an API
 //! token with Bitbucket scopes (Basic auth). Like Jira's, the token lives in the
 //! OS keychain, is read once per run, and requests go through Rust (the webview
 //! can't call Bitbucket: CORS, and the token must stay out of it).
@@ -27,27 +27,51 @@ fn valid_path(path: &str) -> bool {
     path.starts_with("/2.0/") && !path.contains("..") && !path.contains("://") && !path.contains('#')
 }
 
+fn client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())
+}
+
 async fn get(email: &str, token: &str, path: &str) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
-    let response = client
-        .get(format!("{API}{path}"))
-        .basic_auth(email, Some(token))
-        .header("Accept", "application/json")
+    request(email, token, reqwest::Method::GET, path, None).await
+}
+
+async fn send(email: &str, token: &str, method: reqwest::Method, path: &str, body: Option<serde_json::Value>) -> Result<(u16, String), String> {
+    let mut req = client()?.request(method, format!("{API}{path}")).basic_auth(email, Some(token)).header("Accept", "application/json");
+    if let Some(body) = body {
+        req = req.json(&body);
+    }
+    let response = req
         .send()
         .await
         .map_err(|e| if e.is_timeout() { "Bitbucket didn't answer in time".to_string() } else { format!("Couldn't reach Bitbucket: {e}") })?;
     let status = response.status().as_u16();
+    if response.content_length().is_some_and(|n| n > MAX_TEXT) {
+        return Err("Bitbucket's answer is too large to show here".into());
+    }
     let body = response.text().await.map_err(|e| e.to_string())?;
     match status {
-        200..=299 => serde_json::from_str(&body).map_err(|e| format!("Unexpected answer from Bitbucket: {e}")),
+        200..=299 => Ok((status, body)),
+        400 => Err(format!("Bitbucket refused this: {}", message(&body).unwrap_or_else(|| body.chars().take(200).collect()))),
         401 => Err("Bitbucket didn't accept the email and API token (wrong, expired, revoked, or a token without Bitbucket scopes). Connect again in the Bitbucket plugin's settings.".into()),
-        403 => Err(format!("Bitbucket refused this: {}", message(&body).unwrap_or_else(|| "the token may be missing a scope (it needs read access to the account, workspaces, repositories and pull requests).".into()))),
+        403 => Err(format!("Bitbucket refused this: {}", message(&body).unwrap_or_else(|| "the token may be missing a scope (reading needs the account, workspaces, repositories and pull requests; changes need write access to pull requests).".into()))),
         // The path (without its query) says which request it was.
         404 => Err(format!("Not found in Bitbucket (deleted, or no access): {}", path.split('?').next().unwrap_or(path))),
+        409 => Err(format!("Bitbucket couldn't do this right now: {}", message(&body).unwrap_or_else(|| "the pull request changed meanwhile".into()))),
         429 => Err("Bitbucket is limiting requests right now; try again in a minute.".into()),
         _ => Err(format!("Bitbucket answered {status}: {}", message(&body).unwrap_or_else(|| body.chars().take(200).collect()))),
     }
 }
+
+async fn request(email: &str, token: &str, method: reqwest::Method, path: &str, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    let (_, body) = send(email, token, method, path, body).await?;
+    if body.trim().is_empty() {
+        return Ok(serde_json::Value::Null);
+    }
+    serde_json::from_str(&body).map_err(|e| format!("Unexpected answer from Bitbucket: {e}"))
+}
+
+/// Diffs are text; larger ones aren't shown.
+const MAX_TEXT: u64 = 20 * 1024 * 1024;
 
 /// Bitbucket's error text (`{"error": {"message": …, "detail": …}}`).
 fn message(body: &str) -> Option<String> {
@@ -83,7 +107,7 @@ pub fn bitbucket_disconnect(email: String) -> Result<(), String> {
     crate::secrets::remove(secret(&email))
 }
 
-/// GET an API path ("/2.0/…") on api.bitbucket.org. Read-only.
+/// GET an API path ("/2.0/…") on api.bitbucket.org.
 #[tauri::command]
 pub async fn bitbucket_get(email: String, path: String) -> Result<serde_json::Value, String> {
     if !valid_path(&path) {
@@ -91,6 +115,51 @@ pub async fn bitbucket_get(email: String, path: String) -> Result<serde_json::Va
     }
     let token = token(&email)?;
     get(&email, &token, &path).await
+}
+
+/// GET an API path that answers text (a pull request's diff).
+#[tauri::command]
+pub async fn bitbucket_text(email: String, path: String) -> Result<String, String> {
+    if !valid_path(&path) {
+        return Err("Not a Bitbucket API path".into());
+    }
+    let token = token(&email)?;
+    Ok(send(&email, &token, reqwest::Method::GET, &path, None).await?.1)
+}
+
+/// The changes Forgor makes on a pull request, and nothing else: reviewing
+/// (approve, request changes), comments (add, edit, resolve), reviewers (the
+/// PR itself), merge and decline. Plugins share the webview, so a general
+/// "send anything" would let any of them change repositories with the token.
+fn valid_change(method: &str, path: &str) -> bool {
+    let name = |s: &str| !s.is_empty() && s.len() <= 100 && !s.contains("..") && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.%{}".contains(c));
+    let id = |s: &str| !s.is_empty() && s.len() <= 20 && s.chars().all(|c| c.is_ascii_digit());
+    let parts: Vec<&str> = path.split('/').collect();
+    let ["", "2.0", "repositories", ws, slug, "pullrequests", pr, rest @ ..] = parts.as_slice() else {
+        return false;
+    };
+    if !name(ws) || !name(slug) || !id(pr) {
+        return false;
+    }
+    match (method, rest) {
+        ("PUT", []) => true,
+        ("POST" | "DELETE", ["approve" | "request-changes"]) => true,
+        ("POST", ["comments"] | ["merge"] | ["decline"]) => true,
+        ("PUT", ["comments", c]) => id(c),
+        ("POST" | "DELETE", ["comments", c, "resolve"]) => id(c),
+        _ => false,
+    }
+}
+
+/// A change on a pull request (see `valid_change` for which). Answers Bitbucket's JSON, or null.
+#[tauri::command]
+pub async fn bitbucket_send(email: String, method: String, path: String, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    if !valid_change(&method, &path) {
+        return Err(format!("Forgor doesn't make this change in Bitbucket: {method} {path}"));
+    }
+    let token = token(&email)?;
+    let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
+    request(&email, &token, method, &path, body).await
 }
 
 #[cfg(test)]
@@ -105,6 +174,25 @@ mod tests {
         assert!(!valid_path("https://evil.example/2.0/user"));
         assert!(!valid_path("/2.0/../internal"));
         assert!(!valid_path("/2.0/x?next=https://evil.example"));
+    }
+
+    #[test]
+    fn only_known_changes() {
+        let pr = "/2.0/repositories/acme/web-site/pullrequests/42";
+        assert!(valid_change("PUT", pr));
+        assert!(valid_change("POST", &format!("{pr}/approve")));
+        assert!(valid_change("DELETE", &format!("{pr}/request-changes")));
+        assert!(valid_change("POST", &format!("{pr}/comments")));
+        assert!(valid_change("PUT", &format!("{pr}/comments/7")));
+        assert!(valid_change("DELETE", &format!("{pr}/comments/7/resolve")));
+        assert!(valid_change("POST", &format!("{pr}/merge")));
+        assert!(valid_change("POST", &format!("{pr}/decline")));
+        assert!(!valid_change("DELETE", pr));
+        assert!(!valid_change("DELETE", &format!("{pr}/comments/7")));
+        assert!(!valid_change("POST", "/2.0/repositories/acme/web/pullrequests"));
+        assert!(!valid_change("DELETE", "/2.0/repositories/acme/web"));
+        assert!(!valid_change("POST", "/2.0/repositories/acme/../pullrequests/1/merge"));
+        assert!(!valid_change("POST", &format!("{pr}/merge?x=1")));
     }
 
     #[test]

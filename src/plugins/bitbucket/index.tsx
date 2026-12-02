@@ -22,12 +22,12 @@ function PullRequestsNav() {
   return <NavItem icon={GitPullRequest} label="Pull requests" count={open} target={pluginView("bitbucket", "overview")} testId="nav-pull-requests" />;
 }
 
-/** Bitbucket Cloud, read-only: my open pull requests and the ones waiting for my review, per folder (linked repositories) and together. */
+/** Bitbucket Cloud: my open pull requests and the ones waiting for my review, per folder (linked repositories) and together; reviewing, comments, reviewers and merging on a PR's page. */
 export const bitbucketPlugin: Plugin = {
   id: "bitbucket",
   name: "Bitbucket",
   description:
-    "See your open pull requests and the ones waiting for your review: per folder (link repositories in the folder's panel) and all together. Read-only: Forgor never changes anything in Bitbucket.",
+    "See your open pull requests and the ones waiting for your review: per folder (link repositories in the folder's panel) and all together. On a pull request's page: read the diff, approve or request changes, comment (also on a line), manage reviewers, merge or decline.",
   version: "1.4.0",
   author: "Forgor",
   icon: GitPullRequest,

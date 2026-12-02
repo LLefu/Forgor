@@ -13,6 +13,8 @@ export interface JiraIssue {
   type: string | null;
   project: { key: string; name: string };
   assignee: string | null;
+  /** The assignee's account id (for "Assign to me" and the picker). */
+  assigneeId: string | null;
   reporter: string | null;
   created: string;
   updated: string;
@@ -27,6 +29,40 @@ export interface JiraIssue {
   description: AdfNode | null;
   /** Files on the ticket (detail view); images in the description and comments are among them. */
   attachments: JiraAttachment[];
+  /** The sprint it's in (detail view, when the site has sprints): the open one, else the last. */
+  sprint: JiraSprint | null;
+}
+
+export interface JiraSprint {
+  id: number;
+  name: string;
+  /** "active", "future" or "closed". */
+  state: string;
+  boardId: number | null;
+}
+
+/** A person in Jira (assignee picker, mentions). */
+export interface JiraUser {
+  accountId: string;
+  displayName: string;
+}
+
+/** A status change the ticket can make now (Jira's workflow decides which). */
+export interface JiraTransition {
+  id: string;
+  name: string;
+  /** The status it leads to. */
+  to: string;
+  toCategory: StatusCategory;
+}
+
+/** What may be changed on a ticket (Jira's edit metadata, by field). */
+export interface JiraEditMeta {
+  summary: boolean;
+  description: boolean;
+  priorities: { id: string; name: string }[] | null;
+  /** The sprint field's id when it can be changed. */
+  sprintField: string | null;
 }
 
 export interface JiraAttachment {
@@ -69,6 +105,9 @@ export interface AdfNode {
 export const LIST_FIELDS = "summary,status,priority,issuetype,project,assignee,reporter,created,updated,duedate,labels,timeestimate,timeoriginalestimate,resolutiondate";
 export const DETAIL_FIELDS = `${LIST_FIELDS},description,attachment`;
 
+/** Jira's own sprint field (a custom field, with a different id per site). */
+export const SPRINT_SCHEMA = "com.pyxis.greenhopper.jira:gh-sprint";
+
 /** Open tickets assigned to me, newest change first. */
 export const MY_OPEN_JQL = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
 /** Also the ones done in the last 30 days (the "show done" filter). */
@@ -85,8 +124,22 @@ export const paths = {
     `/rest/agile/1.0/board/${boardId}/issue?maxResults=100&fields=${LIST_FIELDS}&jql=${enc(withDone ? MY_RECENT_JQL : MY_OPEN_JQL)}`,
   search: (jql: string, nextPageToken?: string) =>
     `/rest/api/3/search/jql?maxResults=100&fields=${LIST_FIELDS}&jql=${enc(jql)}${nextPageToken ? `&nextPageToken=${enc(nextPageToken)}` : ""}`,
-  issue: (key: string) => `/rest/api/3/issue/${enc(key)}?fields=${DETAIL_FIELDS}`,
+  issue: (key: string, sprintField?: string | null) => `/rest/api/3/issue/${enc(key)}?fields=${DETAIL_FIELDS}${sprintField ? `,${sprintField}` : ""}`,
   comments: (key: string) => `/rest/api/3/issue/${enc(key)}/comment?orderBy=created&maxResults=100`,
+  fields: () => "/rest/api/3/field",
+  transitions: (key: string) => `/rest/api/3/issue/${enc(key)}/transitions`,
+  editMeta: (key: string) => `/rest/api/3/issue/${enc(key)}/editmeta`,
+  assignable: (key: string, query: string) => `/rest/api/3/user/assignable/search?issueKey=${enc(key)}&query=${enc(query)}&maxResults=20`,
+  /** People who can see the ticket (for mentions). */
+  mentionable: (key: string, query: string) => `/rest/api/3/user/viewissue/search?issueKey=${enc(key)}&query=${enc(query)}&maxResults=10`,
+  projectBoards: (projectKey: string) => `/rest/agile/1.0/board?projectKeyOrId=${enc(projectKey)}&type=scrum&maxResults=10`,
+  boardSprints: (boardId: number) => `/rest/agile/1.0/board/${boardId}/sprint?state=active,future&maxResults=50`,
+  // Changes (src-tauri/src/jira.rs#valid_change lists the same ones)
+  edit: (key: string) => `/rest/api/3/issue/${enc(key)}`,
+  assignee: (key: string) => `/rest/api/3/issue/${enc(key)}/assignee`,
+  addComment: (key: string) => `/rest/api/3/issue/${enc(key)}/comment`,
+  toSprint: (sprintId: number) => `/rest/agile/1.0/sprint/${sprintId}/issue`,
+  toBacklog: () => "/rest/agile/1.0/backlog/issue",
 };
 
 type Raw = { key: string; fields: Record<string, unknown> };
@@ -95,7 +148,40 @@ const name = (v: unknown): string | null => ((v as { name?: string; displayName?
 /** Jira estimates are seconds. */
 const minutes = (v: unknown): number | null => (typeof v === "number" && v >= 0 ? Math.round(v / 60) : null);
 
-export function toIssue(raw: Raw, site = ""): JiraIssue {
+/** The sprint the ticket is in: an open one (active, then future), else the last closed one. */
+export function toSprint(v: unknown): JiraSprint | null {
+  if (!Array.isArray(v) || !v.length) return null;
+  const all = (v as { id?: number; name?: string; state?: string; boardId?: number }[])
+    .filter((s) => typeof s?.id === "number")
+    .map((s) => ({ id: s.id!, name: s.name ?? `Sprint ${s.id}`, state: (s.state ?? "").toLowerCase(), boardId: s.boardId ?? null }));
+  return all.find((s) => s.state === "active") ?? all.find((s) => s.state === "future") ?? all[all.length - 1] ?? null;
+}
+
+export function toTransitions(raw: unknown): JiraTransition[] {
+  const list = (raw as { transitions?: { id: string; name?: string; to?: { name?: string; statusCategory?: { key?: string } } }[] })?.transitions ?? [];
+  return list.map((t) => {
+    const c = t.to?.statusCategory?.key;
+    return { id: String(t.id), name: t.name ?? "", to: t.to?.name ?? t.name ?? "", toCategory: c === "done" || c === "indeterminate" ? c : "new" };
+  });
+}
+
+export function toEditMeta(raw: unknown): JiraEditMeta {
+  const fields = ((raw as { fields?: Record<string, { schema?: { custom?: string }; allowedValues?: { id: string; name?: string }[] }> })?.fields ?? {}) as Record<
+    string,
+    { schema?: { custom?: string }; allowedValues?: { id: string; name?: string }[] }
+  >;
+  const sprint = Object.entries(fields).find(([, f]) => f.schema?.custom === SPRINT_SCHEMA)?.[0] ?? null;
+  return {
+    summary: "summary" in fields,
+    description: "description" in fields,
+    priorities: fields.priority?.allowedValues?.map((p) => ({ id: String(p.id), name: p.name ?? "" })) ?? null,
+    sprintField: sprint,
+  };
+}
+
+export const toUser = (u: { accountId?: string; displayName?: string }): JiraUser => ({ accountId: u.accountId ?? "", displayName: u.displayName ?? "Unknown" });
+
+export function toIssue(raw: Raw, site = "", sprintField?: string | null): JiraIssue {
   const f = raw.fields ?? {};
   const status = f.status as { name?: string; statusCategory?: { key?: string } } | undefined;
   const project = f.project as { key?: string; name?: string } | undefined;
@@ -110,6 +196,7 @@ export function toIssue(raw: Raw, site = ""): JiraIssue {
     type: name(f.issuetype),
     project: { key: project?.key ?? raw.key.split("-")[0], name: project?.name ?? "" },
     assignee: name(f.assignee),
+    assigneeId: (f.assignee as { accountId?: string } | null)?.accountId ?? null,
     reporter: name(f.reporter),
     created: String(f.created ?? ""),
     updated: String(f.updated ?? ""),
@@ -127,6 +214,7 @@ export function toIssue(raw: Raw, site = ""): JiraIssue {
           size: a.size ?? 0,
         }))
       : [],
+    sprint: sprintField ? toSprint(f[sprintField]) : null,
   };
 }
 
