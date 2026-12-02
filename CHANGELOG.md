@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 1.5.0 (2026-12-02)
+
 ### Fixed
 - **Far fewer "allow access" questions on macOS.** Every update used to make macOS ask again for the keychain (once per saved token) and for folders and the microphone, because each version looked like a new app to macOS. Forgor is now signed with its own certificate, so macOS recognizes each new version as the same app and remembers your answers, and all of Forgor's saved tokens are kept together, so the keychain asks once instead of once per token. After installing this update macOS asks one last time: choose **Always Allow**.
 
