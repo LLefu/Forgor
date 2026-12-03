@@ -1,5 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { PLUGIN_FILES, type PluginFiles } from "@/platform/plugins";
+import { PLUGIN_FILES, isBinaryPluginFile, type PluginFiles } from "@/platform/plugins";
 
 /** A plugin as a zip: its files at the top, or in one folder (how "Compress folder" makes it). Only the plugin's own file names are kept. */
 export function unzipPlugin(zip: Uint8Array): PluginFiles {
@@ -17,7 +17,7 @@ export function unzipPlugin(zip: Uint8Array): PluginFiles {
   for (const name of PLUGIN_FILES) {
     const bytes = entries[base + name];
     if (!bytes) continue;
-    out[name] = name === "icon.png" ? bytes : strFromU8(bytes);
+    out[name] = isBinaryPluginFile(name) ? bytes : strFromU8(bytes);
   }
   return out;
 }

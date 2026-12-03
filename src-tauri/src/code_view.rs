@@ -501,12 +501,21 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
     load(&app, &view).await
 }
 
+/// Hides a child webview (T3 Code, Slack) and moves it out of the window: on
+/// macOS a hidden one still took the page's HTML5 drags where it lay (tab
+/// drags showed no drop zones while Slack, hidden at the window's size, ran
+/// in the background). Its size stays, so the page keeps its layout.
+pub(crate) fn park(view: &Webview) -> Result<(), String> {
+    view.hide().map_err(|e| e.to_string())?;
+    view.set_position(LogicalPosition::new(-100_000.0, -100_000.0)).map_err(|e| e.to_string())
+}
+
 /// Hides the Code webview (it keeps running, so the chat stays where it was).
 #[tauri::command]
 pub async fn code_view_hide(app: AppHandle, webview: Webview) -> Result<(), String> {
     only_main(&webview)?;
     if let Some(view) = app.get_webview(LABEL) {
-        view.hide().map_err(|e| e.to_string())?;
+        park(&view)?;
         // Keys would otherwise keep going to the hidden webview.
         let _ = webview.set_focus();
     }

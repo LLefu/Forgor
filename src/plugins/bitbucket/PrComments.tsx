@@ -148,7 +148,7 @@ function OneComment({ pr, comment: c, onReply, canResolve = false }: { pr: PullR
   if (c.deleted)
     return (
       <p className="flex items-center gap-2 text-xs italic text-muted-foreground">
-        <Avatar name={c.author.name} size={22} /> This comment was deleted.
+        <Avatar name={c.author.name} src={c.author.avatar} size={22} /> This comment was deleted.
       </p>
     );
   const save = async () => {
@@ -164,7 +164,7 @@ function OneComment({ pr, comment: c, onReply, canResolve = false }: { pr: PullR
   };
   return (
     <div className="flex gap-3" data-testid="pr-comment">
-      <Avatar name={c.author.name} className="mt-0.5" />
+      <Avatar name={c.author.name} src={c.author.avatar} className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-baseline gap-2 text-xs">
           <span className="font-semibold">{c.author.name}</span>

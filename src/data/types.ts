@@ -100,6 +100,8 @@ export interface Settings {
   themeSoft: boolean;
   /** A plugin's color theme ("<plugin id>:<theme id>", plugins/themes.ts), or null for the app's own colors. */
   themePreset: string | null;
+  /** How plugins are drawn (sidebar, tabs, cards): Forgor-style line icons, or the services' own logos where a plugin has one (`Plugin.favicon`). */
+  pluginIcons: "forgor" | "original";
   /** Notion-style typing in notes: `"` + space = quote, `>` + space = toggle (else `>` is a quote, as in markdown). */
   notionTyping: boolean;
   /** Long lists of short items flow into columns in wide notes (features/editor/listColumns.ts). */

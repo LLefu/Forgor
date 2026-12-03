@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { FolderGit2, GitPullRequest, Loader2, RefreshCw, Search, Settings } from "lucide-react";
+import { FolderGit2, Loader2, RefreshCw, Search, Settings } from "lucide-react";
 import { useFolders } from "@/app/queries";
 import { FolderGlyph } from "@/features/folder/folderColors";
 import { PageHeader } from "@/features/todos/TodosPage";
@@ -8,9 +8,14 @@ import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
 import { basename } from "@/lib/paths";
 import { cn } from "@/lib/utils";
+import { effectiveFolderColor } from "@/lib/folderColors";
+import { ProjectRail, type RailItem } from "@/components/ProjectRail";
+import type { Folder } from "@/data/types";
 import { approvedByMe, type PullRequest } from "@/lib/bitbucket";
-import { openPluginSettings } from "../host";
-import { useBitbucketAccount, useLinkedRepos, usePullRequests, type PullRequestsResult } from "./state";
+import { openPluginSettings, pluginIcon } from "../host";
+
+const BitbucketIcon = pluginIcon("bitbucket");
+import { folderForPullRequest, useBitbucketAccount, useLinkedRepos, usePullRequests, type PullRequestsResult } from "./state";
 import { PullRequestRow, Segmented } from "./PullRequestRow";
 
 type RoleFilter = "all" | "review" | "mine";
@@ -43,10 +48,11 @@ export function PullRequestsOverview() {
   const query = usePullRequests(repos, true);
   return (
     <PullRequestListPage
-      title="Pull requests"
-      icon={<GitPullRequest className="size-5 text-muted-foreground" />}
+      title="Bitbucket"
+      icon={<BitbucketIcon className="size-5 text-muted-foreground" />}
       query={query}
       storageKey="forgor.bitbucket"
+      rail
       hint={repos.length === 0 ? "Review requests come from repositories linked to a folder: link one in a folder's panel." : undefined}
     />
   );
@@ -76,6 +82,7 @@ function PullRequestListPage({
   query,
   storageKey,
   hint,
+  rail = false,
 }: {
   title: string;
   subtitle?: string;
@@ -83,6 +90,8 @@ function PullRequestListPage({
   query: PullRequestsResult;
   storageKey: string;
   hint?: string;
+  /** The overview: the projects of the open PRs on the left (a folder, else the repository); a click shows only that project's. */
+  rail?: boolean;
 }) {
   const account = useBitbucketAccount();
   const [role, setRole] = useStored<RoleFilter>(`${storageKey}.role`, "all");
@@ -91,10 +100,22 @@ function PullRequestListPage({
   const { data: folders = [] } = useFolders();
   const iconSlot = folders.some((f) => f.icon && f.bitbucketRepos?.length);
 
+  const [railPick, setRailPick] = useStored<string>(`${storageKey}.rail`, "");
+  const projectOf = useMemo(() => {
+    const cache = new Map<PullRequest, string>();
+    return (p: PullRequest) => {
+      if (!cache.has(p)) cache.set(p, projectKey(folderForPullRequest(folders, p), p));
+      return cache.get(p)!;
+    };
+  }, [folders]);
+  const railItems = useMemo(() => (rail ? projectItems(prs.filter((p) => !approvedByMe(p)), folders, projectOf) : []), [rail, prs, folders, projectOf]);
+  const railKey = railItems.some((r) => r.id === railPick) ? railPick : null;
+
   const matching = useMemo(() => {
     const q = text.trim().toLowerCase();
-    return q ? prs.filter((p) => [p.title, p.repo.name, p.source, p.author.name, `#${p.id}`].some((s) => s.toLowerCase().includes(q))) : prs;
-  }, [prs, text]);
+    const inProject = railKey ? prs.filter((p) => projectOf(p) === railKey) : prs;
+    return q ? inProject.filter((p) => [p.title, p.repo.name, p.source, p.author.name, `#${p.id}`].some((s) => s.toLowerCase().includes(q))) : inProject;
+  }, [prs, text, railKey, projectOf]);
   // Review requests I approved need nothing from me: not listed, not counted.
   const review = matching.filter((p) => p.role === "review" && !approvedByMe(p));
   const mine = matching.filter((p) => p.role === "mine");
@@ -103,11 +124,12 @@ function PullRequestListPage({
   if (!account) return <NotConnected />;
 
   const counted = (n: number) => (query.isSuccess ? n : undefined);
-  return (
+  const railItem = railItems.find((r) => r.id === railKey);
+  const page = (
     <div className="@container mx-auto max-w-3xl pb-16" data-testid="pr-page">
       <PageHeader
-        title={title}
-        icon={icon}
+        title={railItem ? railItem.name : title}
+        icon={railItem?.icon ? <FolderGlyph icon={railItem.icon} color={null} className="size-5" /> : icon}
         subtitle={[subtitle, query.isSuccess ? `${open} open` : null].filter(Boolean).join(" · ") || undefined}
       >
         <Tooltip content="Refresh">
@@ -157,6 +179,34 @@ function PullRequestListPage({
       </div>
     </div>
   );
+  if (!railItems.length) return page;
+  return (
+    <div className="flex min-h-full">
+      <ProjectRail items={railItems} selected={railKey} onSelect={(id) => setRailPick(id ?? "")} testId="pr-rail" />
+      <div className="min-w-0 flex-1">{page}</div>
+    </div>
+  );
+}
+
+/** A PR's project: its folder (by linked repo, or a Jira board on a ticket key in it), else its repository. */
+function projectKey(folder: Folder | null, pr: PullRequest) {
+  return folder ? `f:${folder.id}` : `r:${pr.repo.workspace}/${pr.repo.slug}`;
+}
+
+/** The rail: one item per project with open PRs, folders by name first, then repositories. */
+function projectItems(prs: PullRequest[], folders: Folder[], projectOf: (p: PullRequest) => string): RailItem[] {
+  const items = new Map<string, RailItem>();
+  for (const p of prs) {
+    const id = projectOf(p);
+    const item = items.get(id);
+    if (item) {
+      item.count = (item.count ?? 0) + 1;
+      continue;
+    }
+    const folder = id.startsWith("f:") ? folders.find((f) => f.id === id.slice(2)) : undefined;
+    items.set(id, folder ? { id, name: basename(folder.path), icon: folder.icon, color: effectiveFolderColor(folder.id, folders), count: 1 } : { id, name: p.repo.name, count: 1 });
+  }
+  return [...items.values()].sort((a, b) => Number(b.id.startsWith("f:")) - Number(a.id.startsWith("f:")) || a.name.localeCompare(b.name));
 }
 
 function Group({ title, prs, shown, empty, iconSlot, testId }: { title: string; prs: PullRequest[]; shown: boolean; empty: string; iconSlot: boolean; testId: string }) {
@@ -176,7 +226,7 @@ function Group({ title, prs, shown, empty, iconSlot, testId }: { title: string; 
         ) : (
           <div className="mb-4">
             {prs.map((p) => (
-              <PullRequestRow key={`${p.repo.workspace}/${p.repo.slug}/${p.id}`} pr={p} iconSlot={iconSlot} />
+              <PullRequestRow key={`${p.repo.workspace}/${p.repo.slug}/${p.id}`} pr={p} iconSlot={iconSlot} inTab />
             ))}
           </div>
         )}
@@ -188,7 +238,7 @@ function Group({ title, prs, shown, empty, iconSlot, testId }: { title: string; 
 function NotConnected() {
   return (
     <div className="mx-auto max-w-3xl pb-16">
-      <PageHeader title="Pull requests" icon={<GitPullRequest className="size-5 text-muted-foreground" />} />
+      <PageHeader title="Bitbucket" icon={<BitbucketIcon className="size-5 text-muted-foreground" />} />
       <div className="mx-8 flex items-center gap-3 rounded border bg-muted/40 p-3 text-sm" data-testid="bitbucket-not-connected">
         <Settings className="size-4 shrink-0 text-muted-foreground" />
         <span className="flex-1">Connect your Bitbucket account to see your pull requests.</span>

@@ -21,7 +21,16 @@ export interface Tab {
    * it (`pinTab`). At most one per split view.
    */
   preview?: true;
+  /**
+   * Views this tab showed before, newest last: a page that opens something
+   * "in place" (`openInTab`: a ticket from the Jira overview) pushes the old
+   * one, and the page's back arrow (`tabBack`) returns to it.
+   */
+  back?: View[];
 }
+
+/** How many views a tab remembers for its back arrow. */
+const TAB_BACK_LIMIT = 20;
 
 /** How `setView` opens a view: `preview` reuses the split view's preview tab (settings.previewTabs). */
 export interface OpenOptions {
@@ -75,6 +84,13 @@ interface UIState {
   pinView: (v: View) => void;
   goBack: () => void;
   goForward: () => void;
+  /**
+   * Shows `v` in the active tab instead of what it shows now, which its back
+   * arrow returns to (`tabBack`). A view that's open elsewhere is shown there.
+   */
+  openInTab: (v: View) => void;
+  /** The tab showing `v` goes back to what it showed before (or to `fallback` when it has nothing to go back to). */
+  tabBack: (v: View, fallback?: View) => void;
   activateTab: (id: string) => void;
   /** Makes a group the active one (a click or focus inside it). */
   focusGroup: (id: string) => void;
@@ -182,7 +198,9 @@ function parseTabs(list: unknown): Tab[] {
   // Drops tabs of pages that no longer exist (the calendar was removed in 0.5).
   return list.flatMap((t) => {
     const view = t && typeof t.id === "string" ? migrateView(t.view) : null;
-    return view ? [{ id: t.id as string, view, ...(t.preview === true ? { preview: true as const } : {}) }] : [];
+    if (!view) return [];
+    const back = Array.isArray(t.back) ? t.back.map(migrateView).filter((v: View | null): v is View => !!v).slice(-TAB_BACK_LIMIT) : [];
+    return [{ id: t.id as string, view, ...(t.preview === true ? { preview: true as const } : {}), ...(back.length ? { back } : {}) }];
   });
 }
 
@@ -221,7 +239,7 @@ export function tidy({ groups, layout, activeGroup }: Saved): Saved {
     const tabs = g.tabs
       .filter((t) => !seen.has(t.id) && seen.add(t.id))
       // One preview tab per split view (the first stays one).
-      .map((t) => (t.preview && previews++ > 0 ? { id: t.id, view: t.view } : t));
+      .map(({ preview, ...t }) => (preview && previews++ === 0 ? { ...t, preview } : t));
     return { ...g, tabs, activeTab: tabs.some((t) => t.id === g.activeTab) ? g.activeTab : (tabs[0]?.id ?? null) };
   });
   const inLayout = new Set(groupIds(layout));
@@ -309,7 +327,7 @@ export const useUI = create<UIState>((set, get) => {
   const groupOf = (tabId: string) => get().groups.find((g) => g.tabs.some((t) => t.id === tabId));
   const update = (groups: Group[], id: string, change: (g: Group) => Group) => groups.map((g) => (g.id === id ? change(g) : g));
 
-  const unpreview = (t: Tab): Tab => ({ id: t.id, view: t.view });
+  const unpreview = ({ preview: _, ...t }: Tab): Tab => t;
 
   /**
    * Show `v`: where it's already open (an open preview tab is kept unless this
@@ -398,6 +416,32 @@ export const useUI = create<UIState>((set, get) => {
       }
       set({ back: cur ? [...get().back.slice(-50), cur] : get().back, forward: [] });
       navigate(v, preview);
+    },
+    openInTab: (asked) => {
+      const v = redirect(asked) ?? asked;
+      const { groups, activeGroup, layout, view: cur } = get();
+      const group = groups.find((g) => g.id === activeGroup);
+      const tab = group?.tabs.find((t) => t.id === group.activeTab);
+      if (!tab || !cur || groups.some((g) => g.tabs.some((t) => sameView(t.view, v)))) return get().setView(v);
+      set({ back: [...get().back.slice(-50), cur], forward: [] });
+      const back = [...(tab.back ?? []), tab.view].slice(-TAB_BACK_LIMIT);
+      commit({ layout, activeGroup, groups: update(groups, activeGroup, (g) => ({ ...g, tabs: g.tabs.map((t) => (t.id === tab.id ? { ...t, view: v, back } : t)) })) });
+    },
+    tabBack: (v, fallback) => {
+      const { groups, layout } = get();
+      const group = groups.find((g) => g.tabs.some((t) => sameView(t.view, v)));
+      const tab = group?.tabs.find((t) => sameView(t.view, v));
+      if (!group || !tab) return;
+      const back = [...(tab.back ?? [])];
+      const prev = back.pop() ?? fallback;
+      if (!prev) return;
+      // Open at most once: a view that has meanwhile been opened in another tab closes there.
+      const next = groups.map((g) => ({
+        ...g,
+        tabs: g.tabs.flatMap(({ back: _old, ...t }) => (t.id === tab.id ? [{ ...t, view: prev, ...(back.length ? { back } : {}) }] : sameView(t.view, prev) ? [] : [{ ...t, ...(_old ? { back: _old } : {}) }])),
+      }));
+      set({ back: [...get().back.slice(-50), v], forward: [] });
+      commit({ layout, activeGroup: group.id, groups: next.map((g) => (g.id === group.id ? { ...g, activeTab: tab.id } : g.tabs.some((t) => t.id === g.activeTab) ? g : { ...g, activeTab: g.tabs[0]?.id ?? null })) });
     },
     pinTab: (id) => pin((t) => t.id === id),
     pinView: (v) => pin((t) => sameView(t.view, v)),

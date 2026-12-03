@@ -38,11 +38,25 @@ export async function clickSlackNotification(id: string, url: string) {
   if (isTauri()) await call("slack_view_click", { id, url });
 }
 
+/** A conversation waiting for me (checked in Rust: ids are Slack's, text is capped). */
+export interface SlackWaiting {
+  team: string;
+  teamName: string;
+  /** A conversation id, or "threads". */
+  channel: string;
+  kind: "dm" | "group" | "channel" | "threads";
+  /** "#general", a person, a group DM's people. */
+  name: string;
+  mentions: number;
+  /** The latest message (ms), 0 when unknown. */
+  latest: number;
+}
+
 /** What Slack's page reports (its text comes from other people: show it as text only). */
 export type SlackEvent =
   | { kind: "notify"; id: string; title: string; body: string; tag: string; url: string }
   | { kind: "title"; title: string }
-  | { kind: "unread"; conversations: number; mentions: number; dms: number }
+  | { kind: "unread"; conversations: number; mentions: number; dms: number; waiting: SlackWaiting[] }
   | { kind: "download"; name: string; failed: boolean };
 
 export async function onSlackEvent(handler: (e: SlackEvent) => void): Promise<() => void> {

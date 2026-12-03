@@ -2,8 +2,9 @@ import { isTauri } from "./env";
 
 /**
  * Where community plugins live. A plugin is a folder with `manifest.json`,
- * `main.js` (one CommonJS bundle), and optionally `styles.css` and
- * `icon.png` / `icon.svg`: `<app data>/plugins/<id>/` on the desktop, in
+ * `main.js` (one CommonJS bundle), and optionally `styles.css`,
+ * `icon.png` / `icon.svg` (Forgor-style) and `favicon.png` / `favicon.svg`
+ * (the service's own logo, in color): `<app data>/plugins/<id>/` on the desktop, in
  * memory in the browser build.
  */
 
@@ -16,12 +17,17 @@ export interface PluginBundle {
   styles?: string;
   /** Data URL. */
   icon?: string;
+  /** Data URL: the service's own logo (Settings → Appearance → Plugin icons). */
+  favicon?: string;
 }
 
 /** A plugin's files by name, as picked by the user (text for .json/.js/.css). */
 export type PluginFiles = Record<string, string | Uint8Array>;
 
-export const PLUGIN_FILES = ["manifest.json", "main.js", "styles.css", "icon.png", "icon.svg"] as const;
+export const PLUGIN_FILES = ["manifest.json", "main.js", "styles.css", "icon.png", "icon.svg", "favicon.png", "favicon.svg"] as const;
+
+/** The plugin files that are bytes, not text. */
+export const isBinaryPluginFile = (name: string) => name.endsWith(".png");
 
 export interface PluginStore {
   list(): Promise<PluginBundle[]>;
@@ -66,7 +72,7 @@ function tauriStore(): PluginStore {
     for (const name of PLUGIN_FILES) {
       const path = await join(dir, name);
       if (!(await exists(path))) continue;
-      out[name] = name === "icon.png" ? await readFile(path) : await readTextFile(path);
+      out[name] = isBinaryPluginFile(name) ? await readFile(path) : await readTextFile(path);
     }
     return out;
   };
@@ -183,25 +189,38 @@ function pickFile(accept: string): Promise<File | null> {
 export function bundleFiles(b: PluginBundle): PluginFiles {
   const files: PluginFiles = { "manifest.json": b.manifest, "main.js": b.main };
   if (b.styles) files["styles.css"] = b.styles;
-  if (b.icon?.startsWith("data:image/png;base64,")) files["icon.png"] = Uint8Array.from(atob(b.icon.slice(22)), (c) => c.charCodeAt(0));
-  else if (b.icon?.startsWith("data:image/svg+xml")) {
-    const data = b.icon.slice(b.icon.indexOf(",") + 1);
-    files["icon.svg"] = b.icon.includes(";base64,") ? new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))) : decodeURIComponent(data);
-  }
+  imageFile(files, "icon", b.icon);
+  imageFile(files, "favicon", b.favicon);
   return files;
+}
+
+/** An image data URL back into `<name>.png` / `<name>.svg`. */
+function imageFile(files: PluginFiles, name: string, url: string | undefined) {
+  if (url?.startsWith("data:image/png;base64,")) files[`${name}.png`] = Uint8Array.from(atob(url.slice(22)), (c) => c.charCodeAt(0));
+  else if (url?.startsWith("data:image/svg+xml")) {
+    const data = url.slice(url.indexOf(",") + 1);
+    files[`${name}.svg`] = url.includes(";base64,") ? new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))) : decodeURIComponent(data);
+  }
+}
+
+/** `<name>.png` (preferred) or `<name>.svg` as a data URL. */
+function imageUrl(files: PluginFiles, name: string): string | undefined {
+  const png = files[`${name}.png`];
+  const svg = files[`${name}.svg`];
+  if (png instanceof Uint8Array) return `data:image/png;base64,${toBase64(png)}`;
+  return typeof svg === "string" && svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : undefined;
 }
 
 function toBundle(dir: string, source: PluginBundle["source"], files: PluginFiles): PluginBundle {
   const text = (name: string) => (typeof files[name] === "string" ? (files[name] as string) : undefined);
-  const png = files["icon.png"];
-  const svg = text("icon.svg");
   return {
     dir,
     source,
     manifest: text("manifest.json") ?? "",
     main: text("main.js") ?? "",
     styles: text("styles.css"),
-    icon: png instanceof Uint8Array ? `data:image/png;base64,${toBase64(png)}` : svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : undefined,
+    icon: imageUrl(files, "icon"),
+    favicon: imageUrl(files, "favicon"),
   };
 }
 

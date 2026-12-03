@@ -19,6 +19,8 @@ export interface Plugin {
   version: string;
   author: string;
   icon: ComponentType<{ className?: string }>;
+  /** The service's own logo (URL; a community plugin's `favicon.png` / `favicon.svg`), shown instead of `icon` when Settings → Appearance → Plugin icons is "Original". */
+  favicon?: string;
   /** Shipped with the app (can be disabled, not removed). */
   builtIn?: boolean;
   /** Set on community plugins (installed in app data). */

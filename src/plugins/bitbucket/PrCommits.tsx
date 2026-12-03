@@ -46,7 +46,7 @@ export function PrCommits({ pr }: { pr: PullRequest }) {
                 <tr key={c.hash} className="border-b align-top last:border-0" data-testid="pr-commit">
                   <td className="py-2 pr-4">
                     <span className="flex min-w-0 items-center gap-2 whitespace-nowrap">
-                      <Avatar name={c.author} size={22} /> {c.author}
+                      <Avatar name={c.author} src={c.authorAvatar} size={22} /> {c.author}
                     </span>
                   </td>
                   <td className="py-2 pr-4">

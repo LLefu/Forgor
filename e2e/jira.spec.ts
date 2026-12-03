@@ -27,7 +27,7 @@ test("the calendar is gone; Jira is off until turned on", async ({ page }) => {
   await expect(page.getByTestId("folder-panel")).not.toContainText("Jira");
 });
 
-test("overview: all my tickets, with search, filters and sorting; a ticket opens in a preview tab", async ({ page }) => {
+test("overview: all my tickets, with search, filters and sorting; a ticket opens in the same tab", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
@@ -50,24 +50,109 @@ test("overview: all my tickets, with search, filters and sorting; a ticket opens
   await page.getByLabel("Search tickets").fill("dark mode");
   await expect.poll(keys).toEqual(["WEB-15"]);
 
-  // One click: the ticket's page in a preview tab
+  // One click: the ticket's page in the Jira tab itself; its back arrow returns to the list
+  const tabs = await page.getByTestId("tab").count();
   await list.getByTestId("issue-row").first().click();
   const panel = page.getByTestId("issue-detail");
-  await expect(page.locator('[data-testid="tab"][aria-selected="true"]')).toHaveAttribute("data-preview", "true");
+  await expect(page.getByTestId("tab")).toHaveCount(tabs);
   await expect(page.locator('[data-testid="tab"][aria-selected="true"]')).toHaveAttribute("data-title", "WEB-15 Add dark mode to the marketing site");
   await expect(panel.getByTestId("issue-summary")).toHaveText("Add dark mode to the marketing site");
   await expect(panel.getByTestId("issue-description")).toContainText("Description of WEB-15.");
   await expect(panel.getByTestId("issue-comments")).toContainText("Can you look at this before Friday?");
   await expect(panel.getByTestId("open-in-jira")).toBeVisible();
+  await panel.getByTestId("tab-back").click();
+  await expect(page.locator('[data-testid="tab"][aria-selected="true"]')).toHaveAttribute("data-title", "Jira");
 
   // Images in the description are shown (fetched with the login), not linked.
-  // Back to the list (its tab): the next ticket takes the preview tab's place.
-  await page.locator('[data-testid="tab"][data-title="Jira"]').click();
   await page.getByLabel("Search tickets").fill("");
   await list.locator('[data-key="WEB-12"]').click();
-  await expect(page.locator('[data-testid="tab"][data-preview="true"]')).toHaveCount(1);
+  await expect(page.getByTestId("tab")).toHaveCount(tabs);
   await expect(panel.getByTestId("jira-image")).toHaveAttribute("alt", "hero.svg");
   await expect.poll(() => panel.getByTestId("jira-image").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(320);
+  expect(errors).toEqual([]);
+});
+
+test("the overview's rail: folders with a board filter the list; a double-click opens the board in the same tab", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await connect(page);
+  // Link WEB's (scrum) board to Acme migration and APP's (kanban) one to another folder
+  const link = async (folderName: string, search: string) => {
+    await page.getByTestId(`tree-folder-${folderName}`).locator("span.truncate").click();
+    const section = page.getByTestId("folder-panel").getByTestId("folder-jira");
+    await section.getByTestId("jira-link-board").click();
+    await section.getByTestId("jira-board-picker").getByLabel("Search boards").fill(search);
+    await expect(section.getByTestId("jira-board-option")).toHaveCount(1);
+    await section.getByTestId("jira-board-option").click();
+    await expect(section.getByTestId("jira-board-chip")).toHaveCount(1);
+  };
+  const folders = await page.locator('[data-testid^="tree-folder-"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")!.slice("tree-folder-".length)));
+  const other = folders.find((f) => f !== "Acme migration")!;
+  await link("Acme migration", "web");
+  await link(other, "app");
+
+  await page.getByTestId("nav-jira").click();
+  const rail = page.getByTestId("jira-rail");
+  const list = page.getByTestId("jira-list");
+  await expect(rail.getByTestId("rail-item")).toHaveCount(2);
+  await expect(page.getByLabel("Project", { exact: true })).toHaveCount(0); // the rail replaces it
+  const acme = rail.getByRole("button", { name: "Acme migration" });
+  await expect(acme).toContainText("AC"); // no icon: its first letters
+  await expect(acme).toContainText("3"); // my open WEB tickets
+
+  // Click: only that folder's tickets; again: all
+  await acme.click();
+  await expect(list.getByTestId("issue-row")).toHaveCount(3);
+  await expect(page.getByTestId("jira-page").locator("h1")).toHaveText("Acme migration");
+  await acme.click();
+  await expect(list.getByTestId("issue-row")).toHaveCount(5);
+
+  // Double-click: the board, in the same tab
+  const tabs = await page.getByTestId("tab").count();
+  await acme.dblclick();
+  const board = page.getByTestId("jira-board-page");
+  await expect(board).toHaveAttribute("data-kind", "scrum");
+  await expect(page.getByTestId("tab")).toHaveCount(tabs);
+  await expect(page.locator('[data-testid="tab"][aria-selected="true"]')).toHaveAttribute("data-title", "Acme migration board");
+  // Backlog: the active sprint, the future one, then the backlog; everyone's tickets
+  await board.getByTestId("board-tab-backlog").click();
+  const group = (id: string) => board.locator(`[data-testid="board-group"][data-id="${id}"]`);
+  await expect(group("sprint-11")).toContainText("WEB Sprint 7");
+  await expect(group("sprint-11").getByTestId("backlog-row")).toHaveCount(6); // WEB-12, 15, 9, 20, 22 and the done WEB-23
+  await expect(group("sprint-12").getByTestId("backlog-row")).toHaveText([/WEB-24/]);
+  await expect(group("backlog").getByTestId("backlog-row")).toHaveText([/WEB-25/]);
+  await expect(group("sprint-11").locator('[data-testid="backlog-row"][data-mine]')).toHaveCount(3); // WEB-12, 15, 9
+  // Active sprint: the board's columns, tickets by status
+  await board.getByTestId("board-tab-board").click();
+  const column = (name: string) => board.locator(`[data-testid="board-column"][data-name="${name}"]`);
+  await expect(board.getByTestId("board-column")).toHaveCount(5);
+  await expect(column("In Review").getByTestId("board-card")).toHaveCount(2); // WEB-9, WEB-22
+  await expect(column("Done").getByTestId("board-card")).toHaveText([/WEB-23/]);
+  await expect(column("Client review").getByTestId("board-card")).toHaveCount(0);
+  // My tickets stand out (a ring around my picture): WEB-9 is mine, WEB-22 Joost's
+  await expect(column("In Review").locator('[data-testid="board-card"][data-mine]')).toHaveText([/WEB-9/]);
+  await expect(board.locator('[data-testid="board-card"][data-mine]').getByTestId("mine-avatar")).toHaveCount(3);
+  await board.getByLabel("Search the board").fill("Joost");
+  await expect(board.getByTestId("board-card")).toHaveText([/WEB-22/]);
+
+  // A card opens the ticket in the same tab; back → the board → the overview
+  await board.getByTestId("board-card").click();
+  await expect(page.getByTestId("issue-detail").getByTestId("issue-summary")).toHaveText("Blog listing");
+  await expect(page.getByTestId("tab")).toHaveCount(tabs);
+  await page.getByTestId("issue-detail").getByTestId("tab-back").click();
+  await expect(board).toBeVisible();
+  await board.getByTestId("tab-back").click();
+  await expect(page.getByTestId("jira-rail")).toBeVisible();
+
+  // A kanban board: List and Board, no sprints
+  await rail.getByRole("button", { name: other }).dblclick();
+  await expect(board).toHaveAttribute("data-kind", "kanban");
+  await board.getByTestId("board-tab-backlog").click();
+  await expect(board.getByTestId("board-tab-backlog")).toHaveText("List");
+  await expect(board.getByTestId("backlog-row")).toHaveCount(3); // APP-41, APP-38, APP-44
+  await board.getByTestId("board-tab-board").click();
+  await expect(board.locator('[data-testid="board-column"][data-name="To Do"]').getByTestId("board-card")).toHaveCount(2);
   expect(errors).toEqual([]);
 });
 
@@ -285,4 +370,26 @@ test("the ticket page changes the ticket: title, description, status, assignee, 
   await panel.getByTestId("issue-comment-box-save").click();
   await expect(panel.getByTestId("issue-comments").getByTestId("issue-comment").first()).toContainText("Sanne de Vries can you check?");
   expect(errors).toEqual([]);
+});
+
+test("a ticket's Refresh also brings new comments; its bar stays at the top while scrolling", async ({ page }) => {
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("nav-jira").click();
+  await page.getByTestId("jira-list").locator('[data-key="WEB-15"]').click();
+  const panel = page.getByTestId("issue-detail");
+  await expect(panel.getByTestId("issue-comments")).toContainText("Can you look at this before Friday?");
+
+  // A comment made in Jira since: Refresh shows it (it used to refresh only the fields)
+  await page.evaluate(() => (window as unknown as { __wn: { fakeJira: { comment(k: string, a: string, t: string): void } } }).__wn.fakeJira.comment("WEB-15", "Sanne de Vries", "New since you opened it"));
+  await panel.getByTestId("issue-refresh").click();
+  await expect(panel.getByTestId("issue-comments")).toContainText("New since you opened it");
+
+  await page.setViewportSize({ width: 1100, height: 420 });
+  const bar = page.getByTestId("issue-bar");
+  const top = (await bar.boundingBox())!.y;
+  await panel.getByTestId("issue-comments").hover();
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(async () => (await panel.getByTestId("issue-summary").boundingBox())?.y ?? -1).toBeLessThan(top);
+  expect(Math.abs((await bar.boundingBox())!.y - top)).toBeLessThan(2);
 });

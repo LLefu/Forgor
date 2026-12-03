@@ -130,6 +130,17 @@ export function SettingsView({ platform }: { platform: Platform }) {
             </Row>
 
             <HighlightRow />
+            <Row label="Plugin icons" hint="How plugins look in the sidebar, tabs and on the Plugins page: Forgor's own line icons, or the services' own logos (Jira, Bitbucket, Slack, T3 Code…) where a plugin has one.">
+              <Select<Settings["pluginIcons"]>
+                aria-label="Plugin icons"
+                value={settings.pluginIcons}
+                onChange={(v) => void update("pluginIcons", v)}
+                options={[
+                  { value: "forgor", label: "Forgor style" },
+                  { value: "original", label: "Original logos" },
+                ]}
+              />
+            </Row>
             <Row label="Lists in columns" hint="Long lists of short items fill the width of a wide note in columns. The note itself doesn't change.">
               <Switch checked={settings.listColumns} onCheckedChange={(v) => void update("listColumns", v)} aria-label="Lists in columns" data-testid="list-columns" />
             </Row>

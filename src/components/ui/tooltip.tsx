@@ -3,13 +3,14 @@ import { Tooltip as T } from "radix-ui";
 
 export const TooltipProvider = T.Provider;
 
-export function Tooltip({ content, children }: { content: React.ReactNode; children: React.ReactNode }) {
+export function Tooltip({ content, children, side }: { content: React.ReactNode; children: React.ReactNode; side?: "top" | "right" | "bottom" | "left" }) {
   return (
     <T.Root delayDuration={400}>
       <T.Trigger asChild>{children}</T.Trigger>
       <T.Portal>
         <T.Content
           sideOffset={4}
+          side={side}
           className="z-50 max-w-xs rounded-sm bg-foreground px-2 py-1 text-xs text-background shadow"
         >
           {content}

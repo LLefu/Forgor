@@ -7,6 +7,7 @@ import {
   addIssueComment,
   assignIssue,
   editIssueFields,
+  issueView,
   moveToSprint,
   parseIssueRef,
   searchUsers,
@@ -15,6 +16,8 @@ import {
   useEditMeta,
   useFolderForIssue,
   useIssue,
+  useIssueRefreshing,
+  refreshIssue,
   useMyAccount,
   useSprints,
   useTransitions,
@@ -24,6 +27,7 @@ import { issueUrl, type JiraComment, type JiraIssue, type StatusCategory } from 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
+import { TabBackButton } from "@/components/TabBack";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Avatar, CollapsedCompose, Section } from "@/components/Compose";
@@ -52,23 +56,26 @@ async function run(what: string, fn: () => Promise<unknown>) {
 
 /** A Jira ticket as a page (its own tab), laid out like Jira's: the text and activity on the left, status and details on the right. */
 export function IssuePage({ param: ref }: { param: string }) {
-  const { data: issue, error, isLoading, refetch, isFetching } = useIssue(ref);
+  const { data: issue, error, isLoading } = useIssue(ref);
+  const refreshing = useIssueRefreshing(ref);
   if (!ref) return null;
   const key = parseIssueRef(ref).key;
   const url = issue ? issueUrl(issue.site, issue.key) : undefined;
 
   return (
-    <div className="mx-auto max-w-6xl px-8 pb-12 pt-5" data-testid="issue-detail">
-      <div className="mb-3 flex items-center justify-between gap-2">
+    <div className="mx-auto max-w-6xl px-8 pb-12" data-testid="issue-detail">
+      {/* Stays at the top while the ticket scrolls. */}
+      <div className="sticky top-0 z-20 -mx-8 mb-3 flex items-center justify-between gap-2 bg-background px-8 pb-2 pt-5" data-testid="issue-bar">
         <span className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
+          <TabBackButton view={issueView(ref)} />
           {issue?.type && <span>{issue.type}</span>}
           {issue?.type && <span>/</span>}
           <span className="font-mono">{key}</span>
         </span>
         <div className="flex shrink-0 items-center">
           <Tooltip content="Refresh">
-            <Button size="icon" variant="ghost" onClick={() => void refetch()} aria-label="Refresh" disabled={isFetching}>
-              <RefreshCw className={isFetching ? "animate-spin" : undefined} />
+            <Button size="icon" variant="ghost" onClick={() => void refreshIssue(ref).catch(showError)} aria-label="Refresh" disabled={refreshing} data-testid="issue-refresh">
+              <RefreshCw className={refreshing ? "animate-spin" : undefined} />
             </Button>
           </Tooltip>
           {url && (
@@ -267,7 +274,7 @@ function Activity({ issue, url }: { issue: JiraIssue; url?: string }) {
         <ul className="mt-5 space-y-5" data-testid="issue-comments">
           {newestFirst.map((c) => (
             <li key={c.id} className="flex gap-3" data-testid="issue-comment">
-              <Avatar name={c.author} className="mt-0.5" />
+              <Avatar name={c.author} src={c.authorAvatar} className="mt-0.5" />
               <div className="min-w-0 flex-1">
                 <div className="mb-1 flex items-baseline gap-2 text-xs">
                   <span className="font-semibold">{c.author}</span>
@@ -349,7 +356,7 @@ function Details({ issue }: { issue: JiraIssue }) {
           <AssigneePicker issue={issue} />
         </Field>
         <Field label="Reporter">
-          <Person name={issue.reporter} />
+          <Person name={issue.reporter} avatar={issue.reporterAvatar} />
         </Field>
         <SprintField issue={issue} />
         <Field label="Priority">
@@ -380,10 +387,10 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Person({ name, empty = "Unknown" }: { name: string | null; empty?: string }) {
+function Person({ name, avatar, empty = "Unknown" }: { name: string | null; avatar?: string | null; empty?: string }) {
   return name ? (
     <span className="flex min-w-0 items-center gap-2">
-      <Avatar name={name} size={22} /> <span className="truncate">{name}</span>
+      <Avatar name={name} src={avatar} size={22} /> <span className="truncate">{name}</span>
     </span>
   ) : (
     <span className="text-muted-foreground">{empty}</span>
@@ -418,7 +425,7 @@ function AssigneePicker({ issue }: { issue: JiraIssue }) {
         <PopoverTrigger asChild>
           <button className={pickerButton} disabled={busy} data-testid="issue-assignee">
             {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-            <Person name={issue.assignee} empty="Unassigned" />
+            <Person name={issue.assignee} avatar={issue.assigneeAvatar} empty="Unassigned" />
           </button>
         </PopoverTrigger>
         <PopoverContent className="w-64 p-1" data-testid="issue-assignee-picker">
@@ -433,7 +440,7 @@ function AssigneePicker({ issue }: { issue: JiraIssue }) {
             {isLoading && <li className="px-2 py-1.5 text-muted-foreground">Searching…</li>}
             {people.map((p) => (
               <PickItem key={p.accountId} onClick={() => void assign(p.accountId)} selected={p.accountId === issue.assigneeId}>
-                <Avatar name={p.displayName} size={20} /> <span className="truncate">{p.displayName}</span>
+                <Avatar name={p.displayName} src={p.avatar} size={20} /> <span className="truncate">{p.displayName}</span>
               </PickItem>
             ))}
           </ul>

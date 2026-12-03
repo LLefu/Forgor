@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useIsFetching, useQueries, useQuery, type Query } from "@tanstack/react-query";
 import { useUI, type PluginView } from "@/app/store";
 import { usePluginEnabled } from "../host";
 import { queryClient, useFolders } from "@/app/queries";
@@ -74,6 +74,9 @@ const REMOTE = { staleTime: 60_000, refetchOnWindowFocus: true, refetchInterval:
 function get<T>(account: JiraAccount, path: string) {
   return jira().get<T>(account, path);
 }
+
+/** The overview page (main menu → Jira). */
+export const overviewView: PluginView = { kind: "plugin", plugin: "jira", page: "overview" };
 
 /** The page of a ticket (`issue`, param: its ref). */
 export const issueView = (issue: { key: string; site: string } | string): PluginView => ({ kind: "plugin", plugin: "jira", page: "issue", param: typeof issue === "string" ? issue : issueRef(issue) });
@@ -239,6 +242,18 @@ export function useIssue(ref: string | null) {
     queryFn: () => findIssue(ref!),
   });
 }
+
+/** Every query about one ticket (the ticket, its comments, what can be edited…): they're keyed with its key or ref. */
+const aboutIssue = (ref: string) => {
+  const { key } = parseIssueRef(ref);
+  return (q: Query) => q.queryKey[0] === "jira" && q.queryKey.some((k) => k === key || k === ref);
+};
+
+/** The page's Refresh: the ticket and everything shown with it (a new comment too, not only the fields). */
+export const refreshIssue = (ref: string) => queryClient.invalidateQueries({ predicate: aboutIssue(ref) });
+
+/** Something about the ticket is being fetched (Refresh's spinner). */
+export const useIssueRefreshing = (ref: string) => useIsFetching({ predicate: aboutIssue(ref) }) > 0;
 
 /** The panel's query for a ticket's comments (also fetched by the chat). */
 export function commentsQuery(account: JiraAccount, key: string) {

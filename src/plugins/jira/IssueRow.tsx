@@ -39,9 +39,12 @@ export function IssueRow({
   issue,
   showProject = false,
   iconSlot = false,
+  inTab = false,
 }: {
   issue: JiraIssue;
   showProject?: boolean;
+  /** Opens the ticket in this tab (the Jira pages; their back arrow returns), not in a preview tab. */
+  inTab?: boolean;
   /** Keep room for a folder icon when there is none, so titles line up with the rows that have one. */
   iconSlot?: boolean;
 }) {
@@ -51,13 +54,13 @@ export function IssueRow({
   const today = todayStr();
   const done = issue.statusCategory === "done";
   const overdue = !!issue.due && issue.due < today && !done;
-  const open = () => openIssue(issue);
+  const open = () => (inTab ? useUI.getState().openInTab(issueView(issue)) : openIssue(issue));
   return (
     <div
       role="button"
       tabIndex={0}
       onClick={open}
-      onDoubleClick={() => useUI.getState().pinView(issueView(issue))}
+      onDoubleClick={() => !inTab && useUI.getState().pinView(issueView(issue))}
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       onAuxClick={(e) => e.button === 1 && openIssue(issue, { preview: false })}
       onKeyDown={(e) => e.key === "Enter" && open()}

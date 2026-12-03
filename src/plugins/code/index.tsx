@@ -1,8 +1,9 @@
+import codeFavicon from "./favicon.png";
 import { SquareCode } from "lucide-react";
 import { NavItem } from "@/components/NavItem";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { Plugin } from "../types";
-import { pluginView } from "../host";
+import { pluginIcon, pluginView } from "../host";
 import { CodePage } from "./CodePage";
 import { runShortcutById } from "@/app/shortcuts";
 import { codeStatus, onCodeShortcut } from "@/platform/codeView";
@@ -22,7 +23,7 @@ function CodeNavItem() {
   const { working, needsYou } = useAgentCounts();
   return (
     <NavItem
-      icon={SquareCode}
+      icon={pluginIcon("code")}
       label="T3 Code"
       target={pluginView("code", "main")}
       testId="nav-code"
@@ -47,6 +48,7 @@ export const codePlugin: Plugin = {
   version: "1.1.0",
   author: "Forgor",
   icon: SquareCode,
+  favicon: codeFavicon,
   builtIn: true,
   sidebar: () => <CodeNavItem />,
   settings: CodeSettings,

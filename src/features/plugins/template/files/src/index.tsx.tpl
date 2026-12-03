@@ -15,7 +15,7 @@ const plugin: PluginFactory = (forgor) => {
   api = forgor;
   return {
     icon: PluginIcon,
-    sidebar: () => <api.ui.NavItem icon={PluginIcon} label={NAME} target={{ kind: "plugin", plugin: api.id, page: "main" }} />,
+    sidebar: () => <api.ui.NavItem icon={api.ui.PluginIcon} label={NAME} target={{ kind: "plugin", plugin: api.id, page: "main" }} />,
     pages: {
       main: {
         useTab: () => ({ label: NAME, icon: PluginIcon }),

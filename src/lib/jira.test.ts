@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { adfText, filterIssues, mentions, matchBoards, mediaAttachments, paths, sortIssues, toIssue, type JiraIssue } from "./jira";
+import { adfText, avatarOf, columnOf, filterIssues, mentions, matchBoards, mediaAttachments, paths, sortIssues, toBoardColumns, toBoardSprints, toIssue, type JiraIssue } from "./jira";
 
 const issue = (key: string, patch: Partial<JiraIssue> = {}): JiraIssue => ({
   key,
   site: "https://acme.atlassian.net",
   summary: `Summary ${key}`,
   status: "To Do",
+  statusId: "1",
   statusCategory: "new",
   priority: "Medium",
   type: "Task",
+  subtask: false,
   project: { key: key.split("-")[0], name: "" },
   assignee: null,
   reporter: null,
@@ -21,11 +23,37 @@ const issue = (key: string, patch: Partial<JiraIssue> = {}): JiraIssue => ({
   description: null,
   attachments: [],
   assigneeId: null,
+  assigneeAvatar: null,
+  reporterAvatar: null,
   sprint: null,
   ...patch,
 });
 
 describe("jira", () => {
+  it("takes people's pictures from https only", () => {
+    expect(avatarOf({ avatarUrls: { "48x48": "https://avatar.example/a.png", "16x16": "https://x/s.png" } })).toBe("https://avatar.example/a.png");
+    expect(avatarOf({ avatarUrls: { "48x48": "javascript:alert(1)" } })).toBeNull();
+    expect(avatarOf(null)).toBeNull();
+  });
+
+  it("reads a board's columns and sprints, and puts tickets in columns by status id", () => {
+    const columns = toBoardColumns({ columnConfig: { columns: [{ name: "To Do", statuses: [{ id: "1" }] }, { name: "Design review", statuses: [{ id: 10001 }, { id: "10002" }] }, { name: "Empty", statuses: [] }] } });
+    expect(columns).toEqual([
+      { name: "To Do", statusIds: ["1"] },
+      { name: "Design review", statusIds: ["10001", "10002"] },
+      { name: "Empty", statusIds: [] },
+    ]);
+    expect(columnOf(issue("A-1", { statusId: "10002" }), columns)).toBe(1);
+    expect(columnOf(issue("A-2", { statusId: "99" }), columns)).toBe(-1);
+    expect(columnOf(issue("A-3", { statusId: null }), columns)).toBe(-1);
+    const sprints = toBoardSprints({ values: [{ id: 2, name: "S2", state: "future" }, { id: 1, name: "S1", state: "active", startDate: "2026-11-23T09:00:00Z", endDate: "2026-12-07T17:00:00Z" }, { id: 0, state: "closed" }] });
+    expect(sprints.map((x) => [x.id, x.state])).toEqual([
+      [1, "active"],
+      [2, "future"],
+    ]);
+    expect(sprints[0].start).toBe("2026-11-23T09:00:00Z");
+  });
+
   it("reads Jira's issue shape", () => {
     const i = toIssue({
       key: "WEB-1",

@@ -132,6 +132,7 @@ function meta(bundle: PluginBundle, id: string, m: Partial<PluginManifest>) {
     models: m.models,
     minAppVersion: m.minAppVersion,
     source: bundle.source,
+    favicon: bundle.favicon,
   };
 }
 

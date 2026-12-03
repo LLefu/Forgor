@@ -92,6 +92,24 @@ test("overview: my open PRs everywhere; review requests from linked repositories
   await page.getByTestId("pr-filter-mine").click();
   await expect(page.getByTestId("pr-group-review")).toHaveAttribute("data-shown", "false");
   await page.getByTestId("pr-filter-all").click();
+
+  // The rail: a project per folder (Acme migration: #17, #42), else per repository (blog: #7); a click shows only its PRs
+  const rail = page.getByTestId("pr-rail");
+  await expect.poll(() => rail.getByTestId("rail-item").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).toEqual(["Acme migration", "Blog"]);
+  await expect(rail.getByRole("button", { name: "Acme migration" })).toContainText("2");
+  await rail.getByRole("button", { name: "Acme migration" }).click();
+  await expect.poll(() => refs(page, "pr-group-mine")).toEqual(["acme/website/42"]);
+  await expect.poll(() => refs(page, "pr-group-review")).toEqual(["acme/mobile-app/17"]);
+  // A PR opens in this tab; the back arrow returns to the (still filtered) list
+  const tabs = await page.getByTestId("tab").count();
+  await list.locator('[data-ref="acme/website/42"]').click();
+  await expect(page.getByTestId("pr-detail")).toBeVisible();
+  await expect(page.getByTestId("tab")).toHaveCount(tabs);
+  await page.getByTestId("pr-detail").getByTestId("tab-back").click();
+  await expect.poll(() => refs(page, "pr-group-mine")).toEqual(["acme/website/42"]);
+  await rail.getByTestId("rail-all").click();
+  await expect.poll(() => refs(page, "pr-group-mine")).toEqual(["acme/website/42", "side-projects/blog/7"]);
+
   await page.getByLabel("Search pull requests").fill("skip");
   await expect.poll(() => refs(page, "pr-group-review")).toEqual(["acme/mobile-app/17"]);
   await expect.poll(() => refs(page, "pr-group-mine")).toEqual([]);
@@ -311,4 +329,29 @@ test("a second account (another email) adds its own workspaces; each repository 
   await expect(page.getByTestId("bitbucket-account-row")).toHaveCount(1);
   await page.getByTestId("nav-pull-requests").click();
   await expect(page.getByTestId("pr-list")).not.toContainText("new login page");
+});
+
+test("a PR's Refresh also brings new comments; its bar stays at the top while scrolling", async ({ page }) => {
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
+  await linkRepo(page, "Mobile app");
+  await page.getByTestId("nav-pull-requests").click();
+  await page.locator('[data-ref="acme/mobile-app/17"]').first().click();
+  const panel = page.getByTestId("pr-detail");
+  await expect(panel.getByTestId("pr-title")).toHaveText("Skip button in onboarding");
+  await expect(panel.getByTestId("pr-timeline")).toBeVisible();
+
+  // A comment made on Bitbucket since (the PR itself looks unchanged): Refresh shows it
+  await page.evaluate(() => (window as unknown as { __wn: { fakeBitbucket: { comment(r: string, t: string): void } } }).__wn.fakeBitbucket.comment("acme/mobile-app/17", "Left a note on the copy"));
+  await panel.getByTestId("pr-refresh").click();
+  await expect(panel.getByTestId("pr-timeline")).toContainText("Left a note on the copy");
+
+  await page.setViewportSize({ width: 1100, height: 420 });
+  const bar = page.getByTestId("pr-bar");
+  const top = (await bar.boundingBox())!.y;
+  await panel.getByTestId("pr-timeline").hover();
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(async () => (await panel.getByTestId("pr-title").boundingBox())?.y ?? -1).toBeLessThan(top);
+  expect(Math.abs((await bar.boundingBox())!.y - top)).toBeLessThan(2);
 });

@@ -228,6 +228,14 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 export interface UiApi {
   /** A sidebar entry; `target` is the view it opens. */
   NavItem: React.ComponentType<{ icon: Icon; label: string; target: View; count?: number; alert?: boolean; hint?: string; badge?: React.ReactNode; testId?: string }>;
+  /**
+   * This plugin's icon as Forgor draws it in the sidebar, tabs and cards: its
+   * Forgor-style icon (`icon.svg` / `icon.png`, or the `icon` component), or
+   * its `favicon.png` / `favicon.svg` when the user chose "Original logos"
+   * (Settings → Appearance → Plugin icons). Use it as `NavItem`'s `icon` so
+   * your sidebar entry follows that choice. Since 1.6.0.
+   */
+  PluginIcon: Icon;
   /** One setting in a plugin's panel: label and hint above the control. */
   Setting: React.ComponentType<{ label: string; hint?: string; children?: React.ReactNode }>;
   Button: React.ComponentType<ButtonProps>;
@@ -398,7 +406,7 @@ export interface PluginApi {
     useNotes(): QueryResult<NoteMeta[]>;
     useTodos(): QueryResult<Todo[]>;
     /**
-     * Every enabled plugin's `items` (Jira tickets, pull requests, yours…) as one list, refreshed every minute, on
+     * Every enabled plugin's `items` (Jira tickets, pull requests, Slack conversations waiting for you, yours…) as one list, refreshed every minute, on
      * focus and when folders change. A source that fails is left out and named in `errors`. Since 1.3.0.
      */
     useItems(): ItemsResult & { isLoading: boolean; refresh(): Promise<unknown> };
@@ -493,7 +501,7 @@ export interface PluginNotificationKind {
 }
 
 export interface PluginPage {
-  /** The tab's label and icon (a hook: may use other hooks). */
+  /** The tab's label (a hook: may use other hooks). Since 1.6.0 the tab's icon is always the plugin's own (`api.ui.PluginIcon`), so `icon` is no longer drawn; keep returning one for older Forgor versions. */
   useTab(param: string | undefined): { label: string; icon: Icon };
   component: React.ComponentType<{ param: string | undefined }>;
 }

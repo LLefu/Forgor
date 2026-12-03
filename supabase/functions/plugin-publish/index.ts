@@ -5,7 +5,7 @@ import { strFromU8, unzipSync, zipSync } from "npm:fflate@0.8.2";
 import { admin, caller, limit, newer, PLUGIN_ID, Refused, serve, sha256, json, VERSION } from "../_shared/store.ts";
 
 const MAX_ZIP = 5 * 1024 * 1024;
-const FILES = ["manifest.json", "main.js", "styles.css", "icon.png", "icon.svg"] as const;
+const FILES = ["manifest.json", "main.js", "styles.css", "icon.png", "icon.svg", "favicon.png", "favicon.svg"] as const;
 /** The built-in plugins' ids, and the app's name. */
 const RESERVED = new Set(["meetings", "writing", "jira", "bitbucket", "chat", "code", "slack-forgor", "forgor"]);
 
@@ -52,6 +52,8 @@ serve(async (req) => {
   if (!files["main.js"]) throw new Refused(400, "The zip has no main.js (build the plugin first).");
   if (files["icon.png"] && files["icon.png"].length > 256 * 1024) throw new Refused(400, "icon.png is too big (at most 256 KB).");
   if (files["icon.svg"] && files["icon.svg"].length > 128 * 1024) throw new Refused(400, "icon.svg is too big (at most 128 KB).");
+  if (files["favicon.png"] && files["favicon.png"].length > 256 * 1024) throw new Refused(400, "favicon.png is too big (at most 256 KB).");
+  if (files["favicon.svg"] && files["favicon.svg"].length > 128 * 1024) throw new Refused(400, "favicon.svg is too big (at most 128 KB).");
 
   let manifest: Manifest;
   try {

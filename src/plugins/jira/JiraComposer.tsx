@@ -131,7 +131,7 @@ export function JiraComposer({
                 role="option"
                 aria-selected={i === active}
               >
-                <Avatar name={p.displayName} size={20} /> {p.displayName}
+                <Avatar name={p.displayName} src={p.avatar} size={20} /> {p.displayName}
               </button>
             </li>
           ))}

@@ -104,18 +104,18 @@ export function DraftChip() {
  * have an accent bar and where my review stands; mine show the approvals. The
  * left shows the icon of the folder it belongs to (its project).
  */
-export function PullRequestRow({ pr, iconSlot = false }: { pr: PullRequest; iconSlot?: boolean }) {
+export function PullRequestRow({ pr, iconSlot = false, inTab = false }: { pr: PullRequest; iconSlot?: boolean; /** Opens the PR in this tab (the list pages; their back arrow returns). */ inTab?: boolean }) {
   const folder = useFolderForPullRequest(pr);
   const ref = prRef(pr);
   const selected = useUI((s) => !!s.view && sameView(s.view, pullRequestView(ref)));
   const review = pr.role === "review";
-  const open = () => openPullRequest(ref);
+  const open = () => (inTab ? useUI.getState().openInTab(pullRequestView(ref)) : openPullRequest(ref));
   return (
     <div
       role="button"
       tabIndex={0}
       onClick={open}
-      onDoubleClick={() => useUI.getState().pinView(pullRequestView(ref))}
+      onDoubleClick={() => !inTab && useUI.getState().pinView(pullRequestView(ref))}
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       onAuxClick={(e) => e.button === 1 && openPullRequest(ref, { preview: false })}
       onKeyDown={(e) => e.key === "Enter" && open()}

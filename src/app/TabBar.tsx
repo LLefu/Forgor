@@ -9,6 +9,7 @@ import { useNotes } from "./queries";
 import { usePluginTab } from "@/plugins/views";
 import { PluginBoundary } from "@/plugins/Boundary";
 import { getPlugin } from "@/plugins/registry";
+import { pluginIcon } from "@/plugins/host";
 import { cn } from "@/lib/utils";
 import { showError } from "@/components/Toasts";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/menu";
@@ -25,16 +26,21 @@ const PAGES: Record<PageKind, { label: string; icon: React.ComponentType<{ class
 
 type TabButtonProps = Parameters<typeof TabButton>[0];
 
-/** A plugin page's tab: its label comes from the plugin (keyed per page, so its hooks stay the same). */
+/**
+ * A plugin page's tab: its label comes from the plugin (keyed per page, so its
+ * hooks stay the same); its icon is always the plugin's own (Settings →
+ * Appearance → Plugin icons), whatever the page, so a tab keeps its icon while
+ * it moves between a plugin's pages.
+ */
 function PluginTabLabel(props: TabButtonProps & { tab: { view: PluginView } }) {
-  const label = usePluginTab(props.tab.view);
-  return <TabButton {...props} label={label} />;
+  const { label } = usePluginTab(props.tab.view);
+  return <TabButton {...props} label={{ label, icon: pluginIcon(props.tab.view.plugin) }} />;
 }
 
 /** The label comes from the plugin: if its code throws, the tab stands in with the plugin's name and the plugin is switched off. */
 function PluginTabButton(props: TabButtonProps & { tab: { view: PluginView } }) {
   const plugin = getPlugin(props.tab.view.plugin);
-  const fallback = <TabButton {...props} label={{ label: plugin?.name ?? "Plugin", icon: Puzzle }} />;
+  const fallback = <TabButton {...props} label={{ label: plugin?.name ?? "Plugin", icon: plugin ? pluginIcon(plugin.id) : Puzzle }} />;
   return (
     <PluginBoundary id={plugin?.builtIn ? undefined : props.tab.view.plugin} plugin={plugin?.name ?? props.tab.view.plugin} quiet fallback={fallback}>
       <PluginTabLabel {...props} />

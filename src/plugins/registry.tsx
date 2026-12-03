@@ -8,7 +8,7 @@ import { isFolderNotePath } from "@/lib/folderNote";
 import { LEGACY_FLAGS } from "@/data/settings";
 import type { WriteFn } from "@/platform/writing";
 import type { Plugin, QuickMenuItem } from "./types";
-import { isPluginEnabled, pluginView, reloadPlugins, reportPluginFault, setEnabledPluginsLookup, setFaultHandler } from "./host";
+import { isPluginEnabled, pluginView, reloadPlugins, reportPluginFault, setEnabledPluginsLookup, setFaultHandler, setPluginLookup } from "./host";
 import { errorMessage } from "./faults";
 import { PluginBoundary } from "./Boundary";
 import { showError, showNotice } from "@/components/Toasts";
@@ -45,6 +45,7 @@ export function setCommunityPlugins(plugins: Plugin[]) {
 }
 
 export const getPlugin = (id: string) => PLUGINS.find((p) => p.id === id);
+setPluginLookup(getPlugin);
 
 setEnabledPluginsLookup(() => PLUGINS.filter((p) => useUI.getState().settings.plugins[p.id] === true && !p.error));
 

@@ -2,7 +2,7 @@ import { Sparkles } from "lucide-react";
 import { useUI } from "@/app/store";
 import { NavItem } from "@/components/NavItem";
 import type { Plugin } from "../types";
-import { pluginView } from "../host";
+import { pluginIcon, pluginView } from "../host";
 import { ChatPage } from "./ChatPage";
 import { startChatIndex } from "./indexer";
 import { CHAT_MODELS } from "./models";
@@ -22,7 +22,7 @@ export const chatPlugin: Plugin = {
   icon: Sparkles,
   builtIn: true,
   models: CHAT_MODELS,
-  sidebar: () => <NavItem icon={Sparkles} label="Chat" target={pluginView("chat", "main")} testId="nav-chat" />,
+  sidebar: () => <NavItem icon={pluginIcon("chat")} label="Chat" target={pluginView("chat", "main")} testId="nav-chat" />,
   pages: { main: { useTab: () => ({ label: "Chat", icon: Sparkles }), component: () => <ChatPage /> } },
   start: startChatIndex,
   shortcuts: [{ id: "open", label: "Open the chat", keys: ["Mod+J"], run: () => useUI.getState().setView(pluginView("chat", "main")) }],

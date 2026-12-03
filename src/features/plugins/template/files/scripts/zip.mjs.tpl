@@ -25,6 +25,13 @@ for (const name of ["icon.svg", "icon.png"]) {
     break;
   }
 }
+// The service's own logo, shown when the user picks "Original logos" (Settings → Appearance → Plugin icons).
+for (const name of ["favicon.svg", "favicon.png"]) {
+  if (fs.existsSync(name)) {
+    files[name] = new Uint8Array(fs.readFileSync(name));
+    break;
+  }
+}
 if (!files["main.js"]) throw new Error("dist/main.js is missing: run `vite build` first (npm run zip does both).");
 
 const zipName = (version) => `${manifest.id}-${version}.zip`;

@@ -11,7 +11,7 @@ import { formatTimestamp } from "@/lib/meetingNote";
 import { meetings, type RecordingInfo } from "@/platform/meetings";
 import { isDownloaded } from "@/platform/models";
 import type { NoteHeaderProps, Plugin } from "../types";
-import { pluginView } from "../host";
+import { pluginIcon, pluginView } from "../host";
 import { startMeetings, toggleRecording, useMeetingsStore } from "./state";
 import { MeetingsPage } from "./MeetingsPage";
 import { MeetingsSettings } from "./MeetingsSettings";
@@ -51,7 +51,7 @@ function MeetingsNavItem() {
   const elapsed = useElapsed(startedAt);
   return (
     <NavItem
-      icon={AudioLines}
+      icon={pluginIcon("meetings")}
       label="Meetings"
       target={pluginView("meetings", "list")}
       testId="nav-meetings"

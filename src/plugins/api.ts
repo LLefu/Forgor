@@ -32,7 +32,7 @@ import { oauth, type OAuthProvider } from "@/platform/oauth";
 import { Setting } from "./ui";
 import { EmbeddedNote } from "@/features/editor/EmbeddedNote";
 import { chooseCoverFor } from "@/features/editor/NoteCover";
-import { enabledPlugins, openPluginSettings, pluginView, usePluginEnabled } from "./host";
+import { enabledPlugins, openPluginSettings, pluginIcon, pluginView, usePluginEnabled } from "./host";
 import { modelReady, useModelReady } from "@/app/models";
 import { runInTurn } from "@/app/aiTasks";
 import { complete, type CompleteOptions } from "@/platform/language";
@@ -175,6 +175,8 @@ export function createPluginApi(id: string) {
     },
     ui: {
       NavItem,
+      /** This plugin's icon as Forgor draws it: its Forgor-style icon, or its favicon when Settings → Appearance → Plugin icons is "Original logos". */
+      PluginIcon: pluginIcon(id),
       Setting,
       Button,
       Input,

@@ -8,14 +8,21 @@ export interface JiraIssue {
   site: string;
   summary: string;
   status: string;
+  /** The status's id: a board's columns list statuses by id. */
+  statusId: string | null;
   statusCategory: StatusCategory;
   priority: string | null;
   type: string | null;
+  /** A sub-task (the backlog leaves them out, like Jira's). */
+  subtask: boolean;
   project: { key: string; name: string };
   assignee: string | null;
   /** The assignee's account id (for "Assign to me" and the picker). */
   assigneeId: string | null;
+  /** Profile pictures (https; Atlassian serves them without the login). */
+  assigneeAvatar: string | null;
   reporter: string | null;
+  reporterAvatar: string | null;
   created: string;
   updated: string;
   /** YYYY-MM-DD */
@@ -45,6 +52,7 @@ export interface JiraSprint {
 export interface JiraUser {
   accountId: string;
   displayName: string;
+  avatar?: string | null;
 }
 
 /** A status change the ticket can make now (Jira's workflow decides which). */
@@ -79,6 +87,7 @@ export interface JiraComment {
   author: string;
   /** To tell my own comments apart (notifications skip them). */
   authorId: string | null;
+  authorAvatar: string | null;
   created: string;
   body: AdfNode | null;
 }
@@ -91,6 +100,40 @@ export interface JiraBoardRef {
   name: string;
   projectKey: string | null;
   projectName: string | null;
+}
+
+/** A column on a board: which statuses it shows (by status id). */
+export interface JiraBoardColumn {
+  name: string;
+  statusIds: string[];
+}
+
+/** A sprint as the board page shows it (with its dates). */
+export interface JiraBoardSprint {
+  id: number;
+  name: string;
+  state: "active" | "future";
+  start: string | null;
+  end: string | null;
+  goal: string | null;
+}
+
+export function toBoardColumns(raw: unknown): JiraBoardColumn[] {
+  const columns = (raw as { columnConfig?: { columns?: { name?: string; statuses?: { id?: string | number }[] }[] } })?.columnConfig?.columns ?? [];
+  return columns.map((c) => ({ name: c.name ?? "", statusIds: (c.statuses ?? []).map((x) => String(x.id ?? "")).filter(Boolean) }));
+}
+
+export function toBoardSprints(raw: unknown): JiraBoardSprint[] {
+  const list = (raw as { values?: { id?: number; name?: string; state?: string; startDate?: string; endDate?: string; goal?: string }[] })?.values ?? [];
+  return list
+    .filter((x) => typeof x.id === "number" && (x.state === "active" || x.state === "future"))
+    .map((x) => ({ id: x.id!, name: x.name ?? `Sprint ${x.id}`, state: x.state as "active" | "future", start: x.startDate ?? null, end: x.endDate ?? null, goal: x.goal || null }))
+    .sort((a, b) => (a.state === b.state ? 0 : a.state === "active" ? -1 : 1));
+}
+
+/** The column a ticket goes in (by its status id), or -1: Jira's board leaves those out too. */
+export function columnOf(issue: Pick<JiraIssue, "statusId">, columns: JiraBoardColumn[]): number {
+  return issue.statusId ? columns.findIndex((c) => c.statusIds.includes(issue.statusId!)) : -1;
 }
 
 /** Atlassian Document Format: the rich text of descriptions and comments. */
@@ -133,6 +176,14 @@ export const paths = {
   /** People who can see the ticket (for mentions). */
   mentionable: (key: string, query: string) => `/rest/api/3/user/viewissue/search?issueKey=${enc(key)}&query=${enc(query)}&maxResults=10`,
   projectBoards: (projectKey: string) => `/rest/agile/1.0/board?projectKeyOrId=${enc(projectKey)}&type=scrum&maxResults=10`,
+  board: (boardId: number) => `/rest/agile/1.0/board/${boardId}`,
+  boardConfig: (boardId: number) => `/rest/agile/1.0/board/${boardId}/configuration`,
+  /** Everything on a board (a kanban board's list): done tickets only from the last two weeks, like Jira's own board. */
+  boardAll: (boardId: number, startAt: number) =>
+    `/rest/agile/1.0/board/${boardId}/issue?maxResults=100&startAt=${startAt}&fields=${LIST_FIELDS}&jql=${enc("statusCategory != Done OR resolved >= -14d")}`,
+  sprintIssues: (boardId: number, sprintId: number, startAt: number) => `/rest/agile/1.0/board/${boardId}/sprint/${sprintId}/issue?maxResults=100&startAt=${startAt}&fields=${LIST_FIELDS}`,
+  /** A scrum board's backlog (open tickets in no open sprint). */
+  backlog: (boardId: number, startAt: number) => `/rest/agile/1.0/board/${boardId}/backlog?maxResults=100&startAt=${startAt}&fields=${LIST_FIELDS}&jql=${enc("statusCategory != Done")}`,
   boardSprints: (boardId: number) => `/rest/agile/1.0/board/${boardId}/sprint?state=active,future&maxResults=50`,
   // Changes (src-tauri/src/jira.rs#valid_change lists the same ones)
   edit: (key: string) => `/rest/api/3/issue/${enc(key)}`,
@@ -144,6 +195,13 @@ export const paths = {
 
 type Raw = { key: string; fields: Record<string, unknown> };
 const name = (v: unknown): string | null => ((v as { name?: string; displayName?: string } | null)?.displayName ?? (v as { name?: string } | null)?.name) || null;
+
+/** A Jira user's picture: the 48 px one, https only. */
+export function avatarOf(v: unknown): string | null {
+  const urls = (v as { avatarUrls?: Record<string, unknown> } | null)?.avatarUrls;
+  const url = urls?.["48x48"] ?? urls?.["32x32"];
+  return typeof url === "string" && url.startsWith("https://") ? url : null;
+}
 
 /** Jira estimates are seconds. */
 const minutes = (v: unknown): number | null => (typeof v === "number" && v >= 0 ? Math.round(v / 60) : null);
@@ -179,11 +237,11 @@ export function toEditMeta(raw: unknown): JiraEditMeta {
   };
 }
 
-export const toUser = (u: { accountId?: string; displayName?: string }): JiraUser => ({ accountId: u.accountId ?? "", displayName: u.displayName ?? "Unknown" });
+export const toUser = (u: { accountId?: string; displayName?: string }): JiraUser => ({ accountId: u.accountId ?? "", displayName: u.displayName ?? "Unknown", avatar: avatarOf(u) });
 
 export function toIssue(raw: Raw, site = "", sprintField?: string | null): JiraIssue {
   const f = raw.fields ?? {};
-  const status = f.status as { name?: string; statusCategory?: { key?: string } } | undefined;
+  const status = f.status as { id?: string | number; name?: string; statusCategory?: { key?: string } } | undefined;
   const project = f.project as { key?: string; name?: string } | undefined;
   const category = status?.statusCategory?.key;
   return {
@@ -191,13 +249,17 @@ export function toIssue(raw: Raw, site = "", sprintField?: string | null): JiraI
     site,
     summary: String(f.summary ?? ""),
     status: status?.name ?? "",
+    statusId: status?.id != null ? String(status.id) : null,
     statusCategory: category === "done" || category === "indeterminate" ? category : "new",
     priority: name(f.priority),
     type: name(f.issuetype),
+    subtask: (f.issuetype as { subtask?: boolean } | null)?.subtask === true,
     project: { key: project?.key ?? raw.key.split("-")[0], name: project?.name ?? "" },
     assignee: name(f.assignee),
     assigneeId: (f.assignee as { accountId?: string } | null)?.accountId ?? null,
+    assigneeAvatar: avatarOf(f.assignee),
     reporter: name(f.reporter),
+    reporterAvatar: avatarOf(f.reporter),
     created: String(f.created ?? ""),
     updated: String(f.updated ?? ""),
     due: (f.duedate as string | null) ?? null,
@@ -254,6 +316,7 @@ export function toComment(raw: { id: string; author?: unknown; created?: string;
     id: raw.id,
     author: name(raw.author) ?? "Unknown",
     authorId: (raw.author as { accountId?: string } | null)?.accountId ?? null,
+    authorAvatar: avatarOf(raw.author),
     created: raw.created ?? "",
     body: (raw.body as AdfNode | null) ?? null,
   };
@@ -275,6 +338,8 @@ export function matchBoards(boards: JiraBoardRef[], query: string): JiraBoardRef
 }
 
 export const issueUrl = (site: string, key: string) => `${site}/browse/${key}`;
+/** A board in Jira (this old address redirects to the board, company- or team-managed). */
+export const boardUrl = (site: string, boardId: number) => `${site}/secure/RapidBoard.jspa?rapidView=${boardId}`;
 
 // ---------------------------------------------------------------- sorting & filtering (overview)
 

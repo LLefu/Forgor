@@ -73,10 +73,10 @@ const docMentioningMe = (text: string) => ({
 });
 
 const STATUS = {
-  todo: { name: "To Do", statusCategory: { key: "new", name: "To Do" } },
-  progress: { name: "In Progress", statusCategory: { key: "indeterminate", name: "In Progress" } },
-  review: { name: "In Review", statusCategory: { key: "indeterminate", name: "In Progress" } },
-  done: { name: "Done", statusCategory: { key: "done", name: "Done" } },
+  todo: { id: "1", name: "To Do", statusCategory: { key: "new", name: "To Do" } },
+  progress: { id: "3", name: "In Progress", statusCategory: { key: "indeterminate", name: "In Progress" } },
+  review: { id: "10001", name: "In Review", statusCategory: { key: "indeterminate", name: "In Progress" } },
+  done: { id: "10002", name: "Done", statusCategory: { key: "done", name: "Done" } },
 };
 
 const PROJECTS = { WEB: { key: "WEB", name: "Website" }, APP: { key: "APP", name: "Mobile app" } };
@@ -92,7 +92,16 @@ const FAKE_ISSUES = [
   { key: "WEB-3", summary: "Set up analytics", status: STATUS.done, priority: "Medium", type: "Task", project: PROJECTS.WEB, due: null, updated: "2026-10-01T10:00:00.000+0200", resolved: new Date(Date.now() - 3 * 86_400_000).toISOString() },
   { key: "APP-41", summary: "Crash when opening notifications on Android 14", status: STATUS.todo, priority: "Highest", type: "Bug", project: PROJECTS.APP, due: "2026-10-14", updated: "2026-10-12T16:45:00.000+0200" },
   { key: "APP-38", summary: "Onboarding: skip button", status: STATUS.progress, priority: "Medium", type: "Story", project: PROJECTS.APP, due: null, updated: "2026-10-09T08:15:00.000+0200" },
+  // Others' tickets (and unassigned ones): only on the board page. `sprint` overrides the default (WEB's open tickets are in the active sprint).
+  { key: "WEB-20", summary: "Footer links", status: STATUS.todo, priority: "Medium", type: "Story", project: PROJECTS.WEB, due: null, updated: "2026-10-08T09:00:00.000+0200", assignee: "Sanne de Vries" },
+  { key: "WEB-22", summary: "Blog listing", status: STATUS.review, priority: "High", type: "Story", project: PROJECTS.WEB, due: null, updated: "2026-10-07T09:00:00.000+0200", assignee: "Joost Bakker" },
+  { key: "WEB-23", summary: "Favicon", status: STATUS.done, priority: "Low", type: "Task", project: PROJECTS.WEB, due: null, updated: "2026-10-06T09:00:00.000+0200", assignee: "Lisa Jansen", sprint: 11 },
+  { key: "WEB-24", summary: "Search page", status: STATUS.todo, priority: "Medium", type: "Story", project: PROJECTS.WEB, due: null, updated: "2026-10-05T09:00:00.000+0200", assignee: null, sprint: 12 },
+  { key: "WEB-25", summary: "Newsletter form", status: STATUS.todo, priority: "Low", type: "Story", project: PROJECTS.WEB, due: null, updated: "2026-10-04T09:00:00.000+0200", assignee: null, sprint: null },
+  { key: "APP-44", summary: "Push notification settings", status: STATUS.todo, priority: "Medium", type: "Story", project: PROJECTS.APP, due: null, updated: "2026-10-03T09:00:00.000+0200", assignee: "Joost Bakker" },
 ];
+
+type FakeIssue = (typeof FAKE_ISSUES)[number] & { assignee?: string | null; sprint?: number | null };
 
 const FAKE_BOARDS = [
   { id: 1, name: "WEB board", type: "scrum", location: { projectKey: "WEB", projectName: "Website", displayName: "Website (WEB)" } },
@@ -119,9 +128,25 @@ const PRIORITIES = ["Highest", "High", "Medium", "Low", "Lowest"].map((name, i) 
 /** WEB's scrum board has sprints; the fake's sprint field is customfield_10020 like on most sites. */
 const SPRINT_FIELD = "customfield_10020";
 const SPRINTS = [
-  { id: 11, name: "WEB Sprint 7", state: "active", boardId: 1 },
+  { id: 11, name: "WEB Sprint 7", state: "active", boardId: 1, startDate: "2026-11-23T09:00:00.000Z", endDate: "2026-12-07T17:00:00.000Z" },
   { id: 12, name: "WEB Sprint 8", state: "future", boardId: 1 },
 ];
+
+/** Board columns (status ids): the kanban board puts review and progress together, like many do. */
+const BOARD_COLUMNS: Record<string, { name: string; statuses: { id: string }[] }[]> = {
+  scrum: [
+    { name: "To Do", statuses: [{ id: STATUS.todo.id }] },
+    { name: "In Progress", statuses: [{ id: STATUS.progress.id }] },
+    { name: "In Review", statuses: [{ id: STATUS.review.id }] },
+    { name: "Client review", statuses: [] },
+    { name: "Done", statuses: [{ id: STATUS.done.id }] },
+  ],
+  kanban: [
+    { name: "To Do", statuses: [{ id: STATUS.todo.id }] },
+    { name: "Doing", statuses: [{ id: STATUS.progress.id }, { id: STATUS.review.id }] },
+    { name: "Done", statuses: [{ id: STATUS.done.id }] },
+  ],
+};
 
 /** Changes made through the fake (send): per ticket key. */
 const EDITS = new Map<string, { summary?: string; description?: unknown; status?: (typeof STATUS)[keyof typeof STATUS]; assignee?: ReturnType<typeof person> | null; priority?: string; sprint?: number | null }>();
@@ -158,9 +183,23 @@ export const fakeJira = {
   },
 };
 
-function fakeIssue(i: (typeof FAKE_ISSUES)[number]) {
+/** Who has the ticket: changes first, then its own `assignee` (none given: me). */
+function fakeAssignee(i: FakeIssue) {
+  const e = EDITS.get(i.key);
+  if (e?.assignee !== undefined) return e.assignee;
+  return i.assignee === undefined ? ME : i.assignee ? person(i.assignee) : null;
+}
+
+function fakeSprint(i: FakeIssue): number | null {
   const e = EDITS.get(i.key) ?? {};
-  const sprint = e.sprint !== undefined ? e.sprint : i.project.key === "WEB" && i.status !== STATUS.done ? 11 : null;
+  if (e.sprint !== undefined) return e.sprint;
+  if (i.sprint !== undefined) return i.sprint;
+  return i.project.key === "WEB" && i.status !== STATUS.done ? 11 : null;
+}
+
+function fakeIssue(i: FakeIssue) {
+  const e = EDITS.get(i.key) ?? {};
+  const sprint = fakeSprint(i);
   return {
     id: i.key,
     key: i.key,
@@ -168,9 +207,9 @@ function fakeIssue(i: (typeof FAKE_ISSUES)[number]) {
       summary: e.summary ?? i.summary,
       status: e.status ?? i.status,
       priority: { name: e.priority ?? i.priority },
-      issuetype: { name: i.type },
+      issuetype: { name: i.type, subtask: false },
       project: i.project,
-      assignee: e.assignee !== undefined ? e.assignee : ME,
+      assignee: fakeAssignee(i),
       reporter: person("Sanne de Vries"),
       created: "2026-09-30T10:00:00.000+0200",
       updated: i.updated,
@@ -194,7 +233,7 @@ function fakeIssue(i: (typeof FAKE_ISSUES)[number]) {
 function fakeSearch(jql: string, all = FAKE_ISSUES) {
   // Changes made through the fake count: a ticket moved to Done or given to someone else leaves "mine, open".
   const status = (i: (typeof FAKE_ISSUES)[number]) => EDITS.get(i.key)?.status ?? i.status;
-  const mine = (i: (typeof FAKE_ISSUES)[number]) => !/currentUser\(\)/.test(jql) || EDITS.get(i.key)?.assignee === undefined || EDITS.get(i.key)?.assignee?.accountId === ME.accountId;
+  const mine = (i: FakeIssue) => !/currentUser\(\)/.test(jql) || fakeAssignee(i)?.accountId === ME.accountId;
   if (/statusCategory\s*=\s*Done/i.test(jql)) {
     const since = Date.now() - 7 * 86_400_000;
     return all.filter((i) => mine(i) && status(i) === STATUS.done && "resolved" in i && i.resolved && Date.parse(i.resolved) >= since).map(fakeIssue);
@@ -293,6 +332,28 @@ function fakeBackend(): JiraBackend {
         const board = BOARDS.find((b) => b.id === Number(m![1]));
         if (!board) throw new Error("Not found in Jira (deleted, or no access).");
         const issues = fakeSearch(`${q.get("jql") ?? ""} project = ${board.location.projectKey}`, ISSUES);
+        return { issues, total: issues.length, startAt: 0, maxResults: 100 } as T;
+      }
+      if ((m = /^\/rest\/agile\/1\.0\/board\/(\d+)$/.exec(p))) {
+        const board = BOARDS.find((b) => b.id === Number(m![1]));
+        if (!board) throw new Error("Not found in Jira (deleted, or no access).");
+        return board as T;
+      }
+      if ((m = /^\/rest\/agile\/1\.0\/board\/(\d+)\/configuration$/.exec(p))) {
+        const board = BOARDS.find((b) => b.id === Number(m![1]));
+        if (!board) throw new Error("Not found in Jira (deleted, or no access).");
+        return { id: board.id, name: board.name, columnConfig: { columns: BOARD_COLUMNS[board.type] } } as T;
+      }
+      if ((m = /^\/rest\/agile\/1\.0\/board\/(\d+)\/sprint\/(\d+)\/issue$/.exec(p))) {
+        const sprint = Number(m[2]);
+        const issues = ISSUES.filter((i) => fakeSprint(i) === sprint).map(fakeIssue);
+        return { issues, total: issues.length, startAt: 0, maxResults: 100 } as T;
+      }
+      if ((m = /^\/rest\/agile\/1\.0\/board\/(\d+)\/backlog$/.exec(p))) {
+        const board = BOARDS.find((b) => b.id === Number(m![1]));
+        if (!board) throw new Error("Not found in Jira (deleted, or no access).");
+        const open = new Set(SPRINTS.filter((x) => x.boardId === board.id).map((x) => x.id));
+        const issues = ISSUES.filter((i) => i.project.key === board.location.projectKey && (EDITS.get(i.key)?.status ?? i.status) !== STATUS.done && !open.has(fakeSprint(i) ?? -1)).map(fakeIssue);
         return { issues, total: issues.length, startAt: 0, maxResults: 100 } as T;
       }
       if (p === "/rest/api/3/search/jql") return { issues: fakeSearch(q.get("jql") ?? "", ISSUES), isLast: true } as T;

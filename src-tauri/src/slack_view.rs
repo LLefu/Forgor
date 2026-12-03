@@ -41,16 +41,26 @@ const HOME: &str = "https://app.slack.com/client";
 /// WebView2's default (Edge, also Chromium) is fine.
 #[cfg(target_os = "macos")]
 fn user_agent() -> Option<String> {
-    Some(CHROME_UA.into())
+    Some(chrome_ua(std::time::SystemTime::now()))
 }
 #[cfg(not(target_os = "macos"))]
 fn user_agent() -> Option<String> {
     None
 }
 
-/// Keep the major version recent: Slack refuses browsers it thinks are old.
-#[cfg(target_os = "macos")]
-const CHROME_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+/// Slack warns about (and later refuses) browsers it thinks are old, so the
+/// major version follows the date: Chrome ships one every 4 weeks. A fixed
+/// "Chrome/142" got "This browser won't be supported" a year later.
+/// Anchor: 159 was stable on 2 Dec 2026.
+#[cfg(any(target_os = "macos", test))]
+fn chrome_ua(now: std::time::SystemTime) -> String {
+    const ANCHOR_SECS: u64 = 1_796_169_600; // 2026-12-02
+    const ANCHOR_MAJOR: u64 = 159;
+    const RELEASE_SECS: u64 = 28 * 24 * 3600;
+    let secs = now.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let major = ANCHOR_MAJOR + secs.saturating_sub(ANCHOR_SECS) / RELEASE_SECS;
+    format!("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36")
+}
 
 fn only_main(caller: &Webview) -> Result<(), String> {
     if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
@@ -203,23 +213,51 @@ const NOTIFY_SCRIPT: &str = r#"
     muted.set(team.id, { ids, at: Date.now() });
     return ids;
   };
-  // DMs Slack itself doesn't count (it shows Slackbot's unreads as a faint
-  // dot, and closed DMs aren't in the sidebar): looked up once per DM.
-  const ignoredDm = new Map(); // DM id → true/false
-  const ignoreDm = async (team, id) => {
-    if (ignoredDm.has(id)) return ignoredDm.get(id);
-    let ignore = false;
+  // A conversation's details, looked up once (null when that failed: asked again next time).
+  const infos = new Map(); // conversation id → info
+  const infoOf = async (team, id) => {
+    if (infos.has(id)) return infos.get(id);
     try {
       const info = (await api(team, "conversations.info?channel=" + encodeURIComponent(id))).channel || {};
-      ignore = info.user === "USLACKBOT" || info.is_open === false || info.is_user_deleted === true;
-      ignoredDm.set(id, ignore);
-    } catch (_) {}
-    return ignore;
+      infos.set(id, info);
+      return info;
+    } catch (_) { return null; }
   };
+  // DMs Slack itself doesn't count (it shows Slackbot's unreads as a faint
+  // dot, and closed DMs aren't in the sidebar).
+  const ignoreDm = async (team, id) => {
+    const info = await infoOf(team, id);
+    return !!info && (info.user === "USLACKBOT" || info.is_open === false || info.is_user_deleted === true);
+  };
+  // What a conversation is called: #general, a person's name, the people of a group DM.
+  const people = new Map(); // user id → name
+  const personName = async (team, user) => {
+    if (people.has(user)) return people.get(user);
+    try {
+      const u = (await api(team, "users.info?user=" + encodeURIComponent(user))).user || {};
+      const p = u.profile || {};
+      const name = p.display_name || p.real_name || u.real_name || u.name || "";
+      if (name) people.set(user, name);
+      return name;
+    } catch (_) { return ""; }
+  };
+  const nameOf = async (team, kind, id) => {
+    const info = (await infoOf(team, id)) || {};
+    if (kind === "ims") return (info.user && (await personName(team, info.user))) || "Direct message";
+    if (kind === "mpims") {
+      const m = /^mpdm-(.+)-\d+$/.exec(info.name || "");
+      return m ? m[1].split("--").join(", ") : "Group message";
+    }
+    return info.name ? '#' + info.name : "Channel";
+  };
+  // Also the conversations waiting for me (unread DMs and group DMs,
+  // channels that mention me, mentions in threads): Forgor's items.
+  const seconds = (ts) => { const n = parseFloat(ts); return Number.isFinite(n) && n > 0 ? n : 0; };
   const fromApi = async () => {
     const list = teams();
     if (!list.length) throw new Error("no teams");
     let conversations = 0, mentions = 0, dms = 0;
+    const waiting = [];
     for (const team of list) {
       const c = await api(team, "client.counts");
       const skip = await mutedIds(team);
@@ -231,11 +269,15 @@ const NOTIFY_SCRIPT: &str = r#"
           conversations += 1;
           mentions += x.mention_count || 0;
           if (kind !== "channels" && x.has_unreads) dms += 1;
+          if ((kind !== "channels" || x.mention_count) && waiting.length < 100)
+            waiting.push({ team: team.id, teamName: text(team.name), channel: x.id, kind: kind === "ims" ? "dm" : kind === "mpims" ? "group" : "channel", name: text(await nameOf(team, kind, x.id)), mentions: x.mention_count || 0, latest: seconds(x.latest) });
         }
       }
-      mentions += (c.threads && c.threads.mention_count) || 0;
+      const threads = (c.threads && c.threads.mention_count) || 0;
+      mentions += threads;
+      if (threads && waiting.length < 100) waiting.push({ team: team.id, teamName: text(team.name), channel: "threads", kind: "threads", name: "Threads", mentions: threads, latest: 0 });
     }
-    return { conversations, mentions, dms };
+    return { conversations, mentions, dms, waiting };
   };
   const fromSidebar = () => {
     const rows = new Map();
@@ -250,7 +292,8 @@ const NOTIFY_SCRIPT: &str = r#"
     }
     let mentions = 0;
     rows.forEach((n) => { mentions += n; });
-    return { conversations: rows.size, mentions, dms: 0 };
+    // No names or ids to trust here: no items from the fallback.
+    return { conversations: rows.size, mentions, dms: 0, waiting: [] };
   };
   let lastTitle = null, lastUnread = null, lastAsked = 0, pending = 0, asking = false;
   const ask = async () => {
@@ -261,7 +304,7 @@ const NOTIFY_SCRIPT: &str = r#"
     let unread;
     try { unread = await fromApi(); } catch (_) { unread = fromSidebar(); }
     asking = false;
-    const key = unread.conversations + "/" + unread.mentions + "/" + unread.dms;
+    const key = JSON.stringify(unread);
     if (key !== lastUnread) {
       lastUnread = key;
       send("unread", unread);
@@ -298,9 +341,51 @@ fn count(v: Option<&serde_json::Value>) -> u32 {
 enum SlackEvent {
     Notify { id: String, title: String, body: String, tag: String, url: String },
     Title { title: String },
-    Unread { conversations: u32, mentions: u32, dms: u32 },
+    Unread { conversations: u32, mentions: u32, dms: u32, waiting: Vec<Waiting> },
     /// A file Slack downloads (to the Downloads folder): started, or failed.
     Download { name: String, failed: bool },
+}
+
+/// A conversation waiting for me (the plugin's items).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct Waiting {
+    team: String,
+    team_name: String,
+    /// A conversation id, or "threads".
+    channel: String,
+    /// dm, group, channel or threads.
+    kind: &'static str,
+    name: String,
+    mentions: u32,
+    /// The latest message (ms since 1970), 0 when unknown.
+    latest: u64,
+}
+
+/// Slack's ids: "T024BE7LD", "C1H9RESGL".
+fn slack_id(v: Option<&serde_json::Value>) -> Option<String> {
+    let s = v?.as_str()?;
+    (!s.is_empty() && s.len() <= 24 && s.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())).then(|| s.to_string())
+}
+
+/// The page's list, checked: anything malformed is dropped, at most 100.
+fn waiting(v: Option<&serde_json::Value>) -> Vec<Waiting> {
+    let Some(list) = v.and_then(|v| v.as_array()) else { return vec![] };
+    list.iter()
+        .take(100)
+        .filter_map(|w| {
+            let kind = match w.get("kind")?.as_str()? {
+                "dm" => "dm",
+                "group" => "group",
+                "channel" => "channel",
+                "threads" => "threads",
+                _ => return None,
+            };
+            let channel = if kind == "threads" { "threads".to_string() } else { slack_id(w.get("channel"))? };
+            let latest = w.get("latest").and_then(|v| v.as_f64()).filter(|n| n.is_finite() && *n > 0.0 && *n < 1e11).map_or(0, |n| (n * 1000.0) as u64);
+            Some(Waiting { team: slack_id(w.get("team"))?, team_name: clean(w.get("teamName"), 100), channel, kind, name: clean(w.get("name"), 200), mentions: count(w.get("mentions")), latest })
+        })
+        .collect()
 }
 
 /// The inline plugin with the one command Slack's page may call (build.rs
@@ -331,6 +416,7 @@ fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Valu
             conversations: count(data.get("conversations")),
             mentions: count(data.get("mentions")),
             dms: count(data.get("dms")),
+            waiting: waiting(data.get("waiting")),
         },
         _ => return Ok(()),
     };
@@ -486,7 +572,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .map(|(s, f)| LogicalSize::new(s.width as f64 / f, s.height as f64 / f))
         .unwrap_or(LogicalSize::new(1200.0, 800.0));
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
-    view.hide().map_err(|e| e.to_string())?;
+    crate::code_view::park(&view)?;
     Ok(view)
 }
 
@@ -524,7 +610,7 @@ pub async fn slack_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, 
 pub async fn slack_view_hide(app: AppHandle, webview: Webview) -> Result<(), String> {
     only_main(&webview)?;
     if let Some(view) = app.get_webview(LABEL) {
-        view.hide().map_err(|e| e.to_string())?;
+        crate::code_view::park(&view)?;
         let _ = webview.set_focus();
     }
     Ok(())
@@ -560,6 +646,31 @@ pub async fn slack_view_click(app: AppHandle, webview: Webview, id: String, url:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chrome_version_follows_the_date() {
+        let at = |secs: u64| chrome_ua(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs));
+        assert!(at(1_796_169_600).contains("Chrome/159.0.0.0"));
+        assert!(at(1_796_169_600 + 27 * 86_400).contains("Chrome/159."));
+        assert!(at(1_796_169_600 + 365 * 86_400).contains("Chrome/172."));
+        assert!(at(0).contains("Chrome/159."));
+    }
+
+    #[test]
+    fn waiting_list_is_checked() {
+        let v = serde_json::json!([
+            { "team": "T1", "teamName": "Acme", "channel": "D2", "kind": "dm", "name": "Joa", "mentions": 1, "latest": 1_796_169_600.5 },
+            { "team": "T1", "channel": "threads", "kind": "threads", "name": "Threads", "mentions": 2, "latest": 0 },
+            { "team": "T1", "channel": "../x", "kind": "dm", "name": "bad id" },
+            { "team": "T1", "channel": "C3", "kind": "other", "name": "bad kind" },
+            "not an object"
+        ]);
+        let list = waiting(Some(&v));
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0], Waiting { team: "T1".into(), team_name: "Acme".into(), channel: "D2".into(), kind: "dm", name: "Joa".into(), mentions: 1, latest: 1_796_169_600_500 });
+        assert_eq!((list[1].channel.as_str(), list[1].kind, list[1].latest), ("threads", "threads", 0));
+        assert!(waiting(None).is_empty());
+    }
 
     #[test]
     fn page_text_is_capped_and_plain() {

@@ -17,6 +17,7 @@ A **plugin** adds things to Forgor: sidebar items (with a count), pages, right-h
 | `src/styles.css` | Its CSS (Tailwind utilities against Forgor's theme) |
 | `icon.svg` | The plugin's icon: on its card, in the store, and (through `src/icon.tsx`) in the sidebar and tab. See "Icon" |
 | `src/icon.tsx` | `PluginIcon`: `icon.svg` as a React icon in the current text color. Use it wherever the plugin shows its icon |
+| `favicon.svg` / `favicon.png` | Optional, add it yourself: the logo of the service the plugin connects to, in its own colors. See "Icon" |
 | `types/forgor-plugin-api.d.ts` | **The API's exact types.** Read it when unsure what something takes or returns. Don't edit it |
 | `forgor/theme.css` | Forgor's design tokens for Tailwind. Don't edit it |
 | `vite.config.ts` | The build. Keep the output format, file names and externals as they are |
@@ -80,7 +81,7 @@ All optional. The exact types are in `PluginDefinition` in `types/forgor-plugin-
 | `icon` | Component for its card (lucide-react icons work: `import { X } from "lucide-react"`) |
 | `settings` | Component shown in its panel on the Plugins page. Stack `api.ui.Setting` blocks; the panel is narrow (~400 px) |
 | `sidebar` | Component rendered in the sidebar below Todos. Use `api.ui.NavItem`; its `count` shows a number on the right (like Jira's open tickets), `alert` makes it red. Only count what needs the user's attention |
-| `pages` | `{ [name]: { useTab(param) → { label, icon }, component({ param }) } }`. Open with `api.app.openPage(name, param)` or a `NavItem` with `target={{ kind: "plugin", plugin: api.id, page: name }}`. Each page (per `param`) gets its own tab, opened in the split view the user last clicked in, or shown where it's already open; `param` is a string (e.g. a folder id). Several pages can be on screen at once (split views), so don't assume yours is the only one, and keep anything global (window listeners, shortcuts) to the one in front |
+| `pages` | `{ [name]: { useTab(param) → { label, icon }, component({ param }) } }`. The tab shows `label`; its icon is always the plugin's own (since 1.6.0, so it doesn't change while the tab moves between your pages), `icon` is no longer drawn. Open with `api.app.openPage(name, param)` or a `NavItem` with `target={{ kind: "plugin", plugin: api.id, page: name }}`. Each page (per `param`) gets its own tab, opened in the split view the user last clicked in, or shown where it's already open; `param` is a string (e.g. a folder id). Several pages can be on screen at once (split views), so don't assume yours is the only one, and keep anything global (window listeners, shortcuts) to the one in front |
 | `panels` | Right-hand panels: `{ [name]: ({ param, fromFolder }) => … }`. One panel shows at a time (todo, folder, plugin info, the notifications or AI activity list, or yours). For one item the user reads (a ticket, a pull request), prefer a page with a `param`: it gets its own tab, which the user can keep open, split next to a note, or have several of (Jira and Bitbucket moved their ticket and PR panels to pages in 1.5) |
 | `folderSection` | `({ folder }) => …`, a section in a folder's panel (use `api.ui.Section`) |
 | `folderView` | `(folder) => pageName \| null` (since 1.3.0): clicking a folder opens that page of yours, with the folder id as `param`, instead of the folder panel. Decide per folder (your own setting, e.g. in `api.storage`); null keeps the panel. Give users a button to the panel: `api.app.openFolder(id, { panel: true })` (that's where Jira boards and repositories are linked) |
@@ -113,7 +114,7 @@ Keep it in a module variable (`let api: PluginApi;` assigned in the factory), so
   - `on("folder-open", folderId => …)` returns an unsubscribe function; use it in `start`.
   - `useEnabled()`.
   - `useFolders()`, `useNotes()`, `useTodos()`: React hooks returning `{ data, isLoading, … }`. They're always fresh: any change refreshes them.
-  - `useItems()` (since 1.3.0): every enabled plugin's `items` as one list, `{ items, errors, isLoading, refresh }`. Each item has `source` / `sourceName` (the plugin), `kind` ("Jira ticket", "Pull request"), `id`, `title`, and where the source has them `key`, `status`, `done`, `doneAt`, `role` (`assignee` / `reviewer` / `author`), `needsMe`, `createdAt`, `updatedAt`, `dueDate`, `estimateMin`, `folderId`, `url`, plus `open()`. Jira gives my open tickets (`assignee`, `needsMe`) and the ones resolved in the last 7 days (`done`, `doneAt`); Bitbucket my open pull requests (`author`; `needsMe` when changes were asked) and review requests (`reviewer`; `needsMe` until I've reviewed), from repositories linked to a folder, and the ones merged or declined in the last 7 days. An item that disappears without being `done` was reassigned or deleted. It refreshes every minute, on focus and when folders change; a failing source is left out and named in `errors`. `listItems()` is the same once, outside React. This is how to build an overview: plugins can't reach Jira or Bitbucket themselves (the tokens are in the keychain).
+  - `useItems()` (since 1.3.0): every enabled plugin's `items` as one list, `{ items, errors, isLoading, refresh }`. Each item has `source` / `sourceName` (the plugin), `kind` ("Jira ticket", "Pull request"), `id`, `title`, and where the source has them `key`, `status`, `done`, `doneAt`, `role` (`assignee` / `reviewer` / `author`), `needsMe`, `createdAt`, `updatedAt`, `dueDate`, `estimateMin`, `folderId`, `url`, plus `open()`. Jira gives my open tickets (`assignee`, `needsMe`) and the ones resolved in the last 7 days (`done`, `doneAt`); Bitbucket my open pull requests (`author`; `needsMe` when changes were asked) and review requests (`reviewer`; `needsMe` until I've reviewed), from repositories linked to a folder, and the ones merged or declined in the last 7 days; Slack Forgor (since 1.6.0, kind "Slack conversation") the conversations waiting for the user: unread DMs and group DMs, channels that mention them and one item for mentions in threads (all `needsMe`; `status` like "2 mentions", `updatedAt` = the latest message, `key` = the workspace when there are several; no message text), gone once read. An item that disappears without being `done` was reassigned or deleted. It refreshes every minute, on focus and when folders change; a failing source is left out and named in `errors`. `listItems()` is the same once, outside React. This is how to build an overview: plugins can't reach Jira or Bitbucket themselves (the tokens are in the keychain).
   - `useQuery({ queryKey, queryFn, staleTime?, refetchInterval?, refetchOnWindowFocus?, enabled? })`: a query on the app's own TanStack client, returning `{ data, isLoading, isFetching, error, refetch }`. Everything using the same key shares one cache and one request. Start keys with your plugin id; for data from the internet, list that id in `remoteQueries` (else every local change refetches it).
   - `queryClient.invalidateQueries({ queryKey })` (refetch) and `queryClient.fetchQuery(options)` (the data, from the cache while fresh: for checks outside React, like notifications).
 - **`api.data.notes`:** `listFolders`, `listNotes`, `getNoteMeta`, `readNote(id)` (`{ meta, data, body }`, where `body` is the markdown), `createNote(folderPath, title?, body?)`, `writeNoteBody(id, markdown)`, `renameNote`, `moveNote(id, folderPath)`, `trashNote`, `createFolder(parentPath, name)`, `relocateFolder(id, newPath)`, `trashFolder`, `setFolderColor`, `setFolderIcon(folderId, image)`, `backlinks(noteId)`.
@@ -189,6 +190,12 @@ How to make one:
 
 A PNG (`icon.png`, 128×128 or larger, transparent background) also works, but it's shown as is, so it won't adapt to dark mode. Prefer the SVG.
 
+### Favicon (the service's own logo)
+
+Users choose between two looks in **Settings → Appearance → Plugin icons**: "Original logos" (the default) or "Forgor style" (your `icon.svg`). For "Original logos", a plugin for a service (Linear, GitHub, Notion…) can ship that service's logo as `favicon.svg` or `favicon.png` next to `manifest.json`: square, in its own colors, 64×64 or larger for a PNG. `npm run zip` packs it. Without one, Forgor keeps showing your icon. Leave it out when the plugin isn't about one service.
+
+Forgor draws the chosen icon on the card, in the plugin's panel and on your pages' tabs (a tab always shows the plugin's icon, whatever page it shows). For your sidebar entry, pass `api.ui.PluginIcon` (since 1.6.0) as `NavItem`'s `icon` so it follows the choice too; `src/icon.tsx`'s `PluginIcon` always draws `icon.svg`.
+
 ## Style guide
 
 Forgor is calm, compact and neutral: a tool you look at all day. A plugin should feel like part of it, not like a website inside it.
@@ -255,7 +262,7 @@ const useItems = () => api.app.useQuery({ ...itemsQuery, refetchInterval: 5 * 60
 
 function SidebarItem() {
   const { data } = useItems();
-  return <api.ui.NavItem icon={PluginIcon} label="Items" count={data?.filter((i) => i.needsMe).length} target={{ kind: "plugin", plugin: api.id, page: "main" }} />;
+  return <api.ui.NavItem icon={api.ui.PluginIcon} label="Items" count={data?.filter((i) => i.needsMe).length} target={{ kind: "plugin", plugin: api.id, page: "main" }} />;
 }
 
 export default (pluginApi: PluginApi): PluginDefinition => {

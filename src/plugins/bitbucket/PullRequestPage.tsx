@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { showError } from "@/components/Toasts";
 import { format, isToday, isYesterday } from "date-fns";
 import {
   ArrowRight,
@@ -26,6 +27,7 @@ import { useUI } from "@/app/store";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
+import { TabBackButton } from "@/components/TabBack";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -53,6 +55,9 @@ import {
   usePrCommits,
   usePrPeople,
   usePullRequest,
+  usePullRequestRefreshing,
+  refreshPullRequest,
+  pullRequestView,
 } from "./state";
 import { BuildIcon, DraftChip, buildSummary } from "./PullRequestRow";
 import { CommentText, CommentThread, NewComment, ago, run, when } from "./PrComments";
@@ -62,13 +67,16 @@ import { PrCommits } from "./PrCommits";
 /** A pull request as a page (its own tab), laid out like Bitbucket's: overview (description, activity), files changed, commits; reviewers and details on the right. */
 export function PullRequestPage({ param }: { param: string }) {
   const ref = parsePrRef(param);
-  const { data: pr, error, isLoading, refetch, isFetching } = usePullRequest(ref);
+  const { data: pr, error, isLoading } = usePullRequest(ref);
+  const refreshing = usePullRequestRefreshing(ref);
   if (!ref) return null;
 
   return (
-    <div className="mx-auto max-w-6xl px-8 pb-12 pt-5" data-testid="pr-detail">
-      <div className="mb-3 flex items-center justify-between gap-2">
+    <div className="mx-auto max-w-6xl px-8 pb-12" data-testid="pr-detail">
+      {/* Stays at the top while the pull request scrolls. */}
+      <div className="sticky top-0 z-20 -mx-8 mb-3 flex items-center justify-between gap-2 bg-background px-8 pb-2 pt-5" data-testid="pr-bar">
         <span className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
+          <TabBackButton view={pullRequestView(param)} />
           <span>{ref.workspace}</span>
           <span>/</span>
           <span>{pr?.repo.name ?? ref.slug}</span>
@@ -77,8 +85,8 @@ export function PullRequestPage({ param }: { param: string }) {
         </span>
         <div className="flex shrink-0 items-center">
           <Tooltip content="Refresh">
-            <Button size="icon" variant="ghost" onClick={() => void refetch()} aria-label="Refresh" disabled={isFetching}>
-              <RefreshCw className={isFetching ? "animate-spin" : undefined} />
+            <Button size="icon" variant="ghost" onClick={() => void refreshPullRequest(ref).catch(showError)} aria-label="Refresh" disabled={refreshing} data-testid="pr-refresh">
+              <RefreshCw className={refreshing ? "animate-spin" : undefined} />
             </Button>
           </Tooltip>
           {pr && (
@@ -120,7 +128,7 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
         <div className="min-w-0 flex-1">
           <Title pr={pr} />
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            <Avatar name={pr.author.name} size={22} />
+            <Avatar name={pr.author.name} src={pr.author.avatar} size={22} />
             <span className="flex min-w-0 items-center gap-1.5 font-mono" data-testid="pr-branches">
               <span className="max-w-72 truncate rounded bg-muted px-1.5 py-0.5" title={pr.source}>
                 {pr.source}
@@ -587,7 +595,7 @@ function Reviewers({ pr }: { pr: PullRequest }) {
             return (
               <li key={r.person.uuid} className="group flex min-w-0 items-center gap-2" title={s.label} data-state={r.state}>
                 <s.icon className={cn("size-4 shrink-0", s.cls)} aria-label={s.label} />
-                <Avatar name={r.person.name} size={22} />
+                <Avatar name={r.person.name} src={r.person.avatar} size={22} />
                 <span className="min-w-0 flex-1 truncate">
                   {r.person.name}
                   {r.person.uuid === pr.me && <span className="text-muted-foreground"> (you)</span>}
@@ -650,7 +658,7 @@ function AddReviewer({ pr, disabled, onAdd }: { pr: PullRequest; disabled: boole
                 }}
                 data-testid="pr-reviewer-option"
               >
-                <Avatar name={p.name} size={20} /> <span className="truncate">{p.name}</span>
+                <Avatar name={p.name} src={p.avatar} size={20} /> <span className="truncate">{p.name}</span>
                 <Plus className="ml-auto size-3.5 text-muted-foreground" />
               </button>
             </li>
@@ -683,7 +691,7 @@ function Details({ pr }: { pr: PullRequest }) {
         </Field>
         <Field label="Author">
           <span className="flex min-w-0 items-center gap-2">
-            <Avatar name={pr.author.name} size={22} /> <span className="truncate">{pr.author.name}</span>
+            <Avatar name={pr.author.name} src={pr.author.avatar} size={22} /> <span className="truncate">{pr.author.name}</span>
           </span>
         </Field>
         {keys.length > 0 && (

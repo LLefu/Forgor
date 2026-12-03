@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useIsFetching, useQueries, useQuery, type Query } from "@tanstack/react-query";
 import { useUI, type PluginView } from "@/app/store";
 import { queryClient, useFolders } from "@/app/queries";
 import type { Folder } from "@/data/types";
@@ -217,6 +217,16 @@ export function useLinkedRepos(): BitbucketRepoRef[] {
 }
 
 type PrId = { workspace: string; slug: string; id: number };
+
+/** Every query about one pull request (it, its comments, activity, commits, diff, builds): keyed with workspace, slug, id in a row. */
+const aboutPr = (ref: PrId) => (q: Query) =>
+  q.queryKey[0] === "bitbucket" && q.queryKey.some((k, i) => k === ref.workspace && q.queryKey[i + 1] === ref.slug && q.queryKey[i + 2] === ref.id);
+
+/** The page's Refresh: the pull request and everything shown with it (a new comment too). */
+export const refreshPullRequest = (ref: PrId) => queryClient.invalidateQueries({ predicate: aboutPr(ref) });
+
+/** Something about the pull request is being fetched (Refresh's spinner). */
+export const usePullRequestRefreshing = (ref: PrId | null) => useIsFetching({ predicate: (q) => !!ref && aboutPr(ref)(q) }) > 0;
 
 /** A pull request by its place (the panel): with the account of the repository's link, else each account in turn. */
 export function usePullRequest(ref: PrId | null) {

@@ -124,7 +124,7 @@ export function PrComposer({
                 role="option"
                 aria-selected={i === active}
               >
-                <Avatar name={p.name} size={20} /> {p.name}
+                <Avatar name={p.name} src={p.avatar} size={20} /> {p.name}
               </button>
             </li>
           ))}

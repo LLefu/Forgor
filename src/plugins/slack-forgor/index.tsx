@@ -1,11 +1,12 @@
+import slackFavicon from "./favicon.png";
 import { Hash } from "lucide-react";
 import { NavItem } from "@/components/NavItem";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { Plugin } from "../types";
-import { pluginView } from "../host";
+import { pluginIcon, pluginView } from "../host";
 import { SlackPage } from "./SlackPage";
 import { reloadSlackView } from "@/platform/slackView";
-import { PLUGIN, parseNotificationParam, startSlack, useSlackNav, useSlackState } from "./state";
+import { PLUGIN, parseNotificationParam, slackItems, startSlack, useSlackNav, useSlackState } from "./state";
 
 /**
  * Slack Forgor (plugin id `slack-forgor`): Slack's own web client inside
@@ -19,7 +20,7 @@ function SlackNavItem() {
   const needsYou = useSlackState((s) => s.needsYou || s.mentions > 0 || s.dms > 0);
   return (
     <NavItem
-      icon={Hash}
+      icon={pluginIcon(PLUGIN)}
       label="Slack"
       target={pluginView(PLUGIN, "main")}
       testId="nav-slack-forgor"
@@ -40,10 +41,11 @@ function SlackNavItem() {
 export const slackForgorPlugin: Plugin = {
   id: PLUGIN,
   name: "Slack Forgor",
-  description: "Slack itself in a tab: its notifications, an unread count in the sidebar, and huddles. Sign in like in a browser.",
+  description: "Slack itself in a tab: its notifications, an unread count in the sidebar, and huddles. Conversations waiting for you are items other plugins can list. Sign in like in a browser.",
   version: "1.0.0",
   author: "Forgor",
   icon: Hash,
+  favicon: slackFavicon,
   builtIn: true,
   sidebar: () => <SlackNavItem />,
   notifications: [{ kind: "message", label: "Slack notifications", hint: "What Slack would notify you about, following your notification settings in Slack." }],
@@ -60,4 +62,6 @@ export const slackForgorPlugin: Plugin = {
     },
   },
   start: startSlack,
+  // Unread DMs and group DMs, channels that mention me, mentions in threads.
+  items: { kind: "Slack conversation", items: slackItems },
 };

@@ -1,3 +1,6 @@
+import { createElement, type ComponentType } from "react";
+import { Puzzle } from "lucide-react";
+import { SafeIcon } from "./SafeIcon";
 import { useUI, type PluginView } from "@/app/store";
 import type { Settings } from "@/data/types";
 import type { Plugin } from "./types";
@@ -49,3 +52,28 @@ export function setEnabledPluginsLookup(fn: () => Plugin[]) {
 export const enabledPlugins = () => enabled();
 
 export const pluginView = (plugin: string, page: string, param?: string): PluginView => ({ kind: "plugin", plugin, page, ...(param ? { param } : {}) });
+
+let findPlugin: (id: string) => Plugin | undefined = () => undefined;
+/** The registry tells which plugin an id is (for `pluginIcon`). */
+export function setPluginLookup(fn: (id: string) => Plugin | undefined) {
+  findPlugin = fn;
+}
+
+const iconComponents = new Map<string, ComponentType<{ className?: string }>>();
+
+/**
+ * A plugin's icon as a component (the same one per plugin, for NavItem, tab
+ * labels, page headers), following Settings → Appearance → Plugin icons: its
+ * Forgor-style icon or its logo (`favicon`).
+ */
+export function pluginIcon(id: string): ComponentType<{ className?: string }> {
+  let C = iconComponents.get(id);
+  if (!C) {
+    C = function PluginIcon({ className }: { className?: string }) {
+      const plugin = findPlugin(id);
+      return plugin ? createElement(SafeIcon, { plugin, className }) : createElement(Puzzle, { className });
+    };
+    iconComponents.set(id, C);
+  }
+  return C;
+}

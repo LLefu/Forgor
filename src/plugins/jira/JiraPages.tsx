@@ -1,11 +1,18 @@
 import { useMemo, useState } from "react";
-import { Loader2, RefreshCw, Search, Settings, SquareKanban, Ticket } from "lucide-react";
+import { Loader2, RefreshCw, Search, Settings, SquareKanban } from "lucide-react";
+import { useUI } from "@/app/store";
+import type { Folder } from "@/data/types";
+import { effectiveFolderColor } from "@/lib/folderColors";
+import { ProjectRail } from "@/components/ProjectRail";
+import { boardView } from "./board";
 import { boardHasIssue, useBoardsIssues, useJiraAccounts, useMyIssues, type IssuesResult } from "./state";
-import { openPluginSettings } from "../host";
+import { openPluginSettings, pluginIcon } from "../host";
+
+const JiraIcon = pluginIcon("jira");
 import { FolderGlyph } from "@/features/folder/folderColors";
 import { basename } from "@/lib/paths";
 import { useFolders } from "@/app/queries";
-import { filterIssues, sortIssues, SORT_LABELS, type IssueSort, type StatusCategory } from "@/lib/jira";
+import { filterIssues, sortIssues, SORT_LABELS, type IssueSort, type JiraIssue, type StatusCategory } from "@/lib/jira";
 import { PageHeader } from "@/features/todos/TodosPage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +39,7 @@ const CATEGORIES: Record<StatusFilter, StatusCategory[]> = {
 };
 
 /** Remembered per device (like the open tabs). */
-function useStored<T extends string>(key: string, fallback: T): [T, (v: T) => void] {
+export function useStored<T extends string>(key: string, fallback: T): [T, (v: T) => void] {
   const [value, setValue] = useState<T>(() => {
     try {
       return (localStorage.getItem(key) as T | null) ?? fallback;
@@ -57,8 +64,20 @@ function useStored<T extends string>(key: string, fallback: T): [T, (v: T) => vo
 export function JiraOverview() {
   const [status, setStatus] = useStored<StatusFilter>("forgor.jira.status", "open");
   const query = useMyIssues(status === "done" || status === "all");
+  const { data: folders = [] } = useFolders();
+  // Every folder with a linked board: its board can be opened without a ticket of mine on it.
+  const railFolders = useMemo(() => folders.filter((f) => f.jiraBoards?.length).sort((a, b) => basename(a.path).localeCompare(basename(b.path))), [folders]);
   return (
-    <IssueListPage title="Jira" icon={<Ticket className="size-5 text-muted-foreground" />} query={query} status={status} setStatus={setStatus} storageKey="forgor.jira" showProjects />
+    <IssueListPage
+      title="Jira"
+      icon={<JiraIcon className="size-5 text-muted-foreground" />}
+      query={query}
+      status={status}
+      setStatus={setStatus}
+      storageKey="forgor.jira"
+      showProjects
+      railFolders={railFolders}
+    />
   );
 }
 
@@ -92,6 +111,7 @@ function IssueListPage({
   setStatus,
   storageKey,
   showProjects = false,
+  railFolders,
 }: {
   title: string;
   icon: React.ReactNode;
@@ -102,6 +122,8 @@ function IssueListPage({
   setStatus: (s: StatusFilter) => void;
   storageKey: string;
   showProjects?: boolean;
+  /** The overview: folders with a linked board, on the left (click: only their tickets; double-click: the board). */
+  railFolders?: Folder[];
 }) {
   const accounts = useJiraAccounts();
   const [sort, setSort] = useStored<IssueSort>(`${storageKey}.sort`, "updated");
@@ -116,27 +138,59 @@ function IssueListPage({
     [showProjects, issues, folders, accounts],
   );
 
+  const [railPick, setRailPick] = useStored<string>(`${storageKey}.rail`, "");
+  const railFolder = railFolders?.find((f) => f.id === railPick) ?? null;
+  const inFolder = (f: Folder, i: JiraIssue) => !!f.jiraBoards?.some((b) => boardHasIssue(b, i, accounts));
+  const railItems = useMemo(
+    () =>
+      (railFolders ?? []).map((f) => ({
+        id: f.id,
+        name: basename(f.path),
+        icon: f.icon,
+        color: effectiveFolderColor(f.id, folders),
+        count: filterIssues(issues, { text: "", projects: [], categories: CATEGORIES[status], priorities: [] }).filter((i) => f.jiraBoards?.some((b) => boardHasIssue(b, i, accounts))).length,
+      })),
+    [railFolders, folders, issues, status, accounts],
+  );
+
   const projects = useMemo(() => [...new Map(issues.map((i) => [i.project.key, i.project.name || i.project.key])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [issues]);
   const priorities = useMemo(() => [...new Set(issues.map((i) => i.priority).filter((p): p is string => !!p))], [issues]);
   const shown = useMemo(
-    () => sortIssues(filterIssues(issues, { text, projects: project ? [project] : [], categories: CATEGORIES[status], priorities: priority ? [priority] : [] }), sort),
-    [issues, text, project, priority, status, sort],
+    () =>
+      sortIssues(
+        filterIssues(railFolder ? issues.filter((i) => inFolder(railFolder, i)) : issues, {
+          text,
+          projects: project && !railItems.length ? [project] : [],
+          categories: CATEGORIES[status],
+          priorities: priority ? [priority] : [],
+        }),
+        sort,
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- inFolder only reads `accounts`
+    [issues, text, project, priority, status, sort, railFolder, railItems.length, accounts],
   );
 
   if (!accounts.length) return <NotConnected />;
 
-  return (
+  const page = (
     <div className="mx-auto max-w-3xl pb-16" data-testid="jira-page">
       <PageHeader
-        title={title}
-        icon={icon}
+        title={railFolder ? basename(railFolder.path) : title}
+        icon={railFolder ? <FolderGlyph icon={railFolder.icon} color={null} className="size-5 text-muted-foreground" /> : icon}
         subtitle={[subtitle, query.isSuccess ? `${shown.length} ${shown.length === 1 ? "ticket" : "tickets"} assigned to you` : null].filter(Boolean).join(" · ") || undefined}
       >
-        <Tooltip content="Refresh">
-          <Button size="icon" variant="ghost" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh">
-            <RefreshCw className={query.isFetching ? "animate-spin" : undefined} />
-          </Button>
-        </Tooltip>
+        <div className="flex items-center gap-1">
+          {railFolder && (
+            <Button size="sm" variant="outline" onClick={() => useUI.getState().openInTab(boardView(railFolder.id))} data-testid="open-board">
+              <SquareKanban /> Board
+            </Button>
+          )}
+          <Tooltip content="Refresh">
+            <Button size="icon" variant="ghost" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh">
+              <RefreshCw className={query.isFetching ? "animate-spin" : undefined} />
+            </Button>
+          </Tooltip>
+        </div>
       </PageHeader>
       <div className="px-8">
         <div className="mb-4 flex flex-wrap items-center gap-2" data-testid="jira-filters">
@@ -145,7 +199,7 @@ function IssueListPage({
             <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search key or title" className="pl-7" aria-label="Search tickets" />
           </div>
           <Select<StatusFilter> aria-label="Status" value={status} onChange={setStatus} options={STATUS_FILTERS} />
-          {showProjects && projects.length > 1 && (
+          {showProjects && !railItems.length && projects.length > 1 && (
             <Select<string> aria-label="Project" value={project} onChange={setProject} options={[{ value: "", label: "All projects" }, ...projects.map(([key, name]) => ({ value: key, label: name }))]} />
           )}
           {priorities.length > 1 && (
@@ -170,11 +224,25 @@ function IssueListPage({
         ) : (
           <div data-testid="jira-list">
             {shown.map((i) => (
-              <IssueRow key={`${i.site} ${i.key}`} issue={i} showProject={showProjects} iconSlot={iconSlot} />
+              <IssueRow key={`${i.site} ${i.key}`} issue={i} showProject={showProjects && !railFolder} iconSlot={iconSlot && !railFolder} inTab />
             ))}
           </div>
         )}
       </div>
+    </div>
+  );
+  if (!railItems.length) return page;
+  return (
+    <div className="flex min-h-full">
+      <ProjectRail
+        items={railItems}
+        selected={railFolder?.id ?? null}
+        onSelect={(id) => setRailPick(id ?? "")}
+        onOpen={(id) => useUI.getState().openInTab(boardView(id))}
+        openHint="Double-click: open the board"
+        testId="jira-rail"
+      />
+      <div className="min-w-0 flex-1">{page}</div>
     </div>
   );
 }
@@ -182,7 +250,7 @@ function IssueListPage({
 function NotConnected() {
   return (
     <div className="mx-auto max-w-3xl pb-16">
-      <PageHeader title="Jira" icon={<Ticket className="size-5 text-muted-foreground" />} />
+      <PageHeader title="Jira" icon={<JiraIcon className="size-5 text-muted-foreground" />} />
       <div className="mx-8 flex items-center gap-3 rounded border bg-muted/40 p-3 text-sm" data-testid="jira-not-connected">
         <Settings className="size-4 shrink-0 text-muted-foreground" />
         <span className="flex-1">Connect your Jira account to see your tickets.</span>

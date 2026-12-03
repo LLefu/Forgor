@@ -12,6 +12,52 @@ const titles = (groupId: string) => ui().groups.find((g) => g.id === groupId)!.t
 describe("tabs in split views", () => {
   beforeEach(reset);
 
+  it("a page opened in a tab replaces it, and its back arrow returns", () => {
+    const overview = { kind: "plugin", plugin: "jira", page: "overview" } as const;
+    const board = { kind: "plugin", plugin: "jira", page: "board", param: "f1" } as const;
+    const ticket = { kind: "plugin", plugin: "jira", page: "issue", param: "WEB-1" } as const;
+    ui().setView(overview);
+    ui().openInTab(board);
+    ui().openInTab(ticket);
+    expect(ui().tabs).toHaveLength(2);
+    expect(ui().view).toEqual(ticket);
+    expect(ui().tabs[1].back).toEqual([overview, board]);
+    ui().tabBack(ticket);
+    expect(ui().view).toEqual(board);
+    ui().tabBack(board);
+    expect(ui().view).toEqual(overview);
+    expect(ui().tabs[1].back).toBeUndefined();
+    // Nothing to go back to: the fallback, or nothing
+    ui().tabBack(overview);
+    expect(ui().view).toEqual(overview);
+    ui().openInTab(board);
+    ui().setView({ kind: "all" });
+    // A view open in another tab is shown there instead
+    ui().openInTab(board);
+    expect(ui().view).toEqual(board);
+    expect(ui().tabs).toHaveLength(3);
+  });
+
+  it("going back to a view that was opened elsewhere meanwhile closes that other tab", () => {
+    const overview = { kind: "plugin", plugin: "jira", page: "overview" } as const;
+    const ticket = { kind: "plugin", plugin: "jira", page: "issue", param: "WEB-1" } as const;
+    ui().setView(overview);
+    ui().openInTab(ticket);
+    ui().setView(overview);
+    expect(ui().tabs).toHaveLength(3);
+    ui().tabBack(ticket);
+    expect(ui().tabs.map((t) => t.view)).toEqual([{ kind: "today" }, overview]);
+  });
+
+  it("remembers a tab's back views across restarts", () => {
+    const saved = loadSaved({
+      groups: [{ id: "g", tabs: [{ id: "a", view: { kind: "plugin", plugin: "jira", page: "issue", param: "X-1" }, back: [{ kind: "plugin", plugin: "jira", page: "overview" }, { kind: "calendar" }, 7] }], activeTab: "a" }],
+      layout: { kind: "group", id: "g" },
+      activeGroup: "g",
+    })!;
+    expect(saved.groups[0].tabs[0].back).toEqual([{ kind: "plugin", plugin: "jira", page: "overview" }]);
+  });
+
   it("every page gets its own tab; opening an open one shows it", () => {
     ui().setView({ kind: "all" });
     ui().setView({ kind: "search" });

@@ -12,7 +12,24 @@ import { isMac } from "@/lib/keys";
 const HUES = [210, 260, 330, 20, 140, 180, 290, 45];
 
 /** A round avatar with a person's initials (pictures need the service's login; initials don't). */
-export function Avatar({ name, size = 28, className }: { name: string; size?: number; className?: string }) {
+/** A person's picture (`src`, e.g. Jira's or Bitbucket's avatar), else their initials on a color from their name; a picture that fails to load falls back to the initials. */
+export function Avatar({ name, src, size = 28, className }: { name: string; src?: string | null; size?: number; className?: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (src && failed !== src) {
+    return (
+      <img
+        src={src}
+        alt=""
+        draggable={false}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(src)}
+        className={cn("inline-block shrink-0 select-none rounded-full bg-muted object-cover", className)}
+        style={{ width: size, height: size }}
+        aria-hidden
+        title={name}
+      />
+    );
+  }
   const initials =
     name
       .split(/\s+/)

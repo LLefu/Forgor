@@ -159,6 +159,12 @@ export const fakeBitbucket = {
     const r = REPOS.find((x) => `${x.workspace}/${x.slug}` === repo)!;
     PRS.push({ id, repo: r, title, author: LISA, source: `feature/new-${id}`, destination: "main", comments: 0, updated: new Date().toISOString(), description: "", reviewers: [{ user: ME, state: null }], files: [] });
   },
+  /** Someone else comments on a PR ("acme/mobile-app/17"); the PR's own `updated` stays, the worst case for a refresh. */
+  comment(ref: string, text: string) {
+    const pr = PRS.find((p) => keyOf(p) === ref)!;
+    const now = new Date().toISOString();
+    commentsOf(pr).push({ id: nextCommentId++, user: SANNE, content: { raw: text }, created_on: now, updated_on: now, deleted: false });
+  },
 };
 
 const PEOPLE = [ME, SANNE, JOOST, LISA, CLIENT_ME];

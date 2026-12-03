@@ -16,6 +16,8 @@ export interface PrPerson {
   name: string;
   /** Atlassian account id: what `@{…}` mentions in comments name people by. */
   accountId?: string;
+  /** Profile picture (https). */
+  avatar?: string;
 }
 
 export interface PrReviewer {
@@ -74,6 +76,7 @@ export interface PrCommit {
   hash: string;
   message: string;
   author: string;
+  authorAvatar?: string;
   date: string;
 }
 
@@ -186,7 +189,14 @@ export const toPerson = (v: unknown) => person(v);
 function person(v: unknown): PrPerson {
   const p = obj(v);
   const accountId = str(p.account_id);
-  return { uuid: str(p.uuid), name: str(p.display_name) || str(p.nickname) || "Unknown", ...(accountId ? { accountId } : {}) };
+  const avatar = avatarOf(p);
+  return { uuid: str(p.uuid), name: str(p.display_name) || str(p.nickname) || "Unknown", ...(accountId ? { accountId } : {}), ...(avatar ? { avatar } : {}) };
+}
+
+/** A Bitbucket user's picture (`links.avatar.href`), https only. */
+function avatarOf(p: Raw): string {
+  const href = str(obj(obj(p.links).avatar).href);
+  return href.startsWith("https://") ? href : "";
 }
 
 /** Bitbucket's pull request (list or detail) → Forgor's, from my point of view (`me` is my uuid). */
@@ -322,7 +332,8 @@ export function toCommit(raw: unknown): PrCommit {
   const a = obj(c.author);
   // "Name <email>" when the commit's author has no Bitbucket account
   const name = str(obj(a.user).display_name) || str(a.raw).replace(/\s*<[^>]*>\s*$/, "") || "Unknown";
-  return { hash: str(c.hash), message: str(c.message).trim(), author: name, date: str(c.date) };
+  const avatar = avatarOf(obj(a.user));
+  return { hash: str(c.hash), message: str(c.message).trim(), author: name, date: str(c.date), ...(avatar ? { authorAvatar: avatar } : {}) };
 }
 
 /** `@{account id}` mentions in a comment as `@Name` (the people on the PR), else as written. */
