@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Loader2, Paperclip } from "lucide-react";
 import { mediaAttachments, type AdfNode, type JiraAttachment } from "@/lib/jira";
 import { useAttachmentUrl } from "./state";
@@ -6,6 +6,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { openExternal } from "@/platform/os";
 import { LinkText } from "@/components/LinkText";
 import { format } from "date-fns";
+import { cn } from "@/lib/utils";
 
 /**
  * Jira's rich text (Atlassian Document Format) as React elements. Built from
@@ -35,12 +36,55 @@ export function JiraDoc({
 }
 
 const MediaContext = createContext<Map<AdfNode, JiraAttachment>>(new Map());
+/** Inside a mediaSingle, whose box sets the image's size. */
+const SizedContext = createContext(false);
+
+/** Jira's text column: images without a width are at most this wide. */
+const LINE_LENGTH = 760;
+
+/**
+ * An image block's size and place as Jira shows it (`calcMediaSinglePixelWidth`
+ * in Atlassian's editor-common): a pixel width as is; a percentage of the text
+ * column; wide / full-width the whole column; without a width, half the column
+ * when aligned or wrapped, else the original width up to 760px. The media's own
+ * width/height is the original size (only the aspect ratio).
+ */
+export function mediaSingleStyle(node: AdfNode): CSSProperties {
+  const a = node.attrs ?? {};
+  const layout = String(a.layout ?? "center");
+  const width = Number(a.width) || 0;
+  const original = Number(node.content?.[0]?.attrs?.width) || 0;
+  const side = layout === "align-start" || layout === "wrap-left" ? "start" : layout === "align-end" || layout === "wrap-right" ? "end" : "center";
+  const place: CSSProperties = side === "start" ? { marginRight: "auto" } : side === "end" ? { marginLeft: "auto" } : { marginLeft: "auto", marginRight: "auto" };
+  let size: CSSProperties;
+  if (layout === "wide" || layout === "full-width") size = { width: "100%" };
+  else if (width && a.widthType === "pixel") size = { width };
+  else if (width) size = { width: `${Math.min(width, 100)}%` };
+  else if (side !== "center" || layout.startsWith("wrap")) size = { width: "50%" };
+  else size = { width: Math.min(Math.max(original || 250, 24), LINE_LENGTH) };
+  return { ...size, maxWidth: "100%", ...place };
+}
+
+/**
+ * One ADF node drawn as in `JiraDoc` (the editor shows what it can't edit,
+ * such as images and panels, this way). `media` matches its images to the
+ * ticket's attachments (`mediaAttachments`).
+ */
+export function JiraDocNode({ node, issueUrl, media }: { node: AdfNode; issueUrl?: string; media: Map<AdfNode, JiraAttachment> }) {
+  return (
+    <MediaContext.Provider value={media}>
+      <Node node={node} issueUrl={issueUrl} />
+    </MediaContext.Provider>
+  );
+}
 
 /** An image from the ticket; click for full size. Falls back to a link to Jira. */
 function JiraImage({ attachment, node, fallback }: { attachment: JiraAttachment; node: AdfNode; fallback: ReactNode }) {
   const { data: url, isLoading, error } = useAttachmentUrl(attachment);
   const [zoom, setZoom] = useState(false);
-  const width = Number(node.attrs?.width) || undefined;
+  // Inside a mediaSingle its box has the size (`mediaSingleStyle`); elsewhere the original width.
+  const sized = useContext(SizedContext);
+  const width = sized ? undefined : Number(node.attrs?.width) || undefined;
   if (error) return <>{fallback}</>;
   if (isLoading || !url)
     return (
@@ -55,7 +99,7 @@ function JiraImage({ attachment, node, fallback }: { attachment: JiraAttachment;
         alt={attachment.filename}
         title={attachment.filename}
         style={width ? { width } : undefined}
-        className="max-w-full cursor-zoom-in rounded border"
+        className={cn("max-w-full cursor-zoom-in rounded border", sized && "w-full")}
         onClick={() => setZoom(true)}
         data-testid="jira-image"
       />
@@ -188,6 +232,13 @@ function Node({ node, issueUrl }: { node: AdfNode; issueUrl?: string }): ReactNo
       return href ? <Link href={href}>{href}</Link> : null;
     }
     case "mediaSingle":
+      return (
+        <SizedContext.Provider value>
+          <div style={mediaSingleStyle(node)} data-testid="jira-media-single">
+            {kids}
+          </div>
+        </SizedContext.Provider>
+      );
     case "mediaGroup":
       return <div className="flex flex-wrap gap-2">{kids}</div>;
     case "media":

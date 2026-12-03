@@ -21,8 +21,7 @@ import {
   useSprints,
   useTransitions,
 } from "./state";
-import { adfToMarkdown, markdownToAdf, usedMentions, type AdfMention } from "@/lib/adf";
-import { issueUrl, type JiraComment, type JiraIssue, type JiraUser, type StatusCategory } from "@/lib/jira";
+import { issueUrl, type AdfNode, type JiraComment, type JiraIssue, type JiraUser, type StatusCategory } from "@/lib/jira";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -36,7 +35,7 @@ import { friendlyDate, todayStr } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { JiraDoc } from "./JiraDoc";
 import { PriorityMark } from "./IssueRow";
-import { JiraComposer } from "./JiraComposer";
+import { JiraEditor, type JiraEditorHandle } from "./JiraEditor";
 import { AssignPopover } from "./AssignPopover";
 
 const when = (iso: string) => (iso ? format(new Date(iso), "d MMM yyyy, HH:mm") : "");
@@ -172,13 +171,11 @@ function Title({ issue, editable }: { issue: JiraIssue; editable: boolean }) {
 // ---------------------------------------------------------------- description
 
 function Description({ issue, url, editable }: { issue: JiraIssue; url?: string; editable: boolean }) {
-  const [draft, setDraft] = useState<{ text: string; mentions: AdfMention[] } | null>(null);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const save = async () => {
-    if (!draft) return;
+  const save = async (doc: AdfNode | null) => {
     setBusy(true);
-    const doc = markdownToAdf(draft.text, usedMentions(draft.text, draft.mentions));
-    if (await run("Couldn't save the description", () => editIssueFields(issue, { description: doc.content?.length ? doc : null }))) setDraft(null);
+    if (await run("Couldn't save the description", () => editIssueFields(issue, { description: doc }))) setEditing(false);
     setBusy(false);
   };
   return (
@@ -187,28 +184,29 @@ function Description({ issue, url, editable }: { issue: JiraIssue; url?: string;
       testId="issue-description-section"
       right={
         editable &&
-        !draft && (
-          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setDraft(adfToMarkdown(issue.description))} data-testid="issue-description-edit">
+        !editing && (
+          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setEditing(true)} data-testid="issue-description-edit">
             <Pencil /> Edit
           </Button>
         )
       }
     >
-      {draft ? (
-        <JiraComposer
+      {editing ? (
+        <JiraEditor
           issue={issue}
-          value={draft.text}
-          mentions={draft.mentions}
-          onChange={(text, mentions) => setDraft({ text, mentions })}
-          onSubmit={() => void save()}
-          onCancel={() => setDraft(null)}
+          issueUrl={url}
+          initial={issue.description}
+          onSubmit={(doc) => void save(doc)}
+          onCancel={() => setEditing(false)}
+          placeholder="Add a description…"
           busy={busy}
+          allowEmpty
+          fallbackInOrder
           autoFocus
-          hint={draft.text.includes("<!-- jira:") ? "<!-- jira:… --> lines are Jira content (images, panels): keep them" : undefined}
           testId="issue-description-editor"
         />
       ) : (
-        <div data-testid="issue-description" onDoubleClick={() => editable && setDraft(adfToMarkdown(issue.description))}>
+        <div data-testid="issue-description" onDoubleClick={() => editable && setEditing(true)}>
           <JiraDoc doc={issue.description} issueUrl={url} attachments={issue.attachments} fallbackInOrder />
         </div>
       )}
@@ -221,23 +219,29 @@ function Description({ issue, url, editable }: { issue: JiraIssue; url?: string;
 function Activity({ issue, url }: { issue: JiraIssue; url?: string }) {
   const { data: comments = [], isLoading } = useComments(issue);
   const me = useMyAccount(issue);
-  const [draft, setDraft] = useState<{ text: string; mentions: AdfMention[] } | null>(null);
+  /** The open comment box and what it starts with. */
+  const [draft, setDraft] = useState<{ initial: AdfNode | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const editor = useRef<JiraEditorHandle>(null);
   const newestFirst = [...comments].reverse();
 
-  const save = async () => {
-    if (!draft?.text.trim()) return;
+  const save = async (doc: AdfNode | null) => {
+    if (!doc) return;
     setBusy(true);
-    if (await run("Couldn't add the comment", () => addIssueComment(issue, markdownToAdf(draft.text, usedMentions(draft.text, draft.mentions))))) setDraft(null);
+    if (await run("Couldn't add the comment", () => addIssueComment(issue, doc))) setDraft(null);
     setBusy(false);
   };
 
   /** Jira's comments are flat: a reply is a new comment mentioning the author. */
   const reply = (c: JiraComment) => {
     const mention = c.authorId && c.authorId !== me?.accountId ? { id: c.authorId, name: c.author } : null;
-    const start = mention ? `@${mention.name} ` : "";
-    setDraft((d) => ({ text: d?.text ? `${d.text}${d.text.endsWith(" ") ? "" : " "}${start}` : start, mentions: [...(d?.mentions ?? []), ...(mention ? [mention] : [])] }));
+    if (draft && editor.current) {
+      if (mention) editor.current.insertMention(mention);
+    } else {
+      const start: AdfNode[] = mention ? [{ type: "mention", attrs: { id: mention.id, text: `@${mention.name}`, accessLevel: "" } }, { type: "text", text: " " }] : [];
+      setDraft({ initial: start.length ? { type: "doc", content: [{ type: "paragraph", content: start }] } : null });
+    }
     box.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   };
 
@@ -247,13 +251,12 @@ function Activity({ issue, url }: { issue: JiraIssue; url?: string }) {
         <Avatar name={me?.displayName ?? "Me"} className="mt-0.5" />
         <div className="min-w-0 flex-1">
           {draft ? (
-            <JiraComposer
-              key="comment"
+            <JiraEditor
+              ref={editor}
               issue={issue}
-              value={draft.text}
-              mentions={draft.mentions}
-              onChange={(text, mentions) => setDraft({ text, mentions })}
-              onSubmit={() => void save()}
+              issueUrl={url}
+              initial={draft.initial}
+              onSubmit={(doc) => void save(doc)}
               onCancel={() => setDraft(null)}
               placeholder="Add a comment…"
               busy={busy}
@@ -261,7 +264,7 @@ function Activity({ issue, url }: { issue: JiraIssue; url?: string }) {
               testId="issue-comment-box"
             />
           ) : (
-            <CollapsedCompose placeholder="Add a comment…" onOpen={() => setDraft({ text: "", mentions: [] })} testId="issue-comment-open" />
+            <CollapsedCompose placeholder="Add a comment…" onOpen={() => setDraft({ initial: null })} testId="issue-comment-open" />
           )}
         </div>
       </div>

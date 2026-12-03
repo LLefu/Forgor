@@ -346,11 +346,16 @@ test("the ticket page changes the ticket: title, description, status, assignee, 
   await panel.getByTestId("issue-summary-input").press("Enter");
   await expect(panel.getByTestId("issue-summary")).toHaveText("Dark mode for the marketing site");
 
-  // Description: Edit, markdown, save
+  // Description: Edit (rich text; markdown-style typing turns into formatting), save
   await panel.getByTestId("issue-description-edit").click();
-  await panel.getByTestId("issue-description-editor").locator("textarea").fill("Follow the **system** setting.");
+  const description = panel.getByTestId("issue-description-editor").locator(".ProseMirror");
+  await expect(description).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+a");
+  await description.pressSequentially("Follow the **system** setting.");
+  await expect(description.locator("strong")).toHaveText("system");
   await panel.getByTestId("issue-description-editor-save").click();
   await expect(panel.getByTestId("issue-description")).toContainText("Follow the system setting.");
+  await expect(panel.getByTestId("issue-description").locator("strong")).toHaveText("system");
 
   // Status: the ticket's transitions
   await panel.getByTestId("issue-status-button").click();
@@ -376,13 +381,41 @@ test("the ticket page changes the ticket: title, description, status, assignee, 
 
   // A comment: "@" picks a person
   await panel.getByTestId("issue-comment-open").click();
-  const box = panel.getByTestId("issue-comment-box").locator("textarea");
+  const box = panel.getByTestId("issue-comment-box").locator(".ProseMirror");
   await box.pressSequentially("@San");
   await page.getByTestId("mention-list").getByRole("option", { name: "Sanne de Vries" }).click();
   await box.pressSequentially("can you check?");
-  await expect(box).toHaveValue("@Sanne de Vries can you check?");
+  await expect(box).toHaveText("@Sanne de Vries can you check?");
+  await expect(box.locator("[data-mention]")).toHaveText("@Sanne de Vries");
   await panel.getByTestId("issue-comment-box-save").click();
   await expect(panel.getByTestId("issue-comments").getByTestId("issue-comment").first()).toContainText("Sanne de Vries can you check?");
+  expect(errors).toEqual([]);
+});
+
+test("editing a description with an image shows the image, not Jira's markup, and keeps it", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("nav-jira").click();
+  await page.getByTestId("jira-list").locator('[data-key="WEB-12"]').click();
+  const panel = page.getByTestId("issue-detail");
+  await expect(panel.getByTestId("issue-description").getByTestId("jira-image")).toBeVisible();
+
+  await panel.getByTestId("issue-description-edit").click();
+  const editor = panel.getByTestId("issue-description-editor");
+  await expect(editor.getByTestId("jira-image")).toHaveAttribute("alt", "hero.svg");
+  await expect(editor).not.toContainText("jira:");
+  // The caret starts at the end, after the image: typing adds a line below it (never replaces it)
+  await page.keyboard.type("Below the image");
+  await editor.getByRole("button", { name: "Bullet list" }).click();
+  await expect(editor.locator(".ProseMirror ul li")).toHaveText("Below the image");
+  await panel.getByTestId("issue-description-editor-save").click();
+
+  const view = panel.getByTestId("issue-description");
+  await expect(view).toContainText("Description of WEB-12.");
+  await expect(view.getByTestId("jira-image")).toHaveAttribute("alt", "hero.svg");
+  await expect(view.locator("ul li")).toHaveText("Below the image");
   expect(errors).toEqual([]);
 });
 
