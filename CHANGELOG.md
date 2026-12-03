@@ -33,6 +33,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - **Tickets and pull requests open in the same tab** when you click them on the Jira, board or Pull requests pages, instead of a new tab each time; the arrow at the top left takes you back. A middle click still opens a tab of its own.
 - The bar at the top of a Jira ticket or pull request (its key, **Refresh**, **Open in Jira/Bitbucket**) stays in view while you scroll.
 - **Jira descriptions and comments are edited as rich text**, like in Jira itself, instead of Markdown in a plain text box. Images, panels and tables show as they look in the ticket instead of as `<!-- jira:… -->` code, and line breaks no longer show up as `\`. There's a toolbar (text style, bold, italic, lists, action items, links, quotes, code), the usual keys (⌘B, ⌘I, ⌘K…), and Jira's typing shortcuts: `# ` for a heading, `- ` or `1. ` for a list, `[] ` for an action item, `**bold**`, `` `code` ``. Images and other Jira content you can't edit here are kept as they are; you can still move or delete them.
+- **Pull request descriptions are edited as formatted text** too: headings, lists, bold and code show as they look, with a small toolbar, instead of as Markdown signs. Bitbucket still gets Markdown.
 - **Images in Jira tickets show at the size Jira shows them** (the width and alignment set in Jira), instead of as large as the image file itself.
 
 ### Fixed

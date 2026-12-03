@@ -33,12 +33,13 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Avatar, ComposeBox, CollapsedCompose, Section } from "@/components/Compose";
+import { Avatar, CollapsedCompose, Section } from "@/components/Compose";
+import { MarkdownEditor } from "@/components/MarkdownEditor";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { FolderLabel } from "@/features/folder/folderColors";
 import { openExternal } from "@/platform/os";
 import { cn } from "@/lib/utils";
-import { MERGE_STRATEGY_LABELS, commentThreads, jiraKeys, myReview, parsePrRef, type PrEvent, type PrPerson, type PullRequest, type ReviewState } from "@/lib/bitbucket";
+import { MERGE_STRATEGY_LABELS, commentThreads, jiraKeys, mentionNames, myReview, withMentionIds, parsePrRef, type PrEvent, type PrPerson, type PullRequest, type ReviewState } from "@/lib/bitbucket";
 import { usePluginEnabled } from "../host";
 import {
   approvePr,
@@ -390,12 +391,13 @@ function MergeDialog({ pr, onClose }: { pr: PullRequest; onClose: () => void }) 
 
 function Description({ pr }: { pr: PullRequest }) {
   const editable = pr.role === "mine" && pr.state === "OPEN";
+  /** The description being edited, mentions written as names (`@{id}` would show as code). */
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const save = async () => {
-    if (draft === null) return;
+  const save = async (markdown: string) => {
     setBusy(true);
-    if (await run("Couldn't save the description", () => updatePr(pr, { description: draft }))) setDraft(null);
+    const people = pr.people.filter((p) => p.accountId).map((p) => ({ accountId: p.accountId!, name: p.name }));
+    if (await run("Couldn't save the description", () => updatePr(pr, { description: withMentionIds(markdown, people) }))) setDraft(null);
     setBusy(false);
   };
   return (
@@ -406,14 +408,14 @@ function Description({ pr }: { pr: PullRequest }) {
       right={
         editable &&
         draft === null && (
-          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setDraft(pr.description)} data-testid="pr-description-edit">
+          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setDraft(mentionNames(pr.description, pr.people))} data-testid="pr-description-edit">
             <Pencil /> Edit
           </Button>
         )
       }
     >
       {draft !== null ? (
-        <ComposeBox value={draft} onChange={setDraft} onSubmit={() => void save()} onCancel={() => setDraft(null)} busy={busy} autoFocus hint="Markdown" testId="pr-description-editor" />
+        <MarkdownEditor initial={draft} onSubmit={(md) => void save(md)} onCancel={() => setDraft(null)} busy={busy} autoFocus testId="pr-description-editor" />
       ) : pr.description.trim() ? (
         <div data-testid="pr-description">
           <CommentText raw={pr.description} people={pr.people} />

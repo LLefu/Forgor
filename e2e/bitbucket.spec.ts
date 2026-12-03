@@ -188,6 +188,22 @@ test("the PR page: branches, reviewers, builds, the description, the ticket, ope
   await expect(description).not.toContainText("##");
   await expect(description.locator("li")).toHaveCount(3);
 
+  // Editing it: formatted text, not markdown signs; markdown is what's saved
+  await panel.getByTestId("pr-description-edit").click();
+  const editor = panel.getByTestId("pr-description-editor").getByTestId("markdown-editor");
+  await expect(editor.locator("h2, h3").first()).toContainText("What changed");
+  await expect(editor).not.toContainText("##");
+  await expect(editor.locator("li")).toHaveCount(3);
+  await expect(editor.locator(".ProseMirror")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Also **faster** now");
+  await panel.getByTestId("pr-description-editor-save").click();
+  await expect(description.locator("strong")).toHaveText("faster");
+  await expect(description).not.toContainText("**");
+  await expect(description.locator("li")).toHaveCount(3);
+
   // The activity: what happened and the comments, a mention shown as a name, a line comment with its file
   const timeline = panel.getByTestId("pr-timeline");
   await expect(timeline.locator('[data-testid="pr-event"][data-kind="opened"]')).toContainText("Demo User");
