@@ -1,6 +1,7 @@
 mod access;
 mod code_view;
 mod disclaim;
+mod exact;
 #[cfg(test)]
 mod chat_eval;
 mod bitbucket;
@@ -169,6 +170,11 @@ pub fn run() {
             slack_view::slack_view_hide,
             slack_view::slack_view_reload,
             slack_view::slack_view_click,
+            exact::exact_status,
+            exact::exact_pick_skill,
+            exact::exact_install_skill,
+            exact::exact_run,
+            exact::exact_cancel,
         ])
         .setup(|app| {
             models::migrate_folders(app.handle());
@@ -225,6 +231,7 @@ pub fn run() {
             models::embed::unload();
             // The T3 Code server Forgor started for the Code page (not T3's own app's).
             code_view::stop(app);
+            exact::stop();
         }
         // macOS: clicking the dock icon re-opens the hidden main window.
         #[cfg(target_os = "macos")]

@@ -5,6 +5,9 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### New
+- **Hours for Exact** with the new built-in plugin **Exact** (for Bikkelhart): Claude Code runs your hours skill in the background and makes a **day proposal** or **week proposal** from your calendar, Slack, mail and Jira (through the connectors you use on claude.ai), plus what Forgor knows: recorded meetings and how long they really took, completed todos, edited notes, finished tickets and pull requests, your T3 Code agents, and which folder belongs to which client. You answer Claude's questions on the **Exact** page, then **Save as draft** puts a day (or week) in Exact as draft lines and **Submit up to** submits the drafts through the date you pick (so the end of a month in the middle of a week works too), each after you confirm (and with a warning while a day isn't over yet). Nothing is written to Exact before that, and Claude can't send messages, change tickets or create events. Needs Claude Code on your computer, signed in with your company account, the hours skill a colleague sent you (**Import skill…**), and these connectors on claude.ai (**Customize → Connectors**): Bikkelhart Finance Power (not Staging), Google Calendar, Slack, Gmail, Google Drive and Atlassian.
+
 ## 1.6.0 (2026-12-03)
 
 ### New

@@ -16,6 +16,7 @@ import { storeApi } from "@/platform/store";
 import type { PluginFiles } from "@/platform/plugins";
 import { zipPlugin } from "@/plugins/zip";
 import { fakeJira } from "@/platform/jira";
+import { fakeExact } from "@/platform/exact";
 import { fakeBitbucket } from "@/platform/bitbucket";
 import { fakeOAuthState } from "@/platform/oauth";
 import { playedSounds, sentNotifications } from "@/platform/notifications";
@@ -47,6 +48,7 @@ export default function App() {
             publishToStore: (files: PluginFiles, key: string | null) => storeApi().publish(zipPlugin(files), key),
             fakeJira,
             fakeBitbucket,
+            fakeExact,
             fakeOAuth: fakeOAuthState,
             fakeLanguage,
             notifications: {

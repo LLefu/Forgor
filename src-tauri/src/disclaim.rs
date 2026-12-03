@@ -32,8 +32,20 @@ pub fn spawn(cmd: &mut Command, out: Option<std::fs::File>, err: Option<std::fs:
     cmd.spawn()
 }
 
+/// Starts it and hands back its stdout to read as it comes (stderr to the given file or /dev/null).
+#[cfg(not(target_os = "macos"))]
+pub fn spawn_reading(cmd: &mut Command, err: Option<std::fs::File>) -> std::io::Result<(Process, Box<dyn std::io::Read + Send>)> {
+    use std::process::Stdio;
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(err.map(Stdio::from).unwrap_or_else(Stdio::null));
+    let mut child = cmd.spawn()?;
+    let out = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
+    Ok((child, Box::new(out)))
+}
+
 #[cfg(target_os = "macos")]
-pub use mac::{output, spawn, Process};
+pub use mac::{output, spawn, spawn_reading, Process};
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -201,6 +213,13 @@ mod mac {
             unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
         }
         Ok(unsafe { (File::from_raw_fd(fds[0]), File::from_raw_fd(fds[1])) })
+    }
+
+    /// Starts `cmd` (responsibility disclaimed) and hands back its stdout to read as it comes.
+    pub fn spawn_reading(cmd: &mut Command, err: Option<File>) -> Result<(Process, Box<dyn Read + Send>)> {
+        let (out_r, out_w) = pipe()?;
+        let process = spawn(cmd, Some(out_w), err)?; // the write end closes here: only the child holds it
+        Ok((process, Box::new(out_r)))
     }
 
     /// Runs `cmd` to the end (responsibility disclaimed) and collects its output.

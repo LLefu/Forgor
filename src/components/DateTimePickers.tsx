@@ -35,6 +35,7 @@ export function DatePicker({
   className,
   testId,
   "aria-label": ariaLabel,
+  format = dateLabel,
 }: {
   value: string | null;
   onChange: (v: string | null) => void;
@@ -43,6 +44,8 @@ export function DatePicker({
   className?: string;
   testId?: string;
   "aria-label"?: string;
+  /** How the picked date reads on the button (default: "Today, 3 Dec"). */
+  format?: (date: string) => string;
 }) {
   const [open, setOpen] = useState(false);
   const pick = (v: string | null) => {
@@ -54,7 +57,7 @@ export function DatePicker({
       <PopoverTrigger asChild>
         <button type="button" className={cn(triggerCls, !value && "text-muted-foreground", className)} data-testid={testId} aria-label={ariaLabel}>
           <CalendarIcon className="size-3.5 shrink-0 opacity-70" />
-          {value ? dateLabel(value) : placeholder}
+          {value ? format(value) : placeholder}
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-[272px] p-2" data-testid="date-picker">

@@ -19,13 +19,14 @@ import { bitbucketPlugin } from "./bitbucket";
 import { chatPlugin } from "./chat";
 import { codePlugin } from "./code";
 import { slackForgorPlugin } from "./slack-forgor";
+import { exactPlugin } from "./exact";
 
 /**
  * Every plugin the app knows, in the order their contributions appear:
  * the built-in ones, then community plugins (community.tsx). The app reads
  * contributions only through here (and only of enabled plugins).
  */
-export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin, slackForgorPlugin];
+export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin, slackForgorPlugin, exactPlugin];
 const BUILT_IN = PLUGINS.length;
 
 addRemoteQueries(PLUGINS.flatMap((p) => p.remoteQueries ?? []));

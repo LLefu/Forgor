@@ -136,7 +136,8 @@ function Inline({ node: n, ctx, inLink }: { node: Nodes; ctx: Ctx; inLink: boole
       return href ? <A href={href}>{label}</A> : label;
     }
     case "html":
-      return <>{n.value}</>;
+      // A line break inside a table cell (GFM has no other way): the one tag shown as what it means. Other HTML stays text.
+      return /^<br\s*\/?>$/i.test(n.value.trim()) ? <br /> : <>{n.value}</>;
     default:
       return "children" in n ? <>{inline((n as { children: PhrasingContent[] }).children, ctx, inLink)}</> : "value" in n ? <>{String(n.value)}</> : null;
   }
