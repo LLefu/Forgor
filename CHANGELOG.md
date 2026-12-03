@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 1.6.0 (2026-12-03)
+
 ### New
 - **Slack in Forgor** with the new built-in plugin **Slack Forgor**: Slack itself (the same as slack.com in your browser) in a tab, so you don't need a separate Slack app. Turn it on under **Plugins** and sign in as you would in a browser (Google sign-in works too). It keeps running in the background while the plugin is on:
   - **Notifications**: what Slack would notify you about (your own Slack notification settings decide) shows as a Forgor notification and in the bell's list; clicking it there opens the conversation. You hear Slack's own sound, not Forgor's, so you know it's Slack.
