@@ -52,11 +52,21 @@ export interface SlackWaiting {
   latest: number;
 }
 
+/** An unread conversation ("threads" for unread threads). */
+export interface SlackUnread {
+  team: string;
+  channel: string;
+  /** The latest message (ms), 0 when unknown. */
+  latest: number;
+}
+
 /** What Slack's page reports (its text comes from other people: show it as text only). */
 export type SlackEvent =
-  | { kind: "notify"; id: string; title: string; body: string; tag: string; url: string }
+  /** `channel`: the conversation Slack named in it ("" when it didn't; a guess). */
+  | { kind: "notify"; id: string; title: string; body: string; tag: string; url: string; channel: string }
   | { kind: "title"; title: string }
-  | { kind: "unread"; conversations: number; mentions: number; dms: number; waiting: SlackWaiting[] }
+  /** `unread`: every unread conversation; null when the page couldn't tell. */
+  | { kind: "unread"; conversations: number; mentions: number; dms: number; waiting: SlackWaiting[]; unread: SlackUnread[] | null }
   | { kind: "download"; name: string; failed: boolean };
 
 export async function onSlackEvent(handler: (e: SlackEvent) => void): Promise<() => void> {

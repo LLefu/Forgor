@@ -79,11 +79,13 @@ async function saveHistory(entries: HistoryEntry[]) {
   await ctx().sql.execute(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [HISTORY_KEY, JSON.stringify(entries)]);
 }
 
-async function record(source: string, kind: string, items: (DesktopNotification & { id?: string; open?: NotificationTarget })[]) {
+/** Adds them to the history; returns their history ids. */
+async function record(source: string, kind: string, items: (DesktopNotification & { id?: string; open?: NotificationTarget })[]): Promise<string[]> {
   await loadNotificationHistory();
   const at = new Date().toISOString();
   const added = items.map((i, n) => ({ id: `${source}:${kind}:${i.id ?? n}:${at}`, source, kind, title: i.title, body: i.body, at, open: i.open, read: false }));
-  await saveHistory(capHistory([...added.reverse(), ...useNotificationHistory.getState().entries]));
+  await saveHistory(capHistory([...[...added].reverse(), ...useNotificationHistory.getState().entries]));
+  return added.map((e) => e.id);
 }
 
 /** Newest first, at most MAX_PER_SOURCE of each source. */
@@ -103,6 +105,8 @@ const change = (ids: string[], fn: (e: HistoryEntry) => HistoryEntry) => {
   return saveHistory(entries.map((e) => (set.has(e.id) ? fn(e) : e)));
 };
 
+/** Changes history entries (e.g. a source learned better where one should open). */
+export const updateNotifications = change;
 export const markNotificationsRead = (ids: string[]) => change(ids, (e) => (e.read ? e : { ...e, read: true, seen: true }));
 export const markNotificationRead = (id: string) => markNotificationsRead([id]);
 /** Everything in the list was seen (the panel is open): the bell's dot goes, the highlights stay until read. */
@@ -163,10 +167,11 @@ async function show(n: DesktopNotification): Promise<boolean> {
  * `silent`: no Forgor sound, for a source that plays its own (Slack's page
  * does; both at once was one sound too many, and Slack's tells you it's Slack).
  */
-export async function notify(source: string, kind: string, n: DesktopNotification & { open?: NotificationTarget }, opts: { silent?: boolean } = {}): Promise<void> {
-  if (!isNotificationOn(source, kind)) return;
-  await record(source, kind, [n]);
+export async function notify(source: string, kind: string, n: DesktopNotification & { open?: NotificationTarget }, opts: { silent?: boolean } = {}): Promise<string | null> {
+  if (!isNotificationOn(source, kind)) return null;
+  const [id] = await record(source, kind, [n]);
   if ((await show(n)) && !opts.silent) await sound();
+  return id;
 }
 
 /** Settings → Send a test notification: always, with the chosen sound, and in the history too. False when the system doesn't allow it. */

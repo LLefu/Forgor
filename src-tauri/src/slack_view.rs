@@ -82,12 +82,24 @@ const NOTIFY_SCRIPT: &str = r#"
   };
   const text = (v) => (typeof v === "string" ? v : v == null ? "" : String(v)).slice(0, 2000);
   const shown = new Map();
-  let next = 0;
+  // Ids stay unique across reloads of the page (Forgor's history keeps them):
+  // a counter from 1 again made an old entry click a new notification.
+  let next = Date.now() * 1000;
+  // The conversation a notification is about, when Slack names it in the tag
+  // or data (a guess: Forgor only uses it when that conversation is unread).
+  const channelHint = (opts) => {
+    try {
+      const m = /\b[CDG][A-Z0-9]{8,}\b/.exec([opts && opts.tag, JSON.stringify(opts && opts.data)].join(" "));
+      return m ? m[0] : "";
+    } catch (_) { return ""; }
+  };
   const notify = (title, opts, target) => {
     const id = String(++next);
     shown.set(id, target);
     if (shown.size > 200) shown.delete(shown.keys().next().value);
-    send("notify", { id, title: text(title), body: text(opts && opts.body), tag: text(opts && opts.tag), url: location.pathname });
+    send("notify", { id, title: text(title), body: text(opts && opts.body), tag: text(opts && opts.tag), url: location.pathname, channel: channelHint(opts) });
+    // Forgor matches it to its conversation from the next counts (and drops it once that's read).
+    setTimeout(askSoon, 2000);
   };
 
   class ForgorNotification extends EventTarget {
@@ -258,12 +270,16 @@ const NOTIFY_SCRIPT: &str = r#"
     if (!list.length) throw new Error("no teams");
     let conversations = 0, mentions = 0, dms = 0;
     const waiting = [];
+    // Every unread conversation (muted ones too): Forgor drops a notification
+    // once its conversation is no longer in here, however it was read.
+    const unread = [];
     for (const team of list) {
       const c = await api(team, "client.counts");
       const skip = await mutedIds(team);
       for (const kind of ["channels", "mpims", "ims"]) {
         for (const x of c[kind] || []) {
           if (!x || !x.has_unreads && !x.mention_count) continue;
+          if (unread.length < 500) unread.push({ team: team.id, channel: x.id, latest: seconds(x.latest) });
           if (kind === "channels" && skip.has(x.id) && !x.mention_count) continue;
           if (kind === "ims" && !x.mention_count && await ignoreDm(team, x.id)) continue;
           conversations += 1;
@@ -275,9 +291,10 @@ const NOTIFY_SCRIPT: &str = r#"
       }
       const threads = (c.threads && c.threads.mention_count) || 0;
       mentions += threads;
+      if ((threads || (c.threads && c.threads.has_unreads)) && unread.length < 500) unread.push({ team: team.id, channel: "threads", latest: 0 });
       if (threads && waiting.length < 100) waiting.push({ team: team.id, teamName: text(team.name), channel: "threads", kind: "threads", name: "Threads", mentions: threads, latest: 0 });
     }
-    return { conversations, mentions, dms, waiting };
+    return { conversations, mentions, dms, waiting, unread };
   };
   const fromSidebar = () => {
     const rows = new Map();
@@ -292,13 +309,14 @@ const NOTIFY_SCRIPT: &str = r#"
     }
     let mentions = 0;
     rows.forEach((n) => { mentions += n; });
-    // No names or ids to trust here: no items from the fallback.
-    return { conversations: rows.size, mentions, dms: 0, waiting: [] };
+    // No names or ids to trust here: no items from the fallback, and no
+    // unread list (null: Forgor leaves its notifications alone).
+    return { conversations: rows.size, mentions, dms: 0, waiting: [], unread: null };
   };
-  let lastTitle = null, lastUnread = null, lastAsked = 0, pending = 0, asking = false;
+  let lastTitle = null, lastUnread = null, lastAsked = 0, pending = 0, asking = false, again = false;
   const ask = async () => {
     pending = 0;
-    if (asking) return;
+    if (asking) { again = true; return; }
     asking = true;
     lastAsked = Date.now();
     let unread;
@@ -309,6 +327,7 @@ const NOTIFY_SCRIPT: &str = r#"
       lastUnread = key;
       send("unread", unread);
     }
+    if (again) { again = false; askSoon(); }
   };
   const askSoon = () => {
     if (pending) return;
@@ -339,9 +358,11 @@ fn count(v: Option<&serde_json::Value>) -> u32 {
 #[derive(Serialize, Clone)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum SlackEvent {
-    Notify { id: String, title: String, body: String, tag: String, url: String },
+    /// `channel`: the conversation Slack named in it, if any (checked to be an id, else "").
+    Notify { id: String, title: String, body: String, tag: String, url: String, channel: String },
     Title { title: String },
-    Unread { conversations: u32, mentions: u32, dms: u32, waiting: Vec<Waiting> },
+    /// `unread`: every unread conversation; None when the page couldn't tell (sidebar fallback).
+    Unread { conversations: u32, mentions: u32, dms: u32, waiting: Vec<Waiting>, unread: Option<Vec<UnreadConversation>> },
     /// A file Slack downloads (to the Downloads folder): started, or failed.
     Download { name: String, failed: bool },
 }
@@ -360,6 +381,35 @@ struct Waiting {
     mentions: u32,
     /// The latest message (ms since 1970), 0 when unknown.
     latest: u64,
+}
+
+/// An unread conversation (or "threads"), so Forgor can drop notifications that were read.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct UnreadConversation {
+    team: String,
+    channel: String,
+    /// The latest message (ms since 1970), 0 when unknown.
+    latest: u64,
+}
+
+/// Seconds (Slack's ts) to ms, 0 when it isn't a plausible time.
+fn millis(v: Option<&serde_json::Value>) -> u64 {
+    v.and_then(|v| v.as_f64()).filter(|n| n.is_finite() && *n > 0.0 && *n < 1e11).map_or(0, |n| (n * 1000.0) as u64)
+}
+
+/// The page's unread list, checked (malformed entries dropped, at most 500); None when it sent none.
+fn unread(v: Option<&serde_json::Value>) -> Option<Vec<UnreadConversation>> {
+    let list = v?.as_array()?;
+    Some(
+        list.iter()
+            .take(500)
+            .filter_map(|u| {
+                let channel = if u.get("channel")?.as_str()? == "threads" { "threads".to_string() } else { slack_id(u.get("channel"))? };
+                Some(UnreadConversation { team: slack_id(u.get("team"))?, channel, latest: millis(u.get("latest")) })
+            })
+            .collect(),
+    )
 }
 
 /// Slack's ids: "T024BE7LD", "C1H9RESGL".
@@ -382,7 +432,7 @@ fn waiting(v: Option<&serde_json::Value>) -> Vec<Waiting> {
                 _ => return None,
             };
             let channel = if kind == "threads" { "threads".to_string() } else { slack_id(w.get("channel"))? };
-            let latest = w.get("latest").and_then(|v| v.as_f64()).filter(|n| n.is_finite() && *n > 0.0 && *n < 1e11).map_or(0, |n| (n * 1000.0) as u64);
+            let latest = millis(w.get("latest"));
             Some(Waiting { team: slack_id(w.get("team"))?, team_name: clean(w.get("teamName"), 100), channel, kind, name: clean(w.get("name"), 200), mentions: count(w.get("mentions")), latest })
         })
         .collect()
@@ -410,6 +460,7 @@ fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Valu
             body: clean(data.get("body"), 1000),
             tag: clean(data.get("tag"), 200),
             url: clean(data.get("url"), 300),
+            channel: slack_id(data.get("channel")).unwrap_or_default(),
         },
         "title" => SlackEvent::Title { title: clean(data.get("title"), 300) },
         "unread" => SlackEvent::Unread {
@@ -417,6 +468,7 @@ fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Valu
             mentions: count(data.get("mentions")),
             dms: count(data.get("dms")),
             waiting: waiting(data.get("waiting")),
+            unread: unread(data.get("unread")),
         },
         _ => return Ok(()),
     };
@@ -670,6 +722,24 @@ mod tests {
         assert_eq!(list[0], Waiting { team: "T1".into(), team_name: "Acme".into(), channel: "D2".into(), kind: "dm", name: "Joa".into(), mentions: 1, latest: 1_796_169_600_500 });
         assert_eq!((list[1].channel.as_str(), list[1].kind, list[1].latest), ("threads", "threads", 0));
         assert!(waiting(None).is_empty());
+    }
+
+    #[test]
+    fn unread_list_is_checked() {
+        let v = serde_json::json!([
+            { "team": "T1", "channel": "C2", "latest": 1_796_169_600.5 },
+            { "team": "T1", "channel": "threads", "latest": 0 },
+            { "team": "T1", "channel": "c-bad" },
+            { "team": "nope", "channel": "C3" },
+            "not an object"
+        ]);
+        let list = unread(Some(&v)).unwrap();
+        assert_eq!(list, vec![
+            UnreadConversation { team: "T1".into(), channel: "C2".into(), latest: 1_796_169_600_500 },
+            UnreadConversation { team: "T1".into(), channel: "threads".into(), latest: 0 },
+        ]);
+        assert_eq!(unread(Some(&serde_json::Value::Null)), None);
+        assert_eq!(unread(None), None);
     }
 
     #[test]

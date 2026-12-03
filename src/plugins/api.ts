@@ -170,7 +170,7 @@ export function createPluginApi(id: string) {
     /** Desktop notifications of the kinds this plugin declares (`notifications`). */
     notifications: {
       notifyNew: (kind: string, items: NotifyItem[], options?: { baseline?: boolean; summary?: (count: number) => { title: string; body: string } }) => notifyNew(id, kind, items, options),
-      notify: (kind: string, n: { title: string; body: string; open?: NotificationTarget }) => notify(id, kind, n),
+      notify: (kind: string, n: { title: string; body: string; open?: NotificationTarget }) => notify(id, kind, n).then(() => {}),
       poll: (check: () => Promise<void>, everyMs?: number) => pollForNotifications(check, everyMs),
     },
     ui: {

@@ -42,7 +42,7 @@ export const slackForgorPlugin: Plugin = {
   id: PLUGIN,
   name: "Slack Forgor",
   description: "Slack itself in a tab: its notifications, an unread count in the sidebar, and huddles. Conversations waiting for you are items other plugins can list. Sign in like in a browser.",
-  version: "1.0.0",
+  version: "1.0.1",
   author: "Forgor",
   icon: Hash,
   favicon: slackFavicon,
