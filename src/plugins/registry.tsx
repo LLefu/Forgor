@@ -18,13 +18,14 @@ import { jiraPlugin } from "./jira";
 import { bitbucketPlugin } from "./bitbucket";
 import { chatPlugin } from "./chat";
 import { codePlugin } from "./code";
+import { slackForgorPlugin } from "./slack-forgor";
 
 /**
  * Every plugin the app knows, in the order their contributions appear:
  * the built-in ones, then community plugins (community.tsx). The app reads
  * contributions only through here (and only of enabled plugins).
  */
-export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin];
+export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin, slackForgorPlugin];
 const BUILT_IN = PLUGINS.length;
 
 addRemoteQueries(PLUGINS.flatMap((p) => p.remoteQueries ?? []));
@@ -69,8 +70,16 @@ function folderPageFor(folderId: string): PluginView | null {
 
 setViewRedirects({
   folderPage: folderPageFor,
-  // A folder note opens its folder's page (while folder notes are in use).
   view: (v) => {
+    // A page that exists once: its param is handed over, the tab has none.
+    if (v.kind === "plugin" && v.param) {
+      const page = enabledNow().find((p) => p.id === v.plugin)?.pages?.[v.page];
+      if (page?.routeParam) {
+        page.routeParam(v.param);
+        return { kind: "plugin", plugin: v.plugin, page: v.page };
+      }
+    }
+    // A folder note opens its folder's page (while folder notes are in use).
     if (v.kind !== "note" || !folderNotesInUse()) return null;
     const note = queryClient.getQueryData<NoteMeta[]>(["notes"])?.find((n) => n.id === v.id);
     if (!note?.folderId || !isFolderNotePath(note.path)) return null;

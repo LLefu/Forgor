@@ -3,6 +3,7 @@ import plist from "../../src-tauri/Info.plist?raw";
 import conf from "../../src-tauri/tauri.conf.json";
 import devConf from "../../src-tauri/tauri.dev.conf.json";
 import capabilities from "../../src-tauri/capabilities/default.json";
+import slackCapability from "../../src-tauri/capabilities/slack.json";
 import access from "../../src-tauri/src/access.rs?raw";
 import { MEETINGS_DIR, TRASH_DIR } from "./paths";
 
@@ -70,10 +71,24 @@ describe("tauri.dev.conf.json", () => {
   });
 });
 
+describe("capabilities/slack.json (Slack's own page)", () => {
+  it("gives Slack's page one command, only in the Slack webview and only on app.slack.com", () => {
+    expect(slackCapability.permissions).toEqual(["slack-page:allow-signal"]);
+    expect(slackCapability.webviews).toEqual(["slack"]);
+    expect(slackCapability.remote.urls).toEqual(["https://app.slack.com/*"]);
+    expect((slackCapability as { windows?: string[] }).windows).toBeUndefined();
+  });
+
+  it("keeps the main window's capability off remote pages (Slack's webview is in the main window)", () => {
+    expect((capabilities as { remote?: unknown }).remote).toBeUndefined();
+  });
+});
+
 describe("Info.plist (macOS)", () => {
-  it("explains mic and system audio use (macOS refuses access without it)", () => {
+  it("explains mic, camera and system audio use (macOS refuses access without it, and quits the app for the camera)", () => {
     expect(plist).toContain("<key>NSMicrophoneUsageDescription</key>");
     expect(plist).toContain("<key>NSAudioCaptureUsageDescription</key>");
+    expect(plist).toContain("<key>NSCameraUsageDescription</key>");
   });
 
   it("allows local networking (the T3 Code page's WebSocket to 127.0.0.1; ATS blocks it in the bundled app)", () => {

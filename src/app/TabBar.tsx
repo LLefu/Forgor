@@ -10,6 +10,7 @@ import { usePluginTab } from "@/plugins/views";
 import { PluginBoundary } from "@/plugins/Boundary";
 import { getPlugin } from "@/plugins/registry";
 import { cn } from "@/lib/utils";
+import { showError } from "@/components/Toasts";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/menu";
 import { ItemMenuItems, noteItem } from "@/features/explorer/ItemMenu";
 
@@ -186,6 +187,7 @@ function TabButton({
   const { data: notes = [] } = useNotes();
 
   const note = tab.view.kind === "note" ? notes.find((n) => n.id === (tab.view as { id: string }).id) : null;
+  const pageMenu = tab.view.kind === "plugin" ? (getPlugin(tab.view.plugin)?.pages?.[tab.view.page]?.tabMenu ?? []) : [];
   const page = label ?? (tab.view.kind !== "note" && tab.view.kind !== "plugin" ? PAGES[tab.view.kind] : null);
   const title = page ? page.label : (note?.title ?? "Missing note");
   const Icon = page ? page.icon : FileText;
@@ -273,6 +275,16 @@ function TabButton({
           <>
             <ContextMenuSeparator />
             <ItemMenuItems item={noteItem(note)} showReveal />
+          </>
+        )}
+        {pageMenu.length > 0 && (
+          <>
+            <ContextMenuSeparator />
+            {pageMenu.map((item) => (
+              <ContextMenuItem key={item.label} onSelect={() => void Promise.resolve().then(item.run).catch((e) => showError(e, item.label))}>
+                {item.label}
+              </ContextMenuItem>
+            ))}
           </>
         )}
       </ContextMenuContent>

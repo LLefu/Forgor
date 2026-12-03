@@ -12,6 +12,7 @@ mod models;
 mod oauth;
 mod plugin_model;
 mod secrets;
+mod slack_view;
 mod sound;
 mod writing;
 mod storage;
@@ -101,6 +102,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(slack_view::plugin())
         .manage(meetings::MeetingsState::default())
         .manage(models::Downloads::default())
         .manage(code_view::CodeState::default())
@@ -161,6 +163,12 @@ pub fn run() {
             code_view::code_agents,
             code_view::code_take_over,
             code_view::code_view_open_thread,
+            slack_view::slack_view_start,
+            slack_view::slack_view_stop,
+            slack_view::slack_view_place,
+            slack_view::slack_view_hide,
+            slack_view::slack_view_reload,
+            slack_view::slack_view_click,
         ])
         .setup(|app| {
             models::migrate_folders(app.handle());

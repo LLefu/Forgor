@@ -1,5 +1,11 @@
 fn main() {
-    tauri_build::build();
+    // `slack-page`: the one command Slack's page may call (src/slack_view.rs,
+    // granted in capabilities/slack.json). An inline plugin, because declaring
+    // app commands would make every app command need a permission.
+    tauri_build::try_build(
+        tauri_build::Attributes::new().plugin("slack-page", tauri_build::InlinedPlugin::new().commands(&["signal"])),
+    )
+    .expect("failed to run tauri-build");
 
     // macOS: llama.cpp's Metal code uses `@available(macOS 15, …)` checks. With
     // our deployment target (12.0) clang turns those into calls to

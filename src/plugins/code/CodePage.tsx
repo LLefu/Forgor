@@ -10,16 +10,9 @@ import { isTauri } from "@/platform/env";
 import { openExternal } from "@/platform/os";
 import { codeStatus, codeVersion, hideCodeView, latestCodeVersion, openCodeThread, pairCodeView, placeCodeView, reloadCodeView, startCode, takeOverCode, updateCode } from "@/platform/codeView";
 import { useCodeNav } from "./agents";
+import { useWebviewPlacement } from "@/components/useWebviewPlacement";
 
 const T3_SITE = "https://t3.codes";
-
-/**
- * Things from the main page that must not end up behind the Code webview
- * (a child webview always draws on top of the page), and the drop zones of
- * a dragged tab (Workspace.tsx). Tooltips are left out:
- * they'd make it flicker while hovering the buttons above it.
- */
-const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]:not(:has([role="tooltip"])), [data-drop-overlay]';
 
 type State = { kind: "checking" } | { kind: "missing" } | { kind: "starting" } | { kind: "ready" } | { kind: "failed"; message: string; external: boolean };
 
@@ -143,21 +136,12 @@ function CodeView({ onReconnect }: { onReconnect: () => Promise<void> }) {
   const ref = useRef<HTMLDivElement>(null);
   const zoom = useUI((s) => s.settings.zoom);
 
+  useWebviewPlacement(ref, placeCodeView, hideCodeView);
+
+  // A thread asked for (activity list, notification): once the webview exists.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    let frame = 0;
-    const update = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const r = el.getBoundingClientRect();
-        const covered = [...document.querySelectorAll(OVERLAYS)].some((o) => overlaps(o.getBoundingClientRect(), r));
-        if (covered) return void hideCodeView().catch(showError);
-        void placeCodeView({ x: r.left, y: r.top, width: r.width, height: r.height }, zoom).catch(showError);
-      });
-    };
-    update();
-    // A thread asked for (activity list, notification): once the webview exists.
     const openPending = async () => {
       const { thread } = useCodeNav.getState();
       if (!thread) return;
@@ -167,21 +151,7 @@ function CodeView({ onReconnect }: { onReconnect: () => Promise<void> }) {
       await openCodeThread(thread);
     };
     void openPending().catch(showError);
-    const unsubscribe = useCodeNav.subscribe((s) => s.thread && void openPending().catch(showError));
-    const resize = new ResizeObserver(update);
-    resize.observe(el);
-    window.addEventListener("resize", update);
-    // Dialogs and menus portal into <body>: hide the webview while one covers it.
-    const overlays = new MutationObserver(update);
-    overlays.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "style"] });
-    return () => {
-      unsubscribe();
-      cancelAnimationFrame(frame);
-      resize.disconnect();
-      overlays.disconnect();
-      window.removeEventListener("resize", update);
-      void hideCodeView().catch(showError);
-    };
+    return useCodeNav.subscribe((s) => s.thread && void openPending().catch(showError));
   }, [zoom]);
 
   const { installed, latest, refresh } = useVersions();
@@ -287,10 +257,6 @@ function CodeView({ onReconnect }: { onReconnect: () => Promise<void> }) {
       <div ref={ref} className="min-h-0 flex-1" />
     </div>
   );
-}
-
-function overlaps(a: DOMRect, b: DOMRect) {
-  return a.width > 0 && a.height > 0 && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 
 function Notice({ title, spinner, children }: { title: string; spinner?: boolean; children?: React.ReactNode }) {

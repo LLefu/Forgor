@@ -249,6 +249,15 @@ export interface PluginPage {
   /** The tab's label and icon (may depend on `param`). */
   useTab: (param: string | undefined) => { label: string; icon: ComponentType<{ className?: string }> };
   component: ComponentType<{ param: string | undefined }>;
+  /**
+   * Built-in plugins only (sanitizeDefinition drops it): the page exists once.
+   * Opening it with a param hands the param to this and shows the one tab
+   * without it (a Slack notification opens its conversation in the Slack tab
+   * instead of a second tab steering the same webview).
+   */
+  routeParam?: (param: string) => void;
+  /** Built-in plugins only (sanitizeDefinition drops it): extra items in the tab's right-click menu (Slack's Reload). */
+  tabMenu?: { label: string; run: () => void | Promise<void> }[];
 }
 
 export interface NoteHeaderProps {

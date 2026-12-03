@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Merged into the app's Info.plist by Tauri. macOS refuses mic / system audio access without these. -->
+<!-- Merged into the app's Info.plist by Tauri. macOS refuses mic / camera / system audio access without these
+     (for the camera it quits the app outright). -->
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Forgor records your microphone when you record a meeting. The audio stays on this Mac and is deleted after transcription.</string>
+  <string>Forgor records your microphone when you record a meeting (the audio stays on this Mac and is deleted after transcription), and uses it in Slack huddles you join from Slack Forgor.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Forgor uses your camera when you turn on video in a Slack huddle in Slack Forgor.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Forgor records the sound of your meeting apps (the other participants) when you record a meeting. The audio stays on this Mac and is deleted after transcription.</string>
   <!-- The T3 Code page talks to T3's server on 127.0.0.1 over plain ws://. App Transport Security

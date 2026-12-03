@@ -5,6 +5,15 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### New
+- **Slack in Forgor** with the new built-in plugin **Slack Forgor**: Slack itself (the same as slack.com in your browser) in a tab, so you don't need a separate Slack app. Turn it on under **Plugins** and sign in as you would in a browser (Google sign-in works too). It keeps running in the background while the plugin is on:
+  - **Notifications**: what Slack would notify you about (your own Slack notification settings decide) shows as a Forgor notification and in the bell's list; clicking it there opens the conversation.
+  - **Unread count** next to **Slack** in the sidebar: the conversations with unread messages, without muted channels and Slackbot. An orange **!** means a mention or an unread DM is waiting.
+  - **Huddles** open in a window of their own, with sound, camera and your own devices, and close when you hang up. The first time, macOS asks whether Forgor may use the microphone and camera.
+  - Files you download go to your **Downloads** folder. If Slack ever gets stuck, right-click its tab → **Reload Slack**.
+
+  Not the store's "Slack" plugin, which shows messages waiting on your answer through Slack's API: the two can be on together.
+
 ## 1.5.0 (2026-12-02)
 
 ### Fixed

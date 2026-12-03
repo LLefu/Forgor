@@ -65,6 +65,12 @@ describe("what a plugin returns is checked when it loads", () => {
     expect(r.warnings).toHaveLength(4);
   });
 
+  it("built-in-only parts of a page (routeParam, tabMenu) are dropped from community plugins", () => {
+    const useTab = () => ({ label: "x", icon: C });
+    const { definition } = sanitizeDefinition({ pages: { main: { useTab, component: C, routeParam: () => {}, tabMenu: [{ label: "Do", run: () => {} }] } } });
+    expect(definition.pages?.main).toEqual({ useTab, component: C });
+  });
+
   it("something that isn't an object loads as an empty plugin, with a warning", () => {
     for (const bad of [undefined, null, "x", 5, [C]]) {
       const r = sanitizeDefinition(bad);

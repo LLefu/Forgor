@@ -1,0 +1,63 @@
+import { Hash } from "lucide-react";
+import { NavItem } from "@/components/NavItem";
+import { Tooltip } from "@/components/ui/tooltip";
+import type { Plugin } from "../types";
+import { pluginView } from "../host";
+import { SlackPage } from "./SlackPage";
+import { reloadSlackView } from "@/platform/slackView";
+import { PLUGIN, parseNotificationParam, startSlack, useSlackNav, useSlackState } from "./state";
+
+/**
+ * Slack Forgor (plugin id `slack-forgor`): Slack's own web client inside
+ * Forgor, in a child webview like T3 Code (src-tauri/src/slack_view.rs for
+ * why that is safe). It stays loaded while the plugin is on, and the
+ * notifications Slack's page shows become Forgor's (Slack's own notification
+ * settings decide which). Not the store's `slack` plugin (an API integration).
+ */
+function SlackNavItem() {
+  const count = useSlackState((s) => s.count);
+  const needsYou = useSlackState((s) => s.needsYou || s.mentions > 0 || s.dms > 0);
+  return (
+    <NavItem
+      icon={Hash}
+      label="Slack"
+      target={pluginView(PLUGIN, "main")}
+      testId="nav-slack-forgor"
+      count={count || undefined}
+      badge={
+        needsYou && (
+          <Tooltip content="A message or mention is waiting for you">
+            <span className="flex size-4 items-center justify-center rounded-full bg-amber-500 text-[10px] font-semibold text-white" data-testid="slack-needs-you">
+              !
+            </span>
+          </Tooltip>
+        )
+      }
+    />
+  );
+}
+
+export const slackForgorPlugin: Plugin = {
+  id: PLUGIN,
+  name: "Slack Forgor",
+  description: "Slack itself in a tab: its notifications, an unread count in the sidebar, and huddles. Sign in like in a browser.",
+  version: "1.0.0",
+  author: "Forgor",
+  icon: Hash,
+  builtIn: true,
+  sidebar: () => <SlackNavItem />,
+  notifications: [{ kind: "message", label: "Slack notifications", hint: "What Slack would notify you about, following your notification settings in Slack." }],
+  pages: {
+    main: {
+      useTab: () => ({ label: "Slack", icon: Hash }),
+      component: () => <SlackPage />,
+      // Opened from a notification ("<id> <path>"): the one Slack tab opens it.
+      tabMenu: [{ label: "Reload Slack", run: reloadSlackView }],
+      routeParam: (param) => {
+        const click = parseNotificationParam(param);
+        if (click) useSlackNav.setState({ click });
+      },
+    },
+  },
+  start: startSlack,
+};
