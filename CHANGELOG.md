@@ -23,20 +23,20 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
   - The columns use the page's height and each scrolls on its own.
 
   People show with their profile pictures (also on ticket and pull request pages).
-- **Pull requests** (Bitbucket 1.5.0) has the same column of projects: one per folder (or repository) with open pull requests; click to see only those, right-click to show the folder or open the repository in Bitbucket.
+- **Bitbucket** (Bitbucket 1.5.0) has the same column of projects: one per folder (or repository) with open pull requests; click to see only those, right-click to show the folder or open the repository in Bitbucket.
 
 - **Plugin icons: Forgor style or the original logos.** Settings → Appearance → **Plugin icons** switches every plugin between Forgor's own line icons and the services' own logos: Jira, Bitbucket, Slack and T3 Code. It applies to the sidebar, the tabs, the page headers and the Plugins page. The logos are the default.
 
 ### Changed
 - **Pull requests is now called Bitbucket** in the sidebar and on its page and tabs.
 - **A tab keeps its icon**: a plugin's tab shows that plugin's icon whatever page it shows, instead of changing from page to page (a board, a ticket…).
-- **Tickets and pull requests open in the same tab** when you click them on the Jira, board or Pull requests pages, instead of a new tab each time; the arrow at the top left takes you back. A middle click still opens a tab of its own.
+- **Tickets and pull requests open in the same tab** when you click them on the Jira, board or Bitbucket pages, instead of a new tab each time; the arrow at the top left takes you back. A middle click still opens a tab of its own.
 - The bar at the top of a Jira ticket or pull request (its key, **Refresh**, **Open in Jira/Bitbucket**) stays in view while you scroll.
 - **Jira descriptions and comments are edited as rich text**, like in Jira itself, instead of Markdown in a plain text box. Images, panels and tables show as they look in the ticket instead of as `<!-- jira:… -->` code, and line breaks no longer show up as `\`. There's a toolbar (text style, bold, italic, lists, action items, links, quotes, code), the usual keys (⌘B, ⌘I, ⌘K…), and Jira's typing shortcuts: `# ` for a heading, `- ` or `1. ` for a list, `[] ` for an action item, `**bold**`, `` `code` ``. Images and other Jira content you can't edit here are kept as they are; you can still move or delete them.
 - **Pull request descriptions are edited as formatted text** too: headings, lists, bold and code show as they look, with a small toolbar, instead of as Markdown signs. Bitbucket still gets Markdown.
-- **Images in Jira tickets show at the size Jira shows them** (the width and alignment set in Jira), instead of as large as the image file itself.
 
 ### Fixed
+- **Images in Jira tickets show at the size Jira shows them** (the width and alignment set in Jira), instead of as large as the image file itself.
 - **Refresh** on a Jira ticket or pull request also brings in new comments (and everything else on the page), not only the fields at the top.
 
 ### Plugin API
