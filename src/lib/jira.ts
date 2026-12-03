@@ -61,6 +61,8 @@ export interface JiraTransition {
   name: string;
   /** The status it leads to. */
   to: string;
+  /** That status's id (to find the transition into a board column). */
+  toId: string;
   toCategory: StatusCategory;
 }
 
@@ -136,6 +138,30 @@ export function columnOf(issue: Pick<JiraIssue, "statusId">, columns: JiraBoardC
   return issue.statusId ? columns.findIndex((c) => c.statusIds.includes(issue.statusId!)) : -1;
 }
 
+/** The status change that puts a ticket into a column: into the column's first status it can reach. */
+export function transitionInto(transitions: JiraTransition[], column: JiraBoardColumn): JiraTransition | null {
+  for (const id of column.statusIds) {
+    const t = transitions.find((x) => x.toId === id);
+    if (t) return t;
+  }
+  return null;
+}
+
+/** A ticket type that can be created on its own (not a sub-task). */
+export interface JiraIssueType {
+  id: string;
+  name: string;
+}
+
+/** The types a project can create, sub-tasks and epics left out; the usual "Task"/"Story" first. */
+export function toIssueTypes(raw: unknown): JiraIssueType[] {
+  const r = raw as { issueTypes?: unknown[]; values?: unknown[] } | unknown[] | null;
+  const list = (Array.isArray(r) ? r : (r?.issueTypes ?? r?.values ?? [])) as { id?: string | number; name?: string; subtask?: boolean; hierarchyLevel?: number }[];
+  const types = list.filter((t) => t && t.id != null && t.name && !t.subtask && (t.hierarchyLevel ?? 0) === 0).map((t) => ({ id: String(t.id), name: t.name! }));
+  const rank = (t: JiraIssueType) => (/^task$/i.test(t.name) ? 0 : /^story$/i.test(t.name) ? 1 : 2);
+  return types.sort((a, b) => rank(a) - rank(b));
+}
+
 /** Atlassian Document Format: the rich text of descriptions and comments. */
 export interface AdfNode {
   type: string;
@@ -191,6 +217,10 @@ export const paths = {
   addComment: (key: string) => `/rest/api/3/issue/${enc(key)}/comment`,
   toSprint: (sprintId: number) => `/rest/agile/1.0/sprint/${sprintId}/issue`,
   toBacklog: () => "/rest/agile/1.0/backlog/issue",
+  /** The order of tickets (body: issues + rankBeforeIssue / rankAfterIssue). */
+  rank: () => "/rest/agile/1.0/issue/rank",
+  createIssue: () => "/rest/api/3/issue",
+  issueTypes: (projectKey: string) => `/rest/api/3/issue/createmeta/${enc(projectKey)}/issuetypes?maxResults=50`,
 };
 
 type Raw = { key: string; fields: Record<string, unknown> };
@@ -216,10 +246,10 @@ export function toSprint(v: unknown): JiraSprint | null {
 }
 
 export function toTransitions(raw: unknown): JiraTransition[] {
-  const list = (raw as { transitions?: { id: string; name?: string; to?: { name?: string; statusCategory?: { key?: string } } }[] })?.transitions ?? [];
+  const list = (raw as { transitions?: { id: string; name?: string; to?: { id?: string | number; name?: string; statusCategory?: { key?: string } } }[] })?.transitions ?? [];
   return list.map((t) => {
     const c = t.to?.statusCategory?.key;
-    return { id: String(t.id), name: t.name ?? "", to: t.to?.name ?? t.name ?? "", toCategory: c === "done" || c === "indeterminate" ? c : "new" };
+    return { id: String(t.id), name: t.name ?? "", to: t.to?.name ?? t.name ?? "", toId: t.to?.id != null ? String(t.to.id) : "", toCategory: c === "done" || c === "indeterminate" ? c : "new" };
   });
 }
 

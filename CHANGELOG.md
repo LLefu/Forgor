@@ -7,20 +7,23 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ### New
 - **Slack in Forgor** with the new built-in plugin **Slack Forgor**: Slack itself (the same as slack.com in your browser) in a tab, so you don't need a separate Slack app. Turn it on under **Plugins** and sign in as you would in a browser (Google sign-in works too). It keeps running in the background while the plugin is on:
-  - **Notifications**: what Slack would notify you about (your own Slack notification settings decide) shows as a Forgor notification and in the bell's list; clicking it there opens the conversation.
+  - **Notifications**: what Slack would notify you about (your own Slack notification settings decide) shows as a Forgor notification and in the bell's list; clicking it there opens the conversation. You hear Slack's own sound, not Forgor's, so you know it's Slack.
   - **Unread count** next to **Slack** in the sidebar: the conversations with unread messages, without muted channels and Slackbot. An orange **!** means a mention or an unread DM is waiting.
   - **Huddles** open in a window of their own, with sound, camera and your own devices, and close when you hang up. The first time, macOS asks whether Forgor may use the microphone and camera.
   - **For other plugins**: conversations waiting for you (unread DMs and group DMs, channels that mention you, mentions in threads) are items, so plugins that list your work (like All work) can show them; clicking one opens it in the Slack tab.
   - Files you download go to your **Downloads** folder. If Slack ever gets stuck, right-click its tab → **Reload Slack**.
 
   Not the store's "Slack" plugin, which shows messages waiting on your answer through Slack's API: the two can be on together.
-- **Jira boards in Forgor** (Jira 1.6.0). The Jira page has a column of your projects on the left: every folder with a linked Jira board, shown with the folder's icon (or its first two letters) and how many of your tickets are open there. Click one to see only its tickets (click again for all); double-click it, or click **Board**, to open the board in the same tab:
+- **Jira boards in Forgor** (Jira 1.6.0). The Jira page has a column of your projects on the left: every folder with a linked Jira board, shown with the folder's icon (or its first two letters) and how many of your tickets are open there. Click one to see only its tickets (click again for all); double-click it, or click **Board**, to open the board in the same tab (right-click for more: open the board in a new tab, show the folder):
   - **Backlog**: everyone's work items, not only yours, grouped like Jira's: the active sprint, the next sprints (with their dates) and the backlog.
   - **Active sprint**: the board's own columns (your custom ones too) with a card per work item.
   - Kanban boards have no sprints: there the tabs are **List** (every work item on the board) and **Board**.
 
-  People show with their profile pictures (also on ticket and pull request pages). The board can't be changed yet: open a work item to change its status, assignee or sprint.
-- **Pull requests** (Bitbucket 1.5.0) has the same column of projects: one per folder (or repository) with open pull requests; click to see only those.
+  - **Change it right there**, like in Jira: drag a card to another column to change its status (columns its workflow can't go to are greyed out), up or down to change its rank, and in the backlog between sprints and the backlog. ⌘/Ctrl-click or Shift-click to select several and drag them together. Right-click a work item to change its status, move it to a sprint, the backlog, the top or bottom, or assign it to yourself; click its avatar to assign someone else. **+ Create** at the bottom of a column, sprint or the backlog adds a work item there.
+  - The columns use the page's height and each scrolls on its own.
+
+  People show with their profile pictures (also on ticket and pull request pages).
+- **Pull requests** (Bitbucket 1.5.0) has the same column of projects: one per folder (or repository) with open pull requests; click to see only those, right-click to show the folder or open the repository in Bitbucket.
 
 - **Plugin icons: Forgor style or the original logos.** Settings → Appearance → **Plugin icons** switches every plugin between Forgor's own line icons and the services' own logos: Jira, Bitbucket, Slack and T3 Code. It applies to the sidebar, the tabs, the page headers and the Plugins page. The logos are the default.
 

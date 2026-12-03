@@ -115,7 +115,7 @@ pub async fn jira_get(site: String, email: String, path: String) -> Result<serde
 }
 
 /// The changes Forgor makes in Jira, and nothing else: a ticket's fields, its
-/// status, assignee and sprint, and new comments. Plugins share the webview, so
+/// status, assignee, sprint and order, new tickets and new comments. Plugins share the webview, so
 /// a general "send anything" would let any of them delete tickets with the
 /// user's token.
 fn valid_change(method: &str, path: &str) -> bool {
@@ -128,6 +128,9 @@ fn valid_change(method: &str, path: &str) -> bool {
         ("PUT", ["", "rest", "api", "3", "issue", k, "assignee"]) => key(k),
         ("POST", ["", "rest", "agile", "1.0", "sprint", s, "issue"]) => id(s),
         ("POST", ["", "rest", "agile", "1.0", "backlog", "issue"]) => true,
+        // The board page: the order of tickets (rank) and new tickets.
+        ("PUT", ["", "rest", "agile", "1.0", "issue", "rank"]) => true,
+        ("POST", ["", "rest", "api", "3", "issue"]) => true,
         _ => false,
     }
 }
@@ -198,9 +201,13 @@ mod tests {
         assert!(valid_change("PUT", "/rest/api/3/issue/WEB-12/assignee"));
         assert!(valid_change("POST", "/rest/agile/1.0/sprint/12/issue"));
         assert!(valid_change("POST", "/rest/agile/1.0/backlog/issue"));
+        assert!(valid_change("PUT", "/rest/agile/1.0/issue/rank"));
+        assert!(valid_change("POST", "/rest/api/3/issue"));
+        assert!(!valid_change("PUT", "/rest/api/3/issue"));
+        assert!(!valid_change("POST", "/rest/agile/1.0/issue/rank"));
+        assert!(!valid_change("PUT", "/rest/agile/1.0/issue/WEB-12"));
         assert!(!valid_change("DELETE", "/rest/api/3/issue/WEB-12"));
         assert!(!valid_change("PUT", "/rest/api/3/issue/WEB-12?notifyUsers=false"));
-        assert!(!valid_change("POST", "/rest/api/3/issue"));
         assert!(!valid_change("PUT", "/rest/api/3/user"));
         assert!(!valid_change("POST", "/rest/agile/1.0/sprint/x/issue"));
         assert!(!valid_change("PUT", "/rest/api/3/issue/../user"));

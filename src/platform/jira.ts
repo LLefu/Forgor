@@ -164,6 +164,27 @@ const TRANSITIONS = [
   { id: "41", name: "Done", to: STATUS.done },
 ];
 
+/** The board order (Jira's rank): ticket keys, first = top. New tickets go last. */
+const ORDER = new Map<typeof FAKE_ISSUES, string[]>();
+const orderOf = (all: typeof FAKE_ISSUES) => {
+  let o = ORDER.get(all);
+  if (!o) ORDER.set(all, (o = all.map((i) => i.key)));
+  return o;
+};
+const byRank = <I extends { key: string }>(all: typeof FAKE_ISSUES, list: I[]) => {
+  const o = orderOf(all);
+  return [...list].sort((a, b) => o.indexOf(a.key) - o.indexOf(b.key));
+};
+
+/** Ticket types a project can create (sub-tasks and epics are left out by the app). */
+const ISSUE_TYPES = [
+  { id: "10000", name: "Epic", subtask: false, hierarchyLevel: 1 },
+  { id: "10001", name: "Story", subtask: false, hierarchyLevel: 0 },
+  { id: "10002", name: "Task", subtask: false, hierarchyLevel: 0 },
+  { id: "10003", name: "Bug", subtask: false, hierarchyLevel: 0 },
+  { id: "10004", name: "Sub-task", subtask: true, hierarchyLevel: -1 },
+];
+
 /** Comments added while the fake runs (fakeJira.comment). */
 const EXTRA_COMMENTS = new Map<string, { id: string; author: ReturnType<typeof person>; created: string; updated: string; body: unknown }[]>();
 
@@ -270,6 +291,17 @@ function fakeBackend(): JiraBackend {
         issue.updated = now;
         return edit(key);
       };
+      // Moving into a sprint can rank at the same time (rankBeforeIssue / rankAfterIssue), like the rank call.
+      const rankIn = (keys: string[]) => {
+        const target = b.rankBeforeIssue ?? b.rankAfterIssue;
+        if (!target) return;
+        const o = orderOf(ISSUES);
+        const rest = o.filter((k) => !keys.includes(k));
+        const at = rest.indexOf(target);
+        if (at < 0) throw new Error(`Jira refused this: Issue ${target} not found.`);
+        rest.splice(b.rankBeforeIssue ? at : at + 1, 0, ...keys);
+        o.splice(0, o.length, ...rest);
+      };
       let m: RegExpExecArray | null;
       if (method === "PUT" && (m = /^\/rest\/api\/3\/issue\/([\w-]+)$/.exec(path))) {
         const e = touch(m[1]);
@@ -302,12 +334,33 @@ function fakeBackend(): JiraBackend {
         return c as T;
       }
       if (method === "POST" && (m = /^\/rest\/agile\/1\.0\/sprint\/(\d+)\/issue$/.exec(path))) {
-        for (const key of b.issues ?? []) touch(key).sprint = Number(m[1]);
+        const keys: string[] = b.issues ?? [];
+        for (const key of keys) touch(key).sprint = Number(m[1]);
+        rankIn(keys);
         return null as T;
       }
       if (method === "POST" && path === "/rest/agile/1.0/backlog/issue") {
         for (const key of b.issues ?? []) touch(key).sprint = null;
         return null as T;
+      }
+      if (method === "PUT" && path === "/rest/agile/1.0/issue/rank") {
+        const keys: string[] = b.issues ?? [];
+        keys.forEach(touch);
+        rankIn(keys);
+        return null as T;
+      }
+      if (method === "POST" && path === "/rest/api/3/issue") {
+        const f = b.fields ?? {};
+        const project = Object.values(PROJECTS).find((x) => x.key === f.project?.key) ?? (isClient(account) ? CLIENT_PROJECT : null);
+        if (!project) throw new Error("Jira refused this: Specify a valid project ID or key.");
+        if (typeof f.summary !== "string" || !f.summary.trim()) throw new Error("Jira refused this: You must specify a summary of the issue.");
+        const type = ISSUE_TYPES.find((x) => x.id === f.issuetype?.id);
+        if (!type) throw new Error("Jira refused this: Specify an issue type.");
+        const n = Math.max(0, ...ISSUES.filter((i) => i.project.key === project.key).map((i) => Number(i.key.split("-")[1]) || 0)) + 1;
+        const key = `${project.key}-${n}`;
+        ISSUES.push({ key, summary: f.summary.trim(), status: STATUS.todo, priority: "Medium", type: type.name, project, due: null, updated: now, assignee: null, sprint: null } as FakeIssue);
+        orderOf(ISSUES).push(key);
+        return { id: key, key } as T;
       }
       throw new Error(`Forgor doesn't make this change in Jira: ${method} ${path}`);
     },
@@ -331,7 +384,7 @@ function fakeBackend(): JiraBackend {
       if ((m = /^\/rest\/agile\/1\.0\/board\/(\d+)\/issue$/.exec(p))) {
         const board = BOARDS.find((b) => b.id === Number(m![1]));
         if (!board) throw new Error("Not found in Jira (deleted, or no access).");
-        const issues = fakeSearch(`${q.get("jql") ?? ""} project = ${board.location.projectKey}`, ISSUES);
+        const issues = byRank(ISSUES, fakeSearch(`${q.get("jql") ?? ""} project = ${board.location.projectKey}`, ISSUES));
         return { issues, total: issues.length, startAt: 0, maxResults: 100 } as T;
       }
       if ((m = /^\/rest\/agile\/1\.0\/board\/(\d+)$/.exec(p))) {
@@ -346,16 +399,17 @@ function fakeBackend(): JiraBackend {
       }
       if ((m = /^\/rest\/agile\/1\.0\/board\/(\d+)\/sprint\/(\d+)\/issue$/.exec(p))) {
         const sprint = Number(m[2]);
-        const issues = ISSUES.filter((i) => fakeSprint(i) === sprint).map(fakeIssue);
+        const issues = byRank(ISSUES, ISSUES.filter((i) => fakeSprint(i) === sprint)).map(fakeIssue);
         return { issues, total: issues.length, startAt: 0, maxResults: 100 } as T;
       }
       if ((m = /^\/rest\/agile\/1\.0\/board\/(\d+)\/backlog$/.exec(p))) {
         const board = BOARDS.find((b) => b.id === Number(m![1]));
         if (!board) throw new Error("Not found in Jira (deleted, or no access).");
         const open = new Set(SPRINTS.filter((x) => x.boardId === board.id).map((x) => x.id));
-        const issues = ISSUES.filter((i) => i.project.key === board.location.projectKey && (EDITS.get(i.key)?.status ?? i.status) !== STATUS.done && !open.has(fakeSprint(i) ?? -1)).map(fakeIssue);
+        const issues = byRank(ISSUES, ISSUES.filter((i) => i.project.key === board.location.projectKey && (EDITS.get(i.key)?.status ?? i.status) !== STATUS.done && !open.has(fakeSprint(i) ?? -1))).map(fakeIssue);
         return { issues, total: issues.length, startAt: 0, maxResults: 100 } as T;
       }
+      if ((m = /^\/rest\/api\/3\/issue\/createmeta\/([\w-]+)\/issuetypes$/.exec(p))) return { issueTypes: ISSUE_TYPES, total: ISSUE_TYPES.length } as T;
       if (p === "/rest/api/3/search/jql") return { issues: fakeSearch(q.get("jql") ?? "", ISSUES), isLast: true } as T;
       if ((m = /^\/rest\/api\/3\/issue\/([\w-]+)\/comment$/.exec(p))) {
         return {

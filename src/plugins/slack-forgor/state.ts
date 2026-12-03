@@ -92,7 +92,7 @@ export function startSlack(): () => void {
         title: e.title || "Slack",
         body: e.body,
         open: { page: "main", pageParam: notificationParam(e.id, e.url) },
-      });
+      }, { silent: true }); // Slack's page plays its own sound (per your Slack settings)
   }).then((un) => (stopped ? un() : (unlisten = un)));
   void startSlackView().catch((err) => console.warn("Slack Forgor: couldn't start Slack", err));
   return () => {

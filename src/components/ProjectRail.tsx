@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { LayoutGrid } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 
 export interface RailItem {
@@ -12,6 +13,13 @@ export interface RailItem {
   color?: string | null;
   /** Shown in a corner (e.g. my open tickets there); 0/undefined: none. */
   count?: number;
+}
+
+/** An entry in a project's right-click menu (after "Show only this project"). */
+export interface RailAction {
+  label: string;
+  run: () => void;
+  testId?: string;
 }
 
 /** "Acme website" → "AC": the first two letters or digits. */
@@ -29,6 +37,7 @@ export function ProjectRail({
   onSelect,
   onOpen,
   openHint,
+  actions,
   testId,
 }: {
   items: RailItem[];
@@ -37,6 +46,8 @@ export function ProjectRail({
   onOpen?: (id: string) => void;
   /** Tooltip line about the double-click ("Double-click: board"). */
   openHint?: string;
+  /** More entries in a project's right-click menu (open the board, in a new tab, the folder…). */
+  actions?: (id: string) => RailAction[];
   testId?: string;
 }) {
   const pending = useRef<number | null>(null);
@@ -75,45 +86,67 @@ export function ProjectRail({
         </Tooltip>
         <div className="my-0.5 h-px w-6 shrink-0 bg-border" />
         {items.map((item) => (
-          <Tooltip
-            key={item.id}
-            side="right"
-            content={
-              <span className="flex flex-col">
-                <span>{item.name}</span>
-                {openHint && <span className="opacity-70">{openHint}</span>}
-              </span>
-            }
-          >
-            <button
-              className={cn(
-                "relative flex size-9 shrink-0 items-center justify-center rounded-md outline-none transition-[box-shadow,opacity] focus-visible:ring-2 focus-visible:ring-ring",
-                selected === item.id ? "ring-2 ring-primary" : selected !== null ? "opacity-55 hover:opacity-100" : "hover:ring-1 hover:ring-border",
-              )}
-              onClick={() => click(item.id)}
-              onDoubleClick={() => open(item.id)}
-              aria-pressed={selected === item.id}
-              aria-label={item.name}
-              data-testid="rail-item"
-              data-id={item.id}
+          // Right-click: Forgor's menu, not the webview's image menu (the icon is an <img>).
+          <ContextMenu key={item.id}>
+            <Tooltip
+              side="right"
+              content={
+                <span className="flex flex-col">
+                  <span>{item.name}</span>
+                  {openHint && <span className="opacity-70">{openHint}</span>}
+                </span>
+              }
             >
-              {item.icon ? (
-                <img src={item.icon} alt="" draggable={false} className="size-8 rounded object-contain" />
-              ) : (
-                <span
-                  className="flex size-8 items-center justify-center rounded bg-muted text-[11px] font-semibold tracking-wide text-muted-foreground"
-                  style={item.color ? { background: `color-mix(in srgb, ${item.color} 22%, transparent)`, color: item.color } : undefined}
+              <ContextMenuTrigger asChild>
+                <button
+                  className={cn(
+                    "relative flex size-9 shrink-0 items-center justify-center rounded-md outline-none transition-[box-shadow,opacity] focus-visible:ring-2 focus-visible:ring-ring",
+                    selected === item.id ? "ring-2 ring-primary" : selected !== null ? "opacity-55 hover:opacity-100" : "hover:ring-1 hover:ring-border",
+                  )}
+                  onClick={() => click(item.id)}
+                  onDoubleClick={() => open(item.id)}
+                  aria-pressed={selected === item.id}
+                  aria-label={item.name}
+                  data-testid="rail-item"
+                  data-id={item.id}
                 >
-                  {railLetters(item.name)}
-                </span>
-              )}
-              {!!item.count && (
-                <span className="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold leading-4 text-primary-foreground tabular-nums">
-                  {item.count > 99 ? "99+" : item.count}
-                </span>
-              )}
-            </button>
-          </Tooltip>
+                  {item.icon ? (
+                    <img src={item.icon} alt="" draggable={false} className="size-8 rounded object-contain" />
+                  ) : (
+                    <span
+                      className="flex size-8 items-center justify-center rounded bg-muted text-[11px] font-semibold tracking-wide text-muted-foreground"
+                      style={item.color ? { background: `color-mix(in srgb, ${item.color} 22%, transparent)`, color: item.color } : undefined}
+                    >
+                      {railLetters(item.name)}
+                    </span>
+                  )}
+                  {!!item.count && (
+                    <span className="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold leading-4 text-primary-foreground tabular-nums">
+                      {item.count > 99 ? "99+" : item.count}
+                    </span>
+                  )}
+                </button>
+              </ContextMenuTrigger>
+            </Tooltip>
+            <ContextMenuContent data-testid="rail-menu">
+              <ContextMenuItem onSelect={() => onSelect(selected === item.id ? null : item.id)} data-testid="rail-menu-filter">
+                {selected === item.id ? "Show all projects" : "Show only this project"}
+              </ContextMenuItem>
+              {(() => {
+                const more = actions?.(item.id) ?? [];
+                return more.length ? (
+                  <>
+                    <ContextMenuSeparator />
+                    {more.map((a) => (
+                      <ContextMenuItem key={a.label} onSelect={a.run} data-testid={a.testId}>
+                        {a.label}
+                      </ContextMenuItem>
+                    ))}
+                  </>
+                ) : null;
+              })()}
+            </ContextMenuContent>
+          </ContextMenu>
         ))}
       </div>
     </nav>

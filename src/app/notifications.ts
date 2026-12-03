@@ -158,11 +158,15 @@ async function show(n: DesktopNotification): Promise<boolean> {
   return ok;
 }
 
-/** Shows one notification now (if its kind is on), and keeps it in the history. */
-export async function notify(source: string, kind: string, n: DesktopNotification & { open?: NotificationTarget }): Promise<void> {
+/**
+ * Shows one notification now (if its kind is on), and keeps it in the history.
+ * `silent`: no Forgor sound, for a source that plays its own (Slack's page
+ * does; both at once was one sound too many, and Slack's tells you it's Slack).
+ */
+export async function notify(source: string, kind: string, n: DesktopNotification & { open?: NotificationTarget }, opts: { silent?: boolean } = {}): Promise<void> {
   if (!isNotificationOn(source, kind)) return;
   await record(source, kind, [n]);
-  if (await show(n)) await sound();
+  if ((await show(n)) && !opts.silent) await sound();
 }
 
 /** Settings → Send a test notification: always, with the chosen sound, and in the history too. False when the system doesn't allow it. */

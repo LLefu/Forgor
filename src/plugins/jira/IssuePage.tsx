@@ -1,16 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ExternalLink, Loader2, Pencil, RefreshCw, Reply, Search, Ticket } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { Check, ChevronDown, ExternalLink, Loader2, Pencil, RefreshCw, Reply, Ticket } from "lucide-react";
 import { format, formatDistanceToNowStrict } from "date-fns";
-import { useQuery } from "@tanstack/react-query";
 import { useUI } from "@/app/store";
 import {
   addIssueComment,
   assignIssue,
+  meAsUser,
   editIssueFields,
   issueView,
   moveToSprint,
   parseIssueRef,
-  searchUsers,
   transitionIssue,
   useComments,
   useEditMeta,
@@ -23,13 +22,12 @@ import {
   useTransitions,
 } from "./state";
 import { adfToMarkdown, markdownToAdf, usedMentions, type AdfMention } from "@/lib/adf";
-import { issueUrl, type JiraComment, type JiraIssue, type StatusCategory } from "@/lib/jira";
+import { issueUrl, type JiraComment, type JiraIssue, type JiraUser, type StatusCategory } from "@/lib/jira";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TabBackButton } from "@/components/TabBack";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Avatar, CollapsedCompose, Section } from "@/components/Compose";
 import { showError } from "@/components/Toasts";
 import { FolderLabel } from "@/features/folder/folderColors";
@@ -39,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { JiraDoc } from "./JiraDoc";
 import { PriorityMark } from "./IssueRow";
 import { JiraComposer } from "./JiraComposer";
+import { AssignPopover } from "./AssignPopover";
 
 const when = (iso: string) => (iso ? format(new Date(iso), "d MMM yyyy, HH:mm") : "");
 const ago = (iso: string) => (iso ? `${formatDistanceToNowStrict(new Date(iso))} ago` : "");
@@ -401,68 +400,21 @@ const pickerButton = "-mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 items-center g
 
 function AssigneePicker({ issue }: { issue: JiraIssue }) {
   const me = useMyAccount(issue);
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
-  const { data: people = [], isLoading } = useQuery({
-    queryKey: ["jira", "assignable", issue.site, issue.key, query],
-    enabled: open,
-    staleTime: 60_000,
-    queryFn: () => searchUsers(issue, query, "assign"),
-  });
-  useEffect(() => {
-    if (!open) setQuery("");
-  }, [open]);
-  const assign = async (accountId: string | null) => {
-    setOpen(false);
-    setBusy(true);
-    await run("Couldn't change the assignee", () => assignIssue(issue, accountId));
-    setBusy(false);
-  };
+  // The new person shows at once (assignIssue updates the cache first).
+  const assign = (who: JiraUser | null) => void run("Couldn't change the assignee", () => assignIssue(issue, who));
   return (
     <>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button className={pickerButton} disabled={busy} data-testid="issue-assignee">
-            {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-            <Person name={issue.assignee} avatar={issue.assigneeAvatar} empty="Unassigned" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent className="w-64 p-1" data-testid="issue-assignee-picker">
-          <div className="relative mb-1">
-            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search people" className="h-8 pl-7" aria-label="Search people" />
-          </div>
-          <ul className="max-h-64 overflow-y-auto text-sm">
-            <PickItem onClick={() => void assign(null)} selected={!issue.assigneeId}>
-              <span className="text-muted-foreground">Unassigned</span>
-            </PickItem>
-            {isLoading && <li className="px-2 py-1.5 text-muted-foreground">Searching…</li>}
-            {people.map((p) => (
-              <PickItem key={p.accountId} onClick={() => void assign(p.accountId)} selected={p.accountId === issue.assigneeId}>
-                <Avatar name={p.displayName} src={p.avatar} size={20} /> <span className="truncate">{p.displayName}</span>
-              </PickItem>
-            ))}
-          </ul>
-        </PopoverContent>
-      </Popover>
+      <AssignPopover issue={issue} onAssign={assign}>
+        <button className={pickerButton} data-testid="issue-assignee">
+          <Person name={issue.assignee} avatar={issue.assigneeAvatar} empty="Unassigned" />
+        </button>
+      </AssignPopover>
       {me && issue.assigneeId !== me.accountId && (
-        <button className="mt-1 text-xs text-primary hover:underline" onClick={() => void assign(me.accountId)} disabled={busy} data-testid="issue-assign-me">
+        <button className="mt-1 text-xs text-primary hover:underline" onClick={() => assign(meAsUser(me))} data-testid="issue-assign-me">
           Assign to me
         </button>
       )}
     </>
-  );
-}
-
-function PickItem({ children, selected, onClick }: { children: ReactNode; selected?: boolean; onClick: () => void }) {
-  return (
-    <li>
-      <button className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-muted" onClick={onClick}>
-        {children}
-        {selected && <Check className="ml-auto size-3.5 shrink-0 text-muted-foreground" />}
-      </button>
-    </li>
   );
 }
 

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { FolderGit2, Loader2, RefreshCw, Search, Settings } from "lucide-react";
 import { useFolders } from "@/app/queries";
+import { useUI } from "@/app/store";
+import { openExternal } from "@/platform/os";
 import { FolderGlyph } from "@/features/folder/folderColors";
 import { PageHeader } from "@/features/todos/TodosPage";
 import { Button } from "@/components/ui/button";
@@ -182,7 +184,18 @@ function PullRequestListPage({
   if (!railItems.length) return page;
   return (
     <div className="flex min-h-full">
-      <ProjectRail items={railItems} selected={railKey} onSelect={(id) => setRailPick(id ?? "")} testId="pr-rail" />
+      <ProjectRail
+        items={railItems}
+        selected={railKey}
+        onSelect={(id) => setRailPick(id ?? "")}
+        // A project is a folder ("f:<id>") or, without one, a repository ("r:<workspace>/<slug>").
+        actions={(id) =>
+          id.startsWith("f:")
+            ? [{ label: "Show folder", run: () => useUI.getState().openFolder(id.slice(2)), testId: "rail-menu-folder" }]
+            : [{ label: "Open repository in Bitbucket", run: () => void openExternal(`https://bitbucket.org/${id.slice(2)}`), testId: "rail-menu-repo" }]
+        }
+        testId="pr-rail"
+      />
       <div className="min-w-0 flex-1">{page}</div>
     </div>
   );

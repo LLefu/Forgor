@@ -108,6 +108,20 @@ test("the overview's rail: folders with a board filter the list; a double-click 
   await acme.click();
   await expect(list.getByTestId("issue-row")).toHaveCount(5);
 
+  // Right-click: Forgor's menu (filter, open the board here or in a new tab, the folder)
+  await acme.click({ button: "right" });
+  const menu = page.getByTestId("rail-menu");
+  await expect(menu.getByRole("menuitem")).toHaveText(["Show only this project", "Open board", "Open board in new tab", "Show folder"]);
+  await menu.getByTestId("rail-menu-filter").click();
+  await expect(list.getByTestId("issue-row")).toHaveCount(3);
+  await acme.click({ button: "right" });
+  await expect(menu.getByTestId("rail-menu-filter")).toHaveText("Show all projects");
+  await menu.getByTestId("rail-menu-filter").click();
+  await expect(list.getByTestId("issue-row")).toHaveCount(5);
+  await acme.click({ button: "right" });
+  await menu.getByTestId("rail-menu-folder").click();
+  await expect(page.getByTestId("folder-panel")).toBeVisible();
+
   // Double-click: the board, in the same tab
   const tabs = await page.getByTestId("tab").count();
   await acme.dblclick();
@@ -392,4 +406,88 @@ test("a ticket's Refresh also brings new comments; its bar stays at the top whil
   await page.mouse.wheel(0, 2000);
   await expect.poll(async () => (await panel.getByTestId("issue-summary").boundingBox())?.y ?? -1).toBeLessThan(top);
   expect(Math.abs((await bar.boundingBox())!.y - top)).toBeLessThan(2);
+});
+
+test("the board can be changed: drag to a column, within one, between sprints, several at once; right-click, assign, create", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
+  const section = page.getByTestId("folder-panel").getByTestId("folder-jira");
+  await section.getByTestId("jira-link-board").click();
+  await section.getByTestId("jira-board-picker").getByLabel("Search boards").fill("web");
+  await section.getByTestId("jira-board-option").click();
+  await page.getByTestId("nav-jira").click();
+  await page.getByTestId("jira-rail").getByRole("button", { name: "Acme migration" }).dblclick();
+  const board = page.getByTestId("jira-board-page");
+  const column = (name: string) => board.locator(`[data-testid="board-column"][data-name="${name}"]`);
+  const card = (key: string) => board.locator(`[data-testid="board-card"][data-key="${key}"]`);
+  await expect(column("To Do").getByTestId("board-card")).toHaveCount(2); // WEB-15, WEB-20
+
+  // The columns fill the page and scroll on their own
+  const main = (await page.getByTestId("main").boundingBox())!;
+  const cols = (await board.getByTestId("board-columns").boundingBox())!;
+  expect(cols.y + cols.height).toBeLessThanOrEqual(main.y + main.height + 1);
+  await expect(column("To Do").getByTestId("column-drop-list")).toHaveCSS("overflow-y", "auto");
+
+  // Drag a card to another column: its status changes
+  await card("WEB-15").dragTo(column("In Progress").getByTestId("column-drop"));
+  await expect(column("In Progress").getByTestId("board-card")).toHaveText([/WEB-12/, /WEB-15/]);
+  await expect(column("To Do").getByTestId("board-card")).toHaveText([/WEB-20/]);
+  // To the top: on the column's header (the line above the first card is inside the scrolling list, not cut off)
+  await card("WEB-15").dragTo(column("In Progress").locator("h3"));
+  await expect(column("In Progress").getByTestId("board-card")).toHaveText([/WEB-15/, /WEB-12/]);
+  // A column no status leads to takes nothing
+  await card("WEB-20").dragTo(column("Client review").getByTestId("column-drop"));
+  await expect(column("To Do").getByTestId("board-card")).toHaveText([/WEB-20/]);
+  // Within a column: the order (Jira's rank)
+  await expect(column("In Review").getByTestId("board-card")).toHaveText([/WEB-9/, /WEB-22/]);
+  await card("WEB-22").dragTo(card("WEB-9"), { targetPosition: { x: 20, y: 4 } });
+  await expect(column("In Review").getByTestId("board-card")).toHaveText([/WEB-22/, /WEB-9/]);
+
+  // "+" at the bottom of a column: a new ticket there
+  await column("In Progress").getByTestId("column-create").click();
+  await board.getByTestId("board-create-input").fill("Write the release notes");
+  await board.getByTestId("board-create-input").press("Enter");
+  await expect(column("In Progress").getByTestId("board-card")).toHaveText([/WEB-15/, /WEB-12/, /Write the release notes/]);
+  await board.getByTestId("board-create-input").press("Escape");
+
+  // Click the avatar: someone else
+  await card("WEB-20").getByTestId("board-assignee").click();
+  await page.getByTestId("issue-assignee-picker").getByText("Lisa Jansen").click();
+  await expect(card("WEB-20").getByTestId("board-assignee")).toHaveAttribute("aria-label", "Assignee: Lisa Jansen");
+  await expect(board).toBeVisible(); // the click didn't open the ticket
+
+  // Backlog: drag from the backlog into the next sprint
+  await board.getByTestId("board-tab-backlog").click();
+  const group = (id: string) => board.locator(`[data-testid="board-group"][data-id="${id}"]`);
+  const row = (key: string) => board.locator(`[data-testid="backlog-row"][data-key="${key}"]`);
+  await row("WEB-25").dragTo(group("sprint-12").getByTestId("board-drop"));
+  await expect(group("sprint-12").getByTestId("backlog-row")).toHaveText([/WEB-24/, /WEB-25/]);
+  await expect(group("backlog").getByTestId("backlog-row")).toHaveCount(0);
+
+  // ⌘/Ctrl-click two, drag both back to the backlog
+  await row("WEB-24").click({ modifiers: ["ControlOrMeta"] });
+  await row("WEB-25").click({ modifiers: ["ControlOrMeta"] });
+  await expect(board.getByTestId("board-selection")).toHaveText(/2 selected/);
+  await row("WEB-24").dragTo(group("backlog").getByTestId("board-drop"));
+  await expect(group("backlog").getByTestId("backlog-row")).toHaveText([/WEB-24/, /WEB-25/]);
+  await expect(group("sprint-12").getByTestId("backlog-row")).toHaveCount(0);
+
+  // Right-click: move to a sprint, to the top
+  await row("WEB-20").click({ button: "right" });
+  await page.getByTestId("issue-menu-move").click();
+  await page.getByTestId("issue-menu-sprint").filter({ hasText: "WEB Sprint 8" }).click();
+  await expect(group("sprint-12").getByTestId("backlog-row")).toHaveText([/WEB-20/]);
+  await row("WEB-25").click({ button: "right" });
+  await page.getByTestId("issue-menu-top").click();
+  await expect(group("backlog").getByTestId("backlog-row")).toHaveText([/WEB-25/, /WEB-24/]);
+
+  // Create in the backlog
+  await group("backlog").getByTestId("board-create").click();
+  await board.getByTestId("board-create-input").fill("Plan the launch");
+  await board.getByTestId("board-create-input").press("Enter");
+  await expect(group("backlog").getByTestId("backlog-row")).toHaveText([/WEB-25/, /WEB-24/, /Plan the launch/]);
+  expect(errors).toEqual([]);
 });

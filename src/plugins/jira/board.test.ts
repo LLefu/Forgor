@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { toIssue, toIssueTypes, toTransitions, transitionInto, type JiraBoardColumn } from "@/lib/jira";
+import { applyMove, listOf, rankBody, type BoardData } from "./board";
+
+const issue = (key: string, statusId = "1") => ({ ...toIssue({ key, fields: {} }), statusId });
+const todo: JiraBoardColumn = { name: "To Do", statusIds: ["1"] };
+const doing: JiraBoardColumn = { name: "Doing", statusIds: ["3", "10001"] };
+const sprint = (id: number) => ({ id, name: `Sprint ${id}`, state: "active" as const, start: null, end: null, goal: null });
+const board = (): BoardData => ({
+  kind: "scrum",
+  projectKey: "WEB",
+  columns: [todo, doing],
+  sprints: [{ sprint: sprint(11), issues: [issue("A-1"), issue("A-2"), issue("A-3")] }],
+  backlog: [issue("B-1"), issue("B-2")],
+});
+const keys = (list: { key: string }[]) => list.map((i) => i.key);
+
+describe("applyMove (what the board shows before Jira answers)", () => {
+  it("moves tickets between the backlog and a sprint, at the place they were dropped", () => {
+    const d = applyMove(board(), ["B-2"], { kind: "list", sprintId: 11, before: "A-2", after: "A-1" });
+    expect(keys(d.sprints[0].issues)).toEqual(["A-1", "B-2", "A-2", "A-3"]);
+    expect(keys(d.backlog)).toEqual(["B-1"]);
+    const back = applyMove(board(), ["A-1", "A-3"], { kind: "list", sprintId: null, before: null, after: "B-2" });
+    expect(keys(back.sprints[0].issues)).toEqual(["A-2"]);
+    expect(keys(back.backlog)).toEqual(["B-1", "B-2", "A-1", "A-3"]);
+  });
+  it("reorders within a list; with no neighbours it goes to the end", () => {
+    expect(keys(applyMove(board(), ["A-3"], { kind: "list", sprintId: 11, before: "A-1", after: null }).sprints[0].issues)).toEqual(["A-3", "A-1", "A-2"]);
+    expect(keys(applyMove(board(), ["B-1"], { kind: "list", sprintId: 11, before: null, after: null }).sprints[0].issues)).toEqual(["A-1", "A-2", "A-3", "B-1"]);
+  });
+  it("a column move gives the column's first status and keeps the ticket in its sprint", () => {
+    const d = applyMove(board(), ["A-1"], { kind: "column", column: doing, before: null, after: "A-3" });
+    expect(d.sprints[0].issues.map((i) => [i.key, i.statusId])).toEqual([["A-2", "1"], ["A-3", "1"], ["A-1", "3"]]);
+    // Already in that column: the status stays
+    const same = applyMove({ ...board(), sprints: [{ sprint: sprint(11), issues: [issue("A-1", "10001")] }] }, ["A-1"], { kind: "column", column: doing, before: null, after: null });
+    expect(same.sprints[0].issues[0].statusId).toBe("10001");
+  });
+  it("knows which list a ticket is in", () => {
+    expect(listOf(board(), "A-2")).toBe(11);
+    expect(listOf(board(), "B-1")).toBeNull();
+    expect(listOf(board(), "Z-9")).toBeUndefined();
+  });
+});
+
+describe("rankBody", () => {
+  it("ranks before the next ticket, else after the previous one, never against a moved one", () => {
+    expect(rankBody(["A-1"], "A-3", "A-2")).toEqual({ issues: ["A-1"], rankBeforeIssue: "A-3" });
+    expect(rankBody(["A-1"], null, "A-2")).toEqual({ issues: ["A-1"], rankAfterIssue: "A-2" });
+    expect(rankBody(["A-1", "A-2"], "A-2", null)).toBeNull();
+    expect(rankBody(["A-1"], null, null)).toBeNull();
+  });
+});
+
+describe("status changes into a column", () => {
+  const transitions = toTransitions({
+    transitions: [
+      { id: "21", name: "Start", to: { id: "3", name: "In Progress", statusCategory: { key: "indeterminate" } } },
+      { id: "31", name: "Review", to: { id: 10001, name: "In Review", statusCategory: { key: "indeterminate" } } },
+    ],
+  });
+  it("takes the column's first status it can reach", () => {
+    expect(transitions.map((t) => t.toId)).toEqual(["3", "10001"]);
+    expect(transitionInto(transitions, doing)?.id).toBe("21");
+    expect(transitionInto(transitions.slice(1), doing)?.id).toBe("31");
+    expect(transitionInto(transitions, todo)).toBeNull();
+  });
+});
+
+describe("toIssueTypes", () => {
+  it("leaves out sub-tasks and epics and puts Task first", () => {
+    const types = toIssueTypes({
+      issueTypes: [
+        { id: "1", name: "Epic", hierarchyLevel: 1 },
+        { id: "2", name: "Story", hierarchyLevel: 0 },
+        { id: "3", name: "Bug" },
+        { id: "4", name: "Task", hierarchyLevel: 0 },
+        { id: "5", name: "Sub-task", subtask: true, hierarchyLevel: -1 },
+      ],
+    });
+    expect(types.map((t) => t.name)).toEqual(["Task", "Story", "Bug"]);
+  });
+});

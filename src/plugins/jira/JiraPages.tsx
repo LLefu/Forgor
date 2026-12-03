@@ -240,6 +240,11 @@ function IssueListPage({
         onSelect={(id) => setRailPick(id ?? "")}
         onOpen={(id) => useUI.getState().openInTab(boardView(id))}
         openHint="Double-click: open the board"
+        actions={(id) => [
+          { label: "Open board", run: () => useUI.getState().openInTab(boardView(id)), testId: "rail-menu-open" },
+          { label: "Open board in new tab", run: () => useUI.getState().setView(boardView(id)), testId: "rail-menu-new-tab" },
+          { label: "Show folder", run: () => useUI.getState().openFolder(id), testId: "rail-menu-folder" },
+        ]}
         testId="jira-rail"
       />
       <div className="min-w-0 flex-1">{page}</div>

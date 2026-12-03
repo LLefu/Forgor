@@ -369,15 +369,22 @@ export function useEditMeta(issue: JiraIssue | null) {
   });
 }
 
+/** The status changes a ticket can make now (the status menu, a drag on the board). */
+export function transitionsQuery(account: JiraAccount, issue: Pick<JiraIssue, "key" | "status">) {
+  return {
+    queryKey: ["jira", accountId(account), "transitions", issue.key, issue.status],
+    staleTime: 60_000,
+    queryFn: async () => toTransitions(await get(account, paths.transitions(issue.key))),
+  };
+}
+
 /** The status changes the ticket can make now (asked when the menu opens). */
 export function useTransitions(issue: JiraIssue | null, enabled: boolean) {
   const accounts = useJiraAccounts();
   const account = issue ? accountFor(issue.site, accounts) : null;
   return useQuery({
-    queryKey: ["jira", account && accountId(account), "transitions", issue?.key, issue?.status],
+    ...(account && issue ? transitionsQuery(account, issue) : { queryKey: ["jira", null, "transitions", issue?.key], queryFn: () => [] }),
     enabled: enabled && !!account && !!issue,
-    staleTime: 60_000,
-    queryFn: async () => toTransitions(await get(account!, paths.transitions(issue!.key))),
   });
 }
 
@@ -416,8 +423,75 @@ async function change(issue: { site: string }, method: "POST" | "PUT", path: str
 
 export const transitionIssue = (issue: JiraIssue, transitionId: string) => change(issue, "POST", paths.transitions(issue.key), { transition: { id: transitionId } });
 
-/** null: unassigned. */
-export const assignIssue = (issue: JiraIssue, accountId: string | null) => change(issue, "PUT", paths.assignee(issue.key), { accountId });
+/**
+ * Shows `patch` at once on every cached copy of the ticket (lists, boards,
+ * its page), before Jira has answered; returns what puts them back.
+ */
+async function patchCached(issue: { key: string; site: string }, patch: Partial<JiraIssue>) {
+  await queryClient.cancelQueries({ queryKey: ["jira"] });
+  const before = queryClient.getQueriesData({ queryKey: ["jira"] });
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      const next = v.map(walk);
+      return next.some((x, i) => x !== v[i]) ? next : v;
+    }
+    if (!v || typeof v !== "object" || Object.getPrototypeOf(v) !== Object.prototype) return v;
+    const o = v as Record<string, unknown>;
+    if (o.key === issue.key && o.site === issue.site && "assigneeId" in o) return { ...o, ...patch };
+    let changed = false;
+    const next: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(o)) {
+      next[k] = walk(x);
+      if (next[k] !== x) changed = true;
+    }
+    return changed ? next : v;
+  };
+  queryClient.setQueriesData({ queryKey: ["jira"] }, walk);
+  return () => {
+    for (const [key, data] of before) queryClient.setQueryData(key, data);
+  };
+}
+
+/**
+ * null: unassigned. The new person shows at once (Jira takes a few seconds
+ * to answer); everything goes back when Jira refuses.
+ */
+export async function assignIssue(issue: JiraIssue, who: JiraUser | null) {
+  const undo = await patchCached(issue, { assigneeId: who?.accountId ?? null, assignee: who?.displayName ?? null, assigneeAvatar: who?.avatar ?? null });
+  try {
+    return await change(issue, "PUT", paths.assignee(issue.key), { accountId: who?.accountId ?? null });
+  } catch (e) {
+    undo();
+    throw e;
+  }
+}
+
+/** Me as someone to assign (my picture from a ticket that already has me, when there is one). */
+export function meAsUser(account: JiraAccount): JiraUser {
+  let avatar: string | null = null;
+  for (const [, data] of queryClient.getQueriesData({ queryKey: ["jira"] })) {
+    const find = (v: unknown): string | null => {
+      if (Array.isArray(v)) {
+        for (const x of v) {
+          const a = find(x);
+          if (a) return a;
+        }
+        return null;
+      }
+      if (!v || typeof v !== "object") return null;
+      const o = v as Record<string, unknown>;
+      if (o.assigneeId === account.accountId && typeof o.assigneeAvatar === "string") return o.assigneeAvatar;
+      for (const x of Object.values(o)) {
+        const a = find(x);
+        if (a) return a;
+      }
+      return null;
+    };
+    avatar = find(data);
+    if (avatar) break;
+  }
+  return { accountId: account.accountId, displayName: account.displayName, avatar };
+}
 
 export const editIssueFields = (issue: JiraIssue, fields: Record<string, unknown>) => change(issue, "PUT", paths.edit(issue.key), { fields });
 
