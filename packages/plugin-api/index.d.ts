@@ -406,7 +406,7 @@ export interface PluginApi {
     useNotes(): QueryResult<NoteMeta[]>;
     useTodos(): QueryResult<Todo[]>;
     /**
-     * Every enabled plugin's `items` (Jira tickets, pull requests, Slack conversations waiting for you, yours…) as one list, refreshed every minute, on
+     * Every enabled plugin's `items` (Jira tickets, pull requests, Slack conversations waiting for you, new emails (Gmail Forgor, since 1.8.0), yours…) as one list, refreshed every minute, on
      * focus and when folders change. A source that fails is left out and named in `errors`. Since 1.3.0.
      */
     useItems(): ItemsResult & { isLoading: boolean; refresh(): Promise<unknown> };
