@@ -138,6 +138,8 @@ export interface Settings {
   explorerOrder: Record<string, string[]>;
   /** T3 Code plugin: T3's page takes Forgor's colors and light/dark (plugins/code/theme.ts). */
   codeMatchTheme: boolean;
+  /** Slack Forgor plugin: Slack's page takes Forgor's colors and light/dark, in Forgor only (plugins/slack-forgor/theme.ts). */
+  slackMatchTheme: boolean;
   /** @deprecated Up to 0.5.1: the writing plugin's on/off (see `plugins`). */
   writingEnabled: boolean;
   /** @deprecated Up to 0.5.1: the Jira plugin's on/off (see `plugins`). */

@@ -5,6 +5,8 @@ import { Tooltip } from "@/components/ui/tooltip";
 import type { Plugin } from "../types";
 import { pluginIcon, pluginView } from "../host";
 import { SlackPage } from "./SlackPage";
+import { SlackSettings } from "./SlackSettings";
+import { startSlackThemeSync } from "./theme";
 import { reloadSlackView } from "@/platform/slackView";
 import { PLUGIN, parseNotificationParam, slackItems, startSlack, useSlackNav, useSlackState } from "./state";
 
@@ -41,8 +43,8 @@ function SlackNavItem() {
 export const slackForgorPlugin: Plugin = {
   id: PLUGIN,
   name: "Slack Forgor",
-  description: "Slack itself in a tab: its notifications, an unread count in the sidebar, and huddles. Conversations waiting for you are items other plugins can list. Sign in like in a browser.",
-  version: "1.0.1",
+  description: "Slack itself in a tab: its notifications, an unread count in the sidebar, and huddles, in Forgor's colors. Conversations waiting for you are items other plugins can list. Sign in like in a browser.",
+  version: "1.1.0",
   author: "Forgor",
   icon: Hash,
   favicon: slackFavicon,
@@ -61,7 +63,16 @@ export const slackForgorPlugin: Plugin = {
       },
     },
   },
-  start: startSlack,
+  settings: SlackSettings,
+  start: () => {
+    const stopSlack = startSlack();
+    // Slack's page in Forgor's colors (theme.ts).
+    const stopTheme = startSlackThemeSync();
+    return () => {
+      stopTheme();
+      stopSlack();
+    };
+  },
   // Unread DMs and group DMs, channels that mention me, mentions in threads.
   items: { kind: "Slack conversation", items: slackItems },
 };

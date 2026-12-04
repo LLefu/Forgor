@@ -74,3 +74,8 @@ export async function onSlackEvent(handler: (e: SlackEvent) => void): Promise<()
   const { listen } = await import("@tauri-apps/api/event");
   return listen<SlackEvent>("slack://event", (e) => handler(e.payload));
 }
+
+/** Forgor's colors for Slack's page (Slack's CSS variables as `#rrggbb(aa)`), or null for Slack's own theme. */
+export async function setSlackTheme(theme: { appearance: "light" | "dark"; vars: Record<string, string> } | null) {
+  if (isTauri()) await call("slack_view_theme", { appearance: theme?.appearance ?? null, vars: theme?.vars ?? null });
+}

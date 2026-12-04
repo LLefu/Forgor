@@ -583,6 +583,13 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
     let mut builder = WebviewBuilder::new(LABEL, WebviewUrl::External(home))
         .disable_drag_drop_handler()
         .initialization_script(NOTIFY_SCRIPT)
+        // Forgor's theme from the page's last visit, before Slack draws.
+        .initialization_script(&format!("{}(undefined)", THEME_SCRIPT.trim()))
+        .on_page_load(|view, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                apply_theme(&view);
+            }
+        })
         // Hidden most of the time, and it must keep receiving messages.
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
@@ -695,6 +702,177 @@ pub async fn slack_view_click(app: AppHandle, webview: Webview, id: String, url:
         .map_err(|e| e.to_string())
 }
 
+// ------------------------------------------------------------------ theme
+
+/// Forgor's theme for Slack's page: None = never told (leave Slack alone),
+/// Some(None) = matching is off (take ours out once),
+/// Some(Some(theme)) = Slack's variables, checked and built here.
+static THEME: std::sync::Mutex<Option<Option<SlackTheme>>> = std::sync::Mutex::new(None);
+
+#[derive(Clone, Serialize)]
+struct SlackTheme {
+    mode: &'static str,
+    css: String,
+}
+
+/// Puts Forgor's stylesheet into Slack's page (`theme` = { mode, css }, null =
+/// take it out, undefined = the one kept from the last visit, as the
+/// initialization script does before Slack draws) and keeps Slack's own
+/// light/dark class matching Forgor's: Slack has rules per mode beyond its
+/// variables. Kept in the page's storage for the next load. If Slack keeps
+/// putting its class back, it gives up rather than fight.
+const THEME_SCRIPT: &str = r#"
+((theme) => {
+  if (window.top !== window || location.origin !== "https://app.slack.com") return;
+  const KEY = "forgor:theme", ID = "forgor-theme";
+  try {
+    if (theme === undefined) theme = JSON.parse(localStorage.getItem(KEY) || "null");
+    else if (theme) localStorage.setItem(KEY, JSON.stringify(theme));
+    else localStorage.removeItem(KEY);
+  } catch {}
+  const state = window.__forgorTheme || (window.__forgorTheme = { mode: null, swaps: 0, since: 0, observer: null, swapped: [] });
+  const was = state.mode;
+  state.mode = theme && (theme.mode === "dark" || theme.mode === "light") ? theme.mode : null;
+  // Off, or the other mode: give Slack its own class back first.
+  if (was && was !== state.mode) {
+    for (const [el, own] of state.swapped) el.classList.replace("sk-client-theme--" + was, own);
+    state.swapped = [];
+  }
+  const place = () => {
+    let style = document.getElementById(ID);
+    if (!theme) return style && style.remove();
+    if (!style) {
+      style = document.createElement("style");
+      style.id = ID;
+    }
+    if (style.textContent !== theme.css) style.textContent = theme.css;
+    // Last in <head> (or <html> before there is one).
+    const parent = document.head || document.documentElement;
+    if (style.parentNode !== parent || style.nextSibling) parent.append(style);
+  };
+  const fix = (el) => {
+    if (!el || !state.mode) return;
+    const want = "sk-client-theme--" + state.mode;
+    const other = "sk-client-theme--" + (state.mode === "dark" ? "light" : "dark");
+    if (!el.classList.contains(other)) return;
+    const now = Date.now();
+    if (now - state.since > 10000) { state.since = now; state.swaps = 0; }
+    if (++state.swaps > 20) return;
+    el.classList.replace(other, want);
+    if (!state.swapped.some(([e]) => e === el)) state.swapped.push([el, other]);
+  };
+  const fixAll = () => { fix(document.documentElement); fix(document.body); };
+  if (!state.observer) {
+    state.observer = new MutationObserver((records) => {
+      for (const r of records) if (r.type === "attributes") fix(r.target);
+      if (state.mode && document.body && !state.bodySeen) {
+        state.bodySeen = true;
+        state.observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+        fix(document.body);
+      }
+    });
+    state.observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"], childList: true });
+    if (document.body) { state.bodySeen = true; state.observer.observe(document.body, { attributes: true, attributeFilter: ["class"] }); }
+  }
+  place();
+  fixAll();
+  if (theme && !document.head) document.addEventListener("DOMContentLoaded", place, { once: true });
+})
+"#;
+
+/// Slack's variables Forgor may set: its design tokens (`dt_color-…`) and
+/// the older `sk_…` ones.
+fn valid_var(name: &str) -> bool {
+    let rest = name
+        .strip_prefix("dt_color-")
+        .or_else(|| name.strip_prefix("forgor-"))
+        .map(|r| (r, '-'))
+        .or_else(|| name.strip_prefix("sk_").map(|r| (r, '_')));
+    match rest {
+        Some((rest, sep)) => !rest.is_empty() && rest.len() <= 48 && rest.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == sep),
+        None => false,
+    }
+}
+
+/// `#rrggbb` or `#rrggbbaa` → its bytes.
+fn parse_color(value: &str) -> Option<Vec<u8>> {
+    let hex = value.strip_prefix('#')?;
+    if !(hex.len() == 6 || hex.len() == 8) || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok()).collect()
+}
+
+/// The stylesheet from what the page sent: only known kinds of names and plain
+/// colors make it in (anything else in CSS could reach out of Slack's page).
+/// The `sk_` variables and the palette (`dt_color-plt-…`) are "r, g, b"
+/// (Slack writes `rgba(var(--sk_…), a)`).
+/// `!important`, so it beats Slack's own (also those it sets inline from the
+/// user's Slack theme), on every element Slack sets them on.
+fn build_css(appearance: &str, vars: &std::collections::HashMap<String, String>) -> Result<SlackTheme, String> {
+    let mode = match appearance {
+        "light" => "light",
+        "dark" => "dark",
+        _ => return Err("Unknown appearance.".into()),
+    };
+    if vars.is_empty() || vars.len() > 300 {
+        return Err("Not a theme.".into());
+    }
+    let mut names: Vec<&String> = vars.keys().collect();
+    names.sort();
+    let mut body = String::new();
+    for name in names {
+        let bytes = parse_color(&vars[name]).filter(|_| valid_var(name)).ok_or("Not a theme.")?;
+        let value = if name.starts_with("sk_") || name.starts_with("dt_color-plt-") {
+            if bytes.len() != 3 {
+                return Err("Not a theme.".into());
+            }
+            format!("{}, {}, {}", bytes[0], bytes[1], bytes[2])
+        } else {
+            format!("#{}", bytes.iter().map(|b| format!("{b:02x}")).collect::<String>())
+        };
+        body.push_str(&format!("--{name}:{value} !important;"));
+    }
+    let blend = if mode == "dark" { "lighten" } else { "multiply" };
+    let css = format!(
+        ":root,.sk-client-theme--light,.sk-client-theme--dark,.sk-client-theme--light-inverted-sidebar,.p-view_contents--sidebar,[style*=\"--dt_color-\"],[style*=\"--sk_\"]{{{body}--dt_blend-mode-interaction:{blend} !important;}}:root{{color-scheme:{mode};}}{FIXED}"
+    );
+    Ok(SlackTheme { mode, css })
+}
+
+/// Rules of our own on top of the variables, where Slack draws a part with a
+/// see-through layer (fine over its colored frame, too light over Forgor's).
+/// `--forgor-*` are colors Forgor sends for these only.
+const FIXED: &str = ".p-ia4_client .p-view_contents--sidebar{background:var(--forgor-sidebar) !important;}";
+
+fn apply_theme(view: &Webview) {
+    let theme = THEME.lock().unwrap().clone();
+    let Some(theme) = theme else { return };
+    let payload = serde_json::to_string(&theme).unwrap_or_else(|_| "null".into());
+    let _ = view.eval(format!("{}({payload})", THEME_SCRIPT.trim()));
+}
+
+/// Forgor's current theme for Slack (`appearance` "light"/"dark" and Slack's
+/// CSS variables without `--`, as `#rrggbb(aa)`), or none for Slack's own.
+#[tauri::command]
+pub async fn slack_view_theme(
+    app: AppHandle,
+    webview: Webview,
+    appearance: Option<String>,
+    vars: Option<std::collections::HashMap<String, String>>,
+) -> Result<(), String> {
+    only_main(&webview)?;
+    let theme = match (appearance, vars) {
+        (Some(a), Some(v)) => Some(build_css(&a, &v)?),
+        _ => None,
+    };
+    *THEME.lock().unwrap() = Some(theme);
+    if let Some(view) = app.get_webview(LABEL) {
+        apply_theme(&view);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -740,6 +918,34 @@ mod tests {
         ]);
         assert_eq!(unread(Some(&serde_json::Value::Null)), None);
         assert_eq!(unread(None), None);
+    }
+
+    #[test]
+    fn theme_takes_only_known_names_and_plain_colors() {
+        let vars = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<std::collections::HashMap<_, _>>();
+        let theme = build_css("dark", &vars(&[("dt_color-base-pry", "#131316"), ("dt_color-surf-pry", "#ECECEF0F"), ("sk_primary_background", "#131316")])).unwrap();
+        assert_eq!(theme.mode, "dark");
+        assert!(theme.css.contains("--dt_color-base-pry:#131316 !important;"));
+        assert!(theme.css.contains("--dt_color-surf-pry:#ececef0f !important;"));
+        assert!(theme.css.contains("--sk_primary_background:19, 19, 22 !important;"));
+        let palette = build_css("dark", &vars(&[("dt_color-plt-primary-10", "#131316")])).unwrap();
+        assert!(palette.css.contains("--dt_color-plt-primary-10:19, 19, 22 !important;"));
+        assert!(build_css("dark", &vars(&[("dt_color-plt-primary-10", "#13131680")])).is_err());
+        assert!(theme.css.contains("--dt_blend-mode-interaction:lighten"));
+        // Anything that isn't a plain color or a Slack variable name is refused.
+        for bad in [
+            vars(&[("dt_color-base-pry", "red")]),
+            vars(&[("dt_color-base-pry", "#fff")]),
+            vars(&[("dt_color-base-pry", "#131316;}body{background:url(https://x)")]),
+            vars(&[("dt_color-base-pry;}*{x", "#131316")]),
+            vars(&[("background", "#131316")]),
+            vars(&[("sk_primary_background", "#13131680")]),
+            vars(&[("sk_", "#131316")]),
+            vars(&[]),
+        ] {
+            assert!(build_css("dark", &bad).is_err(), "{bad:?}");
+        }
+        assert!(build_css("sepia", &vars(&[("dt_color-base-pry", "#131316")])).is_err());
     }
 
     #[test]

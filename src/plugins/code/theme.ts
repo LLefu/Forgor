@@ -1,5 +1,7 @@
+import type { ThemeToken } from "@/lib/themeTokens";
 import { useUI } from "@/app/store";
 import { setCodeTheme } from "@/platform/codeView";
+import { isDarkTheme, readThemeColors, watchTheme } from "@/app/themeColors";
 
 /**
  * T3 Code in Forgor's colors (`settings.codeMatchTheme`, on by default): the
@@ -10,7 +12,7 @@ import { setCodeTheme } from "@/platform/codeView";
  */
 
 /** Forgor's color tokens this needs (CSS variables, see index.css). */
-type Token = "background" | "foreground" | "sidebar" | "muted" | "muted-foreground" | "border" | "input" | "ring" | "accent" | "accent-foreground" | "primary" | "primary-foreground" | "destructive" | "warning" | "popover";
+type Token = ThemeToken;
 
 /** T3's color slot → the Forgor token it takes. Slots left out keep T3's defaults. */
 export const T3_SLOTS: Record<string, Token> = {
@@ -70,64 +72,23 @@ export function t3Colors(tokens: Partial<Record<Token, string>>): Record<string,
   return out;
 }
 
-/**
- * The tokens as `#rrggbb`, as the page shows them. Some are `color-mix()` and
- * the computed value may be `color(srgb …)`, so each is painted on a 1px canvas
- * and read back.
- */
-function readTokens(): Partial<Record<Token, string>> {
-  const tokens = [...new Set(Object.values(T3_SLOTS))];
-  const probe = document.createElement("span");
-  probe.style.display = "none";
-  document.body.append(probe);
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  const out: Partial<Record<Token, string>> = {};
-  try {
-    if (!ctx) return out;
-    for (const token of tokens) {
-      probe.style.color = `var(--${token})`;
-      const css = getComputedStyle(probe).color;
-      if (!css) continue;
-      ctx.clearRect(0, 0, 1, 1);
-      ctx.fillStyle = "#000000";
-      ctx.fillStyle = css;
-      ctx.fillRect(0, 0, 1, 1);
-      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-      out[token] = `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
-    }
-  } finally {
-    probe.remove();
-  }
-  return out;
-}
-
 /** Keeps T3's page in Forgor's theme while the setting is on (the plugin's `start`). */
 export function startThemeSync(): () => void {
   let last = "";
-  let timer = 0;
   const send = () => {
-    window.clearTimeout(timer);
-    // After the theme has been applied (useApplyTheme sets several things in a row).
-    timer = window.setTimeout(() => {
-      const on = useUI.getState().settings.codeMatchTheme;
-      const theme = on ? { appearance: document.documentElement.classList.contains("dark") ? ("dark" as const) : ("light" as const), colors: t3Colors(readTokens()) } : null;
-      const key = JSON.stringify(theme);
-      if (key === last) return;
-      last = key;
-      setCodeTheme(theme).catch((e) => console.warn("T3 Code theme:", e));
-    }, 50);
+    const on = useUI.getState().settings.codeMatchTheme;
+    const theme = on ? { appearance: isDarkTheme() ? ("dark" as const) : ("light" as const), colors: t3Colors(readThemeColors(Object.values(T3_SLOTS))) } : null;
+    const key = JSON.stringify(theme);
+    if (key === last) return;
+    last = key;
+    setCodeTheme(theme).catch((e) => console.warn("T3 Code theme:", e));
   };
-  send();
-  const observer = new MutationObserver(send);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme-preset"] });
+  const unwatch = watchTheme(send);
   const unsubscribe = useUI.subscribe((s, prev) => {
     if (s.settings.codeMatchTheme !== prev.settings.codeMatchTheme) send();
   });
   return () => {
-    window.clearTimeout(timer);
-    observer.disconnect();
+    unwatch();
     unsubscribe();
   };
 }

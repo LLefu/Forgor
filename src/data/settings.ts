@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   meetingMic: null,
   meetingLanguage: "auto",
   codeMatchTheme: true,
+  slackMatchTheme: true,
   explorerOrder: {},
   writingEnabled: false,
   jiraEnabled: false,

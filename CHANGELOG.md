@@ -5,6 +5,9 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### New
+- **Slack in Forgor's colors**: the Slack tab now takes Forgor's theme (light or dark, your theme preset or highlight color) and follows along when you change it. Only inside Forgor: Slack on your phone or other computers keeps its own theme. Turn it off under **Plugins → Slack Forgor → Match Forgor's theme**. (Slack Forgor 1.1.0)
+
 ## 1.7.0 (2026-12-03)
 
 ### New
