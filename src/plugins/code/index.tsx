@@ -45,7 +45,7 @@ export const codePlugin: Plugin = {
   id: "code",
   name: "T3 Code",
   description: "Your coding agents (Claude Code, Codex…) inside Forgor, through T3 Code. Needs T3 Code installed on this computer.",
-  version: "1.2.0",
+  version: "1.2.1",
   author: "Forgor",
   icon: SquareCode,
   favicon: codeFavicon,

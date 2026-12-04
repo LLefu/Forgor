@@ -365,6 +365,8 @@ enum SlackEvent {
     Unread { conversations: u32, mentions: u32, dms: u32, waiting: Vec<Waiting>, unread: Option<Vec<UnreadConversation>> },
     /// A file Slack downloads (to the Downloads folder): started, or failed.
     Download { name: String, failed: bool },
+    /// A Forgor shortcut pressed inside Slack's page (one of `PASSED_SHORTCUTS`).
+    Shortcut { id: String },
 }
 
 /// A conversation waiting for me (the plugin's items).
@@ -438,6 +440,65 @@ fn waiting(v: Option<&serde_json::Value>) -> Vec<Waiting> {
         .collect()
 }
 
+/// Forgor shortcuts Slack's web client doesn't use itself: pressed inside its
+/// page, they go to Forgor (`signal` "shortcut"). Above all ⌘W / Ctrl+W:
+/// Slack leaves it alone, so macOS's menu took it as "Close Window" and hid
+/// Forgor instead of closing the tab. Left out: ⌘, (Slack's preferences),
+/// ⌘⇧T (Slack's threads), ⌘B (bold), ⌘1–8, back/forward (Slack's own). The
+/// keys are fixed here: changes in Forgor's settings don't reach Slack's page.
+const SHORTCUT_SCRIPT: &str = r#"
+(() => {
+  if (window.top !== window || location.origin !== "https://app.slack.com") return;
+  const mac = /Mac/.test(navigator.platform);
+  window.addEventListener("keydown", (e) => {
+    const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    const plainMod = mod && !e.altKey && !e.shiftKey;
+    // ⌃⌘ on macOS, Ctrl+Alt elsewhere (move a tab between split views).
+    const moveMods = mac ? e.metaKey && e.ctrlKey && !e.altKey && !e.shiftKey : e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey;
+    // ⌥⌘ on macOS (next/previous tab).
+    const tabMods = mac && e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey;
+    // ⌃ + digit on macOS, Alt + digit elsewhere (tab n).
+    const digitMods = mac ? e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey : e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+    let id = null;
+    if (plainMod && e.code === "KeyW") id = "close-tab";
+    else if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") id = e.shiftKey ? "previous-tab" : "next-tab";
+    else if (!mac && e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && (e.key === "PageDown" || e.key === "PageUp")) id = e.key === "PageDown" ? "next-tab" : "previous-tab";
+    else if (tabMods && (e.key === "ArrowRight" || e.key === "ArrowLeft")) id = e.key === "ArrowRight" ? "next-tab" : "previous-tab";
+    else if (moveMods && (e.key === "ArrowRight" || e.key === "ArrowLeft")) id = e.key === "ArrowRight" ? "move-tab-next-split" : "move-tab-previous-split";
+    else if (digitMods && /^Digit[0-9]$/.test(e.code)) id = "tab-" + e.code.slice(5);
+    else if (plainMod && e.code === "Backslash") id = "split-right";
+    if (!id) return;
+    // Immediate: a page's own window listener would otherwise act on it too.
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    try {
+      const ipc = window.__TAURI_INTERNALS__;
+      if (ipc && ipc.invoke) ipc.invoke("plugin:slack-page|signal", { what: "shortcut", data: { id } }).catch(() => {});
+    } catch (_) {}
+  }, true);
+})();
+"#;
+
+/// Shortcut ids the page may send (anything else is ignored).
+const PASSED_SHORTCUTS: &[&str] = &[
+    "close-tab",
+    "next-tab",
+    "previous-tab",
+    "move-tab-next-split",
+    "move-tab-previous-split",
+    "split-right",
+    "tab-0",
+    "tab-1",
+    "tab-2",
+    "tab-3",
+    "tab-4",
+    "tab-5",
+    "tab-6",
+    "tab-7",
+    "tab-8",
+    "tab-9",
+];
+
 /// The inline plugin with the one command Slack's page may call (build.rs
 /// declares it, capabilities/slack.json grants it to the `slack` webview on
 /// app.slack.com only). A plugin, not an app command: one permissioned app
@@ -469,6 +530,10 @@ fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Valu
             dms: count(data.get("dms")),
             waiting: waiting(data.get("waiting")),
             unread: unread(data.get("unread")),
+        },
+        "shortcut" => match data.get("id").and_then(|v| v.as_str()) {
+            Some(id) if PASSED_SHORTCUTS.contains(&id) => SlackEvent::Shortcut { id: id.into() },
+            _ => return Ok(()),
         },
         _ => return Ok(()),
     };
@@ -583,6 +648,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
     let mut builder = WebviewBuilder::new(LABEL, WebviewUrl::External(home))
         .disable_drag_drop_handler()
         .initialization_script(NOTIFY_SCRIPT)
+        .initialization_script(SHORTCUT_SCRIPT)
         // Forgor's theme from the page's last visit, before Slack draws.
         .initialization_script(&format!("{}(undefined)", THEME_SCRIPT.trim()))
         .on_page_load(|view, payload| {

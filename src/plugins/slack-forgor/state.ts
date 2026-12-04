@@ -1,3 +1,4 @@
+import { runShortcutById } from "@/app/shortcuts";
 import { create } from "zustand";
 import { deleteNotifications, loadNotificationHistory, notify, updateNotifications, useNotificationHistory } from "@/app/notifications";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
@@ -224,6 +225,8 @@ export function startSlack(): () => void {
       // Lists of items show it now, not at their next refresh.
       void queryClient.invalidateQueries({ queryKey: ["plugin-items"] });
     }
+    // ⌘W and Forgor's other tab keys, pressed inside Slack's page.
+    if (e.kind === "shortcut") void runShortcutById(e.id);
     if (e.kind === "download") {
       if (e.failed) showError(new Error(e.name ? `“${e.name}” didn't download.` : "A file didn't download."), "Slack");
       else showNotice("Slack", e.name ? `Saving “${e.name}” to Downloads.` : "Saving the file to Downloads.");

@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
-import rust from "../../src-tauri/src/code_view.rs?raw";
+import codeRust from "../../src-tauri/src/code_view.rs?raw";
+import slackRust from "../../src-tauri/src/slack_view.rs?raw";
 import { APP_SHORTCUTS } from "./shortcuts";
 
-describe("shortcuts pressed in T3 Code's page", () => {
+describe.each([
+  ["T3 Code", codeRust],
+  ["Slack", slackRust],
+])("shortcuts pressed in %s's page", (_, rust) => {
   it("every id Rust passes on is one the app runs (runShortcutById)", () => {
     const list = /const PASSED_SHORTCUTS: &\[&str\] = &\[([^\]]*)\]/.exec(rust)?.[1] ?? "";
     const ids = [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
@@ -10,8 +14,13 @@ describe("shortcuts pressed in T3 Code's page", () => {
     for (const id of ids) expect(/^tab-[0-9]$/.test(id) || APP_SHORTCUTS.some((s) => s.id === id), id).toBe(true);
     // And everything the page's script sends is on that list.
     const script = rust.slice(rust.indexOf("const SHORTCUT_SCRIPT"), rust.indexOf("const PASSED_SHORTCUTS"));
-    const sent = [...script.matchAll(/"([a-z]+(?:-[a-z]+)+)"/g)].map((m) => m[1]);
+    const sent = [...script.matchAll(/"([a-z]+(?:-[a-z]+)+)"/g)].map((m) => m[1]).filter((id) => !id.startsWith("plugin"));
     expect(sent).toContain("split-right");
     for (const id of sent) expect(ids.includes(id), id).toBe(true);
   });
+});
+
+it("⌘W inside Slack closes the tab, not Forgor's window", () => {
+  const script = slackRust.slice(slackRust.indexOf("const SHORTCUT_SCRIPT"), slackRust.indexOf("const PASSED_SHORTCUTS"));
+  expect(script).toMatch(/KeyW"\) id = "close-tab"/);
 });

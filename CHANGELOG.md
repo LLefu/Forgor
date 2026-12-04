@@ -8,6 +8,9 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 ### New
 - **Slack in Forgor's colors**: the Slack tab now takes Forgor's theme (light or dark, your theme preset or highlight color) and follows along when you change it. Only inside Forgor: Slack on your phone or other computers keeps its own theme. Turn it off under **Plugins → Slack Forgor → Match Forgor's theme**. (Slack Forgor 1.1.0)
 
+### Fixed
+- **⌘W closes the tab** (macOS), in notes, pages, the Slack tab and the T3 Code tab alike (in T3's terminal it still closes the terminal). Before, it hid Forgor's whole window: the menu bar's Close Window took it first. Close the window with its close button. While you're in Slack, switching tabs with the keyboard (⌃Tab, ⌥⌘←/→, ⌃1–9) and splitting (⌘\\) now work too. (Slack Forgor 1.1.0, T3 Code 1.2.1)
+
 ## 1.7.0 (2026-12-03)
 
 ### New

@@ -366,6 +366,8 @@ fn top_offset(window: &tauri::Window, viewport: f64) -> f64 {
 /// pressed inside T3's page, they go to Forgor. Everything else stays T3's.
 /// The page has no Tauri access, so it signals by navigating to
 /// `forgor-shortcut://<id>`, which `navigation_allowed` cancels and forwards.
+/// ⌘W is taken from T3 (its "close the right panel") for Forgor's Close tab,
+/// except while T3's terminal has focus (there it closes the terminal).
 /// Back/forward (⌃- on macOS, Alt+arrows elsewhere) and the sidebar (⌘B, T3's
 /// own sidebar) are left out, so are ⌘1–8 (T3's). The keys are fixed here:
 /// changes in Forgor's settings don't reach T3's page.
@@ -383,7 +385,11 @@ const SHORTCUT_SCRIPT: &str = r#"
     // ⌃ + digit on macOS, Alt + digit elsewhere (tab n): T3 uses ⌘/Ctrl + digit.
     const digitMods = mac ? e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey : e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
     let id = null;
-    if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") id = e.shiftKey ? "previous-tab" : "next-tab";
+    // ⌘W / Ctrl+W: Forgor's tab, except in T3's terminal (T3's "close terminal").
+    // From the event's own path: it also sees through shadow roots.
+    const inTerminal = e.composedPath().some((n) => n && n.classList && n.classList.contains("xterm"));
+    if (plainMod && e.code === "KeyW" && !inTerminal) id = "close-tab";
+    else if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") id = e.shiftKey ? "previous-tab" : "next-tab";
     else if (!mac && e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && (e.key === "PageDown" || e.key === "PageUp")) id = e.key === "PageDown" ? "next-tab" : "previous-tab";
     else if (tabMods && (e.key === "ArrowRight" || e.key === "ArrowLeft")) id = e.key === "ArrowRight" ? "next-tab" : "previous-tab";
     else if (moveMods && (e.key === "ArrowRight" || e.key === "ArrowLeft")) id = e.key === "ArrowRight" ? "move-tab-next-split" : "move-tab-previous-split";
@@ -391,8 +397,11 @@ const SHORTCUT_SCRIPT: &str = r#"
     else if (plainMod && e.code === "Backslash") id = "split-right";
     else if (plainMod && e.code === "Comma") id = "go-settings";
     if (!id) return;
+    // Immediate: T3's own key listener sits on window too, and a plain
+    // stopPropagation let it act on the same key (⌘W closed Forgor's tab
+    // and asked to close T3's terminal).
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation();
     location.href = "forgor-shortcut://" + id;
   }, true);
 })();
@@ -400,6 +409,7 @@ const SHORTCUT_SCRIPT: &str = r#"
 
 /// Shortcut ids the page may send (anything else is ignored).
 const PASSED_SHORTCUTS: &[&str] = &[
+    "close-tab",
     "next-tab",
     "previous-tab",
     "move-tab-next-split",
