@@ -119,6 +119,9 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ matrix.platform == 'macos-latest' && 'Forgor Code Signing' || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          # Gmail Forgor's Google OAuth client (compiled in by gmail.rs; kept out of the public repo).
+          FORGOR_GMAIL_CLIENT_ID: ${{ secrets.FORGOR_GMAIL_CLIENT_ID }}
+          FORGOR_GMAIL_CLIENT_SECRET: ${{ secrets.FORGOR_GMAIL_CLIENT_SECRET }}
         with:
           tauriScript: npm run tauri
           args: ${{ matrix.args }}
