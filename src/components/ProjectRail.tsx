@@ -13,6 +13,8 @@ export interface RailItem {
   color?: string | null;
   /** Shown in a corner (e.g. my open tickets there); 0/undefined: none. */
   count?: number;
+  /** A pulsing green dot in the corner (something running there). */
+  live?: boolean;
 }
 
 /** An entry in a project's right-click menu (after "Show only this project"). */
@@ -38,6 +40,7 @@ export function ProjectRail({
   onOpen,
   openHint,
   actions,
+  single,
   testId,
 }: {
   items: RailItem[];
@@ -48,12 +51,14 @@ export function ProjectRail({
   openHint?: string;
   /** More entries in a project's right-click menu (open the board, in a new tab, the folder…). */
   actions?: (id: string) => RailAction[];
+  /** Always one project picked (Hubspot): no "All projects", a click just picks. */
+  single?: boolean;
   testId?: string;
 }) {
   const pending = useRef<number | null>(null);
   if (!items.length) return null;
   const click = (id: string) => {
-    const select = () => onSelect(selected === id ? null : id);
+    const select = () => onSelect(single ? id : selected === id ? null : id);
     if (!onOpen) return select();
     // Wait out a possible second click (a double-click opens instead).
     if (pending.current) window.clearTimeout(pending.current);
@@ -70,6 +75,8 @@ export function ProjectRail({
   return (
     <nav className="w-14 shrink-0 self-stretch border-r" aria-label="Projects" data-testid={testId ?? "project-rail"}>
       <div className="sticky top-0 flex max-h-screen flex-col items-center gap-1.5 overflow-y-auto px-2 py-5">
+        {!single && (
+        <>
         <Tooltip content="All projects" side="right">
           <button
             className={cn(
@@ -85,6 +92,8 @@ export function ProjectRail({
           </button>
         </Tooltip>
         <div className="my-0.5 h-px w-6 shrink-0 bg-border" />
+        </>
+        )}
         {items.map((item) => (
           // Right-click: Forgor's menu, not the webview's image menu (the icon is an <img>).
           <ContextMenu key={item.id}>
@@ -101,7 +110,7 @@ export function ProjectRail({
                 <button
                   className={cn(
                     "relative flex size-9 shrink-0 items-center justify-center rounded-md outline-none transition-[box-shadow,opacity] focus-visible:ring-2 focus-visible:ring-ring",
-                    selected === item.id ? "ring-2 ring-primary" : selected !== null ? "opacity-55 hover:opacity-100" : "hover:ring-1 hover:ring-border",
+                    selected === item.id ? "ring-2 ring-primary" : selected !== null && !single ? "opacity-55 hover:opacity-100" : "hover:ring-1 hover:ring-border",
                   )}
                   onClick={() => click(item.id)}
                   onDoubleClick={() => open(item.id)}
@@ -120,6 +129,12 @@ export function ProjectRail({
                       {railLetters(item.name)}
                     </span>
                   )}
+                  {item.live && (
+                    <span className="absolute -right-1 -top-1 flex size-2.5">
+                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500 opacity-60" />
+                      <span className="relative inline-flex size-2.5 rounded-full border border-background bg-emerald-500" />
+                    </span>
+                  )}
                   {!!item.count && (
                     <span className="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold leading-4 text-primary-foreground tabular-nums">
                       {item.count > 99 ? "99+" : item.count}
@@ -129,14 +144,16 @@ export function ProjectRail({
               </ContextMenuTrigger>
             </Tooltip>
             <ContextMenuContent data-testid="rail-menu">
-              <ContextMenuItem onSelect={() => onSelect(selected === item.id ? null : item.id)} data-testid="rail-menu-filter">
-                {selected === item.id ? "Show all projects" : "Show only this project"}
-              </ContextMenuItem>
+              {!single && (
+                <ContextMenuItem onSelect={() => onSelect(selected === item.id ? null : item.id)} data-testid="rail-menu-filter">
+                  {selected === item.id ? "Show all projects" : "Show only this project"}
+                </ContextMenuItem>
+              )}
               {(() => {
                 const more = actions?.(item.id) ?? [];
                 return more.length ? (
                   <>
-                    <ContextMenuSeparator />
+                    {!single && <ContextMenuSeparator />}
                     {more.map((a) => (
                       <ContextMenuItem key={a.label} onSelect={a.run} data-testid={a.testId}>
                         {a.label}

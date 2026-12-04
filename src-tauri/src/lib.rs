@@ -16,6 +16,8 @@ mod secrets;
 mod slack_view;
 mod gmail;
 mod gmail_view;
+mod hubspot;
+mod hubspot_view;
 mod sound;
 mod writing;
 mod storage;
@@ -158,6 +160,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(slack_view::plugin())
         .plugin(gmail_view::plugin())
+        .plugin(hubspot_view::plugin())
         .manage(meetings::MeetingsState::default())
         .manage(models::Downloads::default())
         .manage(code_view::CodeState::default())
@@ -244,6 +247,31 @@ pub fn run() {
             exact::exact_install_skill,
             exact::exact_run,
             exact::exact_cancel,
+            hubspot::hubspot_roots,
+            hubspot::hubspot_pick_root,
+            hubspot::hubspot_remove_root,
+            hubspot::hubspot_projects,
+            hubspot::hubspot_run,
+            hubspot::hubspot_sessions,
+            hubspot::hubspot_output,
+            hubspot::hubspot_write,
+            hubspot::hubspot_resize,
+            hubspot::hubspot_stop,
+            hubspot::hubspot_forget,
+            hubspot::hubspot_page_info,
+            hubspot::hubspot_global_accounts,
+            hubspot::hubspot_account_info,
+            hubspot::hubspot_page_details,
+            hubspot::hubspot_use_account,
+            hubspot_view::hubspot_view_start,
+            hubspot_view::hubspot_view_stop,
+            hubspot_view::hubspot_view_place,
+            hubspot_view::hubspot_view_hide,
+            hubspot_view::hubspot_view_open,
+            hubspot_view::hubspot_view_url,
+            hubspot_view::hubspot_view_go,
+            hubspot_view::hubspot_view_find,
+            hubspot_view::hubspot_view_focus,
         ])
         .setup(|app| {
             models::migrate_folders(app.handle());
@@ -301,6 +329,8 @@ pub fn run() {
             // The T3 Code server Forgor started for the Code page (not T3's own app's).
             code_view::stop(app);
             exact::stop();
+            // Dev servers and watches started from the Hubspot page.
+            hubspot::stop_all();
         }
         // macOS: clicking the dock icon re-opens the hidden main window.
         #[cfg(target_os = "macos")]

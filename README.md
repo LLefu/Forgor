@@ -32,6 +32,8 @@ Completed todos move to the Archive after 7 days (configurable in Settings).
 
 **Gmail Forgor:** enable it under **Plugins**: Gmail's own web app in a tab, in Forgor's colors. Connect your (company Workspace) Google account in the plugin's settings and new mail in your Primary inbox becomes a Forgor notification and an item, gone again once you archive or delete it. Forgor reads that through the Gmail API, read-only and only the sender, subject and preview; the mail itself stays in Gmail's page.
 
+**Hubspot:** enable it under **Plugins** and pick the folder your HubSpot projects are in, then link projects to your folders from the folder panel. It gives each a Sandbox, Accept and Prod environment, runs their npm scripts (dev server, watch, upload, deploy) for the environment picked in terminals you can type in, and shows HubSpot and the sites in a tab with one click between the live site, the local dev server (hslocal.net:3000, React projects) and the editor.
+
 **Updates:** Forgor checks GitHub for a new version shortly after it starts and every 6 hours. When there is one, an "Update to x.y.z" button appears in the sidebar. Nothing is installed until you click **Install update** (Settings → Updates). Your notes and todos are untouched by updates.
 
 **Notes and other editors:** you can edit the `.md` files in VS Code or anywhere else, and the app picks up changes automatically. A `- [ ]` line only becomes a linked todo once the note is edited in the app. Each file gets a small frontmatter block (`id`, `created`) so links survive renames.

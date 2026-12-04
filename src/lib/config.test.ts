@@ -5,6 +5,7 @@ import devConf from "../../src-tauri/tauri.dev.conf.json";
 import capabilities from "../../src-tauri/capabilities/default.json";
 import slackCapability from "../../src-tauri/capabilities/slack.json";
 import gmailCapability from "../../src-tauri/capabilities/gmail.json";
+import hubspotCapability from "../../src-tauri/capabilities/hubspot.json";
 import access from "../../src-tauri/src/access.rs?raw";
 import { MEETINGS_DIR, TRASH_DIR } from "./paths";
 
@@ -91,6 +92,15 @@ describe("capabilities/gmail.json (Gmail's own page)", () => {
     expect(gmailCapability.webviews).toEqual(["gmail"]);
     expect(gmailCapability.remote.urls).toEqual(["https://mail.google.com/*"]);
     expect((gmailCapability as { windows?: string[] }).windows).toBeUndefined();
+  });
+});
+
+describe("capabilities/hubspot.json (HubSpot's own app)", () => {
+  it("gives HubSpot's app one command, only in the Hubspot webview, never the other sites shown there", () => {
+    expect(hubspotCapability.permissions).toEqual(["hubspot-page:allow-signal"]);
+    expect(hubspotCapability.webviews).toEqual(["hubspot"]);
+    expect(hubspotCapability.remote.urls).toEqual(["https://app.hubspot.com/*", "https://app-*.hubspot.com/*"]);
+    expect((hubspotCapability as { windows?: string[] }).windows).toBeUndefined();
   });
 });
 

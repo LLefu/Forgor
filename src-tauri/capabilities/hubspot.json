@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "hubspot-page",
+  "description": "HubSpot's own app in the Hubspot plugin's webview (src-tauri/src/hubspot_view.rs): only the one command that passes Forgor's shortcuts pressed there. Nothing else, and not on other sites shown in that webview.",
+  "webviews": ["hubspot"],
+  "remote": {
+    "urls": ["https://app.hubspot.com/*", "https://app-*.hubspot.com/*"]
+  },
+  "permissions": ["hubspot-page:allow-signal"]
+}

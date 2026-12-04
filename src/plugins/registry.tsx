@@ -20,6 +20,7 @@ import { chatPlugin } from "./chat";
 import { codePlugin } from "./code";
 import { slackForgorPlugin } from "./slack-forgor";
 import { gmailForgorPlugin } from "./gmail-forgor";
+import { hubspotPlugin } from "./hubspot";
 import { exactPlugin } from "./exact";
 
 /**
@@ -27,7 +28,7 @@ import { exactPlugin } from "./exact";
  * the built-in ones, then community plugins (community.tsx). The app reads
  * contributions only through here (and only of enabled plugins).
  */
-export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin, slackForgorPlugin, gmailForgorPlugin, exactPlugin];
+export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin, slackForgorPlugin, gmailForgorPlugin, exactPlugin, hubspotPlugin];
 const BUILT_IN = PLUGINS.length;
 
 addRemoteQueries(PLUGINS.flatMap((p) => p.remoteQueries ?? []));
