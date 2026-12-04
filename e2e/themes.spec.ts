@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// Color themes from a plugin (`themes`): picked in Settings → Appearance → Colors, set as CSS variables on <html>.
+// Color themes from plugins (`themes`) and the user's own: picked from the cards in Settings → Appearance, set as CSS variables on <html>.
 
 type Wn = { __wn: { installPlugin(files: Record<string, string>): Promise<{ error?: string }> } };
 
@@ -28,11 +28,11 @@ test("a plugin's theme sets the colors, replaces the highlight color and follows
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await install(page);
-  const theme = page.getByLabel("Theme", { exact: true });
-  await theme.selectOption("light-soft");
+  const mode = page.getByTestId("theme-mode");
+  await page.getByTestId("theme-card-forgor-soft").click();
   await expect(html(page)).toHaveClass(/soft/);
 
-  await page.getByTestId("theme-preset").selectOption({ label: "Duo (Theme pack)" });
+  await page.getByTestId("theme-card-themes:duo").click();
   await expect(html(page)).toHaveAttribute("data-theme-preset", "themes:duo");
   expect(await cssVar(page, "--background")).toBe("#fdf6ec");
   expect(await cssVar(page, "--primary")).toBe("#b45309");
@@ -40,34 +40,114 @@ test("a plugin's theme sets the colors, replaces the highlight color and follows
   await expect(page.getByTestId("accent-picker")).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByText("Duo has its own highlight color.")).toBeVisible();
 
-  await theme.selectOption("dark");
+  await mode.getByRole("radio", { name: "Dark" }).click();
   await expect(html(page)).toHaveClass(/dark/);
   expect(await cssVar(page, "--background")).toBe("#1c1208");
   expect(await cssVar(page, "--primary")).toBe("#f59e0b");
 
   // Dark only, no primary: always dark, the highlight color is the user's again
-  await theme.selectOption("light");
-  await page.getByTestId("theme-preset").selectOption({ label: "Night (Theme pack)" });
+  await mode.getByRole("radio", { name: "Light" }).click();
+  await page.getByTestId("theme-card-themes:night").click();
   await expect(html(page)).toHaveClass(/dark/);
-  await expect(theme).toBeDisabled();
+  await expect(mode.getByRole("radio", { name: "Light" })).toBeDisabled();
   await expect(page.getByText("Night only comes in dark.")).toBeVisible();
   expect(await cssVar(page, "--background")).toBe("#0b0b1a");
   expect(await cssVar(page, "--primary")).toBe("#6366f1"); // indigo, dark shade
   await expect(page.getByTestId("accent-picker")).not.toHaveAttribute("aria-disabled");
 
-  // Switching the plugin off brings Forgor's own colors back
+  // Switching the plugin off brings Forgor's own colors back (Soft, picked before the plugin's themes)
   await page.getByTestId("nav-plugins").click();
   await page.getByTestId("plugin-toggle-themes").click();
   await expect(html(page)).not.toHaveAttribute("data-theme-preset");
   await expect(html(page)).not.toHaveClass(/dark/);
-  expect(await cssVar(page, "--background")).toBe("#ffffff");
+  await expect(html(page)).toHaveClass(/soft/);
+  expect(await cssVar(page, "--background")).toBe("#e4e4e8");
   expect(errors).toEqual([]);
 });
 
-test("Forgor's own colors: no Colors row without a theme plugin", async ({ page }) => {
+test("Forgor's own colors: two cards and no filter without theme plugins", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("nav-settings").click();
   await page.getByTestId("settings-tab-appearance").click();
-  await expect(page.getByLabel("Theme", { exact: true })).toBeVisible();
-  await expect(page.getByTestId("theme-preset")).toHaveCount(0);
+  await expect(page.getByTestId("theme-gallery").getByRole("radio")).toHaveCount(2);
+  await expect(page.getByTestId("theme-card-forgor")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("theme-filter")).toHaveCount(0);
+});
+
+test("the filter shows a plugin's dark-only theme under Dark, not Light", async ({ page }) => {
+  await install(page);
+  await page.getByTestId("theme-filter").getByRole("radio", { name: "Light" }).click();
+  await expect(page.getByTestId("theme-card-themes:night")).toHaveCount(0);
+  await expect(page.getByTestId("theme-card-themes:duo")).toBeVisible();
+  await page.getByTestId("theme-filter").getByRole("radio", { name: "Dark" }).click();
+  await expect(page.getByTestId("theme-card-themes:night")).toBeVisible();
+});
+
+test("a custom theme: made from a card, edited by clicking the preview, saved and applied", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-tab-appearance").click();
+  await page.getByTestId("theme-new").click();
+  const editor = page.getByTestId("theme-editor");
+  await expect(editor).toBeVisible();
+  await page.getByTestId("theme-editor-name").fill("Ocean");
+
+  // Clicking the sidebar in the preview picks its color
+  await page.getByTestId("theme-editor-preview").locator('[data-token="sidebar"]').click({ position: { x: 20, y: 380 } });
+  await expect(page.getByTestId("theme-token-sidebar")).toHaveAttribute("aria-selected", "true");
+  await editor.getByTestId("hex-input").fill("#0b3954");
+  // and the save button's color, which also shows a contrast hint for its text
+  await page.getByTestId("theme-token-primary-foreground").click();
+  await expect(page.getByTestId("theme-editor-contrast")).toBeVisible();
+  await page.getByTestId("theme-token-primary").click();
+  await editor.getByTestId("hex-input").fill("#ff6600");
+
+  await page.getByTestId("theme-editor-save").click();
+  await expect(editor).toHaveCount(0);
+  const card = page.getByRole("radio", { name: "Ocean" });
+  await expect(card).toHaveAttribute("aria-checked", "true");
+  await expect(html(page)).toHaveAttribute("data-theme-preset", /^~custom:/);
+  expect(await cssVar(page, "--sidebar")).toBe("#0b3954");
+  expect(await cssVar(page, "--primary")).toBe("#ff6600");
+  await expect(page.getByTestId("accent-picker")).toHaveAttribute("aria-disabled", "true");
+
+  // Dark only: the app follows it
+  const key = await html(page).getAttribute("data-theme-preset");
+  await page.getByTestId(`theme-card-menu-${key}`).click();
+  await page.getByTestId("theme-edit").click();
+  await page.getByTestId("theme-editor-appearance").getByRole("radio", { name: "Dark only" }).click();
+  await page.getByTestId("theme-editor-save").click();
+  await expect(html(page)).toHaveClass(/dark/);
+  await expect(page.getByTestId("theme-mode").getByRole("radio", { name: "Light" })).toBeDisabled();
+
+  // Deleting it brings Forgor's colors back
+  await page.getByTestId(`theme-card-menu-${key}`).click();
+  await page.getByTestId("theme-delete").click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("radio", { name: "Ocean" })).toHaveCount(0);
+  await expect(html(page)).not.toHaveAttribute("data-theme-preset");
+  await expect(page.getByTestId("theme-card-forgor")).toHaveAttribute("aria-checked", "true");
+  expect(errors).toEqual([]);
+});
+
+test("with many themes only a few show until Show more", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("nav-plugins")).toBeVisible();
+  const themes = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, name: `Theme ${i}`, light: { background: "#fdf6ec" } }));
+  const manifest = JSON.stringify({ id: "many", name: "Many", version: "0.1.0", author: "Test", description: "Eight themes." });
+  const js = `module.exports = () => ({ themes: ${JSON.stringify(themes)} });`;
+  await page.evaluate(([m, j]) => (window as unknown as Wn).__wn.installPlugin({ "manifest.json": m, "main.js": j }), [manifest, js]);
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-tab-appearance").click();
+  const cards = page.getByTestId("theme-gallery").getByRole("radio");
+  await expect(cards).toHaveCount(5);
+  await page.getByTestId("theme-show-more").click();
+  await expect(cards).toHaveCount(10);
+  // The one in use stays visible when collapsed
+  await page.getByTestId("theme-card-many:t7").click();
+  await page.getByTestId("theme-show-more").click();
+  await expect(cards).toHaveCount(5);
+  await expect(page.getByTestId("theme-card-many:t7")).toBeVisible();
 });

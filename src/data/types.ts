@@ -94,12 +94,26 @@ export interface TrashItem {
 /** Sounds made in src-tauri/src/sound.rs, or none. */
 export type NotificationSound = "chime" | "ping" | "pop" | "none";
 
+/**
+ * A theme the user made: hex colors per mode for the app's color tokens
+ * (lib/themeTokens.ts); tokens left out follow Forgor's rules (accent from
+ * primary…). A mode left out = the theme only comes in the other one.
+ */
+export interface CustomTheme {
+  id: string;
+  name: string;
+  light?: Record<string, string>;
+  dark?: Record<string, string>;
+}
+
 export interface Settings {
   theme: "system" | "light" | "dark";
   /** The soft variant of the light/dark theme ("Light (soft)", "Dark (soft)"; the `soft` class on <html>). */
   themeSoft: boolean;
-  /** A plugin's color theme ("<plugin id>:<theme id>", plugins/themes.ts), or null for the app's own colors. */
+  /** A plugin's color theme ("<plugin id>:<theme id>") or one of `customThemes` ("~custom:<id>"), plugins/themes.ts; null for the app's own colors. */
   themePreset: string | null;
+  /** Themes the user made in Settings → Appearance (features/themes/ThemeEditor.tsx). */
+  customThemes: CustomTheme[];
   /** How plugins are drawn (sidebar, tabs, cards): Forgor-style line icons, or the services' own logos where a plugin has one (`Plugin.favicon`). */
   pluginIcons: "forgor" | "original";
   /** Notion-style typing in notes: `"` + space = quote, `>` + space = toggle (else `>` is a quote, as in markdown). */

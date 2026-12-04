@@ -36,7 +36,8 @@ import { cn } from "@/lib/utils";
 import { Row } from "./Row";
 import { ModelsSettings } from "@/features/models/ModelsSettings";
 import { StorageRow } from "./StorageRow";
-import { presetSetsPrimary, useActivePreset, useThemePresets } from "@/plugins/themes";
+import { presetSetsPrimary, useActivePreset } from "@/plugins/themes";
+import { ThemeSettings } from "@/features/themes/ThemeGallery";
 import { useTrash } from "@/app/queries";
 
 const TABS = [
@@ -112,7 +113,7 @@ export function SettingsView({ platform }: { platform: Platform }) {
         )}
         {tab === "appearance" && (
           <>
-            <ThemeRows />
+            <ThemeSettings />
 
             <Row
               label="Zoom"
@@ -173,51 +174,6 @@ export function SettingsView({ platform }: { platform: Platform }) {
         {tab === "shortcuts" && <ShortcutsSettings desktop={desktop} />}
       </div>
     </div>
-  );
-}
-
-/** Mode (light/dark/soft) and, once a plugin offers one, the color theme (plugins/themes.ts). */
-function ThemeRows() {
-  const settings = useUI((s) => s.settings);
-  const update = useUI((s) => s.updateSetting);
-  const presets = useThemePresets();
-  const preset = useActivePreset();
-  const only = preset && !(preset.light && preset.dark) ? (preset.dark ? "dark" : "light") : null;
-  const modes = [
-    { value: "system", label: "Follow system" },
-    { value: "light", label: "Light" },
-    ...(preset ? [] : [{ value: "light-soft", label: "Light (soft)" }]),
-    { value: "dark", label: "Dark" },
-    ...(preset ? [] : [{ value: "dark-soft", label: "Dark (soft)" }]),
-  ];
-  const value = only ?? (settings.theme === "system" ? "system" : `${settings.theme}${settings.themeSoft && !preset ? "-soft" : ""}`);
-  return (
-    <>
-      {presets.length > 0 && (
-        <Row label="Colors" hint="Color themes come from plugins. Forgor's own colors use the highlight color below.">
-          <Select<string>
-            aria-label="Colors"
-            data-testid="theme-preset"
-            value={preset?.key ?? ""}
-            onChange={(v) => update("themePreset", v || null)}
-            options={[{ value: "", label: "Forgor" }, ...presets.map((p) => ({ value: p.key, label: p.name === p.pluginName ? p.name : `${p.name} (${p.pluginName})` }))]}
-          />
-        </Row>
-      )}
-      <Row label="Theme" hint={only && preset ? `${preset.name} only comes in ${only}.` : undefined}>
-        {/* Stored as theme + themeSoft (an older version then still knows the theme). */}
-        <Select
-          aria-label="Theme"
-          value={value}
-          disabled={!!only}
-          onChange={async (v) => {
-            await update("themeSoft", v.endsWith("-soft"));
-            await update("theme", v.replace("-soft", "") as Settings["theme"]);
-          }}
-          options={only ? [{ value: only, label: only === "dark" ? "Dark" : "Light" }] : modes}
-        />
-      </Row>
-    </>
   );
 }
 

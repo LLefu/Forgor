@@ -147,19 +147,66 @@ export function AddColorDialogHost() {
 }
 
 function ColorEditor({ onAdd, onCancel }: { onAdd: (hex: string) => void; onCancel: () => void }) {
-  const [hsv, setHsv] = useState<[number, number, number]>([210, 0.7, 0.9]);
-  const [hexText, setHexText] = useState("");
+  const [hex, setHex] = useState(() => rgbToHex(...(hsvToRgb(210, 0.7, 0.9).map(Math.round) as [number, number, number])));
+  return (
+    <div className="space-y-4">
+      <ColorFields value={hex} onChange={setHex} onEnter={() => onAdd(hex)} />
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button onClick={() => onAdd(hex)} data-testid="add-color-confirm">
+          Add
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The color wheel with brightness, hex and RGB fields, for one "#rrggbb"
+ * value (the add-color dialog, the theme editor). Keeps its own hue/saturation
+ * so dragging through grey or black doesn't lose them.
+ */
+export function ColorFields({
+  value,
+  onChange,
+  onEnter,
+  layout = "row",
+}: {
+  value: string;
+  onChange: (hex: string) => void;
+  onEnter?: () => void;
+  /** "row": wheel and swatch side by side; "compact": a smaller wheel, for side panels. */
+  layout?: "row" | "compact";
+}) {
+  const [hsv, setHsvState] = useState<[number, number, number]>(() => rgbToHsv(...hexToRgb(normalizeHex(value) ?? "#000000")));
+  const [hexText, setHexText] = useState(value);
   const rgb = hsvToRgb(...hsv).map(Math.round) as [number, number, number];
   const hex = rgbToHex(...rgb);
-  useEffect(() => setHexText(hex), [hex]);
+  // A new value from outside (another token picked): take it, unless it's what we just sent.
+  useEffect(() => {
+    const n = normalizeHex(value);
+    if (n && n !== hex) {
+      setHsvState(rgbToHsv(...hexToRgb(n)));
+      setHexText(n);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
 
+  const setHsv = (next: [number, number, number]) => {
+    setHsvState(next);
+    const h = rgbToHex(...(hsvToRgb(...next).map(Math.round) as [number, number, number]));
+    setHexText(h);
+    if (h !== value) onChange(h);
+  };
   const setFromRgb = (r: number, g: number, b: number) => setHsv(rgbToHsv(r, g, b));
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-center gap-5">
-        <ColorWheel hsv={hsv} onChange={setHsv} />
-        <div className="size-12 shrink-0 rounded border" style={{ background: hex }} aria-hidden data-testid="color-preview" />
+        <ColorWheel hsv={hsv} onChange={setHsv} size={layout === "compact" ? 140 : 176} />
+        {layout === "row" && <div className="size-12 shrink-0 rounded border" style={{ background: hex }} aria-hidden data-testid="color-preview" />}
       </div>
 
       <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 text-xs">
@@ -185,9 +232,12 @@ function ColorEditor({ onAdd, onCancel }: { onAdd: (hex: string) => void; onCanc
           onChange={(e) => {
             setHexText(e.target.value);
             const n = normalizeHex(e.target.value);
-            if (n) setFromRgb(...hexToRgb(n));
+            if (n) {
+              setHsvState(rgbToHsv(...hexToRgb(n)));
+              if (n !== value) onChange(n);
+            }
           }}
-          onKeyDown={(e) => e.key === "Enter" && onAdd(hex)}
+          onKeyDown={(e) => e.key === "Enter" && onEnter?.()}
           className="h-7 w-full rounded-sm border border-input bg-transparent px-2 font-mono text-xs outline-none focus:border-ring"
           spellCheck={false}
           data-testid="hex-input"
@@ -213,24 +263,15 @@ function ColorEditor({ onAdd, onCancel }: { onAdd: (hex: string) => void; onCanc
           ))}
         </div>
       </div>
-
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button onClick={() => onAdd(hex)} data-testid="add-color-confirm">
-          Add
-        </Button>
-      </div>
     </div>
   );
 }
 
 /** Hue around the circle (red at the top, clockwise), saturation from the centre outwards. */
-function ColorWheel({ hsv, onChange }: { hsv: [number, number, number]; onChange: (hsv: [number, number, number]) => void }) {
+function ColorWheel({ hsv, onChange, size = 176 }: { hsv: [number, number, number]; onChange: (hsv: [number, number, number]) => void; size?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const [h, s, v] = hsv;
-  const R = 88; // radius in px (w-44)
+  const R = size / 2;
 
   const pick = (e: React.PointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
@@ -246,8 +287,10 @@ function ColorWheel({ hsv, onChange }: { hsv: [number, number, number]; onChange
   return (
     <div
       ref={ref}
-      className="relative size-44 shrink-0 cursor-crosshair touch-none rounded-full"
+      className="relative shrink-0 cursor-crosshair touch-none rounded-full"
       style={{
+        width: size,
+        height: size,
         background:
           "radial-gradient(circle closest-side, #fff, transparent), conic-gradient(red, yellow, lime, cyan, blue, magenta, red)",
       }}

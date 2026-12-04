@@ -9,5 +9,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // builtinThemes.test.ts reads index.css as text (?raw); otherwise Vitest hands CSS over empty.
+    css: { include: [/index\.css/] },
   },
 });

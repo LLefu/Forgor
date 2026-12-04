@@ -95,17 +95,18 @@ test("theme (incl. the soft variants) is set in Settings", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Toggle theme" })).toHaveCount(0); // only in Settings now
   await page.getByTestId("nav-settings").click();
   await page.getByTestId("settings-tab-appearance").click();
-  await page.getByLabel("Theme", { exact: true }).selectOption("dark");
+  const mode = page.getByTestId("theme-mode");
+  await mode.getByRole("radio", { name: "Dark" }).click();
   await expect(html).toHaveClass(/dark/);
   const bg = () => html.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const dark = await bg();
-  await page.getByLabel("Theme", { exact: true }).selectOption("dark-soft");
+  await page.getByTestId("theme-card-forgor-soft").click();
   await expect(html).toHaveClass(/soft/);
   expect(await bg()).not.toBe(dark); // a lighter dark
-  await page.getByLabel("Theme", { exact: true }).selectOption("light-soft");
+  await mode.getByRole("radio", { name: "Light" }).click();
   await expect(html).not.toHaveClass(/dark/);
   await expect(html).toHaveClass(/soft/); // a darker light
-  await page.getByLabel("Theme", { exact: true }).selectOption("system");
+  await page.getByTestId("theme-card-forgor").click();
   await expect(html).not.toHaveClass(/soft/);
 });
 

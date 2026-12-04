@@ -3,11 +3,14 @@ import { useUI } from "@/app/store";
 import { useEnabledPlugins, usePluginsVersion } from "./registry";
 import type { PluginTheme, ThemeTokens } from "./types";
 import { THEME_TOKENS, tokenName, type ThemeToken } from "@/lib/themeTokens";
+import type { CustomTheme } from "@/data/types";
 
 /**
- * Theme presets from plugins (`themes`): a full set of the app's color tokens
+ * Theme presets: from plugins (`themes`, "<plugin id>:<theme id>") and the
+ * user's own (`settings.customThemes`, "~custom:<id>"): the app's color tokens
  * for light and/or dark mode, picked in Settings → Appearance
- * (`settings.themePreset` = "<plugin id>:<theme id>").
+ * (`settings.themePreset`). The plugins' format is public API and stays as it
+ * is; a preset's `appearance` is read from which modes it has.
  */
 
 export { THEME_TOKENS, tokenName, type ThemeToken };
@@ -19,7 +22,24 @@ export interface ActivePreset {
   dark?: ThemeTokens;
 }
 
+/** Which modes a theme comes in: one mode always uses that one. */
+export type Appearance = "light" | "dark" | "both";
+
+export function appearanceOf(preset: { light?: unknown; dark?: unknown }): Appearance {
+  if (preset.light && preset.dark) return "both";
+  return preset.dark ? "dark" : "light";
+}
+
 export const presetKey = (pluginId: string, themeId: string) => `${pluginId}:${themeId}`;
+
+/** Custom themes' keys: "~" is never in a plugin id, so they can't clash. */
+export const CUSTOM_PREFIX = "~custom:";
+export const customKey = (id: string) => `${CUSTOM_PREFIX}${id}`;
+export const isCustomKey = (key: string | null | undefined): key is string => !!key?.startsWith(CUSTOM_PREFIX);
+
+export function customPreset(t: CustomTheme): ActivePreset {
+  return { key: customKey(t.id), name: t.name, light: t.light, dark: t.dark };
+}
 
 /** Every preset of the enabled plugins, for the picker. */
 export function useThemePresets(): (ActivePreset & { pluginName: string })[] {
@@ -59,10 +79,15 @@ function remember(preset: ActivePreset | null) {
  */
 export function useActivePreset(): ActivePreset | null {
   const chosen = useUI((s) => s.settings.themePreset);
+  const custom = useUI((s) => s.settings.customThemes);
   const presets = useThemePresets();
   const loaded = usePluginsVersion((s) => s.version) > 0;
   return useMemo(() => {
     if (!chosen) return null;
+    if (isCustomKey(chosen)) {
+      const t = custom.find((c) => customKey(c.id) === chosen);
+      return t && (t.light || t.dark) ? customPreset(t) : null;
+    }
     const found = presets.find((p) => p.key === chosen);
     if (found) {
       const preset = { key: found.key, name: found.name, light: found.light, dark: found.dark };
@@ -74,7 +99,7 @@ export function useActivePreset(): ActivePreset | null {
       if (last?.key === chosen) return last;
     }
     return null; // its plugin is off or gone: the choice stays for when it's back
-  }, [chosen, presets, loaded]);
+  }, [chosen, custom, presets, loaded]);
 }
 
 /** Dark or light for this preset: one with a single mode always uses that one. */

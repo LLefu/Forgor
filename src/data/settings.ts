@@ -6,6 +6,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
   themeSoft: false,
   themePreset: null,
+  customThemes: [],
   pluginIcons: "original",
   notionTyping: false,
   listColumns: true,

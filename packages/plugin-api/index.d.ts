@@ -583,7 +583,7 @@ export interface PluginDefinition {
    */
   items?: PluginItemSource;
   /**
-   * Color themes, offered under Settings → Appearance → Colors while the plugin is on. Since 1.3.0.
+   * Color themes, offered as cards under Settings → Appearance → Theme while the plugin is on (a theme with only `dark` shows as a dark theme). Since 1.3.0.
    * An older Forgor ignores this.
    */
   themes?: PluginTheme[];

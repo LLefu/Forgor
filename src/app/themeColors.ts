@@ -8,12 +8,13 @@ import type { ThemeToken } from "@/lib/themeTokens";
 /**
  * These tokens as `#rrggbb`, as the page shows them. Some are `color-mix()`
  * and the computed value may be `color(srgb …)`, so each is painted on a 1px
- * canvas and read back.
+ * canvas and read back. `host`: where the tokens are read (a theme preview
+ * sets its own on an element).
  */
-export function readThemeColors<T extends ThemeToken>(tokens: readonly T[]): Partial<Record<T, string>> {
+export function readThemeColors<T extends ThemeToken>(tokens: readonly T[], host: HTMLElement = document.body): Partial<Record<T, string>> {
   const probe = document.createElement("span");
   probe.style.display = "none";
-  document.body.append(probe);
+  host.append(probe);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
