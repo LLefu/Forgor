@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import codeRust from "../../src-tauri/src/code_view.rs?raw";
 import slackRust from "../../src-tauri/src/slack_view.rs?raw";
+import gmailRust from "../../src-tauri/src/gmail_view.rs?raw";
 import { APP_SHORTCUTS } from "./shortcuts";
 
 describe.each([
   ["T3 Code", codeRust],
   ["Slack", slackRust],
+  ["Gmail", gmailRust],
 ])("shortcuts pressed in %s's page", (_, rust) => {
   it("every id Rust passes on is one the app runs (runShortcutById)", () => {
     const list = /const PASSED_SHORTCUTS: &\[&str\] = &\[([^\]]*)\]/.exec(rust)?.[1] ?? "";
@@ -20,7 +22,10 @@ describe.each([
   });
 });
 
-it("⌘W inside Slack closes the tab, not Forgor's window", () => {
-  const script = slackRust.slice(slackRust.indexOf("const SHORTCUT_SCRIPT"), slackRust.indexOf("const PASSED_SHORTCUTS"));
+it.each([
+  ["Slack", slackRust],
+  ["Gmail", gmailRust],
+])("⌘W inside %s closes the tab, not Forgor's window", (_, rust) => {
+  const script = rust.slice(rust.indexOf("const SHORTCUT_SCRIPT"), rust.indexOf("const PASSED_SHORTCUTS"));
   expect(script).toMatch(/KeyW"\) id = "close-tab"/);
 });

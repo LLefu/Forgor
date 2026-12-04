@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
   meetingLanguage: "auto",
   codeMatchTheme: true,
   slackMatchTheme: true,
+  gmailMatchTheme: true,
   explorerOrder: {},
   writingEnabled: false,
   jiraEnabled: false,

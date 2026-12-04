@@ -6,6 +6,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 ## Unreleased
 
 ### New
+- **Gmail in Forgor** with the new built-in plugin **Gmail Forgor**: Gmail itself in a tab (sign in as you would in a browser), in Forgor's colors. Connect your Google account under **Plugins → Gmail Forgor** (company Google Workspace accounts only) and every new email in your **Primary inbox** gives you a Forgor notification and becomes an item. Archive it, delete it or move it to another tab, in Gmail here or anywhere else, and the item and its notification are gone; reading it keeps them. Several Google accounts work side by side. Forgor only reads new mail's sender, subject and preview (read-only access), never the rest of your mail. (Gmail Forgor 1.0.0)
 - **Slack in Forgor's colors**: the Slack tab now takes Forgor's theme (light or dark, your theme preset or highlight color) and follows along when you change it. Only inside Forgor: Slack on your phone or other computers keeps its own theme. Turn it off under **Plugins → Slack Forgor → Match Forgor's theme**. (Slack Forgor 1.1.0)
 
 ### Fixed

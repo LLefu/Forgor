@@ -35,19 +35,19 @@ const MARGIN_MS: u64 = 60_000;
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Provider {
-    client_id: String,
+    pub(crate) client_id: String,
     /// Some providers want one even for desktop apps (Google's "Desktop app" clients); it isn't secret there.
-    client_secret: Option<String>,
-    auth_url: String,
-    token_url: String,
-    scopes: Vec<String>,
+    pub(crate) client_secret: Option<String>,
+    pub(crate) auth_url: String,
+    pub(crate) token_url: String,
+    pub(crate) scopes: Vec<String>,
     /// Extra parameters for the sign-in page ("prompt", "access_type", "login_hint"…).
     #[serde(default)]
-    auth_params: HashMap<String, String>,
+    pub(crate) auth_params: HashMap<String, String>,
     /// The tokens sit in this object of the answer, not at its top: Slack's user tokens are in "authed_user".
     /// One key; where the answer has no such object (Slack's refresh), the top level is read.
     #[serde(default)]
-    token_path: Option<String>,
+    pub(crate) token_path: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -61,11 +61,11 @@ pub struct AccessToken {
 }
 
 #[derive(Debug)]
-struct TokenResponse {
-    access_token: Option<String>,
-    expires_in: Option<u64>,
-    refresh_token: Option<String>,
-    scope: Option<String>,
+pub(crate) struct TokenResponse {
+    pub(crate) access_token: Option<String>,
+    pub(crate) expires_in: Option<u64>,
+    pub(crate) refresh_token: Option<String>,
+    pub(crate) scope: Option<String>,
 }
 
 /// What a token address answered, as tokens or the reason it refused. Errors come as `error` (+
@@ -93,7 +93,7 @@ fn read_answer(value: serde_json::Value, token_path: Option<&str>, status: &str)
     Ok(body)
 }
 
-enum Failure {
+pub(crate) enum Failure {
     /// The refresh token is no longer accepted (revoked, expired): sign in again.
     InvalidGrant,
     Other(String),
@@ -156,7 +156,7 @@ fn form(pairs: &[(&str, &str)]) -> String {
     s.finish()
 }
 
-async fn token_request(p: &Provider, mut pairs: Vec<(&str, &str)>) -> Result<TokenResponse, Failure> {
+pub(crate) async fn token_request(p: &Provider, mut pairs: Vec<(&str, &str)>) -> Result<TokenResponse, Failure> {
     let url = checked_url(&p.token_url, "token address").map_err(Failure::Other)?;
     pairs.push(("client_id", &p.client_id));
     if let Some(secret) = p.client_secret.as_deref().filter(|s| !s.is_empty()) {
@@ -263,7 +263,7 @@ fn respond(stream: &mut TcpStream, status: &str, body: impl AsRef<str>) {
     );
 }
 
-async fn sign_in(p: &Provider) -> Result<TokenResponse, String> {
+pub(crate) async fn sign_in(p: &Provider) -> Result<TokenResponse, String> {
     let mut auth = checked_url(&p.auth_url, "sign-in address")?;
     let verifier = random(48)?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -305,7 +305,7 @@ async fn sign_in(p: &Provider) -> Result<TokenResponse, String> {
     })
 }
 
-fn sign_ins() -> &'static tauri::async_runtime::Mutex<()> {
+pub(crate) fn sign_ins() -> &'static tauri::async_runtime::Mutex<()> {
     static LOCK: OnceLock<tauri::async_runtime::Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(Default::default)
 }

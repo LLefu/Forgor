@@ -204,16 +204,33 @@ export async function notifyNew(
   const ids = [...(seen ?? []).filter((id) => !items.some((i) => i.id === id)), ...items.map((i) => i.id)].slice(-MAX_SEEN);
   if (!seen || fresh.length) await setPluginValue(source, key, ids);
   if (!fresh.length || !isNotificationOn(source, kind)) return fresh;
-  // Each one in the history, also when the desktop gets one summary.
-  await record(source, kind, fresh);
-  let shown = false;
-  if (fresh.length > MAX_SINGLE) {
-    shown = await show(options.summary?.(fresh.length) ?? { title: `${fresh.length} new`, body: fresh.slice(0, MAX_SINGLE).map((i) => i.title).join("\n") });
-  } else {
-    for (const i of fresh) shown = (await show({ title: i.title, body: i.body })) || shown;
-  }
-  if (shown) await sound();
+  await notifyMany(source, kind, fresh, options);
   return fresh;
+}
+
+/**
+ * Notifies about all of these now (if the kind is on): each in the history,
+ * on the desktop one by one, or one summary when there are more than a few.
+ * Returns their history ids in order ([] when the kind is off), so a source
+ * can take them out again once they're dealt with (Gmail Forgor).
+ */
+export async function notifyMany(
+  source: string,
+  kind: string,
+  items: NotifyItem[],
+  options: { summary?: (n: number) => DesktopNotification; silent?: boolean } = {},
+): Promise<string[]> {
+  if (!items.length || !isNotificationOn(source, kind)) return [];
+  // Each one in the history, also when the desktop gets one summary.
+  const ids = await record(source, kind, items);
+  let shown = false;
+  if (items.length > MAX_SINGLE) {
+    shown = await show(options.summary?.(items.length) ?? { title: `${items.length} new`, body: items.slice(0, MAX_SINGLE).map((i) => i.title).join("\n") });
+  } else {
+    for (const i of items) shown = (await show({ title: i.title, body: i.body })) || shown;
+  }
+  if (shown && !options.silent) await sound();
+  return ids;
 }
 
 const checks = new Set<() => Promise<void>>();

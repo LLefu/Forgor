@@ -30,6 +30,8 @@ Completed todos move to the Archive after 7 days (configurable in Settings).
 
 **Slack Forgor:** enable it under **Plugins** and sign in: Slack's own web client in a tab, kept running in the background, with Slack's notifications as Forgor notifications, the unread count in the sidebar, and huddles in their own window. It's slack.com in a webview, so it talks to Slack like your browser would; Forgor only reads the counts and notifications from it.
 
+**Gmail Forgor:** enable it under **Plugins**: Gmail's own web app in a tab, in Forgor's colors. Connect your (company Workspace) Google account in the plugin's settings and new mail in your Primary inbox becomes a Forgor notification and an item, gone again once you archive or delete it. Forgor reads that through the Gmail API, read-only and only the sender, subject and preview; the mail itself stays in Gmail's page.
+
 **Updates:** Forgor checks GitHub for a new version shortly after it starts and every 6 hours. When there is one, an "Update to x.y.z" button appears in the sidebar. Nothing is installed until you click **Install update** (Settings → Updates). Your notes and todos are untouched by updates.
 
 **Notes and other editors:** you can edit the `.md` files in VS Code or anywhere else, and the app picks up changes automatically. A `- [ ]` line only becomes a linked todo once the note is edited in the app. Each file gets a small frontmatter block (`id`, `created`) so links survive renames.

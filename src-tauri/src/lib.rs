@@ -14,6 +14,8 @@ mod oauth;
 mod plugin_model;
 mod secrets;
 mod slack_view;
+mod gmail;
+mod gmail_view;
 mod sound;
 mod writing;
 mod storage;
@@ -155,6 +157,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(slack_view::plugin())
+        .plugin(gmail_view::plugin())
         .manage(meetings::MeetingsState::default())
         .manage(models::Downloads::default())
         .manage(code_view::CodeState::default())
@@ -222,6 +225,20 @@ pub fn run() {
             slack_view::slack_view_hide,
             slack_view::slack_view_reload,
             slack_view::slack_view_click,
+            gmail::gmail_connect,
+            gmail::gmail_disconnect,
+            gmail::gmail_profile,
+            gmail::gmail_history,
+            gmail::gmail_message,
+            gmail::gmail_thread_labels,
+            gmail_view::gmail_view_start,
+            gmail_view::gmail_view_stop,
+            gmail_view::gmail_view_place,
+            gmail_view::gmail_view_hide,
+            gmail_view::gmail_view_reload,
+            gmail_view::gmail_view_open,
+            gmail_view::gmail_view_probe,
+            gmail_view::gmail_view_theme,
             exact::exact_status,
             exact::exact_pick_skill,
             exact::exact_install_skill,

@@ -1,9 +1,12 @@
 fn main() {
-    // `slack-page`: the one command Slack's page may call (src/slack_view.rs,
-    // granted in capabilities/slack.json). An inline plugin, because declaring
+    // `slack-page` / `gmail-page`: the one command Slack's / Gmail's page may
+    // call (src/slack_view.rs, src/gmail_view.rs; granted in
+    // capabilities/slack.json, gmail.json). Inline plugins, because declaring
     // app commands would make every app command need a permission.
     tauri_build::try_build(
-        tauri_build::Attributes::new().plugin("slack-page", tauri_build::InlinedPlugin::new().commands(&["signal"])),
+        tauri_build::Attributes::new()
+            .plugin("slack-page", tauri_build::InlinedPlugin::new().commands(&["signal"]))
+            .plugin("gmail-page", tauri_build::InlinedPlugin::new().commands(&["signal"])),
     )
     .expect("failed to run tauri-build");
 

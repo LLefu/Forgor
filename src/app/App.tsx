@@ -17,6 +17,7 @@ import type { PluginFiles } from "@/platform/plugins";
 import { zipPlugin } from "@/plugins/zip";
 import { fakeJira } from "@/platform/jira";
 import { fakeExact } from "@/platform/exact";
+import { fakeGmail } from "@/platform/gmail";
 import { fakeBitbucket } from "@/platform/bitbucket";
 import { fakeOAuthState } from "@/platform/oauth";
 import { playedSounds, sentNotifications } from "@/platform/notifications";
@@ -49,6 +50,7 @@ export default function App() {
             fakeJira,
             fakeBitbucket,
             fakeExact,
+            fakeGmail,
             fakeOAuth: fakeOAuthState,
             fakeLanguage,
             notifications: {

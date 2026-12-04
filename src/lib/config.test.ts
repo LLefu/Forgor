@@ -4,6 +4,7 @@ import conf from "../../src-tauri/tauri.conf.json";
 import devConf from "../../src-tauri/tauri.dev.conf.json";
 import capabilities from "../../src-tauri/capabilities/default.json";
 import slackCapability from "../../src-tauri/capabilities/slack.json";
+import gmailCapability from "../../src-tauri/capabilities/gmail.json";
 import access from "../../src-tauri/src/access.rs?raw";
 import { MEETINGS_DIR, TRASH_DIR } from "./paths";
 
@@ -81,6 +82,15 @@ describe("capabilities/slack.json (Slack's own page)", () => {
 
   it("keeps the main window's capability off remote pages (Slack's webview is in the main window)", () => {
     expect((capabilities as { remote?: unknown }).remote).toBeUndefined();
+  });
+});
+
+describe("capabilities/gmail.json (Gmail's own page)", () => {
+  it("gives Gmail's page one command, only in the Gmail webview and only on mail.google.com", () => {
+    expect(gmailCapability.permissions).toEqual(["gmail-page:allow-signal"]);
+    expect(gmailCapability.webviews).toEqual(["gmail"]);
+    expect(gmailCapability.remote.urls).toEqual(["https://mail.google.com/*"]);
+    expect((gmailCapability as { windows?: string[] }).windows).toBeUndefined();
   });
 });
 

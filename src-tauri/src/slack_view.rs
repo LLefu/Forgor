@@ -40,11 +40,11 @@ const HOME: &str = "https://app.slack.com/client";
 /// camera, devices and messages were checked working with this in Dec 2026.
 /// WebView2's default (Edge, also Chromium) is fine.
 #[cfg(target_os = "macos")]
-fn user_agent() -> Option<String> {
+pub(crate) fn user_agent() -> Option<String> {
     Some(chrome_ua(std::time::SystemTime::now()))
 }
 #[cfg(not(target_os = "macos"))]
-fn user_agent() -> Option<String> {
+pub(crate) fn user_agent() -> Option<String> {
     None
 }
 
@@ -554,14 +554,14 @@ fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
     }
 }
 
-fn open_outside(app: &AppHandle, url: &Url) {
+pub(crate) fn open_outside(app: &AppHandle, url: &Url) {
     if matches!(url.scheme(), "http" | "https" | "mailto") {
         use tauri_plugin_opener::OpenerExt;
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }
 }
 
-fn top_offset(window: &tauri::Window, viewport: f64) -> f64 {
+pub(crate) fn top_offset(window: &tauri::Window, viewport: f64) -> f64 {
     if !cfg!(target_os = "macos") || viewport <= 0.0 {
         return 0.0;
     }
