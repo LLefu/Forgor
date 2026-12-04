@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 1.8.0 (2026-12-04)
+
 ### New
 - **Gmail in Forgor** with the new built-in plugin **Gmail Forgor**: Gmail itself in a tab (sign in as you would in a browser), in Forgor's colors. Connect your Google account under **Plugins → Gmail Forgor** (company Google Workspace accounts only) and every new email in your **Primary inbox** gives you a Forgor notification and becomes an item. Archive it, delete it or move it to another tab, in Gmail here or anywhere else, and the item and its notification are gone; reading it keeps them. Several Google accounts work side by side. Forgor only reads new mail's sender, subject and preview (read-only access), never the rest of your mail. (Gmail Forgor 1.0.0)
 - **A new theme picker** (Settings → Appearance): every theme is a card with a small preview in its own colors, marked light, dark or both, with a filter for light or dark themes; light/dark/system is a switch next to it. **Forgor Soft** is a theme of its own now (soft light and soft dark), so it also follows the system.
