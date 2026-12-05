@@ -86,15 +86,17 @@ export function MediaPlayer({
       last = Math.round(Math.max(MIN_VIDEO_WIDTH, Math.min(maxW, startW + ev.clientX - startX)));
       setW(last);
     };
+    // The window the player is in (tabs can be in a window of their own).
+    const win = e.currentTarget.ownerDocument.defaultView ?? window;
     const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      win.removeEventListener("pointermove", move);
+      win.removeEventListener("pointerup", up);
       document.body.classList.remove("resizing-media");
       onResize(last);
     };
     document.body.classList.add("resizing-media");
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    win.addEventListener("pointermove", move);
+    win.addEventListener("pointerup", up);
   };
 
   const events = {

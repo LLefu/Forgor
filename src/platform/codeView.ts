@@ -32,9 +32,9 @@ export async function startCode() {
 }
 
 /** Shows the webview over this rectangle (CSS pixels of this page; `zoom` is the page zoom). */
-export async function placeCodeView(rect: { x: number; y: number; width: number; height: number }, zoom: number) {
+export async function placeCodeView(rect: { x: number; y: number; width: number; height: number; viewport: number; window: string }, zoom: number) {
   if (!isTauri()) return;
-  await call("code_view_place", { x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: window.innerHeight * zoom });
+  await call("code_view_place", { x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: rect.viewport * zoom, window: rect.window });
 }
 
 export async function hideCodeView() {

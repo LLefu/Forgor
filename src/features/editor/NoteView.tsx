@@ -212,7 +212,7 @@ function NoteToolbar({
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => document.getElementById("note-todos")?.scrollIntoView({ behavior: "smooth" })}
+            onClick={(e) => e.currentTarget.ownerDocument.getElementById("note-todos")?.scrollIntoView({ behavior: "smooth" })}
             data-testid="note-todo-count"
           >
             <ListTodo /> {open} open {open === 1 ? "todo" : "todos"}

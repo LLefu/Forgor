@@ -1,6 +1,7 @@
 import * as React from "react";
 import { DropdownMenu as DM, ContextMenu as CM } from "radix-ui";
 import { cn } from "@/lib/utils";
+import { usePortalContainer } from "./popover";
 
 const contentCls = "z-50 min-w-[180px] rounded border bg-popover p-1 text-sm shadow-lg";
 const itemCls =
@@ -9,8 +10,9 @@ const itemCls =
 export const DropdownMenu = DM.Root;
 export const DropdownMenuTrigger = DM.Trigger;
 export function DropdownMenuContent({ className, ...props }: React.ComponentProps<typeof DM.Content>) {
+  const container = usePortalContainer();
   return (
-    <DM.Portal>
+    <DM.Portal container={container}>
       <DM.Content sideOffset={4} className={cn(contentCls, className)} {...props} />
     </DM.Portal>
   );
@@ -29,8 +31,9 @@ export function DropdownMenuSeparator() {
 export const ContextMenu = CM.Root;
 export const ContextMenuTrigger = CM.Trigger;
 export function ContextMenuContent({ className, ...props }: React.ComponentProps<typeof CM.Content>) {
+  const container = usePortalContainer();
   return (
-    <CM.Portal>
+    <CM.Portal container={container}>
       <CM.Content className={cn(contentCls, className)} {...props} />
     </CM.Portal>
   );
@@ -56,8 +59,9 @@ export function ContextMenuSubTrigger({ className, children, ...props }: React.C
   );
 }
 export function ContextMenuSubContent({ className, ...props }: React.ComponentProps<typeof CM.SubContent>) {
+  const container = usePortalContainer();
   return (
-    <CM.Portal>
+    <CM.Portal container={container}>
       <CM.SubContent sideOffset={4} className={cn(contentCls, className)} {...props} />
     </CM.Portal>
   );

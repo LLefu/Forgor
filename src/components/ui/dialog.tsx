@@ -2,7 +2,7 @@ import * as React from "react";
 import { Dialog as D } from "radix-ui";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PortalContainerContext } from "./popover";
+import { PortalContainerContext, usePortalContainer } from "./popover";
 
 export const Dialog = D.Root;
 export const DialogTrigger = D.Trigger;
@@ -15,8 +15,9 @@ export function DialogContent({
   ...props
 }: React.ComponentProps<typeof D.Content> & { title: string }) {
   const [el, setEl] = React.useState<HTMLDivElement | null>(null);
+  const container = usePortalContainer();
   return (
-    <D.Portal>
+    <D.Portal container={container}>
       <D.Overlay className="fixed inset-0 z-50 bg-black/40" />
       <D.Content
         ref={setEl}

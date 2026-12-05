@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Forgor",
         "url": "index.html",
         "width": 1320,

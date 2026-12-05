@@ -1,0 +1,427 @@
+//! Forgor's extra windows (tabs on a second monitor, app/windows.tsx).
+//!
+//! They are not pages of their own: the main page opens them with
+//! `window.open("")` and draws into them itself (React portals), like
+//! Obsidian's pop-out windows, so there is still one app state, one plugin
+//! runtime and one database connection. WebKit / WebView2 ask the main
+//! webview's `on_new_window` (built here, `main_window`) for the window, which
+//! hands back one made with the opener's settings (`window_features`): that
+//! keeps the main page's handle on it. A `window.open` the page didn't
+//! announce first (`app_window_prepare`) is a link: it opens in the browser.
+//!
+//! Their webviews get no capabilities (labels `w-<id>` match none) and never
+//! load anything: every navigation is refused (links open in the browser).
+//! Child webviews (T3 Code, Slack, Gmail, HubSpot) move into the window their
+//! tab is in (`place`) and back to the main window before one closes.
+
+use std::collections::VecDeque;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, Url, Webview, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+/// Label prefix of these windows; the rest is the page's window id.
+const PREFIX: &str = "w-";
+/// The size of a new window, when it has none saved.
+const DEFAULT_SIZE: (f64, f64) = (960.0, 720.0);
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct Bounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+struct Pending {
+    id: String,
+    bounds: Option<Bounds>,
+    at_cursor: bool,
+}
+
+/// Windows the page announced and is about to open, oldest first.
+static PENDING: Mutex<VecDeque<Pending>> = Mutex::new(VecDeque::new());
+
+fn only_main(caller: &Webview) -> Result<(), String> {
+    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
+}
+
+/// Window ids are the page's own (`newId`: letters and digits).
+fn label_of(id: &str) -> Result<String, String> {
+    if id.is_empty() || id.len() > 40 || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("Not a window id.".into());
+    }
+    Ok(format!("{PREFIX}{id}"))
+}
+
+fn id_of(label: &str) -> Option<&str> {
+    label.strip_prefix(PREFIX)
+}
+
+/// The main window, made here instead of from the config (`create: false`
+/// there) so its webview can answer `window.open`.
+pub fn main_window(app: &tauri::App) -> tauri::Result<()> {
+    let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("tauri.conf.json has a main window");
+    let handle = app.handle().clone();
+    WebviewWindowBuilder::from_config(app.handle(), &config)?
+        .on_new_window(move |url, features| {
+            let pending = PENDING.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+            match pending {
+                Some(p) if url.scheme() == "about" => match create(&handle, p, features) {
+                    Ok(window) => tauri::webview::NewWindowResponse::Create { window },
+                    Err(e) => {
+                        eprintln!("Couldn't open a window: {e}");
+                        tauri::webview::NewWindowResponse::Deny
+                    }
+                },
+                _ => {
+                    open_outside(&handle, &url);
+                    tauri::webview::NewWindowResponse::Deny
+                }
+            }
+        })
+        .build()?;
+    #[cfg(target_os = "macos")]
+    shared_scripts::save(app.handle());
+    Ok(())
+}
+
+fn open_outside(app: &AppHandle, url: &Url) {
+    if matches!(url.scheme(), "http" | "https" | "mailto") {
+        use tauri_plugin_opener::OpenerExt;
+        let _ = app.opener().open_url(url.as_str(), None::<&str>);
+    }
+}
+
+fn create(app: &AppHandle, p: Pending, features: tauri::webview::NewWindowFeatures) -> Result<tauri::WebviewWindow, String> {
+    let label = label_of(&p.id)?;
+    if let Some(old) = app.get_webview_window(&label) {
+        let _ = old.destroy();
+    }
+    let nav_app = app.clone();
+    let link_app = app.clone();
+    let (width, height) = p.bounds.map(|b| (b.width, b.height)).unwrap_or(DEFAULT_SIZE);
+    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::External("about:blank".parse().map_err(|e: url::ParseError| e.to_string())?))
+        .window_features(features)
+        .title("Forgor")
+        .inner_size(width, height)
+        .min_inner_size(480.0, 320.0)
+        .disable_drag_drop_handler()
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+        // The page draws into the blank document; nothing ever loads here.
+        .on_navigation(move |url| {
+            if url.scheme() == "about" {
+                return true;
+            }
+            open_outside(&nav_app, url);
+            false
+        })
+        .on_new_window(move |url, _| {
+            open_outside(&link_app, &url);
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    shared_scripts::restore(app);
+    if let Some(b) = p.bounds {
+        let _ = window.set_position(LogicalPosition::new(b.x, b.y));
+    } else if p.at_cursor {
+        // A tab dragged out: the window's title bar under the pointer.
+        if let Ok(cursor) = app.cursor_position() {
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let _ = window.set_position(PhysicalPosition::new(cursor.x - 120.0 * scale, cursor.y - 16.0 * scale));
+        }
+    } else {
+        let _ = window.center();
+    }
+    Ok(window)
+}
+
+/// The main webview's user scripts (Tauri's own and its plugins'), as they
+/// were when it was made. A new window's webview must be made with the
+/// opener's configuration, whose script list it shares with the main webview,
+/// and each one made added another copy of Tauri's scripts to it, all run on
+/// the main page's next load (the notification plugin's then threw "Readonly
+/// property"). The list is put back after every window.
+#[cfg(target_os = "macos")]
+mod shared_scripts {
+    use objc2::rc::Retained;
+    use objc2_web_kit::{WKUserContentController, WKUserScript, WKWebView};
+    use std::cell::RefCell;
+    use tauri::{AppHandle, Manager};
+
+    struct Saved {
+        controller: Retained<WKUserContentController>,
+        /// A copy: `userScripts()` hands out the controller's own array, which grows with it.
+        scripts: Vec<Retained<WKUserScript>>,
+    }
+
+    thread_local! {
+        /// Main thread only (WebKit's objects).
+        static SAVED: RefCell<Option<Saved>> = const { RefCell::new(None) };
+    }
+
+    /// Takes note of the main webview's scripts (after it's made).
+    pub fn save(app: &AppHandle) {
+        let Some(main) = app.get_webview_window("main") else { return };
+        let _ = main.with_webview(|webview| {
+            // SAFETY: wry's WKWebView, on the main thread (with_webview runs there); plain getters.
+            unsafe {
+                let view: &WKWebView = &*webview.inner().cast();
+                let controller = view.configuration().userContentController();
+                let scripts = controller.userScripts().to_vec();
+                SAVED.with(|s| *s.borrow_mut() = Some(Saved { controller, scripts }));
+            }
+        });
+    }
+
+    /// Puts the list back, now and a little later (the copies may come after `build()` returns).
+    pub fn restore(app: &AppHandle) {
+        let app = app.clone();
+        let _ = app.run_on_main_thread(put_back);
+        std::thread::spawn(move || {
+            for wait in [300, 2000] {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                let _ = app.run_on_main_thread(put_back);
+            }
+        });
+    }
+
+    fn put_back() {
+        SAVED.with(|s| {
+            let Some(saved) = &*s.borrow() else { return };
+            // SAFETY: main thread; the scripts are retained since `save`.
+            unsafe {
+                let now = saved.controller.userScripts();
+                let same = now.count() == saved.scripts.len()
+                    && now.iter().zip(saved.scripts.iter()).all(|(a, b)| Retained::as_ptr(&a) == Retained::as_ptr(&b));
+                if same {
+                    return;
+                }
+                saved.controller.removeAllUserScripts();
+                for script in &saved.scripts {
+                    saved.controller.addUserScript(&script);
+                }
+            }
+        });
+    }
+}
+
+/// Announces a window the page opens next (`window.open("")`), with where it goes.
+#[tauri::command]
+pub fn app_window_prepare(webview: Webview, id: String, bounds: Option<Bounds>, at_cursor: bool) -> Result<(), String> {
+    only_main(&webview)?;
+    label_of(&id)?;
+    let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    // One that never came (the open failed) mustn't take the next one's place.
+    pending.clear();
+    pending.push_back(Pending { id, bounds: bounds.filter(|b| b.width >= 200.0 && b.height >= 150.0), at_cursor });
+    Ok(())
+}
+
+/// Closes a window (its tabs went back to the main window). Child webviews in
+/// it go back to the main window first: closing would destroy them.
+#[tauri::command]
+pub fn app_window_close(app: AppHandle, webview: Webview, id: String) -> Result<(), String> {
+    only_main(&webview)?;
+    close(&app, &label_of(&id)?);
+    Ok(())
+}
+
+fn close(app: &AppHandle, label: &str) {
+    let Some(window) = app.get_window(label) else { return };
+    if let Some(main) = app.get_window("main") {
+        for view in window.webviews() {
+            if view.label() != label {
+                let _ = view.reparent(&main);
+                let _ = crate::code_view::park(&view);
+            }
+        }
+    }
+    let _ = window.destroy();
+}
+
+/// Every extra window closed (the main page loaded again: nobody draws into them any more).
+pub fn close_all(app: &AppHandle) {
+    let labels: Vec<String> = app.windows().keys().filter(|l| id_of(l).is_some()).cloned().collect();
+    for label in labels {
+        close(app, &label);
+    }
+}
+
+/// Brings a window to the front: a view opened again where it already is.
+#[tauri::command]
+pub fn app_window_focus(app: AppHandle, webview: Webview, id: String) -> Result<(), String> {
+    only_main(&webview)?;
+    if id == "main" {
+        crate::show_main(&app);
+        return Ok(());
+    }
+    if let Some(window) = app.get_webview_window(&label_of(&id)?) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    Ok(())
+}
+
+/// Whether the pointer is outside every visible Forgor window: a tab let go
+/// there (HTML5 drag, no drop target) becomes a window of its own.
+#[tauri::command]
+pub fn app_window_pointer_outside(app: AppHandle, webview: Webview) -> Result<bool, String> {
+    only_main(&webview)?;
+    pointer_outside(&app)
+}
+
+fn pointer_outside(app: &AppHandle) -> Result<bool, String> {
+    let cursor = app.cursor_position().map_err(|e| e.to_string())?;
+    let inside = app.windows().values().any(|w| {
+        if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false) {
+            return false;
+        }
+        let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) else { return false };
+        cursor.x >= pos.x as f64 && cursor.y >= pos.y as f64 && cursor.x < pos.x as f64 + size.width as f64 && cursor.y < pos.y as f64 + size.height as f64
+    });
+    Ok(!inside)
+}
+
+/// The tab drag being watched (a newer one stops the older watch).
+static DRAG_WATCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Watches a tab drag for the mouse button's release (macOS). Let go where
+/// nothing takes it, macOS first slides the drag picture back to the tab
+/// (~0.7 s) and only then tells the page the drag ended: the release is
+/// sent as `app-window://drag-released` (`true` = outside every window) right
+/// away instead. Returns whether it watches; elsewhere the page waits for
+/// `dragend` as before.
+#[tauri::command]
+pub fn app_window_watch_drag(app: AppHandle, webview: Webview) -> Result<bool, String> {
+    only_main(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::sync::atomic::Ordering;
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+        }
+        // kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft
+        let pressed = || unsafe { CGEventSourceButtonState(0, 0) };
+        let me = DRAG_WATCH.fetch_add(1, Ordering::SeqCst) + 1;
+        std::thread::spawn(move || {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            while pressed() {
+                if DRAG_WATCH.load(Ordering::SeqCst) != me || std::time::Instant::now() > until {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+            if DRAG_WATCH.load(Ordering::SeqCst) != me {
+                return;
+            }
+            let outside = pointer_outside(&app).unwrap_or(false);
+            let _ = app.emit_to("main", "app-window://drag-released", outside);
+        });
+        Ok(true)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Ok(false)
+    }
+}
+
+/// The page zoom (settings.zoom) in a window.
+#[tauri::command]
+pub fn app_window_zoom(app: AppHandle, webview: Webview, id: String, zoom: f64) -> Result<(), String> {
+    only_main(&webview)?;
+    if let Some(view) = app.get_webview(&label_of(&id)?) {
+        view.set_zoom(zoom.clamp(0.3, 3.0)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Serialize)]
+struct BoundsEvent {
+    id: String,
+    #[serde(flatten)]
+    bounds: Bounds,
+}
+
+/// The window events the page needs: a close asked for (the page moves the
+/// tabs back, then closes it) and where it is now (saved for the next start).
+pub fn on_event(window: &tauri::Window, event: &WindowEvent) {
+    let Some(id) = id_of(window.label()) else { return };
+    match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = window.emit_to("main", "app-window://close", id);
+        }
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            let (Ok(pos), Ok(size), Ok(scale)) = (window.outer_position(), window.inner_size(), window.scale_factor()) else { return };
+            if window.is_minimized().unwrap_or(false) {
+                return;
+            }
+            let bounds = Bounds { x: pos.x as f64 / scale, y: pos.y as f64 / scale, width: size.width as f64 / scale, height: size.height as f64 / scale };
+            let _ = window.emit_to("main", "app-window://bounds", BoundsEvent { id: id.into(), bounds });
+        }
+        _ => {}
+    }
+}
+
+/// The window a child webview's page is drawn in: the main one, or `w-<id>`.
+pub(crate) fn host(app: &AppHandle, window: Option<&str>) -> Result<tauri::Window, String> {
+    let label = match window {
+        None | Some("main") => "main".to_string(),
+        Some(id) => label_of(id)?,
+    };
+    app.get_window(&label).ok_or_else(|| "That window is closed.".into())
+}
+
+/// On macOS wry places a child webview by flipping y against the height of
+/// the window's content view, which reaches under the title bar, while the
+/// page measures from below it. `viewport` is the page's own height (window
+/// pixels): the difference is how far down the webview must go (0 in full
+/// screen and on other systems).
+pub(crate) fn top_offset(window: &tauri::Window, viewport: f64) -> f64 {
+    if !cfg!(target_os = "macos") || viewport <= 0.0 {
+        return 0.0;
+    }
+    let (Ok(inner), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
+        return 0.0;
+    };
+    (inner.height as f64 / scale - viewport).max(0.0)
+}
+
+/// Shows a child webview over its page's area in `window` (moving it into
+/// that window when its tab moved there).
+pub(crate) fn place(view: &Webview, window: &tauri::Window, x: f64, y: f64, width: f64, height: f64, viewport: f64) -> Result<(), String> {
+    if view.window().label() != window.label() {
+        view.reparent(window).map_err(|e| e.to_string())?;
+    }
+    view.set_position(LogicalPosition::new(x, y + top_offset(window, viewport))).map_err(|e| e.to_string())?;
+    view.set_size(LogicalSize::new(width.max(1.0), height.max(1.0))).map_err(|e| e.to_string())?;
+    view.show().map_err(|e| e.to_string())
+}
+
+/// After hiding a child webview: keys go back to the page of the window it is in.
+pub(crate) fn focus_page(app: &AppHandle, view: &Webview) {
+    let label = view.window().label().to_string();
+    if let Some(page) = app.get_webview(&label) {
+        let _ = page.set_focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_take_only_plain_ids() {
+        assert_eq!(label_of("abc123").unwrap(), "w-abc123");
+        assert!(label_of("").is_err());
+        assert!(label_of("../main").is_err());
+        assert!(label_of("a-b").is_err());
+        assert_eq!(id_of("w-abc"), Some("abc"));
+        assert_eq!(id_of("main"), None);
+    }
+}

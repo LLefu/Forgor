@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useOwnerWindow } from "@/app/windowContext";
 import { ArrowUpRight, FileText, Link2Off, Rows3, Link2 } from "lucide-react";
 import type { MentionTarget } from "./linkPlugins";
 
@@ -25,6 +26,8 @@ export function MentionMenu({
   onUnlink: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // The window it is drawn in (tabs can be in a window of their own).
+  const { win } = useOwnerWindow();
   const { kind } = state.target;
 
   useEffect(() => {
@@ -37,15 +40,15 @@ export function MentionMenu({
       }
     };
     const onScroll = () => onClose();
-    window.addEventListener("mousedown", onDown, true);
-    window.addEventListener("keydown", onKey, true);
-    document.getElementById("note-scroll")?.addEventListener("scroll", onScroll);
+    win.addEventListener("mousedown", onDown, true);
+    win.addEventListener("keydown", onKey, true);
+    win.document.getElementById("note-scroll")?.addEventListener("scroll", onScroll);
     return () => {
-      window.removeEventListener("mousedown", onDown, true);
-      window.removeEventListener("keydown", onKey, true);
-      document.getElementById("note-scroll")?.removeEventListener("scroll", onScroll);
+      win.removeEventListener("mousedown", onDown, true);
+      win.removeEventListener("keydown", onKey, true);
+      win.document.getElementById("note-scroll")?.removeEventListener("scroll", onScroll);
     };
-  }, [onClose]);
+  }, [onClose, win]);
 
   const item = (icon: React.ReactNode, label: string, onClick: () => void, testId?: string) => (
     <button
@@ -79,6 +82,6 @@ export function MentionMenu({
         <FileText className="size-3" /> Ctrl/⌘+click opens it directly
       </p>
     </div>,
-    document.body,
+    win.document.body,
   );
 }

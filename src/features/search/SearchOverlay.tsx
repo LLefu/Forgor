@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useUI } from "@/app/store";
 import { SearchPanel } from "./SearchView";
+import { onAllWindows } from "@/app/allWindows";
 
 /**
  * Ctrl/⌘+Shift+F: the search page as a floating panel over whatever is open.
@@ -19,8 +20,7 @@ export function SearchOverlay() {
         setOpen(false);
       }
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    return onAllWindows("keydown", onKey, true);
   }, [open, setOpen]);
 
   if (!open) return null;

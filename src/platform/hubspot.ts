@@ -304,9 +304,9 @@ const viewListeners = new Set<(e: ViewEvent) => void>();
 export const startHubspotView = () => (isTauri() ? call("hubspot_view_start") : Promise.resolve());
 export const stopHubspotView = () => (isTauri() ? call("hubspot_view_stop") : Promise.resolve());
 
-export function placeHubspotView(rect: { x: number; y: number; width: number; height: number }, zoom: number): Promise<void> {
+export function placeHubspotView(rect: { x: number; y: number; width: number; height: number; viewport: number; window: string }, zoom: number): Promise<void> {
   if (!isTauri()) return Promise.resolve();
-  return call("hubspot_view_place", { x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: window.innerHeight * zoom });
+  return call("hubspot_view_place", { x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: rect.viewport * zoom, window: rect.window });
 }
 
 export const hideHubspotView = () => (isTauri() ? call("hubspot_view_hide") : Promise.resolve());

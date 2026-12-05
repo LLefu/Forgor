@@ -10,7 +10,7 @@ import { isTauri } from "@/platform/env";
 import { openExternal } from "@/platform/os";
 import { codeStatus, codeVersion, hideCodeView, latestCodeVersion, openCodeThread, pairCodeView, placeCodeView, reloadCodeView, startCode, takeOverCode, updateCode } from "@/platform/codeView";
 import { useCodeNav } from "./agents";
-import { useWebviewPlacement } from "@/components/useWebviewPlacement";
+import { placedRect, useWebviewPlacement } from "@/components/useWebviewPlacement";
 
 const T3_SITE = "https://t3.codes";
 
@@ -146,8 +146,7 @@ function CodeView({ onReconnect }: { onReconnect: () => Promise<void> }) {
       const { thread } = useCodeNav.getState();
       if (!thread) return;
       useCodeNav.setState({ thread: null });
-      const r = el.getBoundingClientRect();
-      await placeCodeView({ x: r.left, y: r.top, width: r.width, height: r.height }, zoom);
+      await placeCodeView(placedRect(el), zoom);
       await openCodeThread(thread);
     };
     void openPending().catch(showError);

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useUI } from "./store";
+import { onAllWindows } from "./allWindows";
 import { isTauri } from "@/platform/env";
 import { setWindowZoom } from "@/platform/zoom";
 import { stepZoom, zoomAction, zoomLabel } from "@/lib/zoom";
@@ -25,9 +26,8 @@ export function useZoom() {
       if (next !== settings.zoom) void updateSetting("zoom", next);
       showZoomIndicator(next); // also at the limit, to show where we are
     };
-    // Capture phase, so the editor never swallows it.
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    // Capture phase, so the editor never swallows it. Every window: extra ones zoom along (app/windows.tsx).
+    return onAllWindows("keydown", onKey, true);
   }, []);
 }
 

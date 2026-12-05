@@ -1,5 +1,5 @@
-import { useEffect, type RefObject } from "react";
-import { useUI } from "@/app/store";
+import { useEffect, useMemo, type RefObject } from "react";
+import { MAIN_WINDOW, useUI } from "@/app/store";
 import { showError } from "@/components/Toasts";
 import { forgetWebviewSnapshot, setWebviewShown, snapshotWebview, type WebviewLabel } from "@/platform/snapshot";
 
@@ -18,7 +18,32 @@ const SWAP_MARGIN = 40;
 /** Coming back: how long the webview is in place but invisible, drawing again, before it's shown over the picture. */
 const REVEAL_WAIT = 80;
 
-export type Rect = { x: number; y: number; width: number; height: number };
+/** Where a child webview goes: CSS pixels of the page it's on, that page's height, and its window ("main" or an extra window's id). */
+export type Rect = { x: number; y: number; width: number; height: number; viewport: number; window: string };
+
+/** The window an element is drawn in: "main" or an extra window's id (app/windows.tsx marks their workspace). */
+function windowIdOf(el: HTMLElement): string {
+  return el.closest<HTMLElement>("[data-window]")?.dataset.window ?? MAIN_WINDOW;
+}
+
+/**
+ * One call at a time per webview: a tab moved to another window unmounts its
+ * page (hide) and mounts it there (place) in one go, and Rust runs commands
+ * side by side, so the hide could land after the place and park it.
+ */
+const turns = new Map<string, Promise<unknown>>();
+function inTurn<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  const run = (turns.get(label) ?? Promise.resolve()).then(fn, fn);
+  turns.set(label, run.catch(() => {}));
+  return run;
+}
+
+/** The element's rectangle, as a child webview's place (`place` functions in src/platform). */
+export function placedRect(el: HTMLElement): Rect {
+  const r = el.getBoundingClientRect();
+  const win = el.ownerDocument.defaultView ?? window;
+  return { x: r.left, y: r.top, width: r.width, height: r.height, viewport: win.innerHeight, window: windowIdOf(el) };
+}
 
 /**
  * Keeps a child webview (T3 Code, Slack, Gmail, Hubspot: src-tauri/src/*_view.rs)
@@ -30,9 +55,16 @@ export type Rect = { x: number; y: number; width: number; height: number };
  */
 export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (rect: Rect, zoom: number) => Promise<void>, hide: () => Promise<void>, label: WebviewLabel) {
   const zoom = useUI((s) => s.settings.zoom);
+  const placeNow = useMemo(() => (rect: Rect, z: number) => inTurn(label, () => place(rect, z)), [place, label]);
+  const hideNow = useMemo(() => () => inTurn(label, hide), [hide, label]);
   useEffect(() => {
+    const place = placeNow;
+    const hide = hideNow;
     const el = ref.current;
     if (!el) return;
+    // The window the page is in (a tab can be in a window of their own): its document, frames and size.
+    const doc = el.ownerDocument;
+    const win = doc.defaultView ?? window;
     let frame = 0;
     let hidden = false;
     let shooting = false;
@@ -41,7 +73,7 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     let alive = true;
     const covered = () => {
       const r = el.getBoundingClientRect();
-      return [...document.querySelectorAll(OVERLAYS)].some((o) => overlaps(o.getBoundingClientRect(), r));
+      return [...doc.querySelectorAll(OVERLAYS)].some((o) => overlaps(o.getBoundingClientRect(), r));
     };
     const dropShot = () => {
       shot?.remove();
@@ -49,12 +81,12 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
       void forgetWebviewSnapshot(label).catch(() => {});
     };
     const showShot = async (src: string) => {
-      const img = document.createElement("img");
+      const img = doc.createElement("img");
       img.alt = "";
       img.draggable = false;
       img.dataset.webviewSnapshot = label;
       Object.assign(img.style, { position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "fill", pointerEvents: "none", zIndex: "1" });
-      if (getComputedStyle(el).position === "static") el.style.position = "relative";
+      if (win.getComputedStyle(el).position === "static") el.style.position = "relative";
       img.src = src;
       await Promise.race([img.decode().catch(() => {}), new Promise((r) => setTimeout(r, SNAPSHOT_WAIT))]);
       shot?.remove();
@@ -62,7 +94,7 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
       el.appendChild(img);
       // Let the page draw the picture before the webview goes, or an empty frame flashes. The page is
       // drawn in another process, so frames alone sometimes weren't enough: a little time on top.
-      await nextFrames(2);
+      await nextFrames(win, 2);
       await new Promise((r) => setTimeout(r, SWAP_MARGIN));
     };
     const cover = async () => {
@@ -80,16 +112,15 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
       }
     };
     const update = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
+      win.cancelAnimationFrame(frame);
+      frame = win.requestAnimationFrame(() => {
         if (covered()) return void cover().catch(showError);
-        const r = el.getBoundingClientRect();
-        const rect = { x: r.left, y: r.top, width: r.width, height: r.height };
+        const rect = placedRect(el);
         if (hidden && shot) return void (revealing || reveal(rect).catch(showError));
         void place(rect, zoom)
           .then(() => {
             hidden = false;
-            if (shot) void nextFrames(3).then(() => !hidden && dropShot());
+            if (shot) void nextFrames(win, 3).then(() => !hidden && dropShot());
           })
           .catch(showError);
       });
@@ -103,7 +134,7 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
       try {
         await setWebviewShown(label, false);
         await place(rect, zoom);
-        await nextFrames(2);
+        await nextFrames(win, 2);
         await new Promise((r) => setTimeout(r, REVEAL_WAIT));
         if (alive) await setWebviewShown(label, true);
         else return;
@@ -117,36 +148,36 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
       if (!alive) return;
       // A menu opened meanwhile: cover again. Else the picture can go once the webview is shown.
       if (covered()) update();
-      else void nextFrames(2).then(() => !hidden && dropShot());
+      else void nextFrames(win, 2).then(() => !hidden && dropShot());
     };
     update();
     const resize = new ResizeObserver(update);
     resize.observe(el);
-    window.addEventListener("resize", update);
+    win.addEventListener("resize", update);
     // Dialogs and menus portal into <body>: hide the webview while one covers it.
     const overlays = new MutationObserver((records) => {
       // Our own picture going in or out isn't a reason to look again.
-      if (records.every((r) => [...r.addedNodes, ...r.removedNodes].every((n) => n instanceof HTMLElement && n.dataset.webviewSnapshot))) return;
+      if (records.every((r) => [...r.addedNodes, ...r.removedNodes].every((n) => (n as HTMLElement).dataset?.webviewSnapshot))) return;
       update();
     });
-    overlays.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "style"] });
+    overlays.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "style"] });
     return () => {
       alive = false;
-      cancelAnimationFrame(frame);
+      win.cancelAnimationFrame(frame);
       resize.disconnect();
       overlays.disconnect();
-      window.removeEventListener("resize", update);
+      win.removeEventListener("resize", update);
       dropShot();
       // Left mid-reveal it would stay invisible: hidden (parked) and shown again for next time.
       void hide()
         .then(() => (revealing ? setWebviewShown(label, true) : undefined))
         .catch(showError);
     };
-  }, [ref, place, hide, zoom, label]);
+  }, [ref, placeNow, hideNow, zoom, label]);
 }
 
-const nextFrames = (n: number) => new Promise<void>((done) => {
-  const step = (left: number) => (left ? requestAnimationFrame(() => step(left - 1)) : done());
+const nextFrames = (win: Window, n: number) => new Promise<void>((done) => {
+  const step = (left: number) => (left ? win.requestAnimationFrame(() => step(left - 1)) : done());
   step(n);
 });
 

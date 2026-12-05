@@ -10,6 +10,7 @@ import { comboFromEvent, fromGlobalCombo, isMac, isUsableCombo, normalizeCombo, 
 import { cn } from "@/lib/utils";
 import { useAllShortcuts } from "./all";
 import { groupShortcuts, Keys } from "./ShortcutsHelp";
+import { onAllWindows } from "@/app/allWindows";
 
 /**
  * Settings → Shortcuts: every shortcut (the app's and enabled plugins'), its
@@ -189,11 +190,9 @@ function Recorder({ onCombo, onCancel }: { onCombo: (combo: string) => void; onC
       if (combo) onCombo(combo);
     };
     const onDown = () => onCancel();
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("mousedown", onDown);
+    const stops = [onAllWindows("keydown", onKey, true), onAllWindows("mousedown", onDown)];
     return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("mousedown", onDown);
+      stops.forEach((stop) => stop());
     };
   }, [onCombo, onCancel]);
   return (

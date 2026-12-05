@@ -3,7 +3,9 @@ import { create } from "zustand";
 import { X, FileText, Sun, ListTodo, Search, Trash2, Settings, Puzzle, PanelLeftOpen } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useShortcutLabel } from "./shortcuts";
-import { useUI, type PageKind, type PluginView, type Tab } from "./store";
+import { MAIN_WINDOW, useUI, windowOfGroup, type PageKind, type PluginView, type Tab } from "./store";
+import { onAllWindows } from "./allWindows";
+import { endTabDrag, outsideEveryWindow, setDropPoint, watchTabDrag } from "./windows";
 import { groupIds } from "./layout";
 import { useNotes } from "./queries";
 import { usePluginTab } from "@/plugins/views";
@@ -57,12 +59,9 @@ export function useTabDragCleanup() {
   const dragging = useTabDrag((s) => !!s.tabId);
   useEffect(() => {
     if (!dragging) return;
-    window.addEventListener("dragend", endDrag, true);
-    window.addEventListener("drop", endDrag);
-    return () => {
-      window.removeEventListener("dragend", endDrag, true);
-      window.removeEventListener("drop", endDrag);
-    };
+    // Every window: a tab can be dragged between them.
+    const stops = [onAllWindows("dragend", endDrag, true), onAllWindows("drop", endDrag)];
+    return () => stops.forEach((stop) => stop());
   }, [dragging]);
 }
 
@@ -134,10 +133,22 @@ export function TabBar({ groupId }: { groupId: string }) {
           dragging: dragging === tab.id,
           dropBefore: dropAt === i && !!dragging,
           dropAfter: dropAt === tabs.length && i === tabs.length - 1 && !!dragging,
-          onDragStart: () => useTabDrag.setState({ tabId: tab.id }),
-          onDragEnd: () => {
+          onDragStart: () => {
+            useTabDrag.setState({ tabId: tab.id });
+            watchTabDrag(tab.id);
+          },
+          onDragEnd: (e: React.DragEvent) => {
             endDrag();
             setDropAt(null);
+            // Let go outside every window (nothing took it): the tab gets a window of its own, like VS Code.
+            // On macOS that already happened when the button went up (watchTabDrag).
+            if (endTabDrag(tab.id) || e.dataTransfer.dropEffect !== "none") return;
+            const { screenX, screenY } = e;
+            void outsideEveryWindow(screenX, screenY).then((outside) => {
+              if (!outside || !useUI.getState().tabs.some((t) => t.id === tab.id)) return;
+              setDropPoint({ screenX, screenY });
+              useUI.getState().moveTabToNewWindow(tab.id, { atCursor: true });
+            });
           },
           onDragOverTab: (before: boolean) => setDropAt(before ? i : i + 1),
         };
@@ -174,7 +185,7 @@ function TabButton({
   dropBefore: boolean;
   dropAfter: boolean;
   onDragStart: () => void;
-  onDragEnd: () => void;
+  onDragEnd: (e: React.DragEvent) => void;
   onDragOverTab: (before: boolean) => void;
   /** Set for a plugin page (see PluginTabButton). */
   label?: { label: string; icon: React.ComponentType<{ className?: string }> };
@@ -190,6 +201,7 @@ function TabButton({
   const splitTab = useUI((s) => s.splitTab);
   const pinTab = useUI((s) => s.pinTab);
   const count = useUI((s) => s.groups.find((g) => g.id === groupId)?.tabs.length ?? 0);
+  const inMain = useUI((s) => windowOfGroup(s.windows, groupId) === MAIN_WINDOW);
   const { data: notes = [] } = useNotes();
 
   const note = tab.view.kind === "note" ? notes.find((n) => n.id === (tab.view as { id: string }).id) : null;
@@ -277,6 +289,15 @@ function TabButton({
         <ContextMenuItem disabled={count < 2} onSelect={() => splitTab(tab.id, groupId, "bottom")} data-testid="tab-split-down">
           Split down
         </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem disabled={!inMain && count < 2} onSelect={() => useUI.getState().moveTabToNewWindow(tab.id)} data-testid="tab-new-window">
+          Move to new window
+        </ContextMenuItem>
+        {!inMain && (
+          <ContextMenuItem onSelect={() => useUI.getState().moveTabToWindow(tab.id, MAIN_WINDOW)} data-testid="tab-main-window">
+            Move to main window
+          </ContextMenuItem>
+        )}
         {note && (
           <>
             <ContextMenuSeparator />

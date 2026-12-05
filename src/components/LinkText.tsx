@@ -118,10 +118,11 @@ export function LinkTextarea({
 
   /** Where in the text the click landed: the rendered text is the text itself, links included. */
   const caretAtClick = () => {
-    const sel = window.getSelection();
     const el = shown.current;
+    // The selection of the window it's drawn in (tabs can be in a window of their own).
+    const sel = (el?.ownerDocument ?? document).getSelection();
     if (!sel || !sel.anchorNode || !el || !el.contains(sel.anchorNode)) return value.length;
-    const range = document.createRange();
+    const range = el.ownerDocument.createRange();
     range.setStart(el, 0);
     range.setEnd(sel.anchorNode, sel.anchorOffset);
     return Math.min(range.toString().length, value.length);

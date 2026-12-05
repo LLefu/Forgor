@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore, type ComponentType } from "react";
 import { createPortal } from "react-dom";
+import { allDocuments } from "@/app/allWindows";
 import { useEnabledPlugins } from "./registry";
 import { PluginBoundary } from "./Boundary";
 import { reportPluginFault } from "./host";
@@ -129,7 +130,8 @@ export function codePreviews(extensions: () => EditorExtensions, setCodeFor: (el
   };
   const mount = (id: string, plugin: Plugin, component: ComponentType<CodePreviewProps>, code: string, collapsed: boolean, tries = 10) => {
     if (destroyed) return;
-    const el = document.querySelector<HTMLElement>(`[data-preview-id="${id}"]`);
+    // In whichever window the note is (tabs can be in a window of their own).
+    const el = allDocuments().map((d) => d.querySelector<HTMLElement>(`[data-preview-id="${id}"]`)).find(Boolean);
     if (!el) {
       if (tries > 0) requestAnimationFrame(() => mount(id, plugin, component, code, collapsed, tries - 1));
       return;
@@ -140,7 +142,7 @@ export function codePreviews(extensions: () => EditorExtensions, setCodeFor: (el
     if (block && !seen.has(block)) {
       seen.add(block);
       // Also open when the cursor is in it: a block being written (```mermaid typed just now) mustn't fold under the typing.
-      const typing = block.contains(document.activeElement);
+      const typing = block.contains(block.ownerDocument.activeElement);
       if ((!collapsed || typing) && block.querySelector(".codemirror-host.hidden")) block.querySelector<HTMLElement>(".preview-toggle-button")?.click();
     }
     const setCode = setCodeFor(el) ?? undefined;

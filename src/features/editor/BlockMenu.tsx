@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useOwnerWindow } from "@/app/windowContext";
 import { ChevronRight, Code, Heading1, Heading2, Heading3, List, ListOrdered, ListTodo, Quote, Type, Puzzle } from "lucide-react";
 import { BLOCK_KINDS, type BlockKind } from "./turnInto";
 
@@ -37,6 +38,8 @@ export function BlockMenu({
   onExtra: (id: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // The window it is drawn in (tabs can be in a window of their own).
+  const { win } = useOwnerWindow();
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();
@@ -49,21 +52,21 @@ export function BlockMenu({
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         const items = [...(ref.current?.querySelectorAll("button") ?? [])];
-        const at = items.indexOf(document.activeElement as HTMLButtonElement);
+        const at = items.indexOf(win.document.activeElement as HTMLButtonElement);
         items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
       }
     };
     const onScroll = () => onClose();
-    window.addEventListener("mousedown", onDown, true);
-    window.addEventListener("keydown", onKey, true);
-    document.getElementById("note-scroll")?.addEventListener("scroll", onScroll);
+    win.addEventListener("mousedown", onDown, true);
+    win.addEventListener("keydown", onKey, true);
+    win.document.getElementById("note-scroll")?.addEventListener("scroll", onScroll);
     ref.current?.querySelector("button")?.focus();
     return () => {
-      window.removeEventListener("mousedown", onDown, true);
-      window.removeEventListener("keydown", onKey, true);
-      document.getElementById("note-scroll")?.removeEventListener("scroll", onScroll);
+      win.removeEventListener("mousedown", onDown, true);
+      win.removeEventListener("keydown", onKey, true);
+      win.document.getElementById("note-scroll")?.removeEventListener("scroll", onScroll);
     };
-  }, [onClose]);
+  }, [onClose, win]);
 
   const item = (icon: React.ReactNode, label: string, onClick: () => void, testId: string) => (
     <button
@@ -81,8 +84,8 @@ export function BlockMenu({
     </button>
   );
 
-  const left = Math.min(state.rect.left, window.innerWidth - 220);
-  const top = Math.min(state.rect.bottom + 4, window.innerHeight - 40);
+  const left = Math.min(state.rect.left, win.innerWidth - 220);
+  const top = Math.min(state.rect.bottom + 4, win.innerHeight - 40);
   const groups = [...new Set(state.extra.map((e) => e.group))];
   return createPortal(
     <div
@@ -106,6 +109,6 @@ export function BlockMenu({
         </div>
       ))}
     </div>,
-    document.body,
+    win.document.body,
   );
 }

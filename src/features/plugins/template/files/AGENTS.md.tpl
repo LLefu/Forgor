@@ -298,6 +298,7 @@ export default (pluginApi: PluginApi): PluginDefinition => {
 - **Clean up:** everything `start` sets up (listeners from `api.app.on`, `setInterval`, event listeners) must be undone by the function it returns.
 - **No direct writes to the notes folder or the database;** use `api.data`. Don't touch Tauri internals (`window.__TAURI__…`); they're not part of the API and can change.
 - **Hooks:** follow React's rules. Components get the app's React, so hooks from `react` work normally.
+- **Your page may be in another window.** A user can move any tab into a window of its own (a second monitor). Forgor draws that window from the main page, so your code still runs there, but `window` and `document` are the main window's. For anything on screen, use the element's own: `el.ownerDocument` and `el.ownerDocument.defaultView` for listeners (`pointermove`, `keydown` while a menu of yours is open), `requestAnimationFrame`, `innerHeight`, `getSelection()` and `getElementById`. Portals: use `api.ui`'s Popover, menus, Tooltip and Dialog (they open in the right window); a `createPortal(…, document.body)` of your own would show up in the main window.
 - Keep the zip under 5 MB (the store's limit).
 
 ## Sharing and the store

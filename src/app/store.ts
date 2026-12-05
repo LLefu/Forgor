@@ -59,6 +59,30 @@ export interface Group {
   activeTab: string | null;
 }
 
+/** The main window's id (where the sidebar is). Other windows hold only split views and a right-hand panel. */
+export const MAIN_WINDOW = "main";
+
+/** Where a window is on screen: its outer top-left and inner size, in logical pixels. */
+export interface Bounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * A window of its own (a second monitor): split views like the main area,
+ * their groups in `groups` like the main window's. Closing it puts its tabs
+ * back in the main window; one whose last tab leaves closes.
+ */
+export interface AppWindow {
+  id: string;
+  layout: Layout;
+  bounds?: Bounds;
+  /** Opens where the pointer is (a tab dragged out of a window); not saved. */
+  atCursor?: true;
+}
+
 interface UIState {
   /**
    * The main area: split views (layout.ts), each a group with its own tabs.
@@ -66,9 +90,25 @@ interface UIState {
    * (opening it again shows it where it is).
    */
   groups: Group[];
+  /** The main window's split views. */
   layout: Layout;
+  /** Windows of their own (app/windows.tsx), each with its own split views. */
+  windows: AppWindow[];
   /** The group last clicked or typed in: new tabs open there. */
   activeGroup: string;
+  /** Each window's group last active (focusing a window makes it the active group again); not saved. */
+  windowGroups: Record<string, string>;
+  /** The window last clicked or focused: dialogs, toasts and the right-hand panel open there. */
+  currentWindow: string;
+  /** Makes a window the current one, and its last active group the active one (a click or focus in it). */
+  focusWindow: (id: string) => void;
+  /** Moves a tab into a new window (`atCursor`: where the pointer is, for a tab dragged out). */
+  moveTabToNewWindow: (tabId: string, opts?: { atCursor?: boolean }) => void;
+  /** Moves a tab to the end of a window's active split view. */
+  moveTabToWindow: (tabId: string, windowId: string) => void;
+  /** Closes a window: its tabs go to the main window's active split view. */
+  closeWindow: (id: string) => void;
+  setWindowBounds: (id: string, bounds: Bounds) => void;
   /** Every open tab, in all groups (reading order). */
   tabs: Tab[];
   /** The active group's shown tab; null = it has none (the "nothing open" state). */
@@ -124,6 +164,8 @@ interface UIState {
   openPluginPanel: (panel: PluginPanel | null) => void;
   /** The notifications or AI activity list (the bell and the activity button in the sidebar). */
   listPanel: ListPanel | null;
+  /** The window the right-hand panel shows in: the one it was opened from. */
+  panelWindow: string;
   /** Shows that list, or closes it when it's already shown. */
   toggleListPanel: (panel: ListPanel) => void;
   closePanel: () => void;
@@ -191,6 +233,26 @@ interface Saved {
   groups: Group[];
   layout: Layout;
   activeGroup: string;
+  windows?: AppWindow[];
+}
+
+function parseBounds(v: unknown): Bounds | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const b = v as Record<string, unknown>;
+  const n = [b.x, b.y, b.width, b.height];
+  if (!n.every((x) => typeof x === "number" && Number.isFinite(x))) return undefined;
+  const [x, y, width, height] = n as number[];
+  return width >= 200 && height >= 150 ? { x, y, width, height } : undefined;
+}
+
+function parseWindows(v: unknown): AppWindow[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((w) => {
+    const layout = w && typeof w.id === "string" && w.id !== MAIN_WINDOW ? parseLayout(w.layout) : null;
+    if (!layout) return [];
+    const bounds = parseBounds(w.bounds);
+    return [{ id: w.id as string, layout, ...(bounds ? { bounds } : {}) }];
+  });
 }
 
 function parseTabs(list: unknown): Tab[] {
@@ -216,7 +278,7 @@ export function loadSaved(raw: unknown): Saved | null {
     });
     const layout = parseLayout(r.layout);
     if (!layout || !groups.length) return null;
-    return tidy({ groups, layout, activeGroup: typeof r.activeGroup === "string" ? r.activeGroup : "" });
+    return tidy({ groups, layout, activeGroup: typeof r.activeGroup === "string" ? r.activeGroup : "", windows: parseWindows(r.windows) });
   }
   if (Array.isArray(r.tabs)) {
     const tabs = parseTabs(r.tabs);
@@ -228,11 +290,12 @@ export function loadSaved(raw: unknown): Saved | null {
 }
 
 /**
- * Groups and layout in step: empty groups closed (the last one stays, as
- * "nothing open"), groups missing from the layout dropped, a tab open twice
- * kept once, and an active group that exists.
+ * Groups and layouts in step: empty groups closed (the main window's last one
+ * stays, as "nothing open"; another window without tabs closes), groups
+ * missing from every layout dropped, a tab open twice kept once, and an active
+ * group that exists.
  */
-export function tidy({ groups, layout, activeGroup }: Saved): Saved {
+export function tidy({ groups, layout, activeGroup, windows = [] }: Saved): Saved & { windows: AppWindow[] } {
   const seen = new Set<string>();
   let list = groups.map((g) => {
     let previews = 0;
@@ -242,21 +305,43 @@ export function tidy({ groups, layout, activeGroup }: Saved): Saved {
       .map(({ preview, ...t }) => (preview && previews++ === 0 ? { ...t, preview } : t));
     return { ...g, tabs, activeTab: tabs.some((t) => t.id === g.activeTab) ? g.activeTab : (tabs[0]?.id ?? null) };
   });
-  const inLayout = new Set(groupIds(layout));
+  const mainIds = groupIds(layout);
+  const inLayout = new Set([...mainIds, ...windows.flatMap((w) => groupIds(w.layout))]);
   list = list.filter((g) => inLayout.has(g.id));
-  const withTabs = list.filter((g) => g.tabs.length);
-  const keep = new Set((withTabs.length ? withTabs : list.slice(0, 1)).map((g) => g.id));
-  let next = normalize(layout, (id) => keep.has(id));
-  if (!next) {
-    const id = list[0]?.id ?? newId();
-    next = { kind: "group", id };
-    if (!list.length) list = [{ id, tabs: [], activeTab: null }];
-    keep.clear();
-    keep.add(id);
+  const withTabs = new Set(list.filter((g) => g.tabs.length).map((g) => g.id));
+  let main = normalize(layout, (id) => withTabs.has(id));
+  if (!main) {
+    // Nothing open in the main window: one empty group stays.
+    const id = mainIds.find((id) => list.some((g) => g.id === id)) ?? newId();
+    main = { kind: "group", id };
+    if (!list.some((g) => g.id === id)) list = [...list, { id, tabs: [], activeTab: null }];
   }
-  const order = groupIds(next);
+  // A group is in one window only (the first that has it).
+  const claimed = new Set(groupIds(main));
+  const wins = windows.flatMap((w) => {
+    const l = normalize(w.layout, (id) => withTabs.has(id) && !claimed.has(id));
+    if (!l) return [];
+    for (const id of groupIds(l)) claimed.add(id);
+    return [{ ...w, layout: l }];
+  });
+  const order = [...groupIds(main), ...wins.flatMap((w) => groupIds(w.layout))];
   list = order.map((id) => list.find((g) => g.id === id)!).filter(Boolean);
-  return { groups: list, layout: next, activeGroup: order.includes(activeGroup) ? activeGroup : order[0] };
+  return { groups: list, layout: main, activeGroup: order.includes(activeGroup) ? activeGroup : order[0], windows: wins };
+}
+
+/** The window a group is in (MAIN_WINDOW when it's in none of the others). */
+export function windowOfGroup(windows: AppWindow[], groupId: string): string {
+  return windows.find((w) => groupIds(w.layout).includes(groupId))?.id ?? MAIN_WINDOW;
+}
+
+/** A window's split views (the main window's when it's unknown). */
+export function layoutOfWindow(s: { layout: Layout; windows: AppWindow[] }, windowId: string): Layout {
+  return s.windows.find((w) => w.id === windowId)?.layout ?? s.layout;
+}
+
+/** The split views of the window `groupId` is in. */
+export function layoutOfGroup(s: { layout: Layout; windows: AppWindow[] }, groupId: string): Layout {
+  return layoutOfWindow(s, windowOfGroup(s.windows, groupId));
 }
 
 function loadTabs(): Saved {
@@ -268,12 +353,13 @@ function loadTabs(): Saved {
   }
   const id = newId();
   const tab = newId();
-  return { groups: [{ id, tabs: [{ id: tab, view: { kind: "today" } }], activeTab: tab }], layout: { kind: "group", id }, activeGroup: id };
+  return { groups: [{ id, tabs: [{ id: tab, view: { kind: "today" } }], activeTab: tab }], layout: { kind: "group", id }, activeGroup: id, windows: [] };
 }
 
 function saveTabs(saved: Saved) {
   try {
-    localStorage.setItem(TABS_KEY, JSON.stringify(saved));
+    const windows = (saved.windows ?? []).map(({ atCursor: _, ...w }) => w);
+    localStorage.setItem(TABS_KEY, JSON.stringify({ ...saved, windows }));
   } catch {
     // ignore
   }
@@ -290,7 +376,7 @@ function derived(groups: Group[], activeGroup: string) {
   };
 }
 
-const initial = loadTabs();
+const initial = { windows: [] as AppWindow[], ...loadTabs() };
 
 /** The active group's tabs (Ctrl+Tab, ⌘1…⌘9 go through these). */
 export function activeGroupTabs(): Tab[] {
@@ -316,14 +402,32 @@ const NO_PANEL = { selectedTodoId: null, selectedFolderId: null, selectedPluginI
 
 export const useUI = create<UIState>((set, get) => {
   const commit = (saved: Saved) => {
-    const next = tidy(saved);
-    set({ ...next, ...derived(next.groups, next.activeGroup) });
+    const next = tidy({ windows: get().windows, ...saved });
+    const win = windowOfGroup(next.windows, next.activeGroup);
+    const alive = new Set([MAIN_WINDOW, ...next.windows.map((w) => w.id)]);
+    const windowGroups = Object.fromEntries(Object.entries({ ...get().windowGroups, [win]: next.activeGroup }).filter(([w]) => alive.has(w)));
+    const gone = (w: string) => !alive.has(w);
+    set({
+      ...next,
+      ...derived(next.groups, next.activeGroup),
+      windowGroups,
+      ...(gone(get().currentWindow) ? { currentWindow: MAIN_WINDOW } : {}),
+      ...(gone(get().panelWindow) ? { panelWindow: MAIN_WINDOW } : {}),
+    });
     saveTabs(next);
   };
-  const snapshot = (): Saved => {
-    const { groups, layout, activeGroup } = get();
-    return { groups, layout, activeGroup };
+  const snapshot = (): Saved & { windows: AppWindow[] } => {
+    const { groups, layout, activeGroup, windows } = get();
+    return { groups, layout, activeGroup, windows };
   };
+  /** Every layout (the main window's and the others') changed by `fn`. */
+  const mapLayouts = (s: Saved & { windows: AppWindow[] }, fn: (l: Layout) => Layout) => ({
+    ...s,
+    layout: fn(s.layout),
+    windows: s.windows.map((w) => ({ ...w, layout: fn(w.layout) })),
+  });
+  /** Panels open in the window last clicked or focused. */
+  const panel = <T extends object>(state: T) => ({ ...NO_PANEL, ...state, panelWindow: get().currentWindow });
   const groupOf = (tabId: string) => get().groups.find((g) => g.tabs.some((t) => t.id === tabId));
   const update = (groups: Group[], id: string, change: (g: Group) => Group) => groups.map((g) => (g.id === id ? change(g) : g));
 
@@ -374,7 +478,8 @@ export const useUI = create<UIState>((set, get) => {
 
   /** Closes the tabs `close` picks; a group's shown tab is replaced by the one that slid into its place. */
   const remove = (close: (t: Tab, g: Group) => boolean) => {
-    const { groups, layout, activeGroup } = get();
+    const { groups, activeGroup } = get();
+    const layout = layoutOfGroup(get(), activeGroup);
     const closed: View[] = [];
     const next = groups.map((g) => {
       const tabs = g.tabs.filter((t) => !close(t, g));
@@ -393,7 +498,9 @@ export const useUI = create<UIState>((set, get) => {
       const j = alive.indexOf(activeGroup);
       active = alive[j - 1] ?? alive[j + 1] ?? order[i];
     }
-    commit({ groups: next, layout, activeGroup: active });
+    // A window whose last tab closed: back to the main window's last active group.
+    if (!next.find((g) => g.id === active)?.tabs.length && windowOfGroup(get().windows, active) !== MAIN_WINDOW) active = get().windowGroups[MAIN_WINDOW] ?? "";
+    commit({ ...snapshot(), groups: next, activeGroup: active });
   };
 
   const history = (view: View | null) => {
@@ -510,11 +617,70 @@ export const useUI = create<UIState>((set, get) => {
         }),
         fresh,
       ];
-      commit({ groups, layout: insertBeside(s.layout, targetGroup, fresh.id, side, newId), activeGroup: fresh.id });
+      commit({ ...mapLayouts(s, (l) => insertBeside(l, targetGroup, fresh.id, side, newId)), groups, activeGroup: fresh.id });
     },
     resizeSplit: (splitId, sizes) => {
+      commit(mapLayouts(snapshot(), (l) => withSizes(l, splitId, sizes)));
+    },
+    windowGroups: { [MAIN_WINDOW]: initial.activeGroup },
+    currentWindow: MAIN_WINDOW,
+    focusWindow: (id) => {
+      const s = get();
+      if (id !== MAIN_WINDOW && !s.windows.some((w) => w.id === id)) return;
+      if (s.currentWindow !== id) set({ currentWindow: id });
+      if (windowOfGroup(s.windows, s.activeGroup) === id) return;
+      const ids = groupIds(layoutOfWindow(s, id));
+      const group = ids.includes(s.windowGroups[id]) ? s.windowGroups[id] : ids[0];
+      if (group) commit({ ...snapshot(), activeGroup: group });
+    },
+    moveTabToNewWindow: (tabId, opts) => {
+      const from = groupOf(tabId);
+      if (!from) return;
+      const tab = unpreview(from.tabs.find((t) => t.id === tabId)!);
       const s = snapshot();
-      commit({ ...s, layout: withSizes(s.layout, splitId, sizes) });
+      const fresh: Group = { id: newId(), tabs: [tab], activeTab: tabId };
+      const groups = [
+        ...update(s.groups, from.id, (g) => {
+          const tabs = g.tabs.filter((t) => t.id !== tabId);
+          return { ...g, tabs, activeTab: g.activeTab === tabId ? (tabs[Math.min(g.tabs.findIndex((t) => t.id === tabId), tabs.length - 1)]?.id ?? null) : g.activeTab };
+        }),
+        fresh,
+      ];
+      const win: AppWindow = { id: newId(), layout: { kind: "group", id: fresh.id }, ...(opts?.atCursor ? { atCursor: true as const } : {}) };
+      set({ currentWindow: win.id });
+      commit({ ...s, groups, windows: [...s.windows, win], activeGroup: fresh.id });
+    },
+    moveTabToWindow: (tabId, windowId) => {
+      const s = get();
+      const ids = groupIds(layoutOfWindow(s, windowId));
+      const target = ids.includes(s.windowGroups[windowId]) ? s.windowGroups[windowId] : ids[0];
+      const group = s.groups.find((g) => g.id === target);
+      if (group && !group.tabs.some((t) => t.id === tabId)) get().moveTab(tabId, group.tabs.length, target);
+    },
+    closeWindow: (id) => {
+      const s = snapshot();
+      const win = s.windows.find((w) => w.id === id);
+      if (!win) return;
+      const ids = groupIds(win.layout);
+      const moving = s.groups.filter((g) => ids.includes(g.id)).flatMap((g) => g.tabs);
+      const mainIds = groupIds(s.layout);
+      const target = mainIds.includes(get().windowGroups[MAIN_WINDOW]) ? get().windowGroups[MAIN_WINDOW] : mainIds[0];
+      const shown = s.groups.find((g) => ids.includes(s.activeGroup) && g.id === s.activeGroup)?.activeTab;
+      const groups = s.groups
+        .map((g) => (ids.includes(g.id) ? { ...g, tabs: [] } : g))
+        .map((g) => (g.id === target ? { ...g, tabs: [...g.tabs, ...moving], activeTab: shown ?? g.activeTab ?? moving[0]?.id ?? null } : g));
+      if (get().currentWindow === id) set({ currentWindow: MAIN_WINDOW });
+      commit({ ...s, groups, windows: s.windows.filter((w) => w.id !== id), activeGroup: ids.includes(s.activeGroup) ? target : s.activeGroup });
+    },
+    setWindowBounds: (id, bounds) => {
+      const s = snapshot();
+      const win = s.windows.find((w) => w.id === id);
+      const old = win?.bounds;
+      if (!win || (old && old.x === bounds.x && old.y === bounds.y && old.width === bounds.width && old.height === bounds.height)) return;
+      // Not a change anyone draws: saved without a store update.
+      const windows = s.windows.map((w) => (w.id === id ? { ...w, bounds } : w));
+      useUI.setState({ windows });
+      saveTabs({ ...s, windows });
     },
     closedTabs: [],
     reopenClosedTab: () => {
@@ -526,20 +692,21 @@ export const useUI = create<UIState>((set, get) => {
     },
 
     selectedTodoId: null,
-    openTodo: (id) => set({ ...NO_PANEL, selectedTodoId: id }),
+    openTodo: (id) => set(panel({ selectedTodoId: id })),
     selectedFolderId: null,
     openFolder: (id, opts) => {
       const page = id && !opts?.panel ? folderPage(id) : null;
       if (page) get().setView(page);
-      else set({ ...NO_PANEL, selectedFolderId: id });
+      else set(panel({ selectedFolderId: id }));
       if (id) emitAppEvent("folder-open", id);
     },
     selectedPluginId: null,
-    openPluginInfo: (id) => set({ ...NO_PANEL, selectedPluginId: id }),
+    openPluginInfo: (id) => set(panel({ selectedPluginId: id })),
     pluginPanel: null,
-    openPluginPanel: (panel) => set({ ...NO_PANEL, pluginPanel: panel }),
+    openPluginPanel: (p) => set(panel({ pluginPanel: p })),
     listPanel: null,
-    toggleListPanel: (panel) => set({ ...NO_PANEL, listPanel: get().listPanel === panel ? null : panel }),
+    panelWindow: MAIN_WINDOW,
+    toggleListPanel: (list) => set(panel({ listPanel: get().listPanel === list && get().panelWindow === get().currentWindow ? null : list })),
     closePanel: () => set(NO_PANEL),
 
     pendingRename: null,

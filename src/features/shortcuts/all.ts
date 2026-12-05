@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { useUI } from "@/app/store";
+import { onAllWindows } from "@/app/allWindows";
 import { APP_SHORTCUTS, FIXED_ACTIONS, keysOf, usedBy, type Shortcut } from "@/app/shortcuts";
 import { showError } from "@/components/Toasts";
 import { isUsableCombo, matches, reservedReason } from "@/lib/keys";
@@ -47,7 +48,7 @@ export function runShortcutKey(e: KeyboardEvent): boolean {
   return handler?.(e) ?? false;
 }
 
-/** The one keyboard listener for every shortcut (main window). */
+/** The one keyboard listener for every shortcut (in every window). */
 export function useShortcuts() {
   const all = useAllShortcuts();
   const overrides = useUI((s) => s.settings.shortcuts);
@@ -90,10 +91,11 @@ export function useShortcuts() {
       run(e);
     };
     handler = (e) => !e.defaultPrevented && !e.isComposing && e.key !== "Escape" && run(e);
-    window.addEventListener("keydown", onKey);
+    // Every window (tabs can be in a window of their own: app/windows.tsx).
+    const stop = onAllWindows("keydown", onKey);
     return () => {
       handler = null;
-      window.removeEventListener("keydown", onKey);
+      stop();
     };
   }, [shortcuts, overrides]);
 }

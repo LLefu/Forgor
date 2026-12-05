@@ -102,6 +102,7 @@ import {
   usePanel,
   useSelectedProject,
 } from "./state";
+import { onAllWindows } from "@/app/allWindows";
 
 /**
  * The Hubspot page: your HubSpot projects on the left; on the right a bar
@@ -585,8 +586,7 @@ function useFindKeys() {
       e.preventDefault();
       e.stopPropagation();
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    return onAllWindows("keydown", onKey, true);
   }, []);
 }
 
@@ -706,12 +706,13 @@ function ResizeHandle() {
     const from = e.clientY;
     const base = usePanel.getState().height;
     const move = (m: PointerEvent) => setPanelHeight(base + (from - m.clientY));
+    const win = e.currentTarget.ownerDocument.defaultView ?? window;
     const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      win.removeEventListener("pointermove", move);
+      win.removeEventListener("pointerup", up);
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    win.addEventListener("pointermove", move);
+    win.addEventListener("pointerup", up);
   };
   return <div className="-mt-1 h-2 shrink-0 cursor-row-resize" onPointerDown={start} role="separator" aria-orientation="horizontal" aria-label="Resize terminals" />;
 }

@@ -1,4 +1,4 @@
-import { activeGroupTabs, useUI } from "./store";
+import { MAIN_WINDOW, activeGroupTabs, layoutOfGroup, useUI } from "./store";
 import { groupIds } from "./layout";
 import * as notes from "@/data/notes";
 import { isMac, normalizeCombo, shortcutLabel } from "@/lib/keys";
@@ -68,9 +68,9 @@ function cycleTab(step: number) {
   activateTab(tabs[(i + step + tabs.length) % tabs.length].id);
 }
 
-/** The split views in reading order, and where the active one is. */
+/** The active window's split views in reading order, and where the active one is. */
 function splits() {
-  const ids = groupIds(ui().layout);
+  const ids = groupIds(layoutOfGroup(ui(), ui().activeGroup));
   return { ids, at: ids.indexOf(ui().activeGroup) };
 }
 
@@ -149,6 +149,9 @@ export const APP_SHORTCUTS: Shortcut[] = [
   { id: "move-tab-previous-split", group: "Split views", label: "Move tab to the previous split view", keys: mac(["Mod+Ctrl+ArrowLeft"], ["Mod+Alt+ArrowLeft"]), run: () => moveTabToSplit(-1) },
   { id: "focus-next-split", group: "Split views", label: "Focus the next split view", keys: [], run: () => focusSplit(splits().at + 2) },
   { id: "focus-previous-split", group: "Split views", label: "Focus the previous split view", keys: [], run: () => focusSplit(splits().at) },
+  // Windows (VS Code has no default keys for these either)
+  { id: "move-tab-new-window", group: "Windows", label: "Move tab to a new window", keys: [], run: () => ui().activeTab && ui().moveTabToNewWindow(ui().activeTab!) },
+  { id: "move-tab-main-window", group: "Windows", label: "Move tab to the main window", keys: [], run: () => ui().activeTab && ui().moveTabToWindow(ui().activeTab!, MAIN_WINDOW) },
   // Note
   {
     id: "rename-note",

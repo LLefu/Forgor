@@ -1,5 +1,7 @@
 import { useEffect } from "react";
-import { useUI } from "./store";
+import { MAIN_WINDOW, useUI } from "./store";
+import { AppWindows, useHostWindow } from "./windows";
+import { onAllWindows } from "./allWindows";
 import { Sidebar } from "./Sidebar";
 import { installPluginErrorListeners } from "@/plugins/listeners";
 import { useShortcuts } from "@/features/shortcuts/all";
@@ -50,14 +52,9 @@ export function Shell({ platform }: { platform: Platform }) {
         else useUI.getState().goForward();
       }
     };
-    window.addEventListener("mousedown", onMouse);
-    window.addEventListener("mouseup", onMouse);
-    window.addEventListener("auxclick", onMouse);
-    return () => {
-      window.removeEventListener("mousedown", onMouse);
-      window.removeEventListener("mouseup", onMouse);
-      window.removeEventListener("auxclick", onMouse);
-    };
+    // In every window (tabs on a second monitor too).
+    const stops = [onAllWindows("mousedown", onMouse), onAllWindows("mouseup", onMouse), onAllWindows("auxclick", onMouse)];
+    return () => stops.forEach((stop) => stop());
   }, [goBack]);
 
   // External links clicked in the editor
@@ -94,13 +91,48 @@ export function Shell({ platform }: { platform: Platform }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [platform.kind]);
 
+  // The main window becomes the current one when clicked or focused (an extra window does the same for itself: windows.tsx).
+  useEffect(() => {
+    const focus = () => useUI.getState().focusWindow(MAIN_WINDOW);
+    window.addEventListener("pointerdown", focus, true);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("pointerdown", focus, true);
+      window.removeEventListener("focus", focus);
+    };
+  }, []);
+  const host = useHostWindow();
+
   return (
     <TooltipProvider>
       <div className="flex h-full">
         {!sidebarHidden && <Sidebar />}
-        <Workspace platform={platform} />
-        <RightPanel />
+        <Workspace platform={platform} windowId={MAIN_WINDOW} />
+        <RightPanel windowId={MAIN_WINDOW} />
       </div>
+      {host === MAIN_WINDOW && <Hosts />}
+      {/* Windows of their own (tabs dragged out): split views and the right-hand panel, no sidebar. */}
+      <AppWindows>
+        {(id) => (
+          <>
+            <div className="flex h-full" data-testid="app-window" data-window={id}>
+              <Workspace platform={platform} windowId={id} />
+              <RightPanel windowId={id} />
+            </div>
+            {host === id && <Hosts />}
+          </>
+        )}
+      </AppWindows>
+      {/* Enabled plugins: their startup work and dialogs */}
+      <PluginRuntime />
+    </TooltipProvider>
+  );
+}
+
+/** Dialogs, the quick open and toasts: in the window last worked in (useHostWindow). */
+function Hosts() {
+  return (
+    <>
       <QuickAddDialog />
       <SearchOverlay />
       <ShortcutsHelp />
@@ -110,14 +142,20 @@ export function Shell({ platform }: { platform: Platform }) {
       <AttachmentPickerHost />
       <ToastHost />
       <ZoomIndicator />
-      {/* Enabled plugins: their startup work and dialogs */}
-      <PluginRuntime />
-    </TooltipProvider>
+    </>
   );
 }
 
-/** Todo details, a plugin's info, a plugin's own panel, the open folder, or the notifications / AI activity list. */
-function RightPanel() {
+/**
+ * Todo details, a plugin's info, a plugin's own panel, the open folder, or the
+ * notifications / AI activity list: in the window it was opened from.
+ */
+function RightPanel({ windowId }: { windowId: string }) {
+  const here = useUI((s) => s.panelWindow === windowId);
+  return here ? <PanelContent /> : null;
+}
+
+function PanelContent() {
   const list = useUI((s) => s.listPanel);
   const todoId = useUI((s) => s.selectedTodoId);
   const folderId = useUI((s) => s.selectedFolderId);

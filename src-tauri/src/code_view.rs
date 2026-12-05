@@ -347,21 +347,6 @@ async fn load(app: &AppHandle, view: &Webview) -> Result<(), String> {
     view.navigate(url).map_err(|e| e.to_string())
 }
 
-/// On macOS wry places a child webview by flipping y against the height of
-/// the window's content view, which reaches under the title bar, while the
-/// page measures from below it. `viewport` is the page's own height (window
-/// pixels): the difference is how far down the webview must go (0 in full
-/// screen and on other systems).
-fn top_offset(window: &tauri::Window, viewport: f64) -> f64 {
-    if !cfg!(target_os = "macos") || viewport <= 0.0 {
-        return 0.0;
-    }
-    let (Ok(inner), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
-        return 0.0;
-    };
-    (inner.height as f64 / scale - viewport).max(0.0)
-}
-
 /// Forgor shortcuts T3 doesn't use itself (checked against its keybindings.json):
 /// pressed inside T3's page, they go to Forgor. Everything else stays T3's.
 /// The page has no Tauri access, so it signals by navigating to
@@ -459,15 +444,13 @@ fn open_outside(app: &AppHandle, url: &Url) {
 /// `viewport` is the page's height in the same pixels),
 /// creating it when needed, and loading it again when the server changed.
 #[tauri::command]
-pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64) -> Result<(), String> {
+pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64, window: Option<String>) -> Result<(), String> {
     only_main(&webview)?;
-    let window = app.get_window("main").ok_or("No main window.")?;
-    let position = LogicalPosition::new(x, y + top_offset(&window, viewport));
+    let window = crate::windows::host(&app, window.as_deref())?;
+    let position = LogicalPosition::new(x, y + crate::windows::top_offset(&window, viewport));
     let size = LogicalSize::new(width.max(1.0), height.max(1.0));
     if let Some(view) = app.get_webview(LABEL) {
-        view.set_position(position).map_err(|e| e.to_string())?;
-        view.set_size(size).map_err(|e| e.to_string())?;
-        view.show().map_err(|e| e.to_string())?;
+        crate::windows::place(&view, &window, x, y, width, height, viewport)?;
         // Another server than the page came from: load it again (and pair when needed).
         // Claimed under the lock: placements come in bursts (resizes), and each
         // one pairing on its own left several sessions in T3's list.
@@ -527,7 +510,7 @@ pub async fn code_view_hide(app: AppHandle, webview: Webview) -> Result<(), Stri
     if let Some(view) = app.get_webview(LABEL) {
         park(&view)?;
         // Keys would otherwise keep going to the hidden webview.
-        let _ = webview.set_focus();
+        crate::windows::focus_page(&app, &view);
     }
     Ok(())
 }

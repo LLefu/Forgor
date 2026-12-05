@@ -23,6 +23,7 @@ import { blockedFrom, boardColumns, boardIssues, boardView, createIssue, issueTy
 import { PriorityMark, StatusBadge } from "./IssueRow";
 import { useStored } from "./JiraPages";
 import { AssignPopover } from "./AssignPopover";
+import { onAllWindows } from "@/app/allWindows";
 
 type BoardTab = "backlog" | "board";
 
@@ -84,17 +85,14 @@ export function JiraBoardPage({ folderId }: { folderId: string }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !(e.target as HTMLElement | null)?.closest("input, textarea, [role=menu], [role=dialog]")) setSelected([]);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return onAllWindows("keydown", onKey);
   }, [selected.length]);
   // A drag that ends anywhere (dropped outside, Esc) ends here too.
   useEffect(() => {
     const end = () => useDrag.setState({ keys: null, blocked: new Set() });
-    window.addEventListener("dragend", end, true);
-    window.addEventListener("drop", end);
+    const stops = [onAllWindows("dragend", end, true), onAllWindows("drop", end)];
     return () => {
-      window.removeEventListener("dragend", end, true);
-      window.removeEventListener("drop", end);
+      stops.forEach((stop) => stop());
     };
   }, []);
 

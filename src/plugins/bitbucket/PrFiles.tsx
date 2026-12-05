@@ -5,6 +5,7 @@ import { commentThreads, type PrComment, type PullRequest } from "@/lib/bitbucke
 import { fileTree, treeOrder, type DiffFile, type DiffLine, type FileTreeNode } from "@/lib/unifiedDiff";
 import { CommentThread, NewComment } from "./PrComments";
 import { usePrComments, usePrDiff } from "./state";
+import { useOwnerWindow } from "@/app/windowContext";
 
 /** Files over this many lines start folded (they still open with a click). */
 const BIG_FILE = 400;
@@ -21,6 +22,8 @@ export function PrFiles({ pr }: { pr: PullRequest }) {
   const tree = useMemo(() => fileTree(files ?? []), [files]);
   const ordered = useMemo(() => treeOrder(tree), [tree]);
   const inline = useMemo(() => commentThreads(comments).filter((t) => t.root.inline), [comments]);
+  // The window the page is in (tabs can be in a window of their own).
+  const { win } = useOwnerWindow();
   if (isLoading)
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -29,7 +32,7 @@ export function PrFiles({ pr }: { pr: PullRequest }) {
     );
   if (error) return <p className="text-sm text-destructive">{String((error as Error).message ?? error)}</p>;
   if (!ordered.length) return <p className="text-sm text-muted-foreground">No changed files.</p>;
-  const show = (path: string) => document.getElementById(fileAnchor(path))?.scrollIntoView({ block: "start", behavior: "smooth" });
+  const show = (path: string) => win.document.getElementById(fileAnchor(path))?.scrollIntoView({ block: "start", behavior: "smooth" });
   return (
     <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]" data-testid="pr-files-tab">
       <nav className="min-w-0 lg:sticky lg:top-2 lg:max-h-[calc(100vh-8rem)] lg:self-start lg:overflow-y-auto" data-testid="pr-file-tree">

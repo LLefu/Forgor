@@ -16,7 +16,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
 
 use crate::gmail::{valid_email, valid_id};
-use crate::slack_view::{open_outside, top_offset, user_agent};
+use crate::slack_view::{open_outside, user_agent};
 
 const LABEL: &str = "gmail";
 const HOME: &str = "https://mail.google.com/mail/u/0/";
@@ -240,10 +240,11 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
     Ok(view)
 }
 
-/// Debug builds only: runs a script dropped in the temp folder in Gmail's page
-/// (`forgor-dev-gmail.js`) or Forgor's (`forgor-dev-main.js`), then deletes it,
-/// so the theme can be checked (open a mail, switch light/dark) without clicking.
-fn dev_scripts(app: &AppHandle) {
+/// Debug builds only (started at launch, lib.rs): runs a script dropped in the
+/// temp folder in Gmail's page (`forgor-dev-gmail.js`) or Forgor's
+/// (`forgor-dev-main.js`), then deletes it, so the theme or the app's windows
+/// can be checked without clicking.
+pub(crate) fn dev_scripts(app: &AppHandle) {
     static STARTED: std::sync::Once = std::sync::Once::new();
     let app = app.clone();
     STARTED.call_once(move || {
@@ -278,13 +279,11 @@ pub async fn gmail_view_stop(app: AppHandle, webview: Webview) -> Result<(), Str
 }
 
 #[tauri::command]
-pub async fn gmail_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64) -> Result<(), String> {
+pub async fn gmail_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64, window: Option<String>) -> Result<(), String> {
     only_main(&webview)?;
-    let window = app.get_window("main").ok_or("No main window.")?;
+    let window = crate::windows::host(&app, window.as_deref())?;
     let view = ensure(&app)?;
-    view.set_position(LogicalPosition::new(x, y + top_offset(&window, viewport))).map_err(|e| e.to_string())?;
-    view.set_size(LogicalSize::new(width.max(1.0), height.max(1.0))).map_err(|e| e.to_string())?;
-    view.show().map_err(|e| e.to_string())
+    crate::windows::place(&view, &window, x, y, width, height, viewport)
 }
 
 #[tauri::command]
@@ -292,7 +291,7 @@ pub async fn gmail_view_hide(app: AppHandle, webview: Webview) -> Result<(), Str
     only_main(&webview)?;
     if let Some(view) = app.get_webview(LABEL) {
         crate::code_view::park(&view)?;
-        let _ = webview.set_focus();
+        crate::windows::focus_page(&app, &view);
     }
     Ok(())
 }

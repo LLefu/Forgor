@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useMemo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
+import { useOwnerWindow } from "@/app/windowContext";
 import { FileText, Plus, CircleCheck, Circle } from "lucide-react";
 import type { Folder, NoteMeta, Todo } from "@/data/types";
 import type { MentionSuggestState } from "./linkPlugins";
@@ -78,6 +79,7 @@ export const MentionSuggest = forwardRef<
 
   useEffect(() => setIndex(0), [q]);
 
+  const { win } = useOwnerWindow();
   useImperativeHandle(ref, () => ({
     onKey: (key) => {
       if (!items.length) return false;
@@ -90,11 +92,11 @@ export const MentionSuggest = forwardRef<
   }));
 
   if (!state.coords || !items.length) return null;
-  const below = state.coords.bottom + 320 < window.innerHeight;
+  const below = state.coords.bottom + 320 < win.innerHeight;
   return createPortal(
     <div
       className="fixed z-50 max-h-80 w-80 overflow-y-auto rounded border bg-popover p-1 text-[13px] shadow-lg"
-      style={below ? { left: state.coords.left, top: state.coords.bottom + 4 } : { left: state.coords.left, bottom: window.innerHeight - state.coords.bottom + 24 }}
+      style={below ? { left: state.coords.left, top: state.coords.bottom + 4 } : { left: state.coords.left, bottom: win.innerHeight - state.coords.bottom + 24 }}
       data-testid="mention-suggest"
     >
       {items.map((it, i) => (
@@ -131,6 +133,6 @@ export const MentionSuggest = forwardRef<
       ))}
       <div className="border-t px-2 pb-0.5 pt-1.5 text-[11px] text-muted-foreground">↑↓ to choose · Enter to link · Esc to dismiss</div>
     </div>,
-    document.body,
+    win.document.body,
   );
 });

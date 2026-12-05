@@ -32,9 +32,11 @@ export function installImageResize(root: HTMLElement, getView: () => EditorView 
       img.style.height = `${height.toFixed(2)}px`;
       img.dataset.height = height.toFixed(2);
     };
+    // The window the note is in (tabs can be in a window of their own).
+    const win = block.ownerDocument.defaultView ?? window;
     const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      win.removeEventListener("pointermove", move);
+      win.removeEventListener("pointerup", up);
       document.body.classList.remove("resizing-media");
       const origin = Number(img.dataset.origin);
       const view = getView();
@@ -53,8 +55,8 @@ export function installImageResize(root: HTMLElement, getView: () => EditorView 
       view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ratio }));
     };
     document.body.classList.add("resizing-media");
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    win.addEventListener("pointermove", move);
+    win.addEventListener("pointerup", up);
   };
   root.addEventListener("pointerdown", onDown, true);
   return () => root.removeEventListener("pointerdown", onDown, true);

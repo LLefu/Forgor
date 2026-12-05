@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { useUI, type View } from "./store";
+import { MAIN_WINDOW, layoutOfWindow, useUI, type View } from "./store";
 import { useNotes } from "./queries";
 import { dropSide, type DropSide, type Layout } from "./layout";
 import { TabBar, useTabDrag, useTabDragCleanup } from "./TabBar";
@@ -21,15 +21,21 @@ import { PluginsPage } from "@/features/plugins/PluginsPage";
  * there (middle) or split it (edges); drag the lines between them to resize.
  * New tabs open in the split view last clicked or typed in.
  */
-export function Workspace({ platform }: { platform: Platform }) {
-  const layout = useUI((s) => s.layout);
-  useTabDragCleanup();
-  usePruneMissingNotes();
+export function Workspace({ platform, windowId }: { platform: Platform; windowId: string }) {
+  const layout = useUI((s) => layoutOfWindow(s, windowId));
   return (
     <div className="flex min-h-0 min-w-0 flex-1" data-testid="workspace">
+      {windowId === MAIN_WINDOW && <MainWindowWork />}
       <LayoutNode node={layout} platform={platform} />
     </div>
   );
+}
+
+/** Once for the app (the main window's workspace): drag cleanup and pruning restored tabs. */
+function MainWindowWork() {
+  useTabDragCleanup();
+  usePruneMissingNotes();
+  return null;
 }
 
 /** Tabs are restored from the last session; drop the ones whose note is gone (once, at startup). */

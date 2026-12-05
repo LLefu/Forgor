@@ -23,6 +23,7 @@ mod hubspot_view;
 mod sound;
 mod writing;
 mod storage;
+mod windows;
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -163,6 +164,12 @@ pub fn run() {
         .plugin(slack_view::plugin())
         .plugin(gmail_view::plugin())
         .plugin(hubspot_view::plugin())
+        // The main page loaded (again): windows it drew into before are left empty.
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                windows::close_all(webview.app_handle());
+            }
+        })
         .register_uri_scheme_protocol(snapshot::SCHEME, |_ctx, request| snapshot::serve(request))
         .manage(meetings::MeetingsState::default())
         .manage(models::Downloads::default())
@@ -175,6 +182,12 @@ pub fn run() {
             plugin_model::model_complete,
             plugin_model::model_cancel,
             set_hotkey,
+            windows::app_window_prepare,
+            windows::app_window_close,
+            windows::app_window_focus,
+            windows::app_window_zoom,
+            windows::app_window_pointer_outside,
+            windows::app_window_watch_drag,
             access::vault_pick,
             access::vault_open,
             access::open_path,
@@ -281,6 +294,9 @@ pub fn run() {
             hubspot_view::hubspot_view_focus,
         ])
         .setup(|app| {
+            windows::main_window(app)?;
+            #[cfg(debug_assertions)]
+            gmail_view::dev_scripts(app.handle());
             models::migrate_folders(app.handle());
             TrayIconBuilder::with_id("main-tray")
                 .icon(app.default_window_icon().unwrap().clone())
@@ -310,7 +326,9 @@ pub fn run() {
                 .build(app)?;
             Ok(())
         })
-        .on_window_event(|window, event| match event {
+        .on_window_event(|window, event| {
+            windows::on_event(window, event);
+            match event {
             // Closing the main window keeps the app running in the tray,
             // so the global shortcut keeps working. Quit from the tray menu.
             WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
@@ -322,6 +340,7 @@ pub fn run() {
                 let _ = window.hide();
             }
             _ => {}
+            }
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

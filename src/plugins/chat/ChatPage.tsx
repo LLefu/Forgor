@@ -16,6 +16,7 @@ import { ask, citedSources, clearChat, loadConversation, stop, useChat, type Cha
 import { CHAT_MODELS } from "./models";
 import { LinkText } from "@/components/LinkText";
 import { chatExamples } from "./examples";
+import { onAllWindows } from "@/app/allWindows";
 
 /** The AI chat: ask about your notes, todos (and tickets, pull requests); answers link to what they used. */
 export function ChatPage() {
@@ -396,8 +397,7 @@ function Picker({ filter, onPick }: { filter: string; onPick: (s: SourceRef) => 
       else if (e.key === "ArrowUp") setActive((a) => Math.max(a - 1, 0));
       else if ((e.key === "Enter" || e.key === "Tab") && options[active]) onPick(options[active]);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return onAllWindows("keydown", onKey);
   }, [options, active, onPick]);
 
   if (!options.length) return <p className="px-2 py-1.5 text-xs text-muted-foreground">Nothing matches “{filter}”.</p>;

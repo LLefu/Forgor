@@ -561,16 +561,6 @@ pub(crate) fn open_outside(app: &AppHandle, url: &Url) {
     }
 }
 
-pub(crate) fn top_offset(window: &tauri::Window, viewport: f64) -> f64 {
-    if !cfg!(target_os = "macos") || viewport <= 0.0 {
-        return 0.0;
-    }
-    let (Ok(inner), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
-        return 0.0;
-    };
-    (inner.height as f64 / scale - viewport).max(0.0)
-}
-
 /// Held while making the webview: the plugin's start and the page's first
 /// placement come at the same moment, and the second `add_child` failed with
 /// "a webview with label `slack` already exists".
@@ -721,13 +711,11 @@ pub async fn slack_view_stop(app: AppHandle, webview: Webview) -> Result<(), Str
 /// Shows the Slack webview at this rectangle (logical pixels of the page;
 /// `viewport` is the page's height in the same pixels).
 #[tauri::command]
-pub async fn slack_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64) -> Result<(), String> {
+pub async fn slack_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64, window: Option<String>) -> Result<(), String> {
     only_main(&webview)?;
-    let window = app.get_window("main").ok_or("No main window.")?;
+    let window = crate::windows::host(&app, window.as_deref())?;
     let view = ensure(&app)?;
-    view.set_position(LogicalPosition::new(x, y + top_offset(&window, viewport))).map_err(|e| e.to_string())?;
-    view.set_size(LogicalSize::new(width.max(1.0), height.max(1.0))).map_err(|e| e.to_string())?;
-    view.show().map_err(|e| e.to_string())
+    crate::windows::place(&view, &window, x, y, width, height, viewport)
 }
 
 /// Hides it (it keeps running, so notifications keep coming).
@@ -736,7 +724,7 @@ pub async fn slack_view_hide(app: AppHandle, webview: Webview) -> Result<(), Str
     only_main(&webview)?;
     if let Some(view) = app.get_webview(LABEL) {
         crate::code_view::park(&view)?;
-        let _ = webview.set_focus();
+        crate::windows::focus_page(&app, &view);
     }
     Ok(())
 }

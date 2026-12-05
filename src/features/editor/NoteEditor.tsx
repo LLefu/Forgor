@@ -487,7 +487,9 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
       if (!kinds.length && !extra.length) return;
       setBlockMenu({ rect: handle.getBoundingClientRect(), kinds, extra, block });
     };
-    document.addEventListener("click", onHandleClick);
+    // The note's own document (tabs can be in a window of their own).
+    const doc = el.ownerDocument;
+    doc.addEventListener("click", onHandleClick);
 
     // Toggle keys, before ProseMirror and Crepe's plugins (which take Backspace first).
     const onKeydown = (e: KeyboardEvent) => {
@@ -526,7 +528,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
       el.removeEventListener("auxclick", middleClick);
       el.removeEventListener("mousedown", noAutoscroll, true);
       stopImageResize();
-      document.removeEventListener("click", onHandleClick);
+      doc.removeEventListener("click", onHandleClick);
       el.removeEventListener("keydown", onKeydown, true);
       window.removeEventListener("editor-command", onCommand);
       previews.destroy();
