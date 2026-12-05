@@ -2,19 +2,29 @@ import { useEffect, useMemo, type RefObject } from "react";
 import { MAIN_WINDOW, useUI } from "@/app/store";
 import { showError } from "@/components/Toasts";
 import { forgetWebviewSnapshot, setWebviewShown, snapshotWebview, type WebviewLabel } from "@/platform/snapshot";
+import { isTauri } from "@/platform/env";
+import { isMac } from "@/lib/keys";
 
 /**
  * Things from the main page that must not end up behind a child webview (it
  * always draws on top of the page), and the drop zones of a dragged tab
- * (Workspace.tsx). Tooltips are left out: they'd make it flicker while
- * hovering the buttons above it.
+ * (Workspace.tsx).
  */
 const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]:not(:has([role="tooltip"])), [data-drop-overlay]';
+/**
+ * Tooltips count too where a picture of the webview stands in (macOS), so a
+ * tooltip of the rail or a toolbar button shows over it. Elsewhere hiding the
+ * webview leaves it blank, which flickered while hovering the buttons above it.
+ */
+const TOOLTIPS = '[data-radix-popper-content-wrapper]:has([role="tooltip"])';
+const coveringSelector = () => (isTauri() && isMac ? `${OVERLAYS}, ${TOOLTIPS}` : OVERLAYS);
 
 /** How long a picture may take to arrive and draw before the webview is hidden anyway. */
 const SNAPSHOT_WAIT = 400;
 /** Extra time for the picture to reach the screen before the webview is hidden. */
 const SWAP_MARGIN = 40;
+/** Uncovered: how long to wait before showing the webview again, so moving from one tooltip to the next doesn't swap it back and forth. */
+const UNCOVER_WAIT = 150;
 /** Coming back: how long the webview is in place but invisible, drawing again, before it's shown over the picture. */
 const REVEAL_WAIT = 80;
 
@@ -65,7 +75,9 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     // The window the page is in (a tab can be in a window of their own): its document, frames and size.
     const doc = el.ownerDocument;
     const win = doc.defaultView ?? window;
+    const selector = coveringSelector();
     let frame = 0;
+    let uncover = 0;
     let hidden = false;
     let shooting = false;
     let revealing = false;
@@ -73,7 +85,7 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     let alive = true;
     const covered = () => {
       const r = el.getBoundingClientRect();
-      return [...doc.querySelectorAll(OVERLAYS)].some((o) => overlaps(o.getBoundingClientRect(), r));
+      return [...doc.querySelectorAll(selector)].some((o) => overlaps(o.getBoundingClientRect(), r));
     };
     const dropShot = () => {
       shot?.remove();
@@ -114,9 +126,13 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     const update = () => {
       win.cancelAnimationFrame(frame);
       frame = win.requestAnimationFrame(() => {
+        win.clearTimeout(uncover);
         if (covered()) return void cover().catch(showError);
+        if (hidden && shot) {
+          if (!revealing) uncover = win.setTimeout(() => alive && hidden && !revealing && !covered() && void reveal(placedRect(el)).catch(showError), UNCOVER_WAIT);
+          return;
+        }
         const rect = placedRect(el);
-        if (hidden && shot) return void (revealing || reveal(rect).catch(showError));
         void place(rect, zoom)
           .then(() => {
             hidden = false;
@@ -166,6 +182,7 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     return () => {
       alive = false;
       win.cancelAnimationFrame(frame);
+      win.clearTimeout(uncover);
       resize.disconnect();
       overlays.disconnect();
       win.removeEventListener("resize", update);

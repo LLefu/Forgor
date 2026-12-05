@@ -26,7 +26,7 @@ export const hubspotPlugin: Plugin = {
   id: PLUGIN,
   name: "Hubspot",
   description: "HubSpot CMS development: link your projects to folders, then run their scripts (dev server, watch, upload, deploy) in terminals you can type in, and HubSpot in a tab with one click between the live page, your local dev server and the editor.",
-  version: "1.0.0",
+  version: "1.0.1",
   author: "Forgor",
   icon: Boxes,
   favicon: hubspotFavicon,

@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Boxes,
   Bug,
+  Check,
   ChevronDown,
   ChevronUp,
   Code2,
@@ -14,6 +15,7 @@ import {
   Laptop,
   Loader2,
   Monitor,
+  MoreHorizontal,
   MousePointerSquareDashed,
   Smartphone,
   Tablet,
@@ -130,7 +132,7 @@ export function HubspotPage() {
   return (
     <div className="flex h-full min-h-0" data-testid="hubspot-page">
       <ProjectList />
-      <div className="@container flex min-w-0 flex-1 flex-col">
+      <div className="@container flex min-w-0 flex-1 flex-col overflow-hidden">
         <Toolbar project={project} />
         <NoProjects />
         <Places project={project} />
@@ -270,8 +272,15 @@ function Toolbar({ project }: { project: HubProject | null }) {
   const devServer = project ? groupActions(actionsOf(project)).dev : null;
   const onSite = mode === "live" || mode === "local";
   const toggle = (key: string) => url && openUrl(withParam(url, key, !hasParam(url, key)));
+  const tools: Tool[] = [
+    { label: onSite ? "Debug: unminified, uncached, with HubSpot's debug output (hsDebug)" : "Debug (open a page of the site first)", short: "Debug (hsDebug)", icon: Bug, pressed: !!url && hasParam(url, "hsDebug"), disabled: !onSite, run: () => toggle("hsDebug"), testId: "hubspot-debug" },
+    { label: mode === "editor" ? "Developer mode in the editor (developerMode)" : "Developer mode (open the editor first)", short: "Developer mode", icon: Code2, pressed: !!url && hasParam(url, "developerMode"), disabled: mode !== "editor", run: () => toggle("developerMode"), testId: "hubspot-devmode" },
+    { label: "Load again past HubSpot's cache (hsCacheBuster)", short: "Load past the cache", icon: Zap, disabled: mode !== "live", run: () => url && openUrl(bustCache(url)), testId: "hubspot-cache" },
+    { label: "Open in the browser", short: "Open in the browser", icon: ExternalLink, disabled: !url, run: () => url && void openExternal(url), testId: "hubspot-external" },
+  ];
   return (
-    <div className="flex h-10 shrink-0 items-center gap-1 border-b px-2" data-testid="hubspot-toolbar">
+    // Never wider than the page: what doesn't fit scrolls within the bar (a wider page scrolled sideways without the webview).
+    <div className="flex h-10 min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b px-2 [scrollbar-width:none]" data-testid="hubspot-toolbar">
       <IconButton label="Back" onClick={() => void hubspotViewGo("back")}>
         <ArrowLeft />
       </IconButton>
@@ -358,18 +367,12 @@ function Toolbar({ project }: { project: HubProject | null }) {
       <IconButton label="Inspect the page (Web Inspector: elements, console, network)" disabled={!url} onClick={() => void hubspotViewDevtools().catch((e) => showError(e, "Couldn't open the inspector"))} testId="hubspot-inspect">
         <MousePointerSquareDashed />
       </IconButton>
-      <IconButton label={onSite ? "Debug: unminified, uncached, with HubSpot's debug output (hsDebug)" : "Debug (open a page of the site first)"} pressed={!!url && hasParam(url, "hsDebug")} disabled={!onSite} onClick={() => toggle("hsDebug")} testId="hubspot-debug">
-        <Bug />
-      </IconButton>
-      <IconButton label={mode === "editor" ? "Developer mode in the editor (developerMode)" : "Developer mode (open the editor first)"} pressed={!!url && hasParam(url, "developerMode")} disabled={mode !== "editor"} onClick={() => toggle("developerMode")} testId="hubspot-devmode">
-        <Code2 />
-      </IconButton>
-      <IconButton label="Load again past HubSpot's cache (hsCacheBuster)" disabled={mode !== "live"} onClick={() => url && openUrl(bustCache(url))} testId="hubspot-cache">
-        <Zap />
-      </IconButton>
-      <IconButton label="Open in the browser" disabled={!url} onClick={() => url && void openExternal(url)}>
-        <ExternalLink />
-      </IconButton>
+      {tools.map((t) => (
+        <IconButton key={t.testId} label={t.label} pressed={t.pressed} disabled={t.disabled} onClick={t.run} testId={t.testId} className="hidden @4xl:inline-flex">
+          <t.icon />
+        </IconButton>
+      ))}
+      <ToolsMenu tools={tools} />
     </div>
   );
 }
@@ -604,10 +607,36 @@ function Places({ project }: { project: HubProject | null }) {
 /** The project's name in HubSpot (hsproject.json's name is usually the folder's). */
 const hsProjectName = (p: HubProject) => p.folder.replace(/-website$/, "");
 
-function IconButton({ label, children, onClick, pressed, disabled, testId }: { label: string; children: ReactNode; onClick: () => void; pressed?: boolean; disabled?: boolean; testId?: string }) {
+type Tool = { label: string; short: string; icon: typeof Bug; pressed?: boolean; disabled?: boolean; run: () => void; testId: string };
+
+/** The page tools in one menu when the bar is narrow (the buttons show from @4xl on). */
+function ToolsMenu({ tools }: { tools: Tool[] }) {
+  return (
+    <DropdownMenu>
+      <Tooltip content="More tools">
+        <DropdownMenuTrigger asChild>
+          <Button size="icon" variant="ghost" className="shrink-0 @4xl:hidden" aria-label="More tools" data-testid="hubspot-tools-menu">
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="min-w-52">
+        {tools.map((t) => (
+          <DropdownMenuItem key={t.testId} disabled={t.disabled} onSelect={t.run} title={t.label} data-testid={`${t.testId}-item`}>
+            <t.icon className="size-3.5" />
+            <span className="flex-1">{t.short}</span>
+            {t.pressed && <Check className="size-3.5" />}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function IconButton({ label, children, onClick, pressed, disabled, testId, className }: { label: string; children: ReactNode; onClick: () => void; pressed?: boolean; disabled?: boolean; testId?: string; className?: string }) {
   return (
     <Tooltip content={label}>
-      <Button size="icon" variant="ghost" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick} className={cn("shrink-0", pressed && "bg-accent text-accent-foreground")} data-testid={testId}>
+      <Button size="icon" variant="ghost" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick} className={cn("shrink-0", pressed && "bg-accent text-accent-foreground", className)} data-testid={testId}>
         {children}
       </Button>
     </Tooltip>

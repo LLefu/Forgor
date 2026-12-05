@@ -142,7 +142,7 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await page.getByTestId("hubspot-address").fill("https://app-eu1.hubspot.com/pages/145818607/editor/424713172191/content");
   await page.getByTestId("hubspot-address").press("Enter");
   await expect(page.getByTestId("hubspot-view-edit")).toHaveAttribute("aria-pressed", "true");
-  await page.getByTestId("hubspot-devmode").click();
+  await pageTool(page, "hubspot-devmode");
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://app-eu1.hubspot.com/pages/145818607/editor/424713172191/content?developerMode=true");
   await page.getByTestId("hubspot-view-preview").click();
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://145818607.hs-sites-eu1.com/conclusion?hs_preview=gHlkRcbK-424713172191");
@@ -191,9 +191,11 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await expect(page.getByLabel("Prod site")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("hubspot-project-settings")).toHaveCount(0);
+  // Focus went back to the rail, whose tooltip now covers the bar's first button.
+  await page.keyboard.press("Escape");
   await page.getByTestId("hubspot-site-home").click();
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://www.acme.com/");
-  await page.getByTestId("hubspot-debug").click();
+  await pageTool(page, "hubspot-debug");
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://www.acme.com/?hsDebug=true");
   // Phone and tablet widths narrow the tab (centred), remembered for next time; the inspector button reaches Rust.
   const browser = page.getByTestId("hubspot-browser");
@@ -216,3 +218,11 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await expect(page.getByTestId("hubspot-switch-dialog")).toHaveCount(0);
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://www.globex.com/");
 });
+
+/** A page tool: its button on a wide bar, else the item in the bar's "More tools" menu. */
+async function pageTool(page: Page, testId: string) {
+  const button = page.getByTestId(testId);
+  if (await button.isVisible()) return button.click();
+  await page.getByTestId("hubspot-tools-menu").click();
+  await page.getByTestId(`${testId}-item`).click();
+}
