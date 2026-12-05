@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 1.9.1 (2026-12-05)
+
 ### Fixed
 - Hubspot: tooltips of the project bar and the buttons around the page show over the page in the tab instead of behind it (macOS), and a narrow window no longer pushes the page sideways: the bar folds Debug, Developer mode, Load past the cache and Open in the browser into a ⋯ menu, and scrolls within itself when it still doesn't fit. (Hubspot 1.0.1)
 
