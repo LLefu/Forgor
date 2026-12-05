@@ -2,6 +2,7 @@ mod access;
 mod code_view;
 mod disclaim;
 mod exact;
+mod favicon;
 #[cfg(test)]
 mod chat_eval;
 mod bitbucket;
@@ -14,6 +15,7 @@ mod oauth;
 mod plugin_model;
 mod secrets;
 mod slack_view;
+mod snapshot;
 mod gmail;
 mod gmail_view;
 mod hubspot;
@@ -161,10 +163,15 @@ pub fn run() {
         .plugin(slack_view::plugin())
         .plugin(gmail_view::plugin())
         .plugin(hubspot_view::plugin())
+        .register_uri_scheme_protocol(snapshot::SCHEME, |_ctx, request| snapshot::serve(request))
         .manage(meetings::MeetingsState::default())
         .manage(models::Downloads::default())
         .manage(code_view::CodeState::default())
         .invoke_handler(tauri::generate_handler![
+            favicon::favicon_fetch,
+            snapshot::webview_snapshot,
+            snapshot::webview_snapshot_forget,
+            snapshot::webview_shown,
             plugin_model::model_complete,
             plugin_model::model_cancel,
             set_hotkey,

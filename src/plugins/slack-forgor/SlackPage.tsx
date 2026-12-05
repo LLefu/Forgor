@@ -8,7 +8,7 @@ import { takeSlackClick, useSlackNav } from "./state";
 /** Slack's own web client, in a webview laid over this page's area. */
 export function SlackPage() {
   const ref = useRef<HTMLDivElement>(null);
-  useWebviewPlacement(ref, placeSlackView, hideSlackView);
+  useWebviewPlacement(ref, placeSlackView, hideSlackView, "slack");
 
   // A notification clicked in the history (the plugin's routeParam): Slack
   // opens its conversation. Taken once, so StrictMode's second run does nothing.

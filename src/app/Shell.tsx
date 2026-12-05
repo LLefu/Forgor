@@ -20,6 +20,7 @@ import { syncVault } from "@/data/notes";
 import { openExternal } from "@/platform/os";
 import { startUpdateChecks } from "./updates";
 import { ConfirmDialogHost } from "@/components/ConfirmDialog";
+import { FolderIconFromWebsiteHost } from "@/features/folder/FolderIconFromWebsite";
 import { ToastHost } from "@/components/Toasts";
 import { ZoomIndicator } from "./zoom";
 import { startModels } from "./models";
@@ -104,6 +105,7 @@ export function Shell({ platform }: { platform: Platform }) {
       <SearchOverlay />
       <ShortcutsHelp />
       <ConfirmDialogHost />
+      <FolderIconFromWebsiteHost />
       <AddColorDialogHost />
       <AttachmentPickerHost />
       <ToastHost />

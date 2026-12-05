@@ -10,7 +10,7 @@ import { connectAccount, takeGmailOpen, useGmail, useGmailNav } from "./state";
 /** Gmail's own web app, in a webview laid over this page's area. */
 export function GmailPage() {
   const ref = useRef<HTMLDivElement>(null);
-  useWebviewPlacement(ref, placeGmailView, hideGmailView);
+  useWebviewPlacement(ref, placeGmailView, hideGmailView, "gmail");
 
   // A notification or item was clicked (the page's routeParam): Gmail shows that thread.
   useEffect(() => {

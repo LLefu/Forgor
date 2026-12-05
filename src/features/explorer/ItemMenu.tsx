@@ -1,4 +1,4 @@
-import { FilePlus, FolderPlus, Pencil, Trash2, ExternalLink, ListTodo, Palette, LocateFixed, ImagePlus, ImageMinus } from "lucide-react";
+import { FilePlus, FolderPlus, Pencil, Trash2, ExternalLink, ListTodo, Palette, LocateFixed, ImagePlus, ImageMinus, Globe } from "lucide-react";
 import { useFolders } from "@/app/queries";
 import { useUI } from "@/app/store";
 import * as notes from "@/data/notes";
@@ -12,6 +12,7 @@ import {
   ContextMenuSubTrigger,
 } from "@/components/ui/menu";
 import { ColorSwatches, uploadFolderIcon } from "@/features/folder/folderColors";
+import { askFolderIconFromWebsite } from "@/features/folder/FolderIconFromWebsite";
 import { revealInOs } from "@/platform/os";
 import { confirmDialog } from "@/components/ConfirmDialog";
 
@@ -140,6 +141,9 @@ export function ItemMenuItems({ item, onOpenFolder, showReveal }: { item: TreeIt
           <ContextMenuSubContent>
             <ContextMenuItem onSelect={() => uploadFolderIcon(item.refId)}>
               <ImagePlus /> {ownIcon ? "Upload another image…" : "Upload an image…"}
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => askFolderIconFromWebsite(item.refId)}>
+              <Globe /> Icon from a website…
             </ContextMenuItem>
             {ownIcon && (
               <ContextMenuItem onSelect={() => void notes.setFolderIcon(item.refId, null)}>

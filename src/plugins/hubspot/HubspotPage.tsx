@@ -22,7 +22,6 @@ import {
   Rocket,
   Search,
   Square,
-  Terminal as TerminalIcon,
   Upload,
   X,
   Zap,
@@ -642,7 +641,7 @@ function FindBar() {
 
 function Browser() {
   const ref = useRef<HTMLDivElement>(null);
-  useWebviewPlacement(ref, placeHubspotView, hideHubspotView);
+  useWebviewPlacement(ref, placeHubspotView, hideHubspotView, "hubspot");
   if (!isTauri())
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-8 text-sm text-muted-foreground" data-testid="hubspot-browser">
@@ -659,36 +658,45 @@ function ScriptsPanel({ project }: { project: HubProject | null }) {
   const height = usePanel((s) => s.height);
   const sessions = useHubspot((s) => s.sessions);
   const shown = useHubspot((s) => (project ? s.shown[project.path] : undefined));
-  const mine = project ? sessions.filter((s) => s.path === project.path) : [];
+  const closing = useHubspot((s) => s.closing);
+  const mine = project ? sessions.filter((s) => s.path === project.path && !closing.includes(s.id)) : [];
   const current = mine.find((s) => s.id === shown) ?? mine[mine.length - 1] ?? null;
+  // No terminal yet: just the scripts bar (running a script opens the panel).
+  const expanded = open && !!current;
   return (
-    <section className="flex shrink-0 flex-col border-t bg-background" style={{ height: open ? height : undefined }} aria-label="Scripts" data-testid="hubspot-scripts">
-      {open && <ResizeHandle />}
+    <section className="flex shrink-0 flex-col border-t bg-background" style={{ height: expanded ? height : undefined }} aria-label="Scripts" data-testid="hubspot-scripts">
+      {expanded && <ResizeHandle />}
       <div className="flex min-h-10 shrink-0 items-start gap-1 px-2 py-1.5">
         <div className="min-w-0 flex-1">{project ? <Actions project={project} /> : <span className="px-1 text-xs leading-7 text-muted-foreground">Pick a project.</span>}</div>
-        <IconButton label={open ? "Hide terminals" : "Show terminals"} onClick={() => openPanel(!open)} testId="hubspot-panel-toggle">
-          {open ? <ChevronDown /> : <ChevronUp />}
-        </IconButton>
+        {current && (
+          <IconButton label={open ? "Hide terminals" : "Show terminals"} onClick={() => openPanel(!open)} testId="hubspot-panel-toggle">
+            {open ? <ChevronDown /> : <ChevronUp />}
+          </IconButton>
+        )}
       </div>
-      {mine.length > 0 && (
-        <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b px-2 pb-1" role="tablist" aria-label="Terminals">
-          {mine.map((s) => (
-            <SessionTab key={s.id} session={s} active={s.id === current?.id} onClick={() => showTerminal(s.path, s.id)} />
-          ))}
-        </div>
-      )}
-      {open && (
+      {expanded && (
         <div className="min-h-0 flex-1">
-          {current ? (
-            <Terminal key={current.id} id={current.id} focus />
-          ) : (
-            <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-              <TerminalIcon className="size-4" /> Run a script: its terminal shows here, and you can type in it.
-            </div>
-          )}
+          <Terminal key={current.id} id={current.id} focus />
         </div>
       )}
     </section>
+  );
+}
+
+/** The project's terminals as tabs, in the scripts bar (next to the buttons that start them). */
+function TerminalTabs({ project }: { project: HubProject }) {
+  const sessions = useHubspot((s) => s.sessions);
+  const shown = useHubspot((s) => s.shown[project.path]);
+  const closing = useHubspot((s) => s.closing);
+  const mine = sessions.filter((s) => s.path === project.path && !closing.includes(s.id));
+  if (!mine.length) return null;
+  const current = mine.find((s) => s.id === shown) ?? mine[mine.length - 1];
+  return (
+    <div className="ml-1 flex min-w-0 items-center gap-0.5 border-l pl-1.5" role="tablist" aria-label="Terminals">
+      {mine.map((s) => (
+        <SessionTab key={s.id} session={s} active={s.id === current.id} onClick={() => showTerminal(s.path, s.id)} />
+      ))}
+    </div>
   );
 }
 
@@ -768,6 +776,7 @@ function Actions({ project }: { project: HubProject }) {
           </span>
         </Tooltip>
       ))}
+      <TerminalTabs project={project} />
       {more.length > 0 && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

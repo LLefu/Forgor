@@ -109,6 +109,13 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await page.getByTestId("hubspot-local").click();
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://hslocal.net:3000/");
   expect(await fake<number>(page, "(h) => h.sessions.filter((s) => s.script === 'start').length")).toBe(1);
+  // Closing a running terminal stops the script and closes its tab.
+  await page.getByRole("button", { name: "Close start" }).click();
+  await page.getByRole("button", { name: "Stop and close" }).click();
+  await expect(page.locator('[data-testid="hubspot-session"][data-script="start"]')).toHaveCount(0);
+  await expect.poll(() => fake<number>(page, "(h) => h.sessions.filter((s) => s.script === 'start').length")).toBe(0);
+  await page.waitForTimeout(400);
+  await expect(page.locator('[data-testid="hubspot-session"][data-script="start"]')).toHaveCount(0);
 
   // ⌘F in the tab: Forgor's find bar searches the page.
   await fake(page, "(h) => h.pressFind()");

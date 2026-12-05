@@ -1,0 +1,145 @@
+//! A picture of a child webview (T3 Code, Slack, Gmail, Hubspot) for the main
+//! page to show while a menu or dialog covers it: the webview always draws on
+//! top of the page, so it's hidden then, and this keeps it from going blank.
+//!
+//! The picture is served on its own scheme (`forgorsnap`), a different origin
+//! than the main page, without CORS headers: the page can show it in an <img>
+//! but its scripts (community plugins included) can't read its pixels (a canvas
+//! it's drawn on is tainted, fetch is refused). The page never gets the bytes.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use tauri::http::{Request, Response};
+use tauri::{AppHandle, Manager, Webview};
+
+const LABELS: [&str; 4] = ["code", "slack", "gmail", "hubspot"];
+pub const SCHEME: &str = "forgorsnap";
+
+/// The latest picture per webview label (with its token, so an old address shows nothing).
+static SHOTS: Mutex<Option<HashMap<String, (String, Vec<u8>)>>> = Mutex::new(None);
+
+/// Takes a picture of that child webview; the address to show it at, or None where it can't (Windows, Linux for now).
+#[tauri::command]
+pub async fn webview_snapshot(app: AppHandle, webview: Webview, label: String) -> Result<Option<String>, String> {
+    if webview.label() != "main" {
+        return Err("Not allowed from this page.".into());
+    }
+    if !LABELS.contains(&label.as_str()) {
+        return Err("Unknown view.".into());
+    }
+    let Some(view) = app.get_webview(&label) else { return Ok(None) };
+    let Some(jpeg) = take(&view).await? else { return Ok(None) };
+    let token = format!("{:016x}", rand_token());
+    SHOTS.lock().unwrap().get_or_insert_with(HashMap::new).insert(label.clone(), (token.clone(), jpeg));
+    Ok(Some(address(&label, &token)))
+}
+
+/// Forgets the picture once the webview is back on screen.
+pub fn forget(label: &str) {
+    if let Some(map) = SHOTS.lock().unwrap().as_mut() {
+        map.remove(label);
+    }
+}
+
+#[tauri::command]
+pub async fn webview_snapshot_forget(webview: Webview, label: String) -> Result<(), String> {
+    if webview.label() != "main" {
+        return Err("Not allowed from this page.".into());
+    }
+    forget(&label);
+    Ok(())
+}
+
+/// Shows or hides a child webview without moving it (macOS: its alpha). Coming back from a menu, it's put in
+/// place invisible and shown once it has drawn again: moved out of the window, WebKit stops drawing it, and
+/// back on top of the picture it showed an empty frame first.
+#[tauri::command]
+pub async fn webview_shown(app: AppHandle, webview: Webview, label: String, shown: bool) -> Result<(), String> {
+    if webview.label() != "main" {
+        return Err("Not allowed from this page.".into());
+    }
+    if !LABELS.contains(&label.as_str()) {
+        return Err("Unknown view.".into());
+    }
+    let Some(view) = app.get_webview(&label) else { return Ok(()) };
+    set_alpha(&view, if shown { 1.0 } else { 0.0 })
+}
+
+#[cfg(target_os = "macos")]
+fn set_alpha(view: &Webview, alpha: f64) -> Result<(), String> {
+    view.with_webview(move |wv| {
+        // SAFETY: on macOS `inner()` is the WKWebView (an NSView), and this runs on the main thread.
+        let web: &objc2_web_kit::WKWebView = unsafe { &*(wv.inner() as *const objc2_web_kit::WKWebView) };
+        web.setAlphaValue(alpha);
+    })
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_alpha(_view: &Webview, _alpha: f64) -> Result<(), String> {
+    Ok(())
+}
+
+fn address(label: &str, token: &str) -> String {
+    // WebView2 serves custom schemes as http://<scheme>.localhost.
+    if cfg!(windows) { format!("http://{SCHEME}.localhost/{label}/{token}") } else { format!("{SCHEME}://localhost/{label}/{token}") }
+}
+
+fn rand_token() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    h.finish()
+}
+
+/// The `forgorsnap` scheme: `/<label>/<token>` → the JPEG, nothing else; no CORS headers on purpose.
+pub fn serve(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let path = request.uri().path().trim_start_matches('/').to_string();
+    let found = path.split_once('/').and_then(|(label, token)| {
+        let shots = SHOTS.lock().unwrap();
+        shots.as_ref()?.get(label).filter(|(t, _)| t == token).map(|(_, bytes)| bytes.clone())
+    });
+    match found {
+        Some(bytes) => Response::builder().header("Content-Type", "image/jpeg").header("Cache-Control", "no-store").body(bytes).unwrap(),
+        None => Response::builder().status(404).body(Vec::new()).unwrap(),
+    }
+}
+
+#[cfg(target_os = "macos")]
+async fn take(view: &Webview) -> Result<Option<Vec<u8>>, String> {
+    use block2::RcBlock;
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
+    use objc2_foundation::{NSDictionary, NSError};
+    use objc2_web_kit::WKWebView;
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<u8>>>();
+    let tx = std::sync::Mutex::new(Some(tx));
+    view.with_webview(move |wv| {
+        let block = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
+            // SAFETY: WebKit hands a valid NSImage (or nil) for the length of the call.
+            let jpeg = unsafe { image.as_ref() }.and_then(|image| {
+                let tiff = image.TIFFRepresentation()?;
+                let rep = NSBitmapImageRep::imageRepWithData(&tiff)?;
+                // SAFETY: an empty properties dictionary is allowed (default compression).
+                let data = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &NSDictionary::new()) }?;
+                Some(data.to_vec())
+            });
+            if let Some(tx) = tx.lock().unwrap().take() {
+                let _ = tx.send(jpeg);
+            }
+        });
+        // SAFETY: on macOS `inner()` is the WKWebView, and this runs on the main thread.
+        let web: &WKWebView = unsafe { &*(wv.inner() as *const WKWebView) };
+        unsafe { web.takeSnapshotWithConfiguration_completionHandler(None, &block) };
+    })
+    .map_err(|e| e.to_string())?;
+    match tokio::time::timeout(std::time::Duration::from_millis(1500), rx).await {
+        Ok(Ok(out)) => Ok(out),
+        _ => Ok(None),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn take(_view: &Webview) -> Result<Option<Vec<u8>>, String> {
+    Ok(None)
+}

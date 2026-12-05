@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Check, ChevronDown, Folder as FolderIcon, FolderOpen, ImageMinus, ImagePlus, Inbox, Palette } from "lucide-react";
+import { Check, ChevronDown, Folder as FolderIcon, FolderOpen, Globe, ImageMinus, ImagePlus, Inbox, Palette } from "lucide-react";
 import { useFolders } from "@/app/queries";
 import { setFolderColor, setFolderIcon } from "@/data/notes";
 import { chooseIconImage } from "@/lib/folderIcon";
+import { askFolderIconFromWebsite } from "./FolderIconFromWebsite";
 import { showError } from "@/components/Toasts";
 import { FOLDER_COLORS, effectiveFolderColor } from "@/lib/folderColors";
 import { basename } from "@/lib/paths";
@@ -63,6 +64,17 @@ export function FolderIconButton({ folderId }: { folderId: string }) {
         >
           <ImagePlus className="size-4 text-muted-foreground" /> {icon ? "Upload another image…" : "Upload an image…"}
         </button>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] hover:bg-muted"
+          onClick={() => {
+            setOpen(false);
+            askFolderIconFromWebsite(folderId);
+          }}
+          data-testid="folder-icon-website"
+        >
+          <Globe className="size-4 text-muted-foreground" /> Icon from a website…
+        </button>
         {icon && (
           <button
             type="button"
@@ -76,7 +88,7 @@ export function FolderIconButton({ folderId }: { folderId: string }) {
             <ImageMinus className="size-4 text-muted-foreground" /> Remove icon
           </button>
         )}
-        <p className="px-2 pb-1 pt-1.5 text-[11px] text-muted-foreground">Shown instead of the folder symbol. Any image works; it's scaled down to a small icon.</p>
+        <p className="px-2 pb-1 pt-1.5 text-[11px] text-muted-foreground">Shown instead of the folder symbol. Any image or a website's icon; it's scaled down to a small icon.</p>
       </PopoverContent>
     </Popover>
   );

@@ -62,6 +62,8 @@ interface HubspotState {
   lookingUp: Record<number, true>;
   lookupErrors: Record<number, string>;
   sessions: TermSession[];
+  /** Terminals closed while still running: hidden at once, forgotten once the script has stopped. */
+  closing: number[];
   /** Per project: the terminal shown. */
   shown: Record<string, number>;
   /** Projects whose dev server said it's ready. */
@@ -95,6 +97,7 @@ export const useHubspot = create<HubspotState>(() => ({
   lookingUp: {},
   lookupErrors: {},
   sessions: [],
+  closing: [],
   shown: {},
   devReady: {},
   url: null,
@@ -429,8 +432,18 @@ export async function closeSession(id: number) {
   if (s?.running) {
     const ok = await confirmDialog({ title: `Stop “${s.script}”?`, message: "It's still running. Closing its terminal stops it.", confirmLabel: "Stop and close", destructive: true });
     if (!ok) return;
-    await termStop(id);
-    return;
+    set({ closing: [...get().closing, id] });
+    try {
+      await termStop(id);
+      // Ctrl+C, then SIGTERM/SIGKILL after 3 s each (hubspot.rs): wait until it's really gone, then forget it.
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        await refreshSessions();
+        if (!get().sessions.find((x) => x.id === id)?.running) break;
+      }
+    } finally {
+      set({ closing: get().closing.filter((x) => x !== id) });
+    }
   }
   await termForget(id);
   tails.delete(id);

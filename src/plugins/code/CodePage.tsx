@@ -136,7 +136,7 @@ function CodeView({ onReconnect }: { onReconnect: () => Promise<void> }) {
   const ref = useRef<HTMLDivElement>(null);
   const zoom = useUI((s) => s.settings.zoom);
 
-  useWebviewPlacement(ref, placeCodeView, hideCodeView);
+  useWebviewPlacement(ref, placeCodeView, hideCodeView, "code");
 
   // A thread asked for (activity list, notification): once the webview exists.
   useEffect(() => {

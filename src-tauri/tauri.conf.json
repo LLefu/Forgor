@@ -44,7 +44,7 @@
         "default-src": "'self'",
         "script-src": "'self' 'unsafe-eval' 'wasm-unsafe-eval'",
         "style-src": "'self' 'unsafe-inline'",
-        "img-src": "'self' asset: http://asset.localhost https: http: data: blob:",
+        "img-src": "'self' asset: http://asset.localhost forgorsnap: http://forgorsnap.localhost https: http: data: blob:",
         "media-src": "'self' asset: http://asset.localhost https: http: data: blob:",
         "font-src": "'self' data:",
         "connect-src": "'self' ipc: http://ipc.localhost https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*",

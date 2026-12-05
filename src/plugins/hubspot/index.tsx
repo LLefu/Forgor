@@ -1,4 +1,5 @@
 import { Boxes } from "lucide-react";
+import hubspotFavicon from "./favicon.png";
 import { NavItem } from "@/components/NavItem";
 import { runShortcutById } from "@/app/shortcuts";
 import type { Plugin } from "../types";
@@ -28,6 +29,7 @@ export const hubspotPlugin: Plugin = {
   version: "1.0.0",
   author: "Forgor",
   icon: Boxes,
+  favicon: hubspotFavicon,
   builtIn: true,
   sidebar: () => <HubspotNavItem />,
   pages: {

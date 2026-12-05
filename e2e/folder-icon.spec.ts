@@ -70,3 +70,47 @@ test("a plugin sets a folder icon through the API: scaled like an uploaded one, 
   expect(await icon.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([128, 128]);
   expect(errors).toEqual([]);
 });
+
+test("a folder gets a website's icon, from the panel or the explorer's menu", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  const row = page.getByTestId("tree-folder-Acme migration");
+  await row.locator("span.truncate").click();
+  const panel = page.getByTestId("folder-panel");
+
+  await panel.getByTestId("folder-icon-button").click();
+  await page.getByTestId("folder-icon-website").click();
+  const dialog = page.getByTestId("folder-icon-website-dialog");
+  await expect(dialog.getByLabel("Website address")).toBeFocused();
+  // Not an address: said in the dialog, nothing to use yet.
+  await dialog.getByLabel("Website address").fill("hello");
+  await dialog.getByLabel("Website address").press("Enter");
+  await expect(dialog).toContainText("isn't a web address");
+  await expect(dialog.getByTestId("folder-icon-website-use")).toBeDisabled();
+  // Found: a preview, then Use icon (Enter) sets it, scaled like an uploaded one.
+  await dialog.getByLabel("Website address").fill("https://www.acme.com/en");
+  await dialog.getByTestId("folder-icon-website-find").click();
+  await expect(dialog.getByTestId("folder-icon-website-preview")).toBeVisible();
+  await dialog.getByLabel("Website address").press("Enter");
+  await expect(dialog).toHaveCount(0);
+  const icon = row.getByTestId("folder-icon");
+  await expect(icon).toBeVisible();
+  expect(await icon.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+  expect(await icon.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([128, 128]);
+  expect(await page.evaluate(() => (window as unknown as { __wn: { fakeFavicon: { asked: string[] } } }).__wn.fakeFavicon.asked)).toEqual(["www.acme.com"]);
+
+  // From the explorer's menu, on another folder; a site without an icon says so.
+  await page.evaluate(() => ((window as unknown as { __wn: { fakeFavicon: { fail: boolean } } }).__wn.fakeFavicon.fail = true));
+  const other = page.getByTestId("tree-folder-Internal");
+  await other.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Icon" }).hover();
+  await page.getByRole("menuitem", { name: "Icon from a website…" }).click();
+  await expect(dialog.getByLabel("Website address")).toBeFocused();
+  await dialog.getByLabel("Website address").fill("example.org");
+  await dialog.getByLabel("Website address").press("Enter");
+  await expect(dialog).toContainText("example.org has no icon Forgor could find.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(other.getByTestId("folder-icon")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
