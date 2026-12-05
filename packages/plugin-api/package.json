@@ -1,6 +1,6 @@
 {
   "name": "@forgor/plugin-api",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "description": "Types and theme for Forgor plugins.",
   "types": "./index.d.ts",
