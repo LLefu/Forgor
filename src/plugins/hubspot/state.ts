@@ -484,6 +484,32 @@ function savePanel() {
   }
 }
 
+/** The tab's width: the whole area, or Bikkelhart's default mobile (375) and tablet (776, from the `sm` breakpoint) widths, in CSS px inside the page. */
+export type Device = "desktop" | "tablet" | "phone";
+export const DEVICE_WIDTH: Record<Device, number | null> = { desktop: null, tablet: 776, phone: 375 };
+const DEVICE_KEY = "forgor.hubspot.device";
+
+function readDevice(): Device {
+  try {
+    const saved = localStorage.getItem(DEVICE_KEY);
+    if (saved === "tablet" || saved === "phone") return saved;
+  } catch {
+    /* no saved width */
+  }
+  return "desktop";
+}
+
+export const useDevice = create<{ device: Device }>(() => ({ device: readDevice() }));
+
+export function setDevice(device: Device) {
+  useDevice.setState({ device });
+  try {
+    localStorage.setItem(DEVICE_KEY, device);
+  } catch {
+    /* fine: it starts at full width */
+  }
+}
+
 // ------------------------------------------------------------------ the tab
 
 export function openUrl(url: string) {

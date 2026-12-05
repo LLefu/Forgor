@@ -285,7 +285,7 @@ test("folder dropdown in Add todo scrolls with the mouse wheel", async ({ page }
   for (let i = 0; i < 14; i++) await page.evaluate((n) => (window as unknown as { __wn: { vault: { mkdir(p: string): Promise<void>; emitChange(): void } } }).__wn.vault.mkdir(`Folder ${n}`), i);
   await page.evaluate(() => (window as unknown as { __wn: { vault: { emitChange(): void } } }).__wn.vault.emitChange());
   await expect(page.getByTestId("tree-folder-Folder 13")).toBeVisible();
-  await page.getByRole("button", { name: "Add todo" }).first().click();
+  await page.getByRole("button", { name: "New todo" }).click();
   await page.getByTestId("quick-folder").click();
   const list = page.locator(".max-h-72.overflow-y-auto");
   await list.hover();

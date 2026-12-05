@@ -228,6 +228,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
     let page_app = app.clone();
     let popup_app = app.clone();
     let mut builder = WebviewBuilder::new(LABEL, WebviewUrl::External(home))
+        // The inspector button (`hubspot_view_devtools`); every other webview has it only in debug builds.
+        .devtools(true)
         .disable_drag_drop_handler()
         .initialization_script(SHORTCUT_SCRIPT)
         .initialization_script_for_all_frames(FIND_SCRIPT)
@@ -282,9 +284,30 @@ pub async fn hubspot_view_stop(app: AppHandle, webview: Webview) -> Result<(), S
 #[tauri::command]
 pub async fn hubspot_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64, window: Option<String>) -> Result<(), String> {
     only_main(&webview)?;
-    let window = crate::windows::host(&app, window.as_deref())?;
+    *PLACED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Placed { x, y, width, height, viewport, window: window.clone() });
+    let host = crate::windows::host(&app, window.as_deref())?;
     let view = ensure(&app)?;
-    crate::windows::place(&view, &window, x, y, width, height, viewport)
+    crate::windows::place(&view, &host, x, y, width, height, viewport)
+}
+
+/// Where the page last put the tab, so it can be put back after the inspector moved it.
+#[derive(Clone)]
+struct Placed {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    viewport: f64,
+    window: Option<String>,
+}
+
+static PLACED: std::sync::Mutex<Option<Placed>> = std::sync::Mutex::new(None);
+
+/// Puts the tab back where the page last placed it.
+fn place_again(app: &AppHandle) {
+    let Some(p) = PLACED.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    let (Some(view), Ok(host)) = (app.get_webview(LABEL), crate::windows::host(app, p.window.as_deref())) else { return };
+    let _ = crate::windows::place(&view, &host, p.x, p.y, p.width, p.height, p.viewport);
 }
 
 #[tauri::command]
@@ -335,6 +358,86 @@ pub async fn hubspot_view_focus(app: AppHandle, webview: Webview) -> Result<(), 
     if let Some(view) = app.get_webview(LABEL) {
         view.set_focus().map_err(|e| e.to_string())?;
     }
+    Ok(())
+}
+
+/// Opens or closes the Web Inspector for the page in the tab (the inspector button).
+#[tauri::command]
+pub async fn hubspot_view_devtools(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    let view = app.get_webview(LABEL).ok_or("The HubSpot tab isn't open.")?;
+    if view.is_devtools_open() {
+        view.close_devtools();
+        return Ok(());
+    }
+    view.open_devtools();
+    // `show` opens the inspector asynchronously (its own web process), so a
+    // `detach` right after it is ignored: wait until it's visible, then detach
+    // it and put the tab back where the page had it.
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        for _ in 0..40 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let Some(view) = app.get_webview(LABEL) else { return };
+            let flag = done.clone();
+            let _ = detach_inspector(&view, flag);
+            if done.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+        }
+        // Detaching gives the webview its old frame back a moment later.
+        for wait in [50, 300, 800] {
+            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+            let again = app.clone();
+            let _ = app.run_on_main_thread(move || place_again(&again));
+        }
+    });
+    Ok(())
+}
+
+/// Docked, WebKit puts the inspector in the webview's superview (Forgor's whole
+/// window) and resizes the webview to make room, ignoring where Forgor placed
+/// it: once the inspector is visible, move it to a window of its own. Sets
+/// `done` once it's visible (detached or not).
+#[cfg(target_os = "macos")]
+fn detach_inspector(view: &Webview, done: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<(), String> {
+    view.with_webview(move |wv| {
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        // SAFETY: on macOS `inner()` is the WKWebView, this runs on the main thread, and
+        // `_inspector` / `isVisible` / `detach` are WebKit's _WKInspector
+        // (wry's own open_devtools uses `_inspector` and `show`).
+        unsafe {
+            // Private API: ask before every call (an unknown selector throws an
+            // Objective-C exception, which aborts the app).
+            let answers = |obj: &AnyObject, sel: objc2::runtime::Sel| -> bool { objc2::msg_send![obj, respondsToSelector: sel] };
+            let web = &*(wv.inner() as *const AnyObject);
+            if !answers(web, objc2::sel!(_inspector)) {
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+                return;
+            }
+            let inspector: Option<Retained<AnyObject>> = objc2::msg_send![web, _inspector];
+            let Some(inspector) = inspector else { return };
+            if !answers(&inspector, objc2::sel!(isVisible)) || !answers(&inspector, objc2::sel!(detach)) {
+                eprintln!("Hubspot: WebKit's inspector can't be detached here");
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+                return;
+            }
+            let visible: bool = objc2::msg_send![&*inspector, isVisible];
+            if !visible {
+                return;
+            }
+            let () = objc2::msg_send![&*inspector, detach];
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn detach_inspector(_view: &Webview, done: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<(), String> {
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }
 

@@ -5,7 +5,7 @@
 - **Notes** are plain `.md` files in a folder you choose. Every folder is a project.
 - **Todos** have due date and time, start date, priority, status, subtasks, checklist, recurrence and estimate.
 - Todos and notes link **many-to-many**. Type `- [ ] something` in a note and it becomes a real todo.
-- **Views:** Inbox, Today, Upcoming, Jira (tickets assigned to you), Pull requests (Bitbucket: yours and the ones to review), folder/project pages, Search (full text + filters), Archive, Trash.
+- **Views:** Today, Todos, folder/project pages, Search (full text + filters), Trash, plus what plugins add (Jira, Pull requests, Slack, Gmail, T3 Code, Hubspot…). Every view opens in a tab; tabs split side by side or go into a window of their own (a second monitor).
 - **Version history** for notes, with a diff and restore.
 - **Global shortcut** (`Ctrl+Alt+Space` on Windows, `Cmd+Shift+Space` on macOS) opens a quick menu: New note / New todo / Search. It works even when the app is hidden in the tray.
 - **Meeting recordings** (optional, off by default): records your microphone and the computer's sound (the other people in a call), then writes a transcript and a summary into a note. Speech recognition and summaries run on your computer; nothing is uploaded.
@@ -16,13 +16,13 @@ Everything is local: notes in your folder, todos and the search index in a SQLit
 
 | Where | How |
 | --- | --- |
-| Explorer | Right-click for new note/folder/todo, rename, reveal in Explorer/Finder, trash. Drag to move. Click a folder to open its project page. |
-| Notes editor | `/` for blocks (headings, tables, code, images…). `[[` links a note (autocomplete; Ctrl/⌘+click to open). `- [ ] text` creates a linked todo. Paste or drop images/files to attach them (saved in `_attachments/` next to the note). |
+| Explorer | Right-click for new note/folder/todo, rename, reveal in Explorer/Finder, trash, color and icon (an image or a website's own icon). Drag to move. Click a folder to open its project page. |
+| Notes editor | `/` for blocks (headings, tables, code, images…). `@` links a note, todo or folder (autocomplete; click to open). `- [ ] text` creates a linked todo. Paste or drop images/files to attach them (saved in `_attachments/` next to the note). |
 | Todos | Click a todo to open its detail panel. The 📄 count shows linked notes (hover for titles). |
-| Shortcuts | `Ctrl/⌘+K` search · `Ctrl/⌘+Shift+A` new todo · `Alt+←` back · `Esc` close panel |
+| Shortcuts | `Ctrl/⌘+P` quick open · `Ctrl/⌘+Shift+F` search · `Ctrl/⌘+Shift+A` new todo · `Esc` close panel · `Ctrl/⌘+/` all shortcuts (change them under Settings → Shortcuts) |
 | Closing | Closing the window hides it to the tray/menu bar so the global shortcut keeps working. Quit from the tray icon menu. |
 
-Completed todos move to the Archive after 7 days (configurable in Settings).
+Completed todos move to the Trash after 7 days (configurable in Settings); restore them from there.
 
 **Meeting recordings:** enable them under **Plugins** (bottom of the sidebar), click the card and **Download models** (about 5.3 GB, once; the language model is shared with the writing tools). Then start a recording from **Meetings** in the sidebar, the quick menu, or the tray icon (which turns red while recording; right-click → Stop recording). When you stop, Forgor asks for a name and folder; the transcript and summary appear in the note a minute or two later and the audio is deleted. Recordings without a folder only show under Meetings; assign a folder there and the note appears in the explorer like any other. Dutch and English are both recognized, also mixed. Use headphones for the cleanest transcript; without them your microphone also picks up the others (Forgor filters most of that out). The models: [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (speech, via [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)) and [Gemma 4 E4B](https://huggingface.co/google/gemma-4-E4B-it) (summaries, via [llama.cpp](https://github.com/ggml-org/llama.cpp)). You can delete them in Settings → AI models at any time.
 

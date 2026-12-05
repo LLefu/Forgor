@@ -44,6 +44,8 @@ export default plugin;
 
 All contribution points are in [`src/plugins/types.ts`](../../src/plugins/types.ts): `sidebar`, `pages`, `panels`, `folderSection`, `today`, `shortcuts`, `chat`, `items`, `themes`, `editor`, `folderView`, `folderNotes`, `noteHeader`, `settings`, `hosts`, `start`, `useWriter`, `useQuickMenu`, `remoteQueries`, `disableBlocked`. The app only shows a plugin's contributions while it is enabled. Errors inside them are caught and shown, and don't take the app down.
 
+Your page may be shown in another window (a user can move any tab to a window of its own). Your code still runs in the main page there, so `window` and `document` are the main window's: use the element's own `el.ownerDocument` / `el.ownerDocument.defaultView`, and `api.ui`'s Popover, menus, Tooltip and Dialog instead of a portal to `document.body` (since 1.9.0; details in the template's AGENTS.md).
+
 ## Versions
 
 The plugin API has Forgor's own version number (`@forgor/plugin-api` follows the app), so a plugin's `minAppVersion` is also the API version it needs. A new project gets the version it was created with. Set it as high as the newest thing you use: an older Forgor doesn't know a newer contribution point, ignores it and loads the plugin anyway, so it just does nothing.

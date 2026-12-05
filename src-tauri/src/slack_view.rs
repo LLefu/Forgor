@@ -584,6 +584,8 @@ fn pop_out(app: &AppHandle, features: tauri::webview::NewWindowFeatures) -> Resu
     let mut builder = tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::External("about:blank".parse().map_err(|e: url::ParseError| e.to_string())?))
         .window_features(features)
         .title("Slack")
+        // Web Inspector: only the HubSpot tab has it in release builds (Cargo feature `devtools`).
+        .devtools(cfg!(debug_assertions))
         .disable_drag_drop_handler()
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         .on_navigation(move |url| {
@@ -636,6 +638,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
     let popup_app = app.clone();
     let download_app = app.clone();
     let mut builder = WebviewBuilder::new(LABEL, WebviewUrl::External(home))
+        // Web Inspector: only the HubSpot tab has it in release builds (Cargo feature `devtools`).
+        .devtools(cfg!(debug_assertions))
         .disable_drag_drop_handler()
         .initialization_script(NOTIFY_SCRIPT)
         .initialization_script(SHORTCUT_SCRIPT)

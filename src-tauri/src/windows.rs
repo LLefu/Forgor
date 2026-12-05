@@ -64,6 +64,8 @@ pub fn main_window(app: &tauri::App) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("tauri.conf.json has a main window");
     let handle = app.handle().clone();
     WebviewWindowBuilder::from_config(app.handle(), &config)?
+        // Web Inspector: only the HubSpot tab has it in release builds (Cargo feature `devtools`).
+        .devtools(cfg!(debug_assertions))
         .on_new_window(move |url, features| {
             let pending = PENDING.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
             match pending {
@@ -104,6 +106,8 @@ fn create(app: &AppHandle, p: Pending, features: tauri::webview::NewWindowFeatur
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::External("about:blank".parse().map_err(|e: url::ParseError| e.to_string())?))
         .window_features(features)
         .title("Forgor")
+        // Web Inspector: only the HubSpot tab has it in release builds (Cargo feature `devtools`).
+        .devtools(cfg!(debug_assertions))
         .inner_size(width, height)
         .min_inner_size(480.0, 320.0)
         .disable_drag_drop_handler()

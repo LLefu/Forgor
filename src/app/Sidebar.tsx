@@ -8,7 +8,6 @@ import {
   FilePlus,
   FolderPlus,
   ChevronsDownUp,
-  Plus,
   LocateFixed,
   Puzzle,
 } from "lucide-react";
@@ -88,11 +87,6 @@ export function Sidebar() {
           <span className="ml-1 text-sm font-semibold tracking-tight">Forgor</span>
         </div>
         <div className="flex items-center">
-          <Tooltip content={`Add todo${todoKeys ? ` (${todoKeys})` : ""}`}>
-            <Button size="icon" variant="ghost" onClick={newTodo} aria-label="Add todo">
-              <Plus />
-            </Button>
-          </Tooltip>
           <Tooltip content={`Hide sidebar${sidebarKeys ? ` (${sidebarKeys})` : ""}`}>
             <Button size="icon" variant="ghost" onClick={() => void useUI.getState().updateSetting("sidebarHidden", true)} aria-label="Hide sidebar" data-testid="hide-sidebar">
               <PanelLeftClose />
@@ -132,7 +126,7 @@ export function Sidebar() {
               <FolderPlus />
             </Button>
           </Tooltip>
-          <Tooltip content="New todo">
+          <Tooltip content={`New todo${todoKeys ? ` (${todoKeys})` : ""}`}>
             <Button size="icon-sm" variant="ghost" onClick={newTodo} aria-label="New todo">
               <ListTodo />
             </Button>

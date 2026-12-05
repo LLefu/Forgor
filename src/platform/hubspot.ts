@@ -161,6 +161,8 @@ export const fakeHubspot = {
   /** The fake page's text (find). */
   text: "Acme website: welcome to Acme. Acme makes things.",
   findIndex: 0,
+  /** The inspector button (the desktop app opens the Web Inspector). */
+  devtools: false,
   /** Where the fake tab is. */
   url: "https://app.hubspot.com/",
   opened: [] as string[],
@@ -321,6 +323,12 @@ export async function openInHubspotView(url: string): Promise<void> {
 export async function hubspotViewUrl(): Promise<string | null> {
   if (isTauri()) return call("hubspot_view_url");
   return fakeHubspot.url;
+}
+
+/** Opens or closes the Web Inspector for the HubSpot tab (desktop app only). */
+export async function hubspotViewDevtools(): Promise<void> {
+  if (isTauri()) return call("hubspot_view_devtools");
+  fakeHubspot.devtools = !fakeHubspot.devtools;
 }
 
 /** Searches the page (the find bar); the result comes as a `found` event. */

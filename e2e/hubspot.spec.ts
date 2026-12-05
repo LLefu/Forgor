@@ -195,6 +195,19 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://www.acme.com/");
   await page.getByTestId("hubspot-debug").click();
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://www.acme.com/?hsDebug=true");
+  // Phone and tablet widths narrow the tab (centred), remembered for next time; the inspector button reaches Rust.
+  const browser = page.getByTestId("hubspot-browser");
+  await page.getByTestId("hubspot-device-phone").click();
+  await expect(browser).toHaveAttribute("data-device", "phone");
+  await expect.poll(() => browser.locator("> div").evaluate((el) => el.getBoundingClientRect().width)).toBe(375);
+  await page.getByTestId("hubspot-device-tablet").click();
+  // Never wider than the area itself.
+  await expect.poll(() => browser.locator("> div").evaluate((el) => el.getBoundingClientRect().width)).toBe(Math.min(776, (await browser.boundingBox())!.width));
+  expect(await page.evaluate(() => localStorage.getItem("forgor.hubspot.device"))).toBe("tablet");
+  await page.getByTestId("hubspot-device-desktop").click();
+  await expect(browser).toHaveAttribute("data-device", "desktop");
+  await page.getByTestId("hubspot-inspect").click();
+  expect(await page.evaluate(() => (window as unknown as { __wn: { fakeHubspot: { devtools: boolean } } }).__wn.fakeHubspot.devtools)).toBe(true);
   // Switching while on the site goes to that environment's site; the sandbox lists no domains, so its HubSpot address.
   await page.getByTestId("hubspot-env-sandbox").click();
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://145818607.hs-sites-eu1.com/");

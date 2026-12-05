@@ -153,6 +153,8 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     update();
     const resize = new ResizeObserver(update);
     resize.observe(el);
+    // A narrower element centred in its parent (Hubspot's phone/tablet widths) moves without resizing.
+    if (el.parentElement) resize.observe(el.parentElement);
     win.addEventListener("resize", update);
     // Dialogs and menus portal into <body>: hide the webview while one covers it.
     const overlays = new MutationObserver((records) => {

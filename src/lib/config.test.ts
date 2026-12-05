@@ -7,6 +7,12 @@ import slackCapability from "../../src-tauri/capabilities/slack.json";
 import gmailCapability from "../../src-tauri/capabilities/gmail.json";
 import hubspotCapability from "../../src-tauri/capabilities/hubspot.json";
 import access from "../../src-tauri/src/access.rs?raw";
+import cargo from "../../src-tauri/Cargo.toml?raw";
+import windowsRs from "../../src-tauri/src/windows.rs?raw";
+import slackRs from "../../src-tauri/src/slack_view.rs?raw";
+import gmailRs from "../../src-tauri/src/gmail_view.rs?raw";
+import codeRs from "../../src-tauri/src/code_view.rs?raw";
+import hubspotRs from "../../src-tauri/src/hubspot_view.rs?raw";
 import { MEETINGS_DIR, TRASH_DIR } from "./paths";
 
 /** Settings that only matter on one OS, so they're easy to break without noticing. */
@@ -101,6 +107,15 @@ describe("capabilities/hubspot.json (HubSpot's own app)", () => {
     expect(hubspotCapability.webviews).toEqual(["hubspot"]);
     expect(hubspotCapability.remote.urls).toEqual(["https://app.hubspot.com/*", "https://app-*.hubspot.com/*"]);
     expect((hubspotCapability as { windows?: string[] }).windows).toBeUndefined();
+  });
+
+  it("has the Web Inspector in release builds only in the HubSpot tab (Cargo's `devtools` turns it on everywhere)", () => {
+    expect(cargo).toMatch(/^tauri = .*"devtools"/m);
+    const builders = (rs: string) => rs.match(/WebviewWindowBuilder::(new|from_config)\(|WebviewBuilder::new\(/g)?.length ?? 0;
+    const off = (rs: string) => rs.split(".devtools(cfg!(debug_assertions))").length - 1;
+    for (const rs of [windowsRs, slackRs, gmailRs, codeRs]) expect(off(rs)).toBe(builders(rs));
+    expect(hubspotRs).toContain(".devtools(true)");
+    expect(builders(hubspotRs)).toBe(1);
   });
 });
 

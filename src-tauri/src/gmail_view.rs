@@ -193,6 +193,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
     let popup_app = app.clone();
     let download_app = app.clone();
     let mut builder = WebviewBuilder::new(LABEL, WebviewUrl::External(home))
+        // Web Inspector: only the HubSpot tab has it in release builds (Cargo feature `devtools`).
+        .devtools(cfg!(debug_assertions))
         .disable_drag_drop_handler()
         .initialization_script(PAGE_SCRIPT)
         .initialization_script(SHORTCUT_SCRIPT)

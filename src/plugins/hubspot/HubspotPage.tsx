@@ -13,6 +13,10 @@ import {
   Globe,
   Laptop,
   Loader2,
+  Monitor,
+  MousePointerSquareDashed,
+  Smartphone,
+  Tablet,
   PencilLine,
   ChevronRight,
   Play,
@@ -53,8 +57,9 @@ import type { Folder } from "@/data/types";
 import { useWebviewPlacement } from "@/components/useWebviewPlacement";
 import { isTauri } from "@/platform/env";
 import { openExternal } from "@/platform/os";
-import { hideHubspotView, hubspotViewGo, placeHubspotView, type HubProject, type TermSession } from "@/platform/hubspot";
+import { hideHubspotView, hubspotViewDevtools, hubspotViewGo, placeHubspotView, type HubProject, type TermSession } from "@/platform/hubspot";
 import { cn } from "@/lib/utils";
+import { showError } from "@/components/Toasts";
 import { isMac } from "@/lib/keys";
 import { APP_PLACES, DEFAULT_PLACES, appPortal, previewOf, appUrl, bustCache, hasParam, modeOf, normalizeAddress, projectUrl, withParam, type Mode } from "./links";
 import { ENVS, guessEnvs } from "./envs";
@@ -101,6 +106,10 @@ import {
   useHubspot,
   usePanel,
   useSelectedProject,
+  setDevice,
+  useDevice,
+  DEVICE_WIDTH,
+  type Device,
 } from "./state";
 import { onAllWindows } from "@/app/allWindows";
 
@@ -345,6 +354,10 @@ function Toolbar({ project }: { project: HubProject | null }) {
           </Tooltip>
         )}
       </div>
+      <DeviceSwitch />
+      <IconButton label="Inspect the page (Web Inspector: elements, console, network)" disabled={!url} onClick={() => void hubspotViewDevtools().catch((e) => showError(e, "Couldn't open the inspector"))} testId="hubspot-inspect">
+        <MousePointerSquareDashed />
+      </IconButton>
       <IconButton label={onSite ? "Debug: unminified, uncached, with HubSpot's debug output (hsDebug)" : "Debug (open a page of the site first)"} pressed={!!url && hasParam(url, "hsDebug")} disabled={!onSite} onClick={() => toggle("hsDebug")} testId="hubspot-debug">
         <Bug />
       </IconButton>
@@ -357,6 +370,37 @@ function Toolbar({ project }: { project: HubProject | null }) {
       <IconButton label="Open in the browser" disabled={!url} onClick={() => url && void openExternal(url)}>
         <ExternalLink />
       </IconButton>
+    </div>
+  );
+}
+
+const DEVICES: { device: Device; label: string; icon: typeof Monitor }[] = [
+  { device: "desktop", label: "Desktop: the whole width", icon: Monitor },
+  { device: "tablet", label: `Tablet: ${DEVICE_WIDTH.tablet} px wide`, icon: Tablet },
+  { device: "phone", label: `Phone: ${DEVICE_WIDTH.phone} px wide`, icon: Smartphone },
+];
+
+/** Desktop | Tablet | Phone: the width the page in the tab gets. */
+function DeviceSwitch() {
+  const device = useDevice((s) => s.device);
+  return (
+    <div className="flex shrink-0 items-center rounded-md border p-0.5" role="group" aria-label="Width" data-testid="hubspot-device">
+      {DEVICES.map((d) => (
+        <Tooltip key={d.device} content={d.label}>
+          <button
+            onClick={() => setDevice(d.device)}
+            className={cn(
+              "flex h-6 items-center rounded px-1.5 transition-colors",
+              device === d.device ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+            aria-pressed={device === d.device}
+            aria-label={d.device[0].toUpperCase() + d.device.slice(1)}
+            data-testid={`hubspot-device-${d.device}`}
+          >
+            <d.icon className="size-3.5" />
+          </button>
+        </Tooltip>
+      ))}
     </div>
   );
 }
@@ -641,14 +685,23 @@ function FindBar() {
 
 function Browser() {
   const ref = useRef<HTMLDivElement>(null);
+  const device = useDevice((s) => s.device);
+  const zoom = useUI((s) => s.settings.zoom);
   useWebviewPlacement(ref, placeHubspotView, hideHubspotView, "hubspot");
-  if (!isTauri())
-    return (
-      <div className="flex min-h-0 flex-1 items-center justify-center p-8 text-sm text-muted-foreground" data-testid="hubspot-browser">
-        HubSpot opens here in the desktop app.
-      </div>
-    );
-  return <div ref={ref} className="min-h-0 flex-1" data-testid="hubspot-browser" />;
+  // The webview isn't zoomed with Forgor's page: a phone's 390 px there is 390 / zoom px here.
+  const width = DEVICE_WIDTH[device];
+  const style = width ? { width: width / zoom } : undefined;
+  return (
+    <div className={cn("flex min-h-0 flex-1 justify-center", width && "bg-muted")} data-testid="hubspot-browser" data-device={device}>
+      {isTauri() ? (
+        <div ref={ref} className={cn("min-h-0", width ? "max-w-full shrink-0" : "min-w-0 flex-1")} style={style} />
+      ) : (
+        <div className={cn("flex min-h-0 items-center justify-center bg-background p-8 text-sm text-muted-foreground", width ? "max-w-full border-x" : "flex-1")} style={style}>
+          HubSpot opens here in the desktop app.
+        </div>
+      )}
+    </div>
+  );
 }
 
 // ------------------------------------------------------------------ scripts and terminals

@@ -17,7 +17,7 @@ export const chatPlugin: Plugin = {
   name: "AI chat",
   description:
     "Ask about your notes and todos (“what did we decide about…?”, “do I have todos for…?”) and get an answer with links to where it found it. With Jira or Bitbucket on, tickets and pull requests too. Runs on this computer.",
-  version: "1.0.1",
+  version: "1.0.2",
   author: "Forgor",
   icon: Sparkles,
   builtIn: true,

@@ -473,6 +473,8 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
     let nav_app = app.clone();
     let popup_app = app.clone();
     let builder = WebviewBuilder::new(LABEL, WebviewUrl::External(blank))
+        // Web Inspector: only the HubSpot tab has it in release builds (Cargo feature `devtools`).
+        .devtools(cfg!(debug_assertions))
         // Same as the main window: let the page handle HTML5 drag and drop itself.
         .disable_drag_drop_handler()
         .initialization_script(SHORTCUT_SCRIPT)

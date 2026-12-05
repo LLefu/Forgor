@@ -292,6 +292,7 @@ pub fn run() {
             hubspot_view::hubspot_view_go,
             hubspot_view::hubspot_view_find,
             hubspot_view::hubspot_view_focus,
+            hubspot_view::hubspot_view_devtools,
         ])
         .setup(|app| {
             windows::main_window(app)?;
