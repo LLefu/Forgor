@@ -173,7 +173,7 @@ export function ThemeEditor({ draft: initial, onClose }: { draft: Draft; onClose
             <div className="grid grid-cols-2 gap-x-4 gap-y-2.5" role="listbox" aria-label="Colors">
               {TOKEN_GROUPS.map((g) => (
                 <div key={g.label}>
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{g.label}</div>
+                  <div className="mb-1 text-[11px] font-medium text-muted-foreground">{g.label}</div>
                   <div className="flex flex-wrap gap-1">
                     {g.tokens.map((t) => (
                       <button

@@ -24,6 +24,7 @@ mod hubspot_view;
 mod sound;
 mod writing;
 mod storage;
+mod swipe;
 mod windows;
 
 use tauri::{
@@ -157,6 +158,8 @@ pub fn run() {
             windows::app_window_prepare,
             windows::app_window_close,
             windows::app_window_focus,
+            windows::app_window_drag,
+            windows::app_window_toggle_zoom,
             windows::app_window_zoom,
             windows::app_window_pointer_outside,
             windows::app_window_watch_drag,

@@ -23,7 +23,7 @@ import { PluginsPage } from "@/features/plugins/PluginsPage";
 export function Workspace({ platform, windowId }: { platform: Platform; windowId: string }) {
   const layout = useUI((s) => layoutOfWindow(s, windowId));
   return (
-    <div className="flex min-h-0 min-w-0 flex-1" data-testid="workspace">
+    <div className="panel-card flex min-h-0 overflow-hidden min-w-0 flex-1" data-testid="workspace">
       {windowId === MAIN_WINDOW && <MainWindowWork />}
       <LayoutNode node={layout} platform={platform} />
     </div>

@@ -121,7 +121,7 @@ export function PullRequestRow({ pr, iconSlot = false, inTab = false }: { pr: Pu
       onKeyDown={(e) => e.key === "Enter" && open()}
       className={cn(
         "group relative flex cursor-pointer items-center gap-2.5 rounded py-1.5 pl-3 pr-2 outline-none",
-        selected ? "bg-accent" : "hover:bg-muted/70 focus-visible:bg-muted/70",
+        selected ? "bg-accent" : "hover:bg-foreground/[0.035] focus-visible:bg-foreground/[0.035]",
       )}
       data-testid="pr-row"
       data-ref={ref}
@@ -186,11 +186,11 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
     return () => ro.disconnect();
   }, [value, options]);
   return (
-    <div role="radiogroup" aria-label={label} className="relative inline-flex shrink-0 rounded-md border bg-muted/50 p-0.5" data-testid="pr-filter">
+    <div role="radiogroup" aria-label={label} className="relative inline-flex shrink-0 rounded-[7px] bg-muted p-0.5" data-testid="pr-filter">
       {pill && (
         <span
           aria-hidden
-          className="absolute inset-y-0.5 rounded bg-background shadow-sm ring-1 ring-border transition-[transform,width] duration-200 ease-out"
+          className="absolute inset-y-0.5 rounded-[5px] bg-background shadow-raised transition-[transform,width] duration-200 ease-out"
           style={{ left: 0, width: pill.width, transform: `translateX(${pill.left}px)` }}
         />
       )}
@@ -205,7 +205,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "relative z-10 inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[13px] transition-colors duration-200",
+            "relative z-10 inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[13px] font-medium transition-colors duration-200",
             value === o.value ? "text-foreground" : "text-muted-foreground hover:text-foreground",
           )}
           data-testid={`pr-filter-${o.value}`}

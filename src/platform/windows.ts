@@ -52,6 +52,16 @@ export async function focusWindow(id: string, win: Window | null) {
   else win?.focus();
 }
 
+/** Moves a window with the mouse (pressed on the page's top bar, macOS). */
+export async function dragWindow(id: string) {
+  if (isTauri()) await call("app_window_drag", { id });
+}
+
+/** A double click on the page's top bar: zoom the window, as a title bar does. */
+export async function toggleWindowZoom(id: string) {
+  if (isTauri()) await call("app_window_toggle_zoom", { id });
+}
+
 /** The pointer is outside every Forgor window (where a dragged tab was let go). */
 export async function pointerOutsideWindows(): Promise<boolean> {
   return isTauri() ? call<boolean>("app_window_pointer_outside") : false;

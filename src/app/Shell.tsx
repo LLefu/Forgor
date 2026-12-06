@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { MAIN_WINDOW, useUI } from "./store";
 import { AppWindows, useHostWindow } from "./windows";
 import { onAllWindows } from "./allWindows";
-import { Sidebar } from "./Sidebar";
+import { Sidebar, SidebarRail } from "./Sidebar";
 import { installPluginErrorListeners } from "@/plugins/listeners";
 import { useShortcuts } from "@/features/shortcuts/all";
 import { ShortcutsHelp } from "@/features/shortcuts/ShortcutsHelp";
@@ -29,6 +29,8 @@ import { startWorkLog } from "./workLog";
 import { startStoreChecks } from "@/plugins/store";
 import { PluginPanelView } from "@/plugins/views";
 import { Workspace } from "./Workspace";
+import { useWindowDragging } from "./titleBar";
+import { useSwipeNavigation } from "./swipeNav";
 import { PluginInfoPanel } from "@/features/plugins/PluginInfoPanel";
 
 export function Shell({ platform }: { platform: Platform }) {
@@ -37,6 +39,10 @@ export function Shell({ platform }: { platform: Platform }) {
 
   // Keyboard shortcuts (the app's and plugins'; Settings → Shortcuts)
   useShortcuts();
+  // macOS: the bars at the top move the window (no title bar row).
+  useWindowDragging();
+  // Two-finger swipes on a Mac trackpad: back / forward, like Chrome.
+  useSwipeNavigation();
 
   // Mouse side buttons (button 3 = back, 4 = forward), like in a browser.
   useEffect(() => {
@@ -89,8 +95,8 @@ export function Shell({ platform }: { platform: Platform }) {
 
   return (
     <TooltipProvider>
-      <div className="flex h-full">
-        {!sidebarHidden && <Sidebar />}
+      <div className="flex h-full gap-2 bg-sidebar p-2" data-window-drag-self>
+        {sidebarHidden ? <SidebarRail /> : <Sidebar />}
         <Workspace platform={platform} windowId={MAIN_WINDOW} />
         <RightPanel windowId={MAIN_WINDOW} />
       </div>
@@ -99,7 +105,7 @@ export function Shell({ platform }: { platform: Platform }) {
       <AppWindows>
         {(id) => (
           <>
-            <div className="flex h-full" data-testid="app-window" data-window={id}>
+            <div className="flex h-full gap-2 bg-sidebar p-2" data-testid="app-window" data-window={id} data-window-drag-self>
               <Workspace platform={platform} windowId={id} />
               <RightPanel windowId={id} />
             </div>

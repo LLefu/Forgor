@@ -182,7 +182,6 @@ export function OverviewPage() {
               value={view.mode}
               onChange={(mode) => setView({ mode })}
               testId="overview-mode"
-              accent
               itemClassName="min-w-32 justify-center tabular-nums"
               options={[
                 { value: "all", label: `${client ? "Open work" : "All work"} · ${allCount}` },

@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { X, FileText, ListTodo, Trash2, Settings, Puzzle, PanelLeftOpen, LayoutDashboard } from "lucide-react";
-import { Tooltip } from "@/components/ui/tooltip";
-import { useShortcutLabel } from "./shortcuts";
-import { MAIN_WINDOW, useUI, windowOfGroup, type PageKind, type PluginView, type Tab } from "./store";
+import { X, FileText, ListTodo, Trash2, Settings, Puzzle, LayoutDashboard } from "lucide-react";
+import { MAIN_WINDOW, layoutOfWindow, useUI, windowOfGroup, type PageKind, type PluginView, type Tab } from "./store";
+import { overlayTitleBar, TABBAR_INSET } from "./titleBar";
 import { onAllWindows } from "./allWindows";
 import { endTabDrag, outsideEveryWindow, setDropPoint, watchTabDrag } from "./windows";
 import { groupIds } from "./layout";
@@ -13,6 +12,7 @@ import { PluginBoundary } from "@/plugins/Boundary";
 import { getPlugin } from "@/plugins/registry";
 import { pluginIcon } from "@/plugins/host";
 import { cn } from "@/lib/utils";
+import { useOwnerWindow } from "./windowContext";
 import { showError } from "@/components/Toasts";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/menu";
 import { ItemMenuItems, noteItem } from "@/features/explorer/ItemMenu";
@@ -79,10 +79,9 @@ export function TabBar({ groupId }: { groupId: string }) {
     if (!dragging) setDropAt(null);
   }, [dragging]);
 
-  // The show-sidebar button sits in the first (top-left) split view only.
-  const first = useUI((s) => groupIds(s.layout)[0] === groupId);
-  const sidebarHidden = useUI((s) => s.settings.sidebarHidden);
-  const toggleLabel = useShortcutLabel("toggle-sidebar");
+  // macOS: the window buttons float over the top-left of an extra window (no sidebar there).
+  const owner = useOwnerWindow().id;
+  const underButtons = useUI((s) => overlayTitleBar && owner !== MAIN_WINDOW && groupIds(layoutOfWindow(s, owner))[0] === groupId);
 
   const drop = () => {
     if (dragging && dropAt !== null) {
@@ -96,8 +95,9 @@ export function TabBar({ groupId }: { groupId: string }) {
 
   return (
     <div
-      className="flex h-9 shrink-0 items-end overflow-x-auto border-b bg-sidebar [scrollbar-width:none]"
+      className={cn("flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b px-1 [scrollbar-width:none]", underButtons && TABBAR_INSET)}
       role="tablist"
+      data-window-drag
       data-testid="tabbar"
       onDragOver={(e) => {
         if (!dragging) return;
@@ -113,18 +113,6 @@ export function TabBar({ groupId }: { groupId: string }) {
         drop();
       }}
     >
-      {first && sidebarHidden && (
-        <Tooltip content={`Show sidebar${toggleLabel ? ` (${toggleLabel})` : ""}`}>
-          <button
-            onClick={() => void useUI.getState().updateSetting("sidebarHidden", false)}
-            className="flex h-9 w-9 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
-            aria-label="Show sidebar"
-            data-testid="show-sidebar"
-          >
-            <PanelLeftOpen className="size-4" />
-          </button>
-        </Tooltip>
-      )}
       {tabs.map((tab, i) => {
         const props = {
           tab,
@@ -191,7 +179,7 @@ function TabButton({
   label?: { label: string; icon: React.ComponentType<{ className?: string }> };
 }) {
   const active = useUI((s) => s.groups.find((g) => g.id === groupId)?.activeTab === tab.id);
-  // The focused split view's shown tab gets the colored line; the others' a grey one.
+  // Split views: the focused one's shown tab is filled, the others' only outlined.
   const focused = useUI((s) => s.activeGroup === groupId);
   const split = useUI((s) => s.groups.length > 1);
   const activateTab = useUI((s) => s.activateTab);
@@ -242,8 +230,12 @@ function TabButton({
             onDragOverTab(e.clientX < r.left + r.width / 2);
           }}
           className={cn(
-            "group relative flex h-full min-w-0 max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r pl-3 pr-1.5 text-[12.5px]",
-            active ? "bg-background text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+            "group relative flex h-[26px] min-w-0 max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-md pl-2.5 pr-1 text-[12.5px] font-medium",
+            active
+              ? focused || !split
+                ? "bg-accent text-foreground"
+                : "text-foreground ring-1 ring-inset ring-border"
+              : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
             dragging && "opacity-40",
           )}
           data-testid="tab"
@@ -251,11 +243,8 @@ function TabButton({
           data-index={index}
           data-preview={tab.preview || undefined}
         >
-          {active && <span className={cn("absolute inset-x-0 top-0 h-0.5", focused || !split ? "bg-primary" : "bg-muted-foreground/40")} />}
-          {/* The active tab covers the bar's bottom border so it joins the page below. */}
-          {active && <span className="absolute inset-x-0 -bottom-px h-px bg-background" />}
-          {dropBefore && <span className="absolute inset-y-1 -left-px w-0.5 rounded bg-ring" />}
-          {dropAfter && <span className="absolute inset-y-1 -right-px w-0.5 rounded bg-ring" />}
+          {dropBefore && <span className="absolute inset-y-0.5 -left-[2px] w-0.5 rounded bg-ring" />}
+          {dropAfter && <span className="absolute inset-y-0.5 -right-[2px] w-0.5 rounded bg-ring" />}
           <Icon className="size-3.5 shrink-0" />
           <span className={cn("truncate", tab.preview && "italic")}>{title}</span>
           <button

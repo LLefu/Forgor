@@ -4,20 +4,27 @@
 /* The plugin template's files are plugin code: plugins bring their own CSS (styles.css). */
 @source not "./features/plugins/template/files";
 
+/* The app's own shadows (not part of the plugin tokens): shadow-raised / -panel / -float. */
+@theme inline {
+  --shadow-raised: var(--raised-shadow);
+  --shadow-panel: var(--panel-shadow);
+  --shadow-float: var(--float-shadow);
+}
+
 /* Design tokens. Light is default, `.dark` on <html> switches. */
 :root {
   color-scheme: light;
   --background: #ffffff;
-  --foreground: #18181b;
-  --sidebar: #f7f7f8;
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
-  --border: #e4e4e7;
-  --input: #e4e4e7;
+  --foreground: #1b1b1f;
+  --sidebar: #f5f5f6;
+  --muted: #f1f1f3;
+  --muted-foreground: #6b6f76;
+  --border: #e8e8ec;
+  --input: #e1e1e6;
   --ring: var(--primary);
-  /* Highlight backgrounds are derived from --primary, so the accent setting recolors them too. */
-  --accent: color-mix(in srgb, var(--primary) 10%, var(--background));
-  --accent-foreground: color-mix(in srgb, var(--primary) 72%, var(--foreground));
+  /* Selection and hover backgrounds are neutral greys; the highlight color is kept for what must stand out. */
+  --accent: color-mix(in srgb, var(--foreground) 6%, var(--background));
+  --accent-foreground: var(--foreground);
   --primary: #4f46e5;
   --primary-foreground: #ffffff;
   --destructive: #dc2626;
@@ -32,22 +39,22 @@
 
 .dark {
   color-scheme: dark;
-  --background: #131316;
-  --foreground: #ececef;
-  --sidebar: #19191d;
-  --muted: #232329;
-  --muted-foreground: #9a9aa3;
-  --border: #2c2c33;
-  --input: #34343c;
+  --background: #141416;
+  --foreground: #e6e6e9;
+  --sidebar: #0c0c0e;
+  --muted: #1d1d20;
+  --muted-foreground: #8a8f98;
+  --border: #252529;
+  --input: #2e2e33;
   --ring: var(--primary);
-  --accent: color-mix(in srgb, var(--primary) 20%, var(--background));
-  --accent-foreground: color-mix(in srgb, var(--primary) 45%, var(--foreground));
+  --accent: color-mix(in srgb, var(--foreground) 8%, var(--background));
+  --accent-foreground: var(--foreground);
   --primary: #6366f1;
   --primary-foreground: #ffffff;
   --destructive: #ef4444;
   --success: #22c55e;
   --warning: #f59e0b;
-  --popover: #1c1c21;
+  --popover: #1b1b1e;
   --p1: #ef4444;
   --p2: #facc15;
   --p3: #60a5fa;
@@ -56,27 +63,38 @@
 
 /* Theme "Light (soft)" / "Dark (soft)": light mode less bright, dark mode less dark. */
 .soft:not(.dark) {
-  --background: #e4e4e8;
+  --background: #ececef;
   --foreground: #212125;
-  --sidebar: #dadade;
-  --muted: #d6d6db;
+  --sidebar: #e2e2e6;
+  --muted: #e0e0e4;
   --muted-foreground: #62626b;
-  --border: #c6c6cd;
-  --input: #c6c6cd;
-  --popover: #ebebee;
+  --border: #d2d2d8;
+  --input: #cdcdd4;
+  --popover: #f2f2f4;
 }
 
 .dark.soft {
-  --background: #222227;
+  --background: #1f1f23;
   --foreground: #e6e6ea;
-  --sidebar: #28282e;
-  --muted: #313138;
+  --sidebar: #18181b;
+  --muted: #2a2a2f;
   --muted-foreground: #a3a3ad;
-  --border: #3a3a42;
-  --input: #44444d;
-  --popover: #2b2b31;
+  --border: #33333a;
+  --input: #3d3d45;
+  --popover: #26262b;
 }
 
+/* Shadows (shadow-raised / -panel / -float): a hairline ring plus a soft drop, stronger in dark mode. */
+html {
+  --raised-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.06);
+  --panel-shadow: 0 0 0 1px var(--border), 0 1px 3px rgb(0 0 0 / 0.04);
+  --float-shadow: 0 0 0 1px var(--border), 0 8px 24px -6px rgb(0 0 0 / 0.16);
+}
+html.dark {
+  --raised-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.4);
+  --panel-shadow: 0 0 0 1px var(--border), 0 1px 3px rgb(0 0 0 / 0.3);
+  --float-shadow: 0 0 0 1px var(--border), 0 12px 32px -8px rgb(0 0 0 / 0.6);
+}
 
 @layer base {
   * {
@@ -91,7 +109,10 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: 14px;
+    font-size: 13px;
+    /* Inter's straight-legged l and open digits read better in dense lists. */
+    font-feature-settings: "cv11", "ss03";
+    letter-spacing: -0.003em;
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
     user-select: none;
@@ -135,6 +156,16 @@
     background-clip: padding-box;
     border-radius: 999px;
   }
+}
+
+/*
+ * The work area and the right-hand panel float as cards on the sidebar's color
+ * (Shell.tsx: the window is bg-sidebar with p-2, the sidebar reaches the edges).
+ */
+@utility panel-card {
+  background: var(--background);
+  border-radius: 10px;
+  box-shadow: var(--panel-shadow);
 }
 
 /* While a panel is being resized: keep the resize cursor and don't select text. */

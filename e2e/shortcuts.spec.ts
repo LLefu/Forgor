@@ -97,13 +97,17 @@ test("the sidebar hides and comes back; ⌘/ shows every shortcut", async ({ pag
   await page.goto("/");
   await expect(page.getByTestId("overview-page")).toBeVisible(); // settings loaded
   await press(page, "ControlOrMeta+b");
-  await expect(page.getByTestId("nav-overview")).toHaveCount(0);
+  // Collapsed: the pages stay as icons
+  await expect(page.getByTestId("sidebar")).toHaveCount(0);
+  await expect(page.getByTestId("sidebar-rail").getByTestId("nav-overview")).toBeVisible();
+  await page.getByTestId("sidebar-rail").getByTestId("nav-all").click();
+  await expect(page.getByTestId("nav-all")).toHaveAttribute("aria-current", "page");
   await page.getByTestId("show-sidebar").click();
-  await expect(page.getByTestId("nav-overview")).toBeVisible();
+  await expect(page.getByTestId("sidebar").getByTestId("nav-overview")).toBeVisible();
   await page.getByTestId("hide-sidebar").click();
-  await expect(page.getByTestId("nav-overview")).toHaveCount(0);
+  await expect(page.getByTestId("sidebar")).toHaveCount(0);
   await press(page, "ControlOrMeta+b");
-  await expect(page.getByTestId("nav-overview")).toBeVisible();
+  await expect(page.getByTestId("sidebar").getByTestId("nav-overview")).toBeVisible();
 
   // In a note ⌘B is bold, the sidebar stays
   await openNote(page, "Acme migration", "Project plan");

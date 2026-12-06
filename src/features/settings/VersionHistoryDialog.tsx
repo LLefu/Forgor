@@ -50,7 +50,7 @@ export function VersionHistoryDialog({ open, onOpenChange }: { open: boolean; on
                   {v.groups.length === 0 && <p className="text-sm text-muted-foreground">No details.</p>}
                   {v.groups.map((g, i) => (
                     <Fragment key={i}>
-                      {g.title && <h4 className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{g.title}</h4>}
+                      {g.title && <h4 className="mb-1 mt-3 text-xs font-medium text-muted-foreground">{g.title}</h4>}
                       <ul className="list-disc space-y-1 pl-5 text-sm marker:text-muted-foreground">
                         {g.items.map((item, j) => (
                           <li key={j}>

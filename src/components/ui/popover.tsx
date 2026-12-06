@@ -27,7 +27,7 @@ export function PopoverContent({ className, align = "start", ...props }: React.C
       <P.Content
         align={align}
         sideOffset={4}
-        className={cn("z-50 rounded border bg-popover p-2 text-sm shadow-lg outline-none", className)}
+        className={cn("z-50 rounded-lg bg-popover p-2 text-sm shadow-float outline-none", className)}
         {...props}
       />
     </P.Portal>

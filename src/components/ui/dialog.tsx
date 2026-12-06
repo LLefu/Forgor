@@ -18,11 +18,11 @@ export function DialogContent({
   const container = usePortalContainer();
   return (
     <D.Portal container={container}>
-      <D.Overlay className="fixed inset-0 z-50 bg-black/40" />
+      <D.Overlay className="fixed inset-0 z-50 bg-black/30" />
       <D.Content
         ref={setEl}
         className={cn(
-          "fixed left-1/2 top-[12%] z-50 w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded border bg-popover p-4 shadow-xl outline-none",
+          "fixed left-1/2 top-[12%] z-50 w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-xl bg-popover p-5 shadow-float outline-none",
           className,
         )}
         aria-describedby={undefined}
@@ -30,7 +30,7 @@ export function DialogContent({
       >
         <div className="mb-3 flex items-center justify-between">
           <D.Title className="text-sm font-semibold">{title}</D.Title>
-          <D.Close className="rounded-sm p-1 text-muted-foreground hover:bg-muted" aria-label="Close">
+          <D.Close className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Close">
             <X className="size-4" />
           </D.Close>
         </div>

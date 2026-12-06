@@ -3,9 +3,9 @@ import { DropdownMenu as DM, ContextMenu as CM } from "radix-ui";
 import { cn } from "@/lib/utils";
 import { usePortalContainer } from "./popover";
 
-const contentCls = "z-50 min-w-[180px] rounded border bg-popover p-1 text-sm shadow-lg";
+const contentCls = "z-50 min-w-[180px] rounded-lg bg-popover p-1 text-[13px] shadow-float";
 const itemCls =
-  "flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none data-[highlighted]:bg-muted data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:text-muted-foreground";
+  "flex cursor-pointer select-none items-center gap-2 rounded-[5px] px-2 py-1.5 outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:text-muted-foreground";
 
 export const DropdownMenu = DM.Root;
 export const DropdownMenuTrigger = DM.Trigger;
@@ -52,7 +52,7 @@ export function ContextMenuSeparator() {
 export const ContextMenuSub = CM.Sub;
 export function ContextMenuSubTrigger({ className, children, ...props }: React.ComponentProps<typeof CM.SubTrigger>) {
   return (
-    <CM.SubTrigger className={cn(itemCls, "data-[state=open]:bg-muted", className)} {...props}>
+    <CM.SubTrigger className={cn(itemCls, "data-[state=open]:bg-accent", className)} {...props}>
       {children}
       <span className="ml-auto pl-4 text-muted-foreground">›</span>
     </CM.SubTrigger>

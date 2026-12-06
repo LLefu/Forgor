@@ -61,7 +61,7 @@ test("a plugin's theme sets the colors, replaces the highlight color and follows
   await expect(html(page)).not.toHaveAttribute("data-theme-preset");
   await expect(html(page)).not.toHaveClass(/dark/);
   await expect(html(page)).toHaveClass(/soft/);
-  expect(await cssVar(page, "--background")).toBe("#e4e4e8");
+  expect(await cssVar(page, "--background")).toBe("#ececef");
   expect(errors).toEqual([]);
 });
 

@@ -6,7 +6,7 @@ export function PageHeader({ title, subtitle, icon, children }: { title: string;
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 px-8 pb-3 pt-7">
       <div className="min-w-0">
-        <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+        <h1 className="flex items-center gap-2 text-lg font-semibold tracking-[-0.015em]">
           {icon}
           <span className="truncate">{title}</span>
         </h1>
@@ -37,7 +37,7 @@ export function Section({
   return (
     <section className="mb-5">
       <button
-        className={cn("mb-1 flex w-full items-center gap-1.5 border-b pb-1 text-left text-xs font-semibold", tone === "danger" ? "text-destructive" : "text-foreground/80")}
+        className={cn("mb-0.5 flex w-full items-center gap-1.5 rounded-md bg-foreground/[0.03] px-2 py-1 text-left text-xs font-medium", tone === "danger" ? "text-destructive" : "text-foreground/80")}
         onClick={() => collapsible && setOpen(!open)}
         disabled={!collapsible}
       >

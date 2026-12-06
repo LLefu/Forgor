@@ -236,6 +236,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .devtools(true)
         .disable_drag_drop_handler()
         .initialization_script(SHORTCUT_SCRIPT)
+        // Trackpad swipes: this tab's own pages, on every site it shows (swipe.rs).
+        .initialization_script(&crate::swipe::page_history())
         .initialization_script_for_all_frames(FIND_SCRIPT)
         .on_page_load(move |_, payload| {
             let loading = matches!(payload.event(), tauri::webview::PageLoadEvent::Started);

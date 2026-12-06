@@ -396,6 +396,9 @@ const SHORTCUT_SCRIPT: &str = r#"
 /// Shortcut ids the page may send (anything else is ignored).
 const PASSED_SHORTCUTS: &[&str] = &[
     "search",
+    // Trackpad swipes (swipe.rs).
+    "back",
+    "forward",
     "close-tab",
     "next-tab",
     "previous-tab",
@@ -480,6 +483,8 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
         // Same as the main window: let the page handle HTML5 drag and drop itself.
         .disable_drag_drop_handler()
         .initialization_script(SHORTCUT_SCRIPT)
+        // Trackpad swipes: back / forward in Forgor (swipe.rs).
+        .initialization_script(&crate::swipe::to_forgor(r#"location.href = "forgor-shortcut://" + id;"#))
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
         // Forgor's theme: T3 keeps it in its page's storage, so after the first
         // load it starts in it; this catches changes made while it wasn't loaded.

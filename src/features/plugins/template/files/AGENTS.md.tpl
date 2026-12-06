@@ -169,9 +169,9 @@ Keep it in a module variable (`let api: PluginApi;` assigned in the factory), so
 
 - Use Tailwind utility classes in your components. They're built into `dist/styles.css` from the classes you actually use.
 - **Use the theme's colors, not fixed ones**, so dark mode and the user's highlight color work: `bg-background`, `bg-muted`, `bg-sidebar`, `bg-popover`, `text-foreground`, `text-muted-foreground`, `border` (uses `--border`), `bg-primary` / `text-primary-foreground`, `bg-accent` / `text-accent-foreground`, `text-destructive`, `text-success`, `text-warning`, `ring-ring`. Opacity works: `bg-primary/10`. In inline styles use the variables: `var(--muted)`, `var(--primary)`…
-- Corners are small (`rounded` = 4px, `rounded-sm` = 2px). The base text is 14px; Forgor uses `text-[13px]` for lists and `text-xs` for hints. Icons are usually `size-4`, `size-3.5` in small places.
+- Corners are small (`rounded` = 6px, `rounded-sm` = 4px, `rounded-lg` = 8px; since 1.10.0, before that 4px / 2px). The base text is 13px; Forgor uses `text-[13px]` for lists and `text-xs` for hints. Icons are usually `size-4`, `size-3.5` in small places.
 - **Pages:** `mx-auto max-w-3xl pb-16` (or `max-w-5xl` for grids), `api.ui.PageHeader` at the top, content in `px-8`.
-- **Panels:** `aside` with `border-l bg-background`, a header row `h-11 border-b px-3`, and content in `px-4`.
+- **Panels:** an `aside` with `bg-background rounded-[10px]` (since 1.10.0 the work area and panels float as cards on the sidebar color, with an 8px gap), a header row `h-11 border-b px-3`, and content in `px-4`.
 - Forgor's own colors come in four: **Forgor** and **Forgor Soft**, each light and dark: the `.dark` class on `<html>` for dark, plus `.soft` for the soft ones (less contrast). The theme colors above follow all four by themselves; fixed colors (`bg-white`, `#111`) look wrong in at least one. Plugins add more color themes (`themes`) and users make their own, so never assume Forgor's own values. The `dark:` variant works, but you rarely need it.
 
 ## Icon
@@ -209,13 +209,13 @@ Forgor is calm, compact and neutral: a tool you look at all day. A plugin should
 
 **Look**
 
-- **Neutral surfaces with one accent.** Use the theme colors (see Styling). `primary` is for the one main action on a screen, the selection and focus. Don't make everything colored. Status colors (`destructive`, `success`, `warning`) only mean what they say.
-- **Borders over shadows.** Group with a 1px `border` and `bg-muted/40` areas. Small shadows only on things that float (popovers, dialogs) or to lift a card on hover.
-- **Small corners** (`rounded`, 4px; `rounded-lg` for cards and tiles). Nothing pill-shaped except switches and badges.
-- **Type:** Inter, base 14px.
-  - Page titles: `text-xl font-semibold tracking-tight` (PageHeader does it).
+- **Neutral surfaces with one accent.** Use the theme colors (see Styling). `primary` is for the one main action on a screen and focus; a selected or hovered row is a neutral grey (`bg-accent`, or `bg-foreground/[0.04]` for hover). Don't make everything colored. Status colors (`destructive`, `success`, `warning`) only mean what they say.
+- **Hairlines over shadows.** Group with a 1px `border` and `bg-muted/40` areas. Shadows only on things that float (popovers, dialogs: a 1px ring plus a soft drop) or to lift a card on hover.
+- **Small corners** (`rounded`, 6px; `rounded-lg` for cards and tiles). Nothing pill-shaped except switches and badges.
+- **Type:** Inter (Forgor ships it), base 13px.
+  - Page titles: `text-lg font-semibold tracking-[-0.015em]` (PageHeader does it).
   - Body: `text-sm`. List rows: `text-[13px]`. Hints and secondary info: `text-xs text-muted-foreground`.
-  - Section labels: `text-[11px] font-semibold uppercase tracking-wider text-muted-foreground`.
+  - Section labels: `text-xs font-medium text-muted-foreground` (sentence case, no capitals).
   - Numbers that change: `tabular-nums`.
 - **Icons:** Lucide, `size-4` next to text (`size-3.5` in small buttons, `size-5` in headers), in `text-muted-foreground` unless they're the point.
 - **Density:** rows `h-7`/`h-8` with `px-2`, gaps `gap-1.5`-`gap-3`, sections `mb-6`-`mb-8`. Prefer lists and compact cards over big hero areas.

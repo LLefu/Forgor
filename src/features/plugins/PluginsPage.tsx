@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { tabClass, tabStripClass } from "@/components/ui/tabs";
 import { FileArchive, FolderCode, FolderOpen, Puzzle, RotateCw, Store } from "lucide-react";
 import { useUI } from "@/app/store";
 import { useModelsStore } from "@/app/models";
@@ -49,7 +50,7 @@ export function PluginsPage() {
       <PageHeader title="Plugins" subtitle="Features you can switch on and off. Disabling a plugin keeps its data, for when you enable it again." icon={<Puzzle className="size-5 text-muted-foreground" />}>
         {tab === "installed" && <InstallButtons />}
       </PageHeader>
-      <div className="mb-6 flex gap-1 border-b px-8" role="tablist">
+      <div className={cn(tabStripClass, "mb-6 px-8")} role="tablist">
         <TabButton active={tab === "installed"} onClick={() => choose("installed")} testId="plugins-tab-installed">
           <Puzzle className="size-3.5" /> Installed
         </TabButton>
@@ -68,7 +69,7 @@ function TabButton({ active, onClick, testId, children }: { active: boolean; onC
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={cn("-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] font-medium", active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+      className={tabClass(active)}
       data-testid={testId}
     >
       {children}
@@ -126,7 +127,7 @@ function Installed() {
 function PluginGrid({ title, plugins, empty, testId }: { title: string; plugins: Plugin[]; empty: string; testId: string }) {
   return (
     <section data-testid={testId}>
-      <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+      <h2 className="mb-2 text-xs font-medium text-muted-foreground">
         {title} <span className="tabular-nums">({plugins.length})</span>
       </h2>
       {plugins.length === 0 ? (

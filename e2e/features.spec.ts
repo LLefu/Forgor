@@ -662,7 +662,7 @@ test("sidebar pages can be put in another order by dragging", async ({ page }) =
   await expect.poll(keys).toEqual([lastKey, ...before.slice(1, -1), "overview"]);
   // Still a working link.
   await page.getByTestId("nav-overview").click();
-  await expect(page.getByTestId("nav-overview")).toHaveClass(/bg-accent/);
+  await expect(page.getByTestId("nav-overview")).toHaveAttribute("aria-current", "page");
 });
 
 test("holding a sidebar page edits which pages show: eye to hide, Done, hidden ones come back while editing", async ({ page }) => {

@@ -169,7 +169,7 @@ export const EditablePreview = forwardRef<
                 </div>
               ))}
               <div className="mt-3 px-1.5 pb-1">
-                <Text t="muted-foreground" className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <Text t="muted-foreground" className="text-[11px] font-medium text-muted-foreground">
                   Notes
                 </Text>
               </div>

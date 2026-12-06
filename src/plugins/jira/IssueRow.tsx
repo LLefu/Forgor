@@ -64,7 +64,7 @@ export function IssueRow({
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       onAuxClick={(e) => e.button === 1 && openIssue(issue, { preview: false })}
       onKeyDown={(e) => e.key === "Enter" && open()}
-      className={cn("group flex cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 outline-none", selected ? "bg-accent" : "hover:bg-muted/70 focus-visible:bg-muted/70")}
+      className={cn("group flex cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 outline-none", selected ? "bg-accent" : "hover:bg-foreground/[0.035] focus-visible:bg-foreground/[0.035]")}
       data-testid="issue-row"
       data-key={issue.key}
     >

@@ -38,7 +38,7 @@
 .note-editor .milkdown .ProseMirror h3,
 .note-editor .milkdown .ProseMirror h4 {
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   line-height: 1.3;
 }
 .note-editor .milkdown .ProseMirror h1 {
@@ -57,15 +57,15 @@
   font-size: 1em;
 }
 
-/* Keep radii small everywhere */
+/* The app's radii: 6px for blocks (code, tables, images), 4px for small things */
 .note-editor .milkdown * {
-  --crepe-radius: 4px;
+  --crepe-radius: 6px;
 }
 .note-editor .milkdown pre,
 .note-editor .milkdown .milkdown-code-block,
 .note-editor .milkdown table,
 .note-editor .milkdown img {
-  border-radius: 4px !important;
+  border-radius: 6px !important;
 }
 
 /* Inline todo markers: hidden text, small badge instead */
@@ -139,17 +139,18 @@
   margin-left: -72px;
 }
 
-/* Small radii (2-4px) for Crepe's popups, like the rest of the app */
+/* Crepe's popups look like the app's menus: 8px, a hairline ring and a soft drop */
 .note-editor .milkdown .milkdown-slash-menu,
 .note-editor .milkdown .milkdown-toolbar,
 .note-editor .milkdown .milkdown-link-preview,
 .note-editor .milkdown .milkdown-link-edit {
-  border-radius: 4px !important;
+  border-radius: 8px !important;
+  box-shadow: var(--float-shadow) !important;
 }
 .note-editor .milkdown .milkdown-slash-menu .tab-group ul li,
 .note-editor .milkdown .milkdown-slash-menu .menu-groups .menu-group li,
 .note-editor .milkdown .milkdown-block-handle .operation-item {
-  border-radius: 2px !important;
+  border-radius: 5px !important;
 }
 
 /* ---- "@" links (notes, todos, folders) and attachment links: colored text + icon, no background ---- */
@@ -194,7 +195,7 @@
   padding: 6px 10px 2px;
   border: 1px solid var(--border);
   border-bottom: none;
-  border-radius: 4px 4px 0 0;
+  border-radius: 6px 6px 0 0;
   background: color-mix(in srgb, var(--muted) 50%, transparent);
   font-weight: 600;
 }
@@ -204,7 +205,7 @@
   padding: 2px 14px 8px;
   border: 1px solid var(--border);
   border-top: none;
-  border-radius: 0 0 4px 4px;
+  border-radius: 0 0 6px 6px;
   background: color-mix(in srgb, var(--muted) 50%, transparent);
   max-height: 480px;
   overflow-y: auto;

@@ -50,7 +50,7 @@ export function TodoDetail() {
   const { width, handle } = useResizableWidth("panelWidth", { min: 300, max: 720, edge: "left" });
   if (!id || !todo) return null;
   return (
-    <aside className="relative flex h-full shrink-0 flex-col border-l bg-background" style={{ width }} data-testid="todo-detail">
+    <aside className="panel-card relative flex shrink-0 flex-col" style={{ width }} data-testid="todo-detail">
       {handle}
       <DetailBody key={todo.id} todo={todo} />
     </aside>

@@ -200,6 +200,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .disable_drag_drop_handler()
         .initialization_script(PAGE_SCRIPT)
         .initialization_script(SHORTCUT_SCRIPT)
+        // Trackpad swipes: Gmail's own pages (an open mail → the inbox; swipe.rs).
+        .initialization_script(&crate::swipe::page_history())
         .initialization_script(&format!("{}(undefined)", THEME_SCRIPT.trim()))
         .on_page_load(move |view, payload| match payload.event() {
             tauri::webview::PageLoadEvent::Started => keep_to_gmail(&page_app, &view, payload.url()),

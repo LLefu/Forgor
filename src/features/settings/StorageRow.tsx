@@ -66,7 +66,7 @@ export function StorageRow({ desktop }: { desktop: boolean }) {
           if (!items.length) return null;
           return (
             <div key={g.title}>
-              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{g.title}</div>
+              <div className="mb-1 text-xs font-medium text-muted-foreground">{g.title}</div>
               <ul className="divide-y rounded border">
                 {items.map((u) => (
                   <UsageLine key={u.id} usage={u} where={where} />

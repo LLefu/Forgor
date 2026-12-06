@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { TreeApi } from "react-arborist";
 import {
   ListTodo,
@@ -11,8 +11,9 @@ import {
 } from "lucide-react";
 import { useResizableWidth } from "@/components/ResizeHandle";
 import { useUI } from "./store";
+import { overlayTitleBar, SIDEBAR_INSET } from "./titleBar";
 import { useUpdates } from "./updates";
-import { Download, ArrowLeft, ArrowRight, PanelLeftClose, LayoutDashboard, Eye, EyeOff } from "lucide-react";
+import { Download, ArrowLeft, ArrowRight, PanelLeftClose, PanelLeftOpen, LayoutDashboard, Eye, EyeOff } from "lucide-react";
 import { useTodos } from "./queries";
 import { Explorer, type TreeItem } from "@/features/explorer/Explorer";
 import { useRootDropZone } from "@/features/explorer/move";
@@ -22,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import * as notes from "@/data/notes";
 import { useShortcutLabel } from "./shortcuts";
-import { NavItem } from "@/components/NavItem";
+import { NavCompactContext, NavItem, useNavCompact } from "@/components/NavItem";
 import { NotificationsButton } from "@/features/notifications/NotificationsPanel";
 import { AIActivity } from "@/features/ai/AIActivity";
 import { useWaitingCount } from "@/features/overview/useWork";
@@ -41,13 +42,10 @@ export function Sidebar() {
   const goForward = useUI((s) => s.goForward);
   const canBack = useUI((s) => s.back.length > 0);
   const canForward = useUI((s) => s.forward.length > 0);
-  const { data: todos = [] } = useTodos();
   const treeRef = useRef<TreeApi<TreeItem> | null>(null);
   const rootDrop = useRootDropZone(() => treeRef.current);
 
-  const pluginItems = usePluginSidebarItems();
-  const waitingCount = useWaitingCount();
-  const openCount = useMemo(() => todos.filter((t) => isOpen(t) && !t.parentId).length, [todos]);
+  const navEntries = useNavEntries();
 
   const { width, handle } = useResizableWidth("sidebarWidth", { min: 200, max: 520, edge: "right" });
 
@@ -69,9 +67,9 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="relative flex h-full shrink-0 flex-col border-r bg-sidebar" style={{ width }}>
+    <aside className="relative -my-2 -ml-2 flex shrink-0 flex-col bg-sidebar" style={{ width }} data-testid="sidebar">
       {handle}
-      <div className="flex h-11 items-center justify-between px-2">
+      <div className={cn("flex items-center justify-between px-2", overlayTitleBar ? cn("h-[52px]", SIDEBAR_INSET) : "h-11")} data-window-drag>
         <div className="flex items-center gap-1">
           <Tooltip content={`Back${backKeys ? ` (${backKeys})` : ""}`}>
             <Button size="icon" variant="ghost" onClick={goBack} disabled={!canBack} aria-label="Back" data-testid="nav-back">
@@ -83,7 +81,7 @@ export function Sidebar() {
               <ArrowRight />
             </Button>
           </Tooltip>
-          <span className="ml-1 text-sm font-semibold tracking-tight">Forgor</span>
+          {!overlayTitleBar && <span className="ml-1 text-sm font-semibold tracking-tight">Forgor</span>}
         </div>
         <div className="flex items-center">
           <Tooltip content={`Hide sidebar${sidebarKeys ? ` (${sidebarKeys})` : ""}`}>
@@ -95,11 +93,7 @@ export function Sidebar() {
       </div>
 
       <SortableNav
-        items={[
-          { key: "overview", node: <NavItem icon={LayoutDashboard} label="Overview" count={waitingCount} target={{ kind: "overview" }} testId="nav-overview" /> },
-          { key: "all", node: <NavItem icon={ListTodo} label="Todos" count={openCount} target={{ kind: "all" }} /> },
-          ...pluginItems,
-        ]}
+        items={navEntries}
       />
 
       <div
@@ -110,7 +104,7 @@ export function Sidebar() {
         )}
         data-testid="notes-header"
       >
-        <span className={cn("text-[11px] font-semibold uppercase tracking-wider", rootDrop.over ? "text-accent-foreground" : "text-muted-foreground")}>
+        <span className={cn("text-xs font-medium", rootDrop.over ? "text-foreground" : "text-muted-foreground")}>
           {rootDrop.over ? "Move to top level" : "Notes"}
         </span>
         <div className="flex">
@@ -163,6 +157,69 @@ export function Sidebar() {
           <NotificationsButton />
         </div>
       </div>
+    </aside>
+  );
+}
+
+/** The sidebar's pages (the app's, then plugins'), before the user's order and hiding. */
+function useNavEntries(): { key: string; node: React.ReactNode }[] {
+  const { data: todos = [] } = useTodos();
+  const pluginItems = usePluginSidebarItems();
+  const waitingCount = useWaitingCount();
+  const openCount = useMemo(() => todos.filter((t) => isOpen(t) && !t.parentId).length, [todos]);
+  return [
+    { key: "overview", node: <NavItem icon={LayoutDashboard} label="Overview" count={waitingCount} target={{ kind: "overview" }} testId="nav-overview" /> },
+    { key: "all", node: <NavItem icon={ListTodo} label="Todos" count={openCount} target={{ kind: "all" }} /> },
+    ...pluginItems,
+  ];
+}
+
+/**
+ * The sidebar collapsed (`settings.sidebarHidden`, ⌘B): its pages as icons,
+ * in the user's order, without the hidden ones, and Plugins, Settings and the
+ * bell at the bottom. No notes (the full sidebar has the explorer). On macOS
+ * its top row holds the window buttons, so it is as wide as they need.
+ */
+export function SidebarRail() {
+  const entries = useNavEntries();
+  const saved = useUI((s) => s.settings.sidebarOrder);
+  const hidden = useUI((s) => s.settings.sidebarHiddenItems);
+  const sidebarKeys = useShortcutLabel("toggle-sidebar");
+  const byKey = new Map(entries.map((i) => [i.key, i.node]));
+  const shown = orderKeys(entries.map((i) => i.key), saved).filter((k) => !hidden.includes(k));
+  return (
+    <aside
+      className={cn("relative -my-2 -ml-2 flex shrink-0 flex-col items-center bg-sidebar pb-2", overlayTitleBar ? "w-[76px]" : "w-[52px] pt-2")}
+      data-testid="sidebar-rail"
+      data-window-drag
+    >
+      {/* The window buttons' row (macOS). */}
+      {overlayTitleBar && <div className="h-[52px] w-full shrink-0" />}
+      <Tooltip content={`Show sidebar${sidebarKeys ? ` (${sidebarKeys})` : ""}`} side="right">
+        <button
+          onClick={() => void useUI.getState().updateSetting("sidebarHidden", false)}
+          className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground"
+          aria-label="Show sidebar"
+          data-testid="show-sidebar"
+        >
+          <PanelLeftOpen className="size-[18px]" />
+        </button>
+      </Tooltip>
+      <div className="my-1.5 h-px w-6 shrink-0 bg-border" />
+      <NavCompactContext.Provider value={true}>
+        <nav className="flex min-h-0 flex-col items-center gap-0.5 overflow-y-auto [scrollbar-width:none]" data-testid="sidebar-rail-nav">
+          {shown.map((k) => (
+            <Fragment key={k}>{byKey.get(k)}</Fragment>
+          ))}
+        </nav>
+        <div className="mt-auto flex shrink-0 flex-col items-center gap-0.5 pt-2">
+          <UpdateNotice />
+          <NavItem icon={Puzzle} label="Plugins" target={{ kind: "plugins" }} />
+          <AIActivity />
+          <NavItem icon={Settings} label="Settings" target={{ kind: "settings" }} />
+          <NotificationsButton />
+        </div>
+      </NavCompactContext.Provider>
     </aside>
   );
 }
@@ -296,7 +353,7 @@ function SortableNav({ items }: { items: { key: string; node: React.ReactNode }[
                   aria-label={isHidden ? "Show in the sidebar" : "Hide from the sidebar"}
                   aria-pressed={isHidden}
                   title={isHidden ? "Show in the sidebar" : "Hide from the sidebar"}
-                  className="ml-1 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-3.5"
+                  className="ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground [&_svg]:size-3.5"
                   data-testid="nav-eye"
                 >
                   {isHidden ? <EyeOff /> : <Eye />}
@@ -321,8 +378,18 @@ function SortableNav({ items }: { items: { key: string; node: React.ReactNode }[
 function UpdateNotice() {
   const status = useUpdates((s) => s.status);
   const setView = useUI((s) => s.setView);
+  const compact = useNavCompact();
   if (status.kind !== "available" && status.kind !== "installing" && status.kind !== "ready") return null;
   const label = status.kind === "ready" ? "Restart to update" : status.kind === "installing" ? "Updating…" : `Update to ${status.update.version}`;
+  if (compact) {
+    return (
+      <Tooltip content={label} side="right">
+        <button onClick={() => setView({ kind: "settings" })} className="flex size-9 items-center justify-center rounded-md bg-accent text-accent-foreground hover:bg-accent/80" aria-label={label} data-testid="update-notice">
+          <Download className="size-[18px]" />
+        </button>
+      </Tooltip>
+    );
+  }
   return (
     <button
       onClick={() => setView({ kind: "settings" })}
@@ -334,3 +401,4 @@ function UpdateNotice() {
     </button>
   );
 }
+

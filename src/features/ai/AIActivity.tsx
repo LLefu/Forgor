@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavCompact } from "@/components/NavItem";
 import { ArrowDown, ArrowUp, CircleAlert, Loader2, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -15,20 +16,38 @@ import { moveTask, useAITasks, type AITask } from "@/app/aiTasks";
 export function AIActivity() {
   const tasks = useAITasks((s) => s.tasks);
   const open = useUI((s) => s.listPanel === "activity");
+  const compact = useNavCompact();
   if (!tasks.length) return null;
   const first = tasks.find((t) => t.state === "running") ?? tasks[0];
   // Something waiting for the user (an agent's question) comes first.
   const needsYou = tasks.find((t) => t.attention);
+  const icon = needsYou ? <CircleAlert className="size-4 shrink-0 text-amber-500" /> : <Loader2 className="size-4 shrink-0 animate-spin text-primary" />;
+
+  if (compact) {
+    return (
+      <Tooltip content={`${(needsYou ?? first).label}${tasks.length > 1 ? ` (+${tasks.length - 1})` : ""}`} side="right">
+        <button
+          onClick={() => useUI.getState().toggleListPanel("activity")}
+          className={cn("flex size-9 items-center justify-center rounded-md hover:bg-foreground/[0.04]", open && "bg-foreground/[0.07]")}
+          aria-pressed={open}
+          data-testid="ai-activity"
+          aria-label="AI activity"
+        >
+          {icon}
+        </button>
+      </Tooltip>
+    );
+  }
 
   return (
     <button
       onClick={() => useUI.getState().toggleListPanel("activity")}
-      className={cn("mb-1 flex h-7 w-full items-center gap-2 rounded px-2 text-[13px] text-foreground/85 hover:bg-muted", open && "bg-muted")}
+      className={cn("mb-1 flex h-7 w-full items-center gap-2 rounded-md px-2 text-[13px] font-medium text-foreground/80 hover:bg-foreground/[0.04]", open && "bg-foreground/[0.07] text-foreground")}
       aria-pressed={open}
       data-testid="ai-activity"
       aria-label="AI activity"
     >
-      {needsYou ? <CircleAlert className="size-4 shrink-0 text-amber-500" /> : <Loader2 className="size-4 shrink-0 animate-spin text-primary" />}
+      {icon}
       <span className="min-w-0 flex-1 truncate text-left">{(needsYou ?? first).label}</span>
       {tasks.length > 1 && (
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-testid="ai-activity-more">
@@ -59,7 +78,7 @@ export function ActivityPanel() {
   const ordered = [...tasks.filter((t) => t.attention), ...tasks.filter((t) => !t.attention)];
 
   return (
-    <aside className="relative flex h-full shrink-0 flex-col border-l bg-background" style={{ width }} data-testid="ai-activity-panel">
+    <aside className="panel-card relative flex shrink-0 flex-col" style={{ width }} data-testid="ai-activity-panel">
       {handle}
       <div className="flex h-11 shrink-0 items-center gap-2 border-b pl-4 pr-2">
         <span className="text-sm font-medium">AI activity</span>

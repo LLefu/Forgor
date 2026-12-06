@@ -80,8 +80,8 @@ export function ProjectRail({
         <Tooltip content="All projects" side="right">
           <button
             className={cn(
-              "flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-              selected === null && "bg-accent text-foreground",
+              "flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.04] focus-visible:ring-2 focus-visible:ring-ring",
+              selected === null && "bg-foreground/[0.07] text-foreground",
             )}
             onClick={() => onSelect(null)}
             aria-pressed={selected === null}
@@ -110,7 +110,7 @@ export function ProjectRail({
                 <button
                   className={cn(
                     "relative flex size-9 shrink-0 items-center justify-center rounded-md outline-none transition-[box-shadow,opacity] focus-visible:ring-2 focus-visible:ring-ring",
-                    selected === item.id ? "ring-2 ring-primary" : selected !== null && !single ? "opacity-55 hover:opacity-100" : "hover:ring-1 hover:ring-border",
+                    selected === item.id ? "ring-[1.5px] ring-foreground/70" : selected !== null && !single ? "opacity-55 hover:opacity-100" : "hover:ring-1 hover:ring-border",
                   )}
                   onClick={() => click(item.id)}
                   onDoubleClick={() => open(item.id)}
@@ -123,7 +123,7 @@ export function ProjectRail({
                     <img src={item.icon} alt="" draggable={false} className="size-8 rounded object-contain" />
                   ) : (
                     <span
-                      className="flex size-8 items-center justify-center rounded bg-muted text-[11px] font-semibold tracking-wide text-muted-foreground"
+                      className="flex size-8 items-center justify-center rounded-md bg-muted text-[11px] font-semibold tracking-wide text-muted-foreground"
                       style={item.color ? { background: `color-mix(in srgb, ${item.color} 22%, transparent)`, color: item.color } : undefined}
                     >
                       {railLetters(item.name)}

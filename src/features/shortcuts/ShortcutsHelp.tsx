@@ -36,7 +36,7 @@ export function ShortcutsHelp() {
         <div className="max-h-[70vh] columns-2 gap-6 overflow-y-auto pr-1 max-sm:columns-1">
           {groups.map(({ group, items }) => (
             <section key={group} className="mb-4 break-inside-avoid">
-              <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{group}</h3>
+              <h3 className="mb-1 text-xs font-medium text-muted-foreground">{group}</h3>
               {items.map((s) => (
                 <Line key={s.id} label={s.label}>
                   {keysOf(s, overrides).length ? keysOf(s, overrides).map((k) => <Keys key={k} combo={k} />) : <span className="text-[11px] text-muted-foreground">none</span>}

@@ -231,7 +231,7 @@ function Group({ title, prs, shown, empty, iconSlot, testId }: { title: string; 
       data-shown={shown}
     >
       <div className="min-h-0 overflow-hidden">
-        <h3 className="mb-1 mt-2 flex items-center gap-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <h3 className="mb-1 mt-2 flex items-center gap-2 px-2 text-xs font-medium text-muted-foreground">
           {title} <span className="tabular-nums">{prs.length}</span>
         </h3>
         {prs.length === 0 ? (

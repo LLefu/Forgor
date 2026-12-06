@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { segmentedItem, segmentedTrack } from "@/features/themes/Segmented";
 import { ArrowUp, ExternalLink, CalendarDays, CalendarRange, Check, Clock, FilePen, Loader2, MessageSquarePlus, Send, Settings2, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -74,17 +75,14 @@ export function ExactPage() {
         {ready && (
           <div className="flex flex-wrap items-center gap-2" data-testid="exact-actions">
             <DatePicker value={date} onChange={(v) => v && setDate(v)} allowClear={false} aria-label="Date" testId="exact-date" className="rounded-md border-input px-2 hover:bg-accent" format={(d) => { const l = dayLabel(d); return l[0].toUpperCase() + l.slice(1); }} />
-            <div role="radiogroup" aria-label="Day or week" className="inline-flex gap-0.5 rounded-md border bg-muted/50 p-0.5">
+            <div role="radiogroup" aria-label="Day or week" className={segmentedTrack}>
               {(["day", "week"] as const).map((v) => (
                 <button
                   key={v}
                   role="radio"
                   aria-checked={s.scope === v}
                   onClick={() => setScope(v)}
-                  className={cn(
-                    "h-6 rounded px-2.5 text-xs transition-colors",
-                    s.scope === v ? "bg-background text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-foreground",
-                  )}
+                  className={segmentedItem(s.scope === v)}
                   data-testid={`exact-scope-${v}`}
                 >
                   {v === "day" ? "Day" : "Week"}

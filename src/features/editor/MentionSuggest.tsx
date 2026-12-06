@@ -102,7 +102,7 @@ export const MentionSuggest = forwardRef<
       {items.map((it, i) => (
         <div key={it.key}>
           {!q && (i === 0 || items[i - 1].group !== it.group) && it.pick.kind !== "create-note" && (
-            <div className="px-2 pb-0.5 pt-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">{it.group}</div>
+            <div className="px-2 pb-0.5 pt-1.5 text-[11px] font-medium text-muted-foreground">{it.group}</div>
           )}
           <button
             onMouseDown={(e) => {

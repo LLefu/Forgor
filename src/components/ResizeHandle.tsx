@@ -27,7 +27,8 @@ export function useResizableWidth(key: WidthKey, { min, max, edge }: { min: numb
       title="Drag to resize · double-click to reset"
       className={cn(
         "group absolute inset-y-0 z-20 w-1.5 cursor-col-resize",
-        edge === "right" ? "-right-[3px]" : "-left-[3px]",
+        // In the 8px gap between the sidebar / panel and the work area (Shell.tsx).
+        edge === "right" ? "-right-[7px]" : "-left-[7px]",
       )}
       onPointerDown={(e) => {
         e.preventDefault();

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { segmentedItem, segmentedTrack } from "@/features/themes/Segmented";
 import { useFolders, useTodos } from "@/app/queries";
 import { useUI } from "@/app/store";
 import { groupTasks, TASK_SORTS, type TaskSort } from "@/lib/taskSort";
@@ -30,17 +31,14 @@ export function AllTasks() {
             <input type="checkbox" checked={showDone} onChange={(e) => update("allTasksShowDone", e.target.checked)} />
             Show completed
           </label>
-          <div className="flex flex-wrap rounded border p-0.5" role="radiogroup" aria-label="Sort by">
+          <div className={cn(segmentedTrack, "flex-wrap")} role="radiogroup" aria-label="Sort by">
             {TASK_SORTS.map((s) => (
               <button
                 key={s.value}
                 role="radio"
                 aria-checked={sort === s.value}
                 onClick={() => update("allTasksSort", s.value as TaskSort)}
-                className={cn(
-                  "whitespace-nowrap rounded-sm px-2 py-1 text-xs",
-                  sort === s.value ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
+                className={segmentedItem(sort === s.value, "whitespace-nowrap")}
               >
                 {s.label}
               </button>

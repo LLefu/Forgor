@@ -314,8 +314,8 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
           ref={dragHandle}
           style={style}
           className={cn(
-            "group flex h-full cursor-pointer items-center gap-1 rounded-sm pr-2 text-[13px]",
-            node.isSelected ? "bg-accent text-accent-foreground" : inPanel ? "bg-muted/70 hover:bg-muted" : "hover:bg-muted",
+            "group flex h-full cursor-pointer items-center gap-1 rounded-md pr-2 text-[13px]",
+            node.isSelected ? "bg-foreground/[0.07] font-medium text-foreground" : inPanel ? "bg-foreground/[0.04] hover:bg-foreground/[0.06]" : "hover:bg-foreground/[0.04]",
             node.willReceiveDrop && "ring-1 ring-inset ring-ring",
             flashing && "animate-[reveal-flash_1.2s_ease-out]",
           )}
@@ -392,3 +392,4 @@ function RenameInput({ node }: { node: NodeApi<TreeItem> }) {
     />
   );
 }
+

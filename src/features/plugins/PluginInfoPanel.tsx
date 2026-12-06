@@ -30,7 +30,7 @@ export function PluginInfoPanel({ id }: { id: string }) {
   const Settings = plugin.settings;
 
   return (
-    <aside className="relative flex h-full shrink-0 flex-col border-l bg-background" style={{ width }} data-testid="plugin-panel">
+    <aside className="panel-card relative flex shrink-0 flex-col" style={{ width }} data-testid="plugin-panel">
       {handle}
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b px-3">
         <span className="truncate text-xs text-muted-foreground">Plugin</span>
@@ -224,7 +224,7 @@ function ShareSection({ plugin }: { plugin: Plugin }) {
 function PanelSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h3 className="mb-2 border-b pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
+      <h3 className="mb-2 border-b pb-1 text-xs font-medium text-muted-foreground">{title}</h3>
       {children}
     </section>
   );

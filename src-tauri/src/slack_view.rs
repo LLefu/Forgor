@@ -483,6 +483,9 @@ const SHORTCUT_SCRIPT: &str = r#"
 /// Shortcut ids the page may send (anything else is ignored).
 const PASSED_SHORTCUTS: &[&str] = &[
     "search",
+    // Trackpad swipes (swipe.rs).
+    "back",
+    "forward",
     "close-tab",
     "next-tab",
     "previous-tab",
@@ -645,6 +648,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .disable_drag_drop_handler()
         .initialization_script(NOTIFY_SCRIPT)
         .initialization_script(SHORTCUT_SCRIPT)
+        // Trackpad swipes: back / forward in Forgor (swipe.rs).
+        .initialization_script(&crate::swipe::to_forgor(r#"const ipc = window.__TAURI_INTERNALS__; if (ipc && ipc.invoke) ipc.invoke("plugin:slack-page|signal", { what: "shortcut", data: { id } }).catch(() => {});"#))
         // Forgor's theme from the page's last visit, before Slack draws.
         .initialization_script(&format!("{}(undefined)", THEME_SCRIPT.trim()))
         .on_page_load(|view, payload| {

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { tabClass, tabStripClass } from "@/components/ui/tabs";
 import { FolderOpen, RefreshCw, CheckCircle2, Loader2, Download, RotateCw, History, Trash2, Play } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { showError } from "@/components/Toasts";
@@ -59,17 +60,14 @@ export function SettingsView({ platform }: { platform: Platform }) {
   return (
     <div className="mx-auto max-w-2xl pb-16">
       <PageHeader title="Settings" />
-      <div className="mb-6 flex gap-1 overflow-x-auto border-b px-8 [scrollbar-width:none]" role="tablist" aria-label="Settings" data-testid="settings-tabs">
+      <div className={cn(tabStripClass, "mb-6 overflow-x-auto px-8 [scrollbar-width:none]")} role="tablist" aria-label="Settings" data-testid="settings-tabs">
         {TABS.map((t) => (
           <button
             key={t.id}
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => useUI.setState({ settingsTab: t.id })}
-            className={cn(
-              "-mb-px shrink-0 border-b-2 px-2.5 pb-2 pt-1 text-[13px]",
-              tab === t.id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
+            className={tabClass(tab === t.id)}
             data-testid={`settings-tab-${t.id}`}
           >
             {t.label}
@@ -185,7 +183,7 @@ function HighlightRow() {
   return (
     <Row
       label="Highlight color"
-      hint={fixed && preset ? `${preset.name} has its own highlight color.` : "Used for buttons, selections, links and the today marker."}
+      hint={fixed && preset ? `${preset.name} has its own highlight color.` : "Used for buttons, links, focus rings and the today marker."}
     >
       <div data-testid="accent-picker" aria-disabled={fixed || undefined} inert={fixed} className={cn(fixed && "opacity-40")}>
         <SwatchGrid presets={ACCENT_SWATCHES} value={accent} onPick={(id) => update("accent", id)} size="md" label="Highlight color" />

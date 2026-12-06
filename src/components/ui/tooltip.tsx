@@ -1,6 +1,10 @@
+import { cn } from "@/lib/utils";
 import * as React from "react";
 import { Tooltip as T } from "radix-ui";
 import { usePortalContainer } from "./popover";
+
+/** Always dark (also in dark mode, where a light tooltip glared), with a faint ring to lift it off dark pages. */
+const TOOLTIP = "z-50 max-w-xs rounded-md bg-[#1f2023] px-2 py-1 text-xs text-[#e6e6e9] shadow-[0_0_0_1px_rgb(255_255_255/0.06),0_4px_12px_rgb(0_0_0/0.25)]";
 
 export const TooltipProvider = T.Provider;
 
@@ -23,7 +27,7 @@ function TooltipPortalled({ content, children, side }: { content: React.ReactNod
         <T.Content
           sideOffset={4}
           side={side}
-          className="z-50 max-w-xs rounded-sm bg-foreground px-2 py-1 text-xs text-background shadow"
+          className={TOOLTIP}
         >
           {content}
         </T.Content>
@@ -50,7 +54,7 @@ export function TruncatedText({ text, className, testId }: { text: string; class
           side="bottom"
           align="start"
           sideOffset={4}
-          className="z-50 max-w-sm rounded-sm bg-foreground px-2 py-1 text-xs whitespace-pre-wrap break-words text-background shadow"
+          className={cn(TOOLTIP, "max-w-sm whitespace-pre-wrap break-words")}
           data-testid="full-text"
         >
           {text}

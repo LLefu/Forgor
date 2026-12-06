@@ -63,7 +63,7 @@ fn id_of(label: &str) -> Option<&str> {
 pub fn main_window(app: &tauri::App) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("tauri.conf.json has a main window");
     let handle = app.handle().clone();
-    WebviewWindowBuilder::from_config(app.handle(), &config)?
+    overlay_title_bar(WebviewWindowBuilder::from_config(app.handle(), &config)?)
         // Web Inspector: only the HubSpot tab has it in release builds (Cargo feature `devtools`).
         .devtools(cfg!(debug_assertions))
         .on_new_window(move |url, features| {
@@ -85,8 +85,84 @@ pub fn main_window(app: &tauri::App) -> tauri::Result<()> {
         .build()?;
     #[cfg(target_os = "macos")]
     shared_scripts::save(app.handle());
+    if let Some(main) = app.get_window("main") {
+        place_traffic_lights(&main);
+    }
     Ok(())
 }
+
+/// macOS's window buttons: the first one's left edge, and the height of the
+/// row they're centred in (the sidebar header and the first tab bar, which
+/// sits in its card 8px down: app/titleBar.ts). Tauri's own
+/// `traffic_light_position` no longer moves them on current macOS.
+#[cfg(target_os = "macos")]
+const TRAFFIC_LIGHTS_X: f64 = 14.0;
+#[cfg(target_os = "macos")]
+const TRAFFIC_LIGHTS_ROW: f64 = 52.0;
+
+/// macOS: no title bar row. The page reaches the window's top, the window
+/// buttons float over its top-left corner and the page's own bars move the
+/// window (`app_window_drag`). Windows keeps its native title bar.
+fn overlay_title_bar<'a, R: tauri::Runtime, M: Manager<R>>(builder: WebviewWindowBuilder<'a, R, M>) -> WebviewWindowBuilder<'a, R, M> {
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    builder
+}
+
+/// Puts macOS's window buttons where the page leaves room for them. AppKit
+/// lays them out again now and then (resizing, focus, full screen), so this
+/// runs after those too (`on_event`).
+#[cfg(target_os = "macos")]
+pub(crate) fn place_traffic_lights(window: &tauri::Window) {
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSPoint, NSRect};
+    let Ok(ns) = window.ns_window() else { return };
+    // SAFETY: the window's NSWindow, on the main thread (window events and setup run there); AppKit getters/setters.
+    unsafe {
+        let ns = &*(ns as *const AnyObject);
+        // NSWindowStyleMaskFullScreen: the buttons live in the menu bar's drop-down then.
+        let mask: usize = objc2::msg_send![ns, styleMask];
+        if mask & (1 << 14) != 0 {
+            return;
+        }
+        let buttons: Vec<*mut AnyObject> = (0usize..3).map(|i| objc2::msg_send![ns, standardWindowButton: i]).collect();
+        if buttons.iter().any(|b| b.is_null()) {
+            return;
+        }
+        let bar: *mut AnyObject = objc2::msg_send![&*buttons[0], superview];
+        if bar.is_null() {
+            return;
+        }
+        let container: *mut AnyObject = objc2::msg_send![&*bar, superview];
+        if container.is_null() {
+            return;
+        }
+        // The title bar's container: as tall as the row, at the window's top.
+        let window_frame: NSRect = objc2::msg_send![ns, frame];
+        let mut frame: NSRect = objc2::msg_send![&*container, frame];
+        frame.size.height = TRAFFIC_LIGHTS_ROW;
+        frame.origin.y = window_frame.size.height - TRAFFIC_LIGHTS_ROW;
+        let () = objc2::msg_send![&*container, setFrame: frame];
+        let mut bar_frame: NSRect = objc2::msg_send![&*bar, frame];
+        bar_frame.origin.y = 0.0;
+        bar_frame.size.height = TRAFFIC_LIGHTS_ROW;
+        let () = objc2::msg_send![&*bar, setFrame: bar_frame];
+        let first: NSRect = objc2::msg_send![&*buttons[0], frame];
+        let second: NSRect = objc2::msg_send![&*buttons[1], frame];
+        let step = second.origin.x - first.origin.x;
+        for (i, button) in buttons.iter().enumerate() {
+            let size: NSRect = objc2::msg_send![&**button, frame];
+            // Centred, so the same whether the bar counts y up or down.
+            let origin = NSPoint::new(TRAFFIC_LIGHTS_X + i as f64 * step, ((TRAFFIC_LIGHTS_ROW - size.size.height) / 2.0).round());
+            let () = objc2::msg_send![&**button, setFrameOrigin: origin];
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn place_traffic_lights(_window: &tauri::Window) {}
 
 fn open_outside(app: &AppHandle, url: &Url) {
     if matches!(url.scheme(), "http" | "https" | "mailto") {
@@ -103,8 +179,8 @@ fn create(app: &AppHandle, p: Pending, features: tauri::webview::NewWindowFeatur
     let nav_app = app.clone();
     let link_app = app.clone();
     let (width, height) = p.bounds.map(|b| (b.width, b.height)).unwrap_or(DEFAULT_SIZE);
-    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::External("about:blank".parse().map_err(|e: url::ParseError| e.to_string())?))
-        .window_features(features)
+    let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External("about:blank".parse().map_err(|e: url::ParseError| e.to_string())?)).window_features(features);
+    let window = overlay_title_bar(builder)
         .title("Forgor")
         // Web Inspector: only the HubSpot tab has it in release builds (Cargo feature `devtools`).
         .devtools(cfg!(debug_assertions))
@@ -128,6 +204,7 @@ fn create(app: &AppHandle, p: Pending, features: tauri::webview::NewWindowFeatur
         .map_err(|e| e.to_string())?;
     #[cfg(target_os = "macos")]
     shared_scripts::restore(app);
+    place_traffic_lights(&window.as_ref().window());
     if let Some(b) = p.bounds {
         let _ = window.set_position(LogicalPosition::new(b.x, b.y));
     } else if p.at_cursor {
@@ -269,6 +346,22 @@ pub fn app_window_focus(app: AppHandle, webview: Webview, id: String) -> Result<
     Ok(())
 }
 
+/// Moves a window with the mouse (pressed on the page's top bar: macOS has no
+/// title bar of its own there). Runs while the button is held.
+#[tauri::command]
+pub fn app_window_drag(app: AppHandle, webview: Webview, id: String) -> Result<(), String> {
+    only_main(&webview)?;
+    host(&app, Some(&id))?.start_dragging().map_err(|e| e.to_string())
+}
+
+/// A double click on the page's top bar: what a title bar does (zoom).
+#[tauri::command]
+pub fn app_window_toggle_zoom(app: AppHandle, webview: Webview, id: String) -> Result<(), String> {
+    only_main(&webview)?;
+    let window = host(&app, Some(&id))?;
+    if window.is_maximized().unwrap_or(false) { window.unmaximize() } else { window.maximize() }.map_err(|e| e.to_string())
+}
+
 /// Whether the pointer is outside every visible Forgor window: a tab let go
 /// there (HTML5 drag, no drop target) becomes a window of its own.
 #[tauri::command]
@@ -354,6 +447,9 @@ struct BoundsEvent {
 /// The window events the page needs: a close asked for (the page moves the
 /// tabs back, then closes it) and where it is now (saved for the next start).
 pub fn on_event(window: &tauri::Window, event: &WindowEvent) {
+    if matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(_) | WindowEvent::ScaleFactorChanged { .. } | WindowEvent::ThemeChanged(_)) {
+        place_traffic_lights(window);
+    }
     let Some(id) = id_of(window.label()) else { return };
     match event {
         WindowEvent::CloseRequested { api, .. } => {
@@ -404,7 +500,44 @@ pub(crate) fn place(view: &Webview, window: &tauri::Window, x: f64, y: f64, widt
     }
     view.set_position(LogicalPosition::new(x, y + top_offset(window, viewport))).map_err(|e| e.to_string())?;
     view.set_size(LogicalSize::new(width.max(1.0), height.max(1.0))).map_err(|e| e.to_string())?;
+    round_bottom_corners(view);
     view.show().map_err(|e| e.to_string())
+}
+
+/// The work area is a card with 10px corners (`panel-card` in index.css) and a
+/// child webview fills its lower part, so its square corners would stick out
+/// of the card's round ones. On macOS the webview's own layer is rounded at the
+/// bottom to match; elsewhere they stay square (a few pixels at the corners).
+const CARD_RADIUS: f64 = 10.0;
+
+#[cfg(target_os = "macos")]
+fn round_bottom_corners(view: &Webview) {
+    let _ = view.with_webview(|wv| {
+        use objc2::runtime::{AnyObject, Bool};
+        // SAFETY: on macOS `inner()` is the WKWebView (an NSView), and this runs on the main thread.
+        unsafe {
+            let web = &*(wv.inner() as *const AnyObject);
+            let () = objc2::msg_send![web, setWantsLayer: Bool::YES];
+            let layer: *mut AnyObject = objc2::msg_send![web, layer];
+            let superview: *mut AnyObject = objc2::msg_send![web, superview];
+            if layer.is_null() || superview.is_null() {
+                return;
+            }
+            // CACornerMask: Min/MaxX + MinY are the bottom corners in AppKit's usual y-up
+            // coordinates, Min/MaxX + MaxY when the superview is flipped (y down).
+            let flipped: Bool = objc2::msg_send![&*superview, isFlipped];
+            let bottom: usize = if flipped.as_bool() { 4 | 8 } else { 1 | 2 };
+            let layer = &*layer;
+            let () = objc2::msg_send![layer, setCornerRadius: CARD_RADIUS];
+            let () = objc2::msg_send![layer, setMaskedCorners: bottom];
+            let () = objc2::msg_send![layer, setMasksToBounds: Bool::YES];
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn round_bottom_corners(_view: &Webview) {
+    let _ = CARD_RADIUS;
 }
 
 /// After hiding a child webview: keys go back to the page of the window it is in.

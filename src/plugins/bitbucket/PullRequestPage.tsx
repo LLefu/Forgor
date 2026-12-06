@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { tabClass, tabStripClass } from "@/components/ui/tabs";
 import { showError } from "@/components/Toasts";
 import { format, isToday, isYesterday } from "date-fns";
 import {
@@ -158,7 +159,7 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
         <ReviewActions pr={pr} />
       </div>
 
-      <div className="mt-5 flex gap-1 border-b text-sm" role="tablist">
+      <div className={cn(tabStripClass, "mt-5")} role="tablist">
         <TabButton active={tab === "overview"} onClick={() => setTab("overview")} testId="pr-tab-overview">
           Overview
         </TabButton>
@@ -199,11 +200,11 @@ function TabButton({ active, onClick, count, children, testId }: { active: boole
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={cn("-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2", active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+      className={tabClass(active)}
       data-testid={testId}
     >
       {children}
-      {count !== undefined && <span className="rounded bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{count}</span>}
+      {count !== undefined && <span className="text-[11.5px] tabular-nums text-muted-foreground">{count}</span>}
     </button>
   );
 }

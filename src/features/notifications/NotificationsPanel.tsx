@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavCompact } from "@/components/NavItem";
+import { segmentedItem, segmentedTrack } from "@/features/themes/Segmented";
 import { formatDistanceToNowStrict } from "date-fns";
 import { Bell, BellOff, Check, CheckCheck, ChevronRight, MoreHorizontal, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -41,14 +43,15 @@ function openTarget(source: string, t: NotificationTarget) {
 export function NotificationsButton() {
   const unseen = useNotificationHistory((s) => s.entries.some(isUnseen));
   const open = useUI((s) => s.listPanel === "notifications");
+  const compact = useNavCompact();
   useEffect(() => {
     void loadNotificationHistory();
   }, []);
   return (
-    <Tooltip content="Notifications">
+    <Tooltip content="Notifications" side={compact ? "right" : undefined}>
       <button
         onClick={() => useUI.getState().toggleListPanel("notifications")}
-        className={cn("relative flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground", open && "bg-muted text-foreground")}
+        className={cn("relative flex shrink-0 items-center", compact ? "size-9 [&>svg]:size-[18px]" : "size-7", "justify-center rounded-md text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground", open && "bg-foreground/[0.07] text-foreground")}
         aria-label={unseen ? "Notifications (new)" : "Notifications"}
         aria-pressed={open}
         data-testid="notifications-button"
@@ -116,19 +119,19 @@ export function NotificationsPanel() {
     });
 
   return (
-    <aside className="relative flex h-full shrink-0 flex-col border-l bg-background" style={{ width }} data-testid="notifications-panel">
+    <aside className="panel-card relative flex shrink-0 flex-col" style={{ width }} data-testid="notifications-panel">
       {handle}
       <div className="flex h-11 shrink-0 items-center gap-2 border-b pl-4 pr-2">
         <span className="text-sm font-medium">Notifications</span>
         <div className="ml-auto flex items-center">
-          <div className="mr-1 flex rounded-md border p-0.5 text-xs" role="radiogroup" aria-label="Show">
+          <div className={cn(segmentedTrack, "mr-1")} role="radiogroup" aria-label="Show">
             {(["source", "latest"] as const).map((m) => (
               <button
                 key={m}
                 role="radio"
                 aria-checked={mode === m}
                 onClick={() => setMode(m)}
-                className={cn("rounded px-2 py-0.5", mode === m ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
+                className={segmentedItem(mode === m)}
                 data-testid={`notifications-mode-${m}`}
               >
                 {m === "source" ? "By source" : "Latest"}

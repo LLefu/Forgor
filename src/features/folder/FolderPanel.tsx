@@ -36,7 +36,7 @@ export function FolderPanel({ id }: { id: string }) {
 
   if (!folder) return null;
   return (
-    <aside className="relative flex h-full shrink-0 flex-col border-l bg-background" style={{ width }} data-testid="folder-panel">
+    <aside className="panel-card relative flex shrink-0 flex-col" style={{ width }} data-testid="folder-panel">
       {handle}
       <FolderBody key={folder.id} folder={folder} />
     </aside>

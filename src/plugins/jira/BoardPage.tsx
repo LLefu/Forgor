@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { tabClass, tabStripClass } from "@/components/ui/tabs";
 import { create } from "zustand";
 import { format } from "date-fns";
 import { Check, ChevronRight, ExternalLink, Loader2, Plus, RefreshCw, Search, SquareKanban, UserRound } from "lucide-react";
@@ -108,7 +109,7 @@ export function JiraBoardPage({ folderId }: { folderId: string }) {
     <div className={cn("flex flex-col px-8 pt-5", tab === "board" && ready ? "h-full pb-4" : "min-h-full pb-10")} data-testid="jira-board-page" data-kind={data?.kind}>
       <header className="mb-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
         <TabBackButton view={view} fallback={overviewView} label="Back to Jira" />
-        <h1 className="flex min-w-0 items-center gap-2 text-xl font-semibold tracking-tight">
+        <h1 className="flex min-w-0 items-center gap-2 text-lg font-semibold tracking-[-0.015em]">
           {folder ? <FolderGlyph icon={folder.icon} color={null} className="size-5 text-muted-foreground" /> : <SquareKanban className="size-5 text-muted-foreground" />}
           <span className="truncate">{folder ? basename(folder.path) : "Board"}</span>
         </h1>
@@ -132,17 +133,14 @@ export function JiraBoardPage({ folderId }: { folderId: string }) {
       </header>
 
       <div className="mb-4 flex shrink-0 flex-wrap items-center gap-3">
-        <div role="tablist" aria-label="View" className="flex gap-1 border-b">
+        <div role="tablist" aria-label="View" className={tabStripClass}>
           {tabs.map((t) => (
             <button
               key={t.value}
               role="tab"
               aria-selected={tab === t.value}
               onClick={() => setTab(t.value)}
-              className={cn(
-                "-mb-px border-b-2 px-2.5 pb-1.5 pt-1 text-sm outline-none transition-colors focus-visible:text-foreground",
-                tab === t.value ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
+              className={tabClass(tab === t.value)}
               data-testid={`board-tab-${t.value}`}
             >
               {t.label}
@@ -666,7 +664,7 @@ function Columns({ data, match }: { data: BoardData; match: (i: JiraIssue) => bo
               render={(i, keys) => <Card issue={i} list={keys} />}
               testId="column-drop"
               head={
-                <h3 className="flex shrink-0 items-center gap-2 px-3 pb-1 pt-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <h3 className="flex shrink-0 items-center gap-2 px-3 pb-1 pt-2.5 text-xs font-medium text-muted-foreground">
                   <span className="truncate">{col.name}</span>
                   <span className="tabular-nums">{byColumn[n].length}</span>
                 </h3>
