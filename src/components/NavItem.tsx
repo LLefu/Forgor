@@ -1,5 +1,7 @@
 import { useUI, type View } from "@/app/store";
+import { useEffect } from "react";
 import { cn } from "@/lib/utils";
+import { rememberNavItem } from "@/app/navPages";
 
 /** An entry in the sidebar (the app's pages, and plugins' via their `sidebar`). */
 export function NavItem({
@@ -23,6 +25,10 @@ export function NavItem({
   testId?: string;
 }) {
   const setView = useUI((s) => s.setView);
+  const targetKey = JSON.stringify(target);
+  // Search lists sidebar pages by the label they show.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => rememberNavItem(label, target), [label, targetKey]);
   const active = useUI((s) => !!s.view && (s.view.kind === "plugin" && target.kind === "plugin" ? s.view.plugin === target.plugin && s.view.page === target.page : s.view.kind === target.kind));
   return (
     <button

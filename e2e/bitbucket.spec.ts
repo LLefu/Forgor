@@ -116,42 +116,6 @@ test("overview: my open PRs everywhere; review requests from linked repositories
   expect(errors).toEqual([]);
 });
 
-test("Today: numbers and lists from Jira and Bitbucket, only while connected", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/");
-  await page.getByTestId("nav-today").click();
-  const cards = page.getByTestId("today-cards");
-  await expect(cards.getByRole("button")).toHaveCount(1); // only todos
-  await expect(page.getByTestId("nav-today")).not.toContainText(/\d/); // no count in the sidebar
-  await expect(page.getByTestId("today-without-folder")).toBeVisible();
-
-  await enablePlugin(page, "jira");
-  await page.getByTestId("jira-connect").click();
-  const jira = page.getByTestId("jira-connect-dialog");
-  await jira.getByLabel("Jira address").fill("acme");
-  await jira.getByLabel("Email").fill("demo@example.com");
-  await jira.getByLabel("API token").fill("secret-token");
-  await jira.getByTestId("jira-connect-submit").click();
-  await expect(page.getByTestId("jira-account")).toContainText("Demo User");
-  await connect(page);
-  await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
-  await linkRepo(page, "Mobile app");
-
-  await page.getByTestId("nav-today").click();
-  await expect(page.getByTestId("today-card-jira").getByTestId("today-card-count")).toHaveText("5");
-  await expect(page.getByTestId("today-card-my-prs").getByTestId("today-card-count")).toHaveText("2");
-  await expect(page.getByTestId("today-card-reviews").getByTestId("today-card-count")).toHaveText("1"); // #18 is already approved
-  await expect.poll(() => refs(page, "today-reviews")).toEqual(["acme/mobile-app/17"]);
-  await expect(page.getByTestId("today-failed-builds")).toHaveCount(0); // mine: running / none
-  await expect(page.getByTestId("today-jira").getByTestId("issue-row").first()).toBeVisible();
-
-  // A card opens its page
-  await page.getByTestId("today-card-reviews").click();
-  await expect(page.getByTestId("pr-page")).toBeVisible();
-  expect(errors).toEqual([]);
-});
-
 test("the PR page: branches, reviewers, builds, the description, the ticket, open in Bitbucket; files and commits tabs", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "jira");

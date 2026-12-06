@@ -85,7 +85,7 @@ test("@ attaches a note or todo to the question; it's given to the model first",
 
 test("Mod+J opens the chat", async ({ page }) => {
   await openChat(page);
-  await page.getByTestId("nav-today").click();
+  await page.getByTestId("nav-overview").click();
   await page.keyboard.press("ControlOrMeta+j");
   await expect(page.getByTestId("chat-page")).toBeVisible();
 });

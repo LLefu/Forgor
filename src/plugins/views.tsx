@@ -4,8 +4,9 @@ import { Button } from "@/components/ui/button";
 import type { Folder } from "@/data/types";
 import { PageHeader } from "@/features/todos/TodosPage";
 import { getPlugin, useEnabledPlugins } from "./registry";
-import { openPluginSettings, usePluginEnabled } from "./host";
-import type { NoteHeaderProps } from "./types";
+import { openPluginSettings, reportPluginFault, usePluginEnabled } from "./host";
+import type { NoteHeaderProps, Plugin } from "./types";
+import { SafeIcon } from "./SafeIcon";
 import { PluginBoundary } from "./Boundary";
 
 /**
@@ -101,39 +102,61 @@ export function PluginFolderSections({ folder }: { folder: Folder }) {
   );
 }
 
-/** Plugins' numbers on the Today page (inside its grid of cards; a card that crashes just disappears). */
-export function PluginTodayCards() {
+/**
+ * Plugins' buttons for a client on the Overview page (`useOverviewActions`). Each plugin's hook runs in a
+ * component of its own (fixed hook order), inside its boundary; wrongly shaped actions are left out.
+ */
+export function PluginOverviewActions({ folder, folderIds }: { folder: Folder; folderIds: string[] }) {
   const plugins = useEnabledPlugins();
   return (
     <>
-      {plugins.map((p) => {
-        const Cards = p.today?.cards;
-        return Cards ? (
+      {plugins.map((p) =>
+        p.useOverviewActions ? (
           <PluginBoundary key={p.id} id={p.id} plugin={p.name} quiet>
-            <Cards />
+            <OverviewActions plugin={p} use={p.useOverviewActions} folder={folder} folderIds={folderIds} />
           </PluginBoundary>
-        ) : null;
-      })}
+        ) : null,
+      )}
     </>
   );
 }
 
-/** Plugins' lists on the Today page. */
-export function PluginTodaySections() {
-  const plugins = useEnabledPlugins();
+function OverviewActions({ plugin, use, folder, folderIds }: { plugin: Plugin; use: NonNullable<Plugin["useOverviewActions"]>; folder: Folder; folderIds: string[] }) {
+  const actions = use({ folder, folderIds });
+  if (!Array.isArray(actions)) return null;
   return (
     <>
-      {plugins.map((p) => {
-        const Section = p.today?.section;
-        return Section ? (
-          <PluginBoundary key={p.id} id={p.id} plugin={p.name}>
-            <Section />
-          </PluginBoundary>
-        ) : null;
-      })}
+      {actions
+        .filter((a) => a && typeof a.label === "string" && typeof a.run === "function")
+        .map((a, i) => {
+          // Its own icon, else the plugin's (its logo when Settings → Appearance says "Original").
+          const icon = a.icon ? { ...plugin, icon: a.icon, favicon: undefined } : plugin;
+          return (
+            <Button
+              key={`${a.label}-${i}`}
+              size="sm"
+              variant="outline"
+              title={a.title}
+              onClick={() => {
+                try {
+                  const r: unknown = a.run();
+                  if (r instanceof Promise) r.catch((e) => reportPluginFault(plugin.id, e, "an Overview button"));
+                } catch (e) {
+                  reportPluginFault(plugin.id, e, "an Overview button");
+                }
+              }}
+              data-testid="overview-action"
+              data-plugin={plugin.id}
+            >
+              <SafeIcon plugin={icon} className="size-4" />
+              <span className="max-w-48 truncate">{a.label}</span>
+            </Button>
+          );
+        })}
     </>
   );
 }
+
 
 /** Plugins' parts of a note's top: `slot` "breadcrumb" (before the folder path), "actions" (buttons) or "top" (full width above the title, stacked). */
 export function PluginNoteHeader({ slot, ...props }: NoteHeaderProps & { slot: "breadcrumb" | "actions" | "top" }) {

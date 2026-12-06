@@ -1,4 +1,4 @@
-import { FilePlus, Search, Sun, ListTodo } from "lucide-react";
+import { FilePlus, Search, LayoutDashboard, ListTodo } from "lucide-react";
 import { APP_SHORTCUTS, useShortcutLabel } from "./shortcuts";
 
 /** Shown when every tab is closed. */
@@ -9,7 +9,7 @@ export function NothingOpen() {
     { icon: FilePlus, label: "New note", hint: useShortcutLabel("new-note"), run: run("new-note") },
     { icon: ListTodo, label: "New todo", hint: useShortcutLabel("new-todo"), run: run("new-todo") },
     { icon: Search, label: "Search", hint: useShortcutLabel("quick-open"), run: run("quick-open") },
-    { icon: Sun, label: "Today", hint: useShortcutLabel("go-today"), run: run("go-today") },
+    { icon: LayoutDashboard, label: "Overview", hint: useShortcutLabel("go-overview"), run: run("go-overview") },
   ];
 
   return (

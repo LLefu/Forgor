@@ -64,7 +64,7 @@ test("a project made from the template builds into a plugin that works", async (
   await page.getByTestId("nav-settings").click();
   await page.getByTestId("settings-tab-shortcuts").click();
   await expect(page.getByTestId("shortcut-template-check:open")).toContainText("Open Template check");
-  await page.getByTestId("nav-today").click();
+  await page.getByTestId("nav-overview").click();
   await page.keyboard.press("ControlOrMeta+Alt+h");
   await expect(page.getByTestId("main")).toContainText("Hoi! You have");
 });

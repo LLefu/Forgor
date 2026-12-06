@@ -101,6 +101,8 @@ export async function connectJira(site: string, email: string, token: string) {
   await saveAccounts(old < 0 ? [...others, account] : [...others.slice(0, old), account, ...others.slice(old)]);
   // Reset, not remove: lists already on screen (the sidebar count) must load again, not stay empty.
   await queryClient.resetQueries({ queryKey: ["jira"] });
+  // The items list (Overview, search) was read before connecting: read it again now, not a minute later.
+  void queryClient.invalidateQueries({ queryKey: ["plugin-items"] });
   return account;
 }
 

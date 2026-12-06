@@ -8,7 +8,7 @@ async function readVaultFile(page: Page, suffix: string) {
   }, suffix);
 }
 
-test("folder → note → inline todo → Today and Search", async ({ page }) => {
+test("folder → note → inline todo → Overview and Search", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/?empty");
@@ -46,24 +46,20 @@ test("folder → note → inline todo → Today and Search", async ({ page }) =>
   await page.getByTestId("date-picker").getByRole("button", { name: "Today", exact: true }).click();
   await expect(detail.getByTestId("due-date")).toContainText("Today");
 
-  // The Todos card on Today: how many are due, and how many open todos there are in total
-  await page.getByTestId("nav-today").click();
-  await expect(page.getByTestId("today-card-todos")).toContainText(/(due today|overdue) · \d+ total/);
-
-  // It shows up in Today, with the note badge
-  await page.getByTestId("nav-today").click();
-  const row = page.locator('[data-testid="todo-row"][data-title="Draft the proposal"]');
+  // Due today, so it waits on you on the Overview
+  await page.getByTestId("nav-overview").click();
+  await page.getByTestId("overview-mode").getByRole("radio", { name: /Waiting on you/ }).click();
+  const row = page.getByTestId("overview-row").filter({ hasText: "Draft the proposal" });
   await expect(row).toBeVisible();
-  await expect(row.getByTestId("note-badge")).toHaveText("1");
 
-  // Completing it updates the checkbox inside the markdown file
-  await page.getByTestId("nav-today").click();
+  // Completing it there updates the checkbox inside the markdown file
   await row.getByRole("checkbox").click();
+  await expect(row).toHaveCount(0);
   await expect.poll(() => readVaultFile(page, "Client Y/Planning.md")).toMatch(/\[x\] Draft the proposal/);
 
-  // Search finds the note by its content
-  await page.getByTestId("nav-search").click();
-  await page.getByTestId("search-input").fill("kickoff");
+  // Search (⌘⇧F, a popup) finds the note by its content
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await page.getByTestId("search-overlay").getByTestId("search-input").fill("kickoff");
   await expect(page.getByTestId("search-note-hit")).toContainText("Planning");
 
   expect(errors).toEqual([]);

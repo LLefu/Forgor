@@ -1,6 +1,6 @@
 import { queryClient } from "@/app/queries";
 import { listFolders } from "@/data/notes";
-import { issueUrl, type JiraIssue } from "@/lib/jira";
+import { issueUrl, priorityRank, type JiraIssue } from "@/lib/jira";
 import type { JiraAccount } from "@/platform/jira";
 import type { Folder } from "@/data/types";
 import type { PluginItem, PluginItemSource } from "../types";
@@ -41,6 +41,12 @@ async function recentlyDone(account: JiraAccount): Promise<JiraIssue[]> {
  * that's finished can be told from one that was reassigned or deleted. Ids are
  * the key (`KEY@site` on other accounts than the first).
  */
+/** Jira's priority names on Forgor's scale (Highest/Blocker → 1 … Low/Lowest → 4). */
+const forgorPriority = (name: string | null): 1 | 2 | 3 | 4 | null => {
+  const rank = priorityRank(name);
+  return rank >= 5 ? 1 : rank === 4 ? 2 : rank === 3 ? 3 : rank > 0 ? 4 : null;
+};
+
 export const jiraItems: PluginItemSource = {
   kind: "Jira ticket",
   async items(): Promise<PluginItem[]> {
@@ -63,6 +69,8 @@ export const jiraItems: PluginItemSource = {
         updatedAt: i.updated,
         dueDate: i.due,
         estimateMin: i.estimateMin,
+        priority: forgorPriority(i.priority),
+        priorityLabel: i.priority,
         folderId: folderForIssue(folders, i, accounts)?.id ?? null,
         url: issueUrl(i.site, i.key),
         open: () => openIssue(i),

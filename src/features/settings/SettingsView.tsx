@@ -171,7 +171,7 @@ export function SettingsView({ platform }: { platform: Platform }) {
         )}
         {tab === "notifications" && <NotificationsRow />}
         {tab === "models" && <ModelsSettings />}
-        {tab === "shortcuts" && <ShortcutsSettings desktop={desktop} />}
+        {tab === "shortcuts" && <ShortcutsSettings />}
       </div>
     </div>
   );

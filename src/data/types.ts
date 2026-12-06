@@ -123,7 +123,6 @@ export interface Settings {
   /** One click opens a preview tab that the next one-click open replaces (app/store.ts); off: every open gets its own tab. */
   previewTabs: boolean;
   archiveAfterDays: number;
-  hotkey: string;
   vaultPath: string | null;
   upcomingDays: number;
   allTasksSort: "due" | "priority" | "folder" | "created" | "title";
@@ -179,8 +178,10 @@ export interface Settings {
   shortcuts: Record<string, string[]>;
   /** The left sidebar is hidden (Mod+B). */
   sidebarHidden: boolean;
-  /** The sidebar's pages in the user's order: "today", "all", "search", "plugin:<id>"; [] = the default order. */
+  /** The sidebar's pages in the user's order: "overview", "all", "plugin:<id>"; [] = the default order (old keys like "today", "search", "worklog" are ignored). */
   sidebarOrder: string[];
+  /** Sidebar pages the user hid (same keys as sidebarOrder; hold a page for a second to edit). */
+  sidebarHiddenItems: string[];
   /** Community plugins switched off because they caused an error: plugin id → why (plugins/faults.ts). Cleared when the user switches the plugin on again. */
   pluginFaults: Record<string, { message: string; where: string; at: string }>;
 }

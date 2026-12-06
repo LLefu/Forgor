@@ -1,4 +1,5 @@
 import { MAIN_WINDOW, activeGroupTabs, layoutOfGroup, useUI } from "./store";
+import { useOverviewView } from "@/features/overview/viewStore";
 import { groupIds } from "./layout";
 import * as notes from "@/data/notes";
 import { isMac, normalizeCombo, shortcutLabel } from "@/lib/keys";
@@ -115,18 +116,30 @@ export const APP_SHORTCUTS: Shortcut[] = [
     },
   },
   {
-    id: "search-page",
+    id: "search",
     group: "Find",
-    label: "Search page",
+    label: "Search",
     keys: ["Mod+Shift+F"],
+    // The search popup (the Search page until 1.9); already open: back to its search box.
     run: () => {
-      ui().setView({ kind: "search" });
-      setTimeout(() => window.dispatchEvent(new Event("focus-search")), 0);
+      if (ui().searchOverlay) window.dispatchEvent(new Event("focus-search"));
+      else ui().setSearchOverlay(true);
     },
   },
   // Go to
-  { id: "go-today", group: "Go to", label: "Today", keys: ["Mod+Shift+D"], run: () => ui().setView({ kind: "today" }) },
+  { id: "go-overview", group: "Go to", label: "Overview", keys: ["Mod+Shift+D"], run: () => ui().setView({ kind: "overview" }) },
   { id: "go-all", group: "Go to", label: "Todos", keys: ["Mod+Shift+L"], run: () => ui().setView({ kind: "all" }) },
+  {
+    id: "go-worklog",
+    group: "Go to",
+    label: "Work log",
+    keys: [],
+    // On the Overview since 1.10 (its third switch).
+    run: () => {
+      useOverviewView.getState().set({ mode: "worklog" });
+      ui().setView({ kind: "overview" });
+    },
+  },
   { id: "go-settings", group: "Go to", label: "Settings", keys: ["Mod+,"], run: () => ui().openSettings() },
   { id: "back", group: "Go to", label: "Back", keys: mac(["Ctrl+-"], ["Alt+ArrowLeft"]), run: () => ui().goBack() },
   { id: "forward", group: "Go to", label: "Forward", keys: mac(["Ctrl+Shift+-"], ["Alt+ArrowRight"]), run: () => ui().goForward() },
@@ -186,6 +199,13 @@ export const APP_SHORTCUTS: Shortcut[] = [
     // The note editor that has the focus does it (NoteEditor listens).
     run: () => void window.dispatchEvent(new CustomEvent("editor-command", { detail: "highlight" })),
   },
+  {
+    id: "underline",
+    group: "Editor",
+    label: "Underline",
+    keys: ["Mod+U"],
+    run: () => void window.dispatchEvent(new CustomEvent("editor-command", { detail: "underline" })),
+  },
   { id: "toggle-sidebar", group: "General", label: "Show or hide the sidebar", keys: ["Mod+B"], run: () => void ui().updateSetting("sidebarHidden", !ui().settings.sidebarHidden) },
   { id: "shortcuts-help", group: "General", label: "All keyboard shortcuts", keys: ["Mod+/"], run: () => ui().setShortcutsHelp(!ui().shortcutsHelp) },
 ];
@@ -199,6 +219,19 @@ const SPLIT_COMBOS = Array.from({ length: 8 }, (_, i) => `Mod+${i + 1}`);
 export const FIXED_SHORTCUTS: FixedShortcut[] = [
   { group: "Tabs", label: "Go to tab 1–9 (0 = the last one)", display: `${shortcutLabel(`${TAB_KEY}+1`)} – ${shortcutLabel(`${TAB_KEY}+9`)}, ${shortcutLabel(`${TAB_KEY}+0`)}`, combos: TAB_COMBOS },
   { group: "Split views", label: "Go to split view 1–8", display: `${shortcutLabel("Mod+1")} – ${shortcutLabel("Mod+8")}`, combos: SPLIT_COMBOS },
+  // The note editor's own keys (Milkdown's): listed so they can be found; not reserved, since they only act while typing in a note.
+  { group: "Editor", label: "Bold", display: shortcutLabel("Mod+B"), combos: [] },
+  { group: "Editor", label: "Italic", display: shortcutLabel("Mod+I"), combos: [] },
+  { group: "Editor", label: "Strikethrough", display: shortcutLabel("Mod+Alt+X"), combos: [] },
+  { group: "Editor", label: "Inline code", display: shortcutLabel("Mod+E"), combos: [] },
+  { group: "Editor", label: "Heading 1–6", display: `${shortcutLabel("Mod+Alt+1")} – ${shortcutLabel("Mod+Alt+6")}`, combos: [] },
+  { group: "Editor", label: "Plain text", display: shortcutLabel("Mod+Alt+0"), combos: [] },
+  { group: "Editor", label: "Bulleted list", display: shortcutLabel("Mod+Alt+8"), combos: [] },
+  { group: "Editor", label: "Numbered list", display: shortcutLabel("Mod+Alt+7"), combos: [] },
+  { group: "Editor", label: "Quote", display: shortcutLabel("Mod+Shift+B"), combos: [] },
+  { group: "Editor", label: "Code block", display: shortcutLabel("Mod+Alt+C"), combos: [] },
+  { group: "Editor", label: "Indent / outdent a list item", display: `${shortcutLabel("Tab")} ${shortcutLabel("Shift+Tab")}`, combos: [] },
+  { group: "Editor", label: "Line break in a paragraph", display: shortcutLabel("Shift+Enter"), combos: [] },
   { group: "General", label: "Close the panel on the right", display: shortcutLabel("Escape"), combos: ["Escape"] },
   {
     group: "General",

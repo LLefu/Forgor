@@ -1,15 +1,11 @@
-import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AudioLines, Mic, Square, Users } from "lucide-react";
+import { AudioLines, Users } from "lucide-react";
 import { useUI } from "@/app/store";
-import { hidePopup } from "@/app/hotkey";
 import { NavItem } from "@/components/NavItem";
 import { Button } from "@/components/ui/button";
 import { getMeetingByNote, hasSpeakers } from "@/data/meetings";
 import { isMeetingsPath } from "@/lib/paths";
 import { formatTimestamp } from "@/lib/meetingNote";
-import { meetings, type RecordingInfo } from "@/platform/meetings";
-import { isDownloaded } from "@/platform/models";
 import type { NoteHeaderProps, Plugin } from "../types";
 import { pluginIcon, pluginView } from "../host";
 import { startMeetings, toggleRecording, useMeetingsStore } from "./state";
@@ -17,7 +13,6 @@ import { MeetingsPage } from "./MeetingsPage";
 import { MeetingsSettings } from "./MeetingsSettings";
 import { NameRecordingDialogHost } from "./NameRecordingDialog";
 import { SpeakersDialogHost } from "./SpeakersDialog";
-import { RecordingStatus } from "./RecordingStatus";
 import { useElapsed } from "./RecordButton";
 
 /** Record meetings (mic + computer sound), transcribe and summarize them on this computer. */
@@ -25,7 +20,7 @@ export const meetingsPlugin: Plugin = {
   id: "meetings",
   name: "Meeting recordings",
   description: "Record meetings and get a transcript and summary in a note, made on this computer: nothing is uploaded.",
-  version: "1.0.2",
+  version: "1.0.3",
   author: "Forgor",
   icon: AudioLines,
   builtIn: true,
@@ -41,7 +36,6 @@ export const meetingsPlugin: Plugin = {
   hosts: [NameRecordingDialogHost, SpeakersDialogHost],
   start: startMeetings,
   disableBlocked: () => (useMeetingsStore.getState().current ? "Stop the recording first." : null),
-  useQuickMenu: useRecordingMenu,
   shortcuts: [{ id: "record", label: "Start or stop recording", keys: ["Mod+Shift+R"], run: toggleRecording }],
 };
 
@@ -84,58 +78,4 @@ function SpeakersButton({ note }: NoteHeaderProps) {
       <Users /> Speakers
     </Button>
   );
-}
-
-/** Quick menu: start or stop a recording (when the speech model is there). */
-function useRecordingMenu(enabled: boolean) {
-  const [state, setState] = useState<{ available: boolean; current: RecordingInfo | null }>({ available: false, current: null });
-  useEffect(() => {
-    if (!enabled) return setState({ available: false, current: null });
-    let off = () => {};
-    // The model can be downloaded in the main window while the popup stays loaded: check each time.
-    const refresh = async () => {
-      const [speech, current] = await Promise.all([isDownloaded("speech"), meetings().current()]);
-      setState({ available: speech, current });
-    };
-    void refresh();
-    void meetings()
-      .onRecording(({ current }) => setState((s) => ({ ...s, current })))
-      .then((o) => (off = o));
-    window.addEventListener("focus", refresh);
-    return () => {
-      off();
-      window.removeEventListener("focus", refresh);
-    };
-  }, [enabled]);
-
-  const items = state.current
-    ? [
-        {
-          icon: Square,
-          label: "Stop recording",
-          hint: "Opens Forgor to name the recording",
-          action: async () => {
-            await hidePopup();
-            await meetings().stop(); // brings up the main window
-          },
-        },
-      ]
-    : state.available
-      ? [
-          {
-            icon: Mic,
-            label: "Start recording",
-            hint: "Records your mic and the computer's sound",
-            action: async () => {
-              await meetings().start();
-              await hidePopup();
-            },
-          },
-        ]
-      : [];
-  return {
-    items,
-    title: state.current ? "Forgor · recording" : undefined,
-    status: <RecordingStatus recording={!!state.current} className="mx-3 mb-2" />,
-  };
 }

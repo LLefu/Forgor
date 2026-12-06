@@ -158,7 +158,7 @@ export const EditablePreview = forwardRef<
               </div>
               <Part t="accent" className="flex items-center rounded-sm bg-accent px-1.5 py-1">
                 <Text t="accent-foreground" className="font-medium text-accent-foreground">
-                  Today
+                  Overview
                 </Text>
               </Part>
               {["Todos", "Search", "Plugins"].map((n) => (

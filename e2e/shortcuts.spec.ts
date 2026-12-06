@@ -40,7 +40,7 @@ test("Settings has tabs; Shortcuts lists the app's shortcuts with their keys", a
 
 test("new note, new todo and new folder from the keyboard", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("nav-today").click();
+  await page.getByTestId("nav-overview").click();
   const before = await tabs(page).count();
   await press(page, "ControlOrMeta+n");
   await expect(tabs(page)).toHaveCount(before + 1);
@@ -88,28 +88,28 @@ test("tabs: close, reopen, jump by number, next/previous; go to pages", async ({
   await press(page, "ControlOrMeta+Shift+l");
   await expect(page.getByRole("heading", { name: "Todos", exact: true })).toBeVisible();
   await press(page, "ControlOrMeta+Shift+d");
-  await expect(page.getByTestId("today-page")).toBeVisible();
+  await expect(page.getByTestId("overview-page")).toBeVisible();
   await press(page, "ControlOrMeta+,");
   await expect(page.getByTestId("settings-tabs")).toBeVisible();
 });
 
 test("the sidebar hides and comes back; ⌘/ shows every shortcut", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByTestId("today-page")).toBeVisible(); // settings loaded
+  await expect(page.getByTestId("overview-page")).toBeVisible(); // settings loaded
   await press(page, "ControlOrMeta+b");
-  await expect(page.getByTestId("nav-today")).toHaveCount(0);
+  await expect(page.getByTestId("nav-overview")).toHaveCount(0);
   await page.getByTestId("show-sidebar").click();
-  await expect(page.getByTestId("nav-today")).toBeVisible();
+  await expect(page.getByTestId("nav-overview")).toBeVisible();
   await page.getByTestId("hide-sidebar").click();
-  await expect(page.getByTestId("nav-today")).toHaveCount(0);
+  await expect(page.getByTestId("nav-overview")).toHaveCount(0);
   await press(page, "ControlOrMeta+b");
-  await expect(page.getByTestId("nav-today")).toBeVisible();
+  await expect(page.getByTestId("nav-overview")).toBeVisible();
 
   // In a note ⌘B is bold, the sidebar stays
   await openNote(page, "Acme migration", "Project plan");
   await page.locator(".ProseMirror").first().click();
   await press(page, "ControlOrMeta+b");
-  await expect(page.getByTestId("nav-today")).toBeVisible();
+  await expect(page.getByTestId("nav-overview")).toBeVisible();
 
   await press(page, "ControlOrMeta+/");
   const help = page.getByTestId("shortcuts-help");
@@ -131,7 +131,7 @@ test("changing a shortcut: new keys work, old ones don't; taken and reserved key
   await row.getByRole("button", { name: /^Change / }).click();
   await expect(row.getByTestId("shortcut-recording")).toBeVisible();
   await press(page, "ControlOrMeta+Shift+f");
-  await expect(row.getByTestId("shortcut-error")).toContainText("Search page");
+  await expect(row.getByTestId("shortcut-error")).toContainText("Search");
   // Reserved
   await press(page, "ControlOrMeta+c");
   await expect(row.getByTestId("shortcut-error")).toContainText("copy, paste");
@@ -143,7 +143,7 @@ test("changing a shortcut: new keys work, old ones don't; taken and reserved key
   await expect(row.getByTestId("shortcut-keys")).toHaveText(/^(⌥⌘J|Ctrl\+Alt\+J)$/);
   await expect(row.getByTestId("shortcut-error")).toHaveCount(0);
 
-  await page.getByTestId("nav-today").click();
+  await page.getByTestId("nav-overview").click();
   const count = await tabs(page).count();
   await press(page, "ControlOrMeta+n");
   await expect(tabs(page)).toHaveCount(count); // the old keys do nothing now

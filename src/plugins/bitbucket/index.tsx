@@ -8,7 +8,6 @@ import { pluginIcon, pluginView } from "../host";
 import { PullRequestsFolderPage, PullRequestsOverview } from "./PullRequestPages";
 import { PullRequestPage, usePullRequestTab, usePullRequestWorkSubject } from "./PullRequestPage";
 import { FolderBitbucket } from "./FolderBitbucket";
-import { BitbucketTodayCards, BitbucketTodaySection } from "./Today";
 import { BitbucketSettings } from "./BitbucketSettings";
 import { approvedByMe } from "@/lib/bitbucket";
 import { useLinkedRepos, usePullRequests } from "./state";
@@ -51,7 +50,6 @@ export const bitbucketPlugin: Plugin = {
     pr: { useTab: usePullRequestTab, component: ({ param }) => (param ? <PullRequestPage param={param} /> : null), useWorkSubject: usePullRequestWorkSubject },
   },
   folderSection: FolderBitbucket,
-  today: { cards: BitbucketTodayCards, section: BitbucketTodaySection },
   remoteQueries: ["bitbucket"],
   notifications: BITBUCKET_NOTIFICATIONS,
   start: startBitbucketNotifications,

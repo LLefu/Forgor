@@ -3,8 +3,8 @@ import { activeGroupTabs, loadSaved, tidy, useUI, type Group } from "./store";
 import { groupIds, type Layout } from "./layout";
 
 function reset() {
-  const group: Group = { id: "g1", tabs: [{ id: "t1", view: { kind: "today" } }], activeTab: "t1" };
-  useUI.setState({ groups: [group], layout: { kind: "group", id: "g1" }, activeGroup: "g1", tabs: group.tabs, activeTab: "t1", view: { kind: "today" }, back: [], forward: [], closedTabs: [] });
+  const group: Group = { id: "g1", tabs: [{ id: "t1", view: { kind: "overview" } }], activeTab: "t1" };
+  useUI.setState({ groups: [group], layout: { kind: "group", id: "g1" }, activeGroup: "g1", tabs: group.tabs, activeTab: "t1", view: { kind: "overview" }, back: [], forward: [], closedTabs: [] });
 }
 const ui = () => useUI.getState();
 const titles = (groupId: string) => ui().groups.find((g) => g.id === groupId)!.tabs.map((t) => (t.view.kind === "note" ? t.view.id : t.view.kind));
@@ -46,7 +46,7 @@ describe("tabs in split views", () => {
     ui().setView(overview);
     expect(ui().tabs).toHaveLength(3);
     ui().tabBack(ticket);
-    expect(ui().tabs.map((t) => t.view)).toEqual([{ kind: "today" }, overview]);
+    expect(ui().tabs.map((t) => t.view)).toEqual([{ kind: "overview" }, overview]);
   });
 
   it("remembers a tab's back views across restarts", () => {
@@ -60,11 +60,11 @@ describe("tabs in split views", () => {
 
   it("every page gets its own tab; opening an open one shows it", () => {
     ui().setView({ kind: "all" });
-    ui().setView({ kind: "search" });
-    expect(titles("g1")).toEqual(["today", "all", "search"]);
-    ui().setView({ kind: "today" });
+    ui().setView({ kind: "plugins" });
+    expect(titles("g1")).toEqual(["overview", "all", "plugins"]);
+    ui().setView({ kind: "overview" });
     expect(ui().tabs).toHaveLength(3);
-    expect(ui().view).toEqual({ kind: "today" });
+    expect(ui().view).toEqual({ kind: "overview" });
   });
 
   it("new tabs open in the split view last focused; one already open is shown where it is", () => {
@@ -80,7 +80,7 @@ describe("tabs in split views", () => {
     expect(titles(right)).toEqual(["b", "c"]);
     ui().focusGroup("g1");
     ui().setView({ kind: "all" });
-    expect(titles("g1")).toEqual(["today", "a", "all"]);
+    expect(titles("g1")).toEqual(["overview", "a", "all"]);
 
     // "c" is open on the right: opening it from the left split shows it there
     ui().setView({ kind: "note", id: "c" });
@@ -101,7 +101,7 @@ describe("tabs in split views", () => {
     expect(ui().groups).toHaveLength(1);
     expect(ui().layout).toEqual({ kind: "group", id: "g1" });
     expect(ui().activeGroup).toBe("g1");
-    expect(ui().view).toEqual({ kind: "today" });
+    expect(ui().view).toEqual({ kind: "overview" });
   });
 
   it("moving a tab to another split view's bar, and the last tab of the only view leaves nothing open", () => {
@@ -118,7 +118,7 @@ describe("tabs in split views", () => {
     ui().closeAllTabs();
     expect(ui().view).toBeNull();
     expect(ui().groups).toHaveLength(1);
-    ui().setView({ kind: "today" });
+    ui().setView({ kind: "overview" });
     expect(ui().tabs).toHaveLength(1);
   });
 
@@ -138,7 +138,7 @@ describe("preview tabs", () => {
     ui().setView({ kind: "all" });
     ui().focusGroup("g1");
     ui().setView(note("b"), { preview: true });
-    expect(titles("g1")).toEqual(["today", "b", "all"]);
+    expect(titles("g1")).toEqual(["overview", "b", "all"]);
     expect(previews()).toEqual(["b"]);
     expect(ui().view).toEqual(note("b"));
     // going back shows "a" again: as the preview now
@@ -150,7 +150,7 @@ describe("preview tabs", () => {
     ui().setView(note("a"), { preview: true });
     ui().pinView(note("a"));
     ui().setView(note("b"), { preview: true });
-    expect(titles("g1")).toEqual(["today", "a", "b"]);
+    expect(titles("g1")).toEqual(["overview", "a", "b"]);
 
     ui().pinTab(ui().tabs.find((t) => t.preview)!.id);
     expect(previews()).toEqual([]);
@@ -182,7 +182,7 @@ describe("preview tabs", () => {
     useUI.setState({ settings: { ...ui().settings, previewTabs: false } });
     ui().setView(note("a"), { preview: true });
     ui().setView(note("b"), { preview: true });
-    expect(titles("g1")).toEqual(["today", "a", "b"]);
+    expect(titles("g1")).toEqual(["overview", "a", "b"]);
     expect(previews()).toEqual([]);
     useUI.setState({ settings: { ...ui().settings, previewTabs: true } });
   });
@@ -208,9 +208,9 @@ describe("preview tabs", () => {
 
 describe("saved tabs", () => {
   it("reads the old single row of tabs (up to 1.4) into one split view", () => {
-    const saved = loadSaved({ tabs: [{ id: "a", view: { kind: "today" } }, { id: "b", view: { kind: "inbox" } }, { id: "c", view: { kind: "calendar" } }], activeTab: "b" })!;
+    const saved = loadSaved({ tabs: [{ id: "a", view: { kind: "overview" } }, { id: "b", view: { kind: "inbox" } }, { id: "c", view: { kind: "calendar" } }], activeTab: "b" })!;
     expect(saved.groups).toHaveLength(1);
-    expect(saved.groups[0].tabs.map((t) => t.view)).toEqual([{ kind: "today" }, { kind: "all" }]);
+    expect(saved.groups[0].tabs.map((t) => t.view)).toEqual([{ kind: "overview" }, { kind: "all" }]);
     expect(saved.groups[0].activeTab).toBe("b");
     expect(saved.layout).toEqual({ kind: "group", id: saved.groups[0].id });
   });
@@ -218,8 +218,8 @@ describe("saved tabs", () => {
   it("tidies a saved layout: empty or unknown groups go, a tab open twice stays once", () => {
     const layout: Layout = { kind: "split", id: "s", dir: "row", sizes: [1, 1, 1], children: [{ kind: "group", id: "a" }, { kind: "group", id: "b" }, { kind: "group", id: "ghost" }] };
     const groups: Group[] = [
-      { id: "a", tabs: [{ id: "t", view: { kind: "today" } }], activeTab: "t" },
-      { id: "b", tabs: [{ id: "t", view: { kind: "today" } }], activeTab: "t" },
+      { id: "a", tabs: [{ id: "t", view: { kind: "overview" } }], activeTab: "t" },
+      { id: "b", tabs: [{ id: "t", view: { kind: "overview" } }], activeTab: "t" },
     ];
     const out = tidy({ groups, layout, activeGroup: "b" });
     expect(out.layout).toEqual({ kind: "group", id: "a" });

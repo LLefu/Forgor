@@ -154,6 +154,44 @@ export function minutesPerFolder(entries: WorkEntry[]): { folderId: string | nul
 }
 
 /** "1h 05m", "25m", "<1m". */
+export interface WorkTotal {
+  key: string;
+  source: string;
+  kind: string;
+  title: string;
+  ref: string | null;
+  /** The folder of its latest entry. */
+  folderId: string | null;
+  minutes: number;
+  /** How many separate stretches (an agent's runs, visits). */
+  count: number;
+  /** ISO end of its latest entry. */
+  last: string;
+}
+
+/**
+ * Time per thing worked on (one line each, however often you went back to it),
+ * most first: the user's own time (`attended`) or what ran by itself. Things
+ * are told apart by source, kind and ref (else the title, for an agent's runs).
+ */
+export function totalsBySubject(entries: WorkEntry[], attended: boolean): WorkTotal[] {
+  const per = new Map<string, WorkTotal>();
+  for (const e of entries) {
+    if (e.attended !== attended) continue;
+    const key = `${e.source}|${e.kind}|${e.ref ?? e.title}`;
+    const t = per.get(key) ?? { key, source: e.source, kind: e.kind, title: e.title, ref: e.ref, folderId: e.folderId, minutes: 0, count: 0, last: e.end };
+    t.minutes += minutesOf(e);
+    t.count++;
+    if (e.end >= t.last) {
+      t.last = e.end;
+      t.title = e.title;
+      t.folderId = e.folderId;
+    }
+    per.set(key, t);
+  }
+  return [...per.values()].sort((a, b) => b.minutes - a.minutes || a.title.localeCompare(b.title));
+}
+
 export function formatMinutes(min: number): string {
   const m = Math.round(min);
   if (m < 1) return "<1m";

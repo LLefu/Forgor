@@ -23,7 +23,7 @@ import { queryClient } from "./queries";
 
 const TICK = 15_000;
 /** Seconds without any input on the computer before the user counts as away. */
-export const IDLE_AFTER = 5 * 60;
+export const IDLE_AFTER = 10 * 60;
 const MIN_VISIT = 10_000;
 const JOIN_GAP = 2 * 60_000;
 /** No tick for this long: the computer was asleep (timers don't run then). */

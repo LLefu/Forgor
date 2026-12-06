@@ -1,6 +1,6 @@
 # Writing a Forgor plugin
 
-A plugin adds things to Forgor: sidebar items, pages, panels, a section in a folder's panel, numbers and lists on the Today page, keyboard shortcuts, buttons in a note's top bar, settings, background work. It runs inside the app with the same access as the app itself: notes, todos, settings and the UI, but (like the app) nothing outside the notes folder and Forgor's plugin files. Users see a warning before installing one that Forgor hasn't checked.
+A plugin adds things to Forgor: sidebar items, pages, panels, a section in a folder's panel, buttons per client on the Overview, keyboard shortcuts, buttons in a note's top bar, settings, background work. It runs inside the app with the same access as the app itself: notes, todos, settings and the UI, but (like the app) nothing outside the notes folder and Forgor's plugin files. Users see a warning before installing one that Forgor hasn't checked.
 
 **The quickest start:** Plugins → **Create plugin project** in Forgor. It writes a folder with a working example, the build, `npm run zip`, and an `AGENTS.md` that explains the whole API (so an AI assistant can help). The template is in [`src/features/plugins/template`](../../src/features/plugins/template); `node scripts/plugin-template.mjs` builds a project from it as a check (part of `npm run e2e`).
 
@@ -42,7 +42,7 @@ const plugin: PluginFactory = (api) => ({
 export default plugin;
 ```
 
-All contribution points are in [`src/plugins/types.ts`](../../src/plugins/types.ts): `sidebar`, `pages`, `panels`, `folderSection`, `today`, `shortcuts`, `chat`, `items`, `themes`, `editor`, `folderView`, `folderNotes`, `noteHeader`, `settings`, `hosts`, `start`, `useWriter`, `useQuickMenu`, `remoteQueries`, `disableBlocked`. The app only shows a plugin's contributions while it is enabled. Errors inside them are caught and shown, and don't take the app down.
+All contribution points are in [`src/plugins/types.ts`](../../src/plugins/types.ts): `sidebar`, `pages`, `panels`, `folderSection`, `useOverviewActions` (since 1.10.0; items also got `priority` / `priorityLabel`), `today` (deprecated since 1.10.0: there's no Today page any more, it's ignored), `shortcuts`, `chat`, `items`, `themes`, `editor`, `folderView`, `folderNotes`, `noteHeader`, `settings`, `hosts`, `start`, `useWriter`, `useQuickMenu` (deprecated since 1.10.0: there's no quick menu any more, it's ignored), `remoteQueries`, `disableBlocked`. The app only shows a plugin's contributions while it is enabled. Errors inside them are caught and shown, and don't take the app down.
 
 Your page may be shown in another window (a user can move any tab to a window of its own). Your code still runs in the main page there, so `window` and `document` are the main window's: use the element's own `el.ownerDocument` / `el.ownerDocument.defaultView`, and `api.ui`'s Popover, menus, Tooltip and Dialog instead of a portal to `document.body` (since 1.9.0; details in the template's AGENTS.md).
 

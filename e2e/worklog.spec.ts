@@ -20,7 +20,7 @@ const openNote = (page: Page, title: string) =>
     wn.ui.getState().setView({ kind: "note", id: row.id });
   }, title);
 
-test("the work log keeps the note in front with its folder, not glances or the Work log page itself", async ({ page }) => {
+test("the work log keeps the note in front with its folder, not glances or the work log itself", async ({ page }) => {
   await page.clock.install();
   await page.goto("/");
   await page.waitForFunction(() => !!(window as unknown as Wn).__wn?.fakePresence);
@@ -35,15 +35,16 @@ test("the work log keeps the note in front with its folder, not glances or the W
   await openNote(page, "Project plan");
   await page.clock.fastForward(30_000);
 
-  await page.getByTestId("nav-worklog").click();
-  const blocks = page.getByTestId("worklog-blocks");
+  await page.getByTestId("nav-overview").click();
+  await page.getByTestId("overview-mode").getByRole("radio", { name: "Work log" }).click();
+  const blocks = page.getByTestId("worklog-subjects");
+  await expect(blocks.getByTestId("worklog-total").filter({ hasText: "Project plan" })).toHaveCount(1);
   await expect(blocks).toContainText("Project plan");
   await expect(blocks).toContainText("Acme migration");
   await expect(blocks).not.toContainText("1-on-1 notes");
   await expect(page.getByTestId("worklog-folders")).toContainText("Acme migration");
 
-  // Looking at the Work log page isn't logged.
-  await expect(page.getByTestId("worklog-now")).toContainText("Not recording");
+  // Looking at the work log isn't logged.
   await page.clock.fastForward(30_000);
-  await expect(blocks).not.toContainText("Work log");
+  await expect(blocks).not.toContainText("Overview");
 });

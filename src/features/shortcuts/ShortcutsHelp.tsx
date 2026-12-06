@@ -3,8 +3,7 @@ import { useUI } from "@/app/store";
 import { FIXED_SHORTCUTS, keysOf, type Shortcut } from "@/app/shortcuts";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { fromGlobalCombo, shortcutLabel } from "@/lib/keys";
-import { isTauri } from "@/platform/env";
+import { shortcutLabel } from "@/lib/keys";
 import { useAllShortcuts } from "./all";
 
 /** One combo as key caps. */
@@ -28,7 +27,6 @@ export function ShortcutsHelp() {
   const open = useUI((s) => s.shortcutsHelp);
   const setOpen = useUI((s) => s.setShortcutsHelp);
   const overrides = useUI((s) => s.settings.shortcuts);
-  const hotkey = useUI((s) => s.settings.hotkey);
   const shortcuts = useAllShortcuts();
   if (!open) return null;
   const groups = groupShortcuts(shortcuts);
@@ -51,14 +49,6 @@ export function ShortcutsHelp() {
               ))}
             </section>
           ))}
-          {isTauri() && (
-            <section className="mb-4 break-inside-avoid">
-              <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">From any app</h3>
-              <Line label="Quick menu">
-                <Keys combo={fromGlobalCombo(hotkey)} />
-              </Line>
-            </section>
-          )}
         </div>
         <div className="mt-2 flex justify-end">
           <Button

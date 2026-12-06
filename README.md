@@ -5,9 +5,9 @@
 - **Notes** are plain `.md` files in a folder you choose. Every folder is a project.
 - **Todos** have due date and time, start date, priority, status, subtasks, checklist, recurrence and estimate.
 - Todos and notes link **many-to-many**. Type `- [ ] something` in a note and it becomes a real todo.
-- **Views:** Today, Todos, folder/project pages, Search (full text + filters), Trash, plus what plugins add (Jira, Pull requests, Slack, Gmail, T3 Code, Hubspot…). Every view opens in a tab; tabs split side by side or go into a window of their own (a second monitor).
+- **Views:** Overview (all open work, what waits on you, the work log, a page per client), Todos, folder/project pages, Trash, plus what plugins add (Jira, Pull requests, Slack, Gmail, T3 Code, Hubspot…). Every view opens in a tab; tabs split side by side or go into a window of their own (a second monitor).
 - **Version history** for notes, with a diff and restore.
-- **Global shortcut** (`Ctrl+Alt+Space` on Windows, `Cmd+Shift+Space` on macOS) opens a quick menu: New note / New todo / Search. It works even when the app is hidden in the tray.
+- **Search** (`Ctrl/⌘+Shift+F`, a popup over whatever is open): sidebar pages, notes (full text), folders, todos and the plugins' items (tickets, pull requests, mail…); the best match is highlighted and completed as you type (Enter opens it), with one-click filters per kind, a folder and "open only".
 - **Meeting recordings** (optional, off by default): records your microphone and the computer's sound (the other people in a call), then writes a transcript and a summary into a note. Speech recognition and summaries run on your computer; nothing is uploaded.
 
 Everything is local: notes in your folder, todos and the search index in a SQLite database in the app-data folder. Your data is never sent anywhere. The only network requests are the update check against GitHub and, if you turn on meeting recordings, the one-time model download from Hugging Face.
@@ -20,7 +20,7 @@ Everything is local: notes in your folder, todos and the search index in a SQLit
 | Notes editor | `/` for blocks (headings, tables, code, images…). `@` links a note, todo or folder (autocomplete; click to open). `- [ ] text` creates a linked todo. Paste or drop images/files to attach them (saved in `_attachments/` next to the note). |
 | Todos | Click a todo to open its detail panel. The 📄 count shows linked notes (hover for titles). |
 | Shortcuts | `Ctrl/⌘+P` quick open · `Ctrl/⌘+Shift+F` search · `Ctrl/⌘+Shift+A` new todo · `Esc` close panel · `Ctrl/⌘+/` all shortcuts (change them under Settings → Shortcuts) |
-| Closing | Closing the window hides it to the tray/menu bar so the global shortcut keeps working. Quit from the tray icon menu. |
+| Closing | Closing the window hides it to the tray/menu bar, so notifications and background checks keep running. Quit from the tray icon menu. |
 
 Completed todos move to the Trash after 7 days (configurable in Settings); restore them from there.
 
@@ -87,9 +87,8 @@ src/
   data/       services on top of the platform: notes/folders indexer, todos, search, trash, versions
   lib/        pure logic (dates, recurrence, frontmatter, inline todos, wiki links, paths), unit tested
   features/   UI: explorer, editor (Milkdown), todos, search, history, settings, folder
-  popup/      the global-shortcut quick menu (separate window)
   app/        boot, store (Zustand), queries (TanStack Query), shell, sidebar
-src-tauri/    Rust: plugins, tray, window behaviour, global shortcut
+src-tauri/    Rust: plugins, tray, window behaviour
   src/meetings/  meeting recordings: audio capture (cpal), models (download/delete), transcription + summary
 ```
 

@@ -109,6 +109,8 @@ export async function connectBitbucket(email: string, token: string) {
   await saveAccounts(at < 0 ? [...list, account] : list.map((a, i) => (i === at ? account : a)));
   // Reset, not remove: lists already on screen (the sidebar count) must load again, not stay empty.
   await queryClient.resetQueries({ queryKey: ["bitbucket"] });
+  // The items list (Overview, search) was read before connecting: read it again now, not a minute later.
+  void queryClient.invalidateQueries({ queryKey: ["plugin-items"] });
   return account;
 }
 

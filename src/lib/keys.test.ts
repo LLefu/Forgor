@@ -84,13 +84,6 @@ describe("keyboard shortcuts (Windows/Linux: Mod = Ctrl)", () => {
     expect(k.shortcutLabel("Alt+ArrowLeft")).toBe("Alt+←");
   });
 
-  it("converts the global shortcut to and from Tauri's format", () => {
-    expect(k.fromGlobalCombo("Control+Alt+Space")).toBe("Mod+Alt+Space");
-    expect(k.fromGlobalCombo("CommandOrControl+Shift+Space")).toBe("Mod+Shift+Space");
-    expect(k.toGlobalCombo("Mod+Shift+K")).toBe("CommandOrControl+Shift+K");
-    expect(k.toGlobalCombo("Mod+ArrowLeft")).toBeNull();
-  });
-
   it("the app's defaults don't clash with each other or with the fixed ones", () => noClashes(k));
 
   it("tells who uses a combo, with the user's changes", () => {
@@ -127,9 +120,7 @@ describe("keyboard shortcuts (macOS: Mod = ⌘, Ctrl = ⌃)", () => {
     expect(k.usedBy("Ctrl+3", k.APP_SHORTCUTS, {})).toMatch(/tab/);
     expect(k.usedBy("Mod+3", k.APP_SHORTCUTS, {})).toMatch(/split view/);
   });
-  it("reserves macOS's own combos, and converts the global shortcut", () => {
+  it("reserves macOS's own combos", () => {
     expect(k.reservedReason("Mod+Q")).toMatch(/system/);
-    expect(k.fromGlobalCombo("CommandOrControl+Shift+Space")).toBe("Mod+Shift+Space");
-    expect(k.fromGlobalCombo("Control+Alt+Space")).toBe("Ctrl+Alt+Space");
   });
 });

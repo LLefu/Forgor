@@ -144,9 +144,9 @@ export interface TodosApi {
 
 // ---------------------------------------------------------------- app
 
-/** What the main area shows. A plugin's pages are `{ kind: "plugin", plugin: <its id>, page, param }`. "worklog" (the Work log page) since 1.10.0. */
+/** What the main area shows. A plugin's pages are `{ kind: "plugin", plugin: <its id>, page, param }`. "overview" (the Overview page, with the work log on it) since 1.10.0; "today" is gone since 1.10.0 (opening it shows the Overview), and so is "search" (opening it shows the search popup). */
 export type View =
-  | { kind: "today" | "all" | "search" | "trash" | "settings" | "plugins" | "worklog" }
+  | { kind: "all" | "trash" | "settings" | "plugins" | "overview" }
   | { kind: "note"; id: string }
   | { kind: "plugin"; plugin: string; page: string; param?: string };
 
@@ -255,9 +255,9 @@ export interface UiApi {
   PageHeader: React.ComponentType<{ title: string; subtitle?: string; icon?: React.ReactNode; children?: React.ReactNode }>;
   /** A titled list section (as in a folder's panel). */
   Section: React.ComponentType<{ title: string; count?: number; tone?: "danger"; collapsible?: boolean; heading?: React.ReactNode; children: React.ReactNode }>;
-  /** A number on the Today page (in `today.cards`); `count` undefined shows it's loading. Click opens `target`. */
+  /** @deprecated Made for the Today page, removed in 1.10.0; still renders (a number with a label, click opens `target`), gone in 2.0. */
   TodayCard: React.ComponentType<{ icon: Icon; label: string; count: number | undefined; detail?: string; tone?: "danger"; target: View; testId?: string }>;
-  /** A short list on the Today page (in `today.section`): the first `max` (5) rows, then "N more" opening `target`. Shows nothing when empty. */
+  /** @deprecated Made for the Today page, removed in 1.10.0; still renders (the first `max` rows, then "N more"), gone in 2.0. */
   TodayList: React.ComponentType<{ title: string; rows: React.ReactNode[]; max?: number; target: View; testId?: string }>;
   /** A folder's symbol (its icon, or the folder glyph in its color). */
   FolderGlyph: React.ComponentType<{ icon?: string | null; color: string | null; open?: boolean; className?: string }>;
@@ -410,6 +410,16 @@ export interface WorkHandle {
 }
 
 /** What the tab in front is about, as your page tells the work log (`PluginPage.useWorkSubject`). Since 1.10.0. */
+/** A button on the Overview page for a client (`useOverviewActions`). Since 1.10.0. */
+export interface OverviewAction {
+  label: string;
+  /** Tooltip. */
+  title?: string;
+  /** Default: your plugin's icon. */
+  icon?: Icon;
+  run(): void | Promise<void>;
+}
+
 export interface WorkSubjectInfo {
   /** Default: the tab's label. */
   title?: string;
@@ -502,7 +512,7 @@ export interface PluginApi {
   };
   /**
    * The work log (since 1.10.0): what the user worked on and when, kept on this computer. Forgor logs the tab in front
-   * while a Forgor window is focused and the user isn't away (5 minutes without input anywhere on the computer), and
+   * while a Forgor window is focused and the user isn't away (10 minutes without input anywhere on the computer), and
    * recorded meetings; plugins add their own (agent runs, syncs…). Every plugin can read every entry; what you add
    * always has your plugin's id as `source`. Give your pages a `useWorkSubject` so time on them gets a folder.
    */
@@ -603,6 +613,7 @@ export interface NoteHeaderProps {
   editor: { hasSelection(): boolean; runAI(instruction: string): void };
 }
 
+/** @deprecated Since 1.10.0 there's no quick menu any more (see `useQuickMenu`); removed in 2.0. */
 export interface QuickMenuItem {
   icon: Icon;
   label: string;
@@ -625,6 +636,13 @@ export interface PluginDefinition {
   /** A section in a folder's panel. */
   folderSection?: React.ComponentType<{ folder: Folder }>;
   /**
+   * Buttons on the Overview page while the user has a client (a top-level folder) picked, next to its
+   * "All work | Waiting on you" switch: a hook returning the buttons for that client, [] or null for none.
+   * `folderIds` is the client and every folder below it (link your things to any of them). The app draws them
+   * (outline buttons with your plugin's icon unless you give one) and catches what `run` throws. Since 1.10.0.
+   */
+  useOverviewActions?(client: { folder: Folder; folderIds: string[] }): OverviewAction[] | null;
+  /**
    * Folder notes: while your plugin is on, `Acme/Acme.md` is the folder "Acme"'s own text. It's hidden from the
    * explorer and the folder's note list, renamed when the folder is, and opening it (search, "@" links) shows the
    * folder's page. With your plugin off it's an ordinary note again. Since 1.3.0.
@@ -635,7 +653,11 @@ export interface PluginDefinition {
    * panel. Give users a way to the panel too: `api.app.openFolder(id, { panel: true })`. Since 1.3.0.
    */
   folderView?(folder: Folder): string | null;
-  /** On the Today page: numbers in the row on top (`cards`, use api.ui.TodayCard) and short lists of what needs attention (`section`, use api.ui.TodayList). Render nothing while not set up. */
+  /**
+   * @deprecated Since 1.10.0 Forgor has no Today page: this is accepted but not shown (the plugin's card says so),
+   * and it goes away in 2.0. What's due and what waits on the user is on the Overview: give your things as `items`
+   * with `needsMe`, and use `useOverviewActions` for buttons per client.
+   */
   today?: { cards?: React.ComponentType; section?: React.ComponentType };
   /** In a note's top bar: before the folder path, and buttons on the right; `top` above the title. */
   noteHeader?: {
@@ -653,7 +675,7 @@ export interface PluginDefinition {
   hosts?: React.ComponentType[];
   /** Runs in the main window while enabled; return how to stop (listeners, timers). */
   start?: () => () => void;
-  /** Entries in the quick menu (global shortcut). A hook, called while the plugin is enabled (`enabled` is always true). */
+  /** @deprecated Since 1.10.0: Forgor has no quick menu (the global-shortcut popup) any more, so this is ignored (the plugin's card says so). Removed in 2.0. */
   useQuickMenu?: (enabled: boolean) => { items: QuickMenuItem[]; status?: React.ReactNode; title?: string };
   /** Why it can't be disabled right now, or null. */
   disableBlocked?: () => string | null;
@@ -785,6 +807,9 @@ export interface PluginItem {
   dueDate?: string | null;
   /** Estimated (remaining) time in minutes. */
   estimateMin?: number | null;
+  /** Priority on Forgor's scale (1 urgent, 2 high, 3 medium, 4 none), with the source's own name in `priorityLabel` ("Highest"). Since 1.10.0. */
+  priority?: 1 | 2 | 3 | 4 | null;
+  priorityLabel?: string | null;
   /** The folder it belongs to (a client or project): its top-level folder is the client. */
   folderId?: string | null;
   /** Where it lives on the web. */

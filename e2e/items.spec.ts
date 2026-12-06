@@ -11,17 +11,17 @@ const main = `const React = require("react");
 const h = React.createElement;
 module.exports = (api) => ({
   requires: ["jira", "bitbucket"],
-  sidebar: () => h(api.ui.NavItem, { label: "Overview", icon: () => null, target: { kind: "plugin", plugin: api.id, page: "all" }, testId: "nav-overview" }),
+  sidebar: () => h(api.ui.NavItem, { label: "Item list", icon: () => null, target: { kind: "plugin", plugin: api.id, page: "all" }, testId: "nav-item-list" }),
   pages: {
     all: {
-      useTab: () => ({ label: "Overview", icon: () => null }),
+      useTab: () => ({ label: "Item list", icon: () => null }),
       component: () => {
         const { items, errors, isLoading } = api.app.useItems();
         if (isLoading) return h("p", null, "Loading");
-        return h("div", { "data-testid": "overview" },
-          errors.map((e) => h("p", { key: e.source, "data-testid": "overview-error" }, e.sourceName + ": " + e.message)),
+        return h("div", { "data-testid": "item-list" },
+          errors.map((e) => h("p", { key: e.source, "data-testid": "item-list-error" }, e.sourceName + ": " + e.message)),
           [...items].sort((a, b) => a.key.localeCompare(b.key)).map((i) => h("button", {
-            key: i.source + i.id, "data-testid": "overview-item", "data-source": i.source, "data-folder": i.folderId ?? "",
+            key: i.source + i.id, "data-testid": "item-list-item", "data-source": i.source, "data-folder": i.folderId ?? "",
             onClick: i.open,
           }, [i.key, i.kind, i.status, i.dueDate ?? "-", i.estimateMin ?? "-", i.url ? "url" : "-", i.role, i.needsMe ? "needs me" : "-", i.done ? (i.doneAt ? "done" : "done, no date") : "-"].join(" | "))));
       },
@@ -73,12 +73,12 @@ test("a plugin gets Jira tickets and pull requests as one list, with folders, an
   await repos.getByTestId("bitbucket-repo-option").click();
   await expect(repos.getByTestId("bitbucket-repo-chip").filter({ hasText: "mobile" })).toBeVisible();
 
-  const manifest = JSON.stringify({ id: "overview", name: "Overview", version: "0.1.0", author: "Test", description: "Everything.", requires: ["jira", "bitbucket"] });
+  const manifest = JSON.stringify({ id: "item-list", name: "Item list", version: "0.1.0", author: "Test", description: "Everything.", requires: ["jira", "bitbucket"] });
   const r = await page.evaluate(([m, js]) => (window as unknown as Wn).__wn.installPlugin({ "manifest.json": m, "main.js": js }), [manifest, main]);
   expect(r.error).toBeUndefined();
-  await page.getByTestId("nav-overview").click();
+  await page.getByTestId("nav-item-list").click();
 
-  const rows = page.getByTestId("overview-item");
+  const rows = page.getByTestId("item-list-item");
   await expect(rows).toHaveText([
     "APP-38 | Jira ticket | In Progress | - | - | url | assignee | needs me | -",
     "APP-41 | Jira ticket | To Do | 2026-10-14 | 30 | url | assignee | needs me | -",
@@ -94,7 +94,7 @@ test("a plugin gets Jira tickets and pull requests as one list, with folders, an
     // Merged 2 days ago (not in the PR lists, but a finished item); #40, merged long ago, isn't
     "website#39 | Pull request | Merged | - | - | url | author | - | done",
   ].sort((a, b) => a.localeCompare(b)));
-  await expect(page.getByTestId("overview-error")).toHaveCount(0);
+  await expect(page.getByTestId("item-list-error")).toHaveCount(0);
 
   // Folders: WEB tickets are in the folder the WEB board is linked to, APP tickets in none
   const folderOf = (key: string) => rows.filter({ hasText: key }).getAttribute("data-folder");
@@ -109,4 +109,68 @@ test("a plugin gets Jira tickets and pull requests as one list, with folders, an
   await rows.filter({ hasText: "WEB-12" }).click();
   await expect(page.getByTestId("issue-detail")).toContainText("Homepage hero loads slowly on mobile");
   expect(errors).toEqual([]);
+});
+
+test("search (⌘⇧F) finds the plugins' items and opens them", async ({ page }) => {
+  await page.goto("/");
+  await connectJira(page);
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  const overlay = page.getByTestId("search-overlay");
+  await expect(overlay.getByTestId("search-input")).toBeFocused();
+  await page.keyboard.type("hero mobile");
+  const hit = overlay.getByTestId("search-item-hit");
+  await expect(hit).toHaveCount(1);
+  await expect(hit).toContainText("WEB-12");
+  await expect(hit).toContainText("Homepage hero loads slowly on mobile");
+
+  // One click per kind: Todos alone leaves them out, Jira (a plugin with items) brings them back.
+  const type = (name: string) => overlay.getByTestId("search-type").filter({ hasText: name });
+  await expect(type("Jira")).toBeVisible();
+  await expect(overlay.getByTestId("search-type").filter({ hasText: "Folders" })).toHaveCount(0);
+  await type("Todos").click();
+  await expect(hit).toHaveCount(0);
+  await type("Todos").click();
+  await type("Jira").click();
+  await expect(type("Jira")).toHaveAttribute("aria-pressed", "true");
+  await expect(hit).toHaveCount(1);
+  await expect(overlay.getByTestId("search-note-hit")).toHaveCount(0);
+  // Clicking it again turns it off.
+  await type("Jira").click();
+  await expect(type("Jira")).toHaveAttribute("aria-pressed", "false");
+
+  await hit.click();
+  await expect(overlay).toHaveCount(0);
+  await expect(page.getByTestId("issue-detail")).toContainText("WEB-12");
+});
+
+test("search lists sidebar pages (by label and plugin name), highlights the best match and completes it in grey; Enter opens it", async ({ page }) => {
+  await page.goto("/");
+  await connectBitbucket(page);
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  const overlay = page.getByTestId("search-overlay");
+  await page.keyboard.type("work");
+  const pageHit = overlay.getByTestId("search-page-hit");
+  await expect(pageHit.filter({ hasText: "Work log" })).toBeVisible();
+  // The best match is highlighted and completed behind the typed text (only for show).
+  await expect(pageHit.filter({ hasText: "Work log" })).toHaveClass(/bg-accent/);
+  await expect(overlay.getByTestId("search-completion")).toHaveText("work log");
+  await expect(overlay.getByTestId("search-input")).toHaveValue("work");
+  await page.keyboard.press("Enter");
+  await expect(overlay).toHaveCount(0);
+  // The work log is the Overview's third switch: that's what opens.
+  await expect(page.getByTestId("tab").filter({ hasText: "Overview" })).toHaveCount(1);
+  await expect(page.getByTestId("overview-mode").getByRole("radio", { name: "Work log" })).toHaveAttribute("aria-checked", "true");
+
+  // A plugin's page, with its icon: typing part of it completes the name.
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await page.keyboard.type("bitbu");
+  await expect(pageHit.filter({ hasText: "Bitbucket" })).toBeVisible();
+  await expect(overlay.getByTestId("search-completion")).toHaveText("bitbucket");
+  // ↓ picks the next result; the completion follows it.
+  const before = await overlay.getByTestId("search-completion").textContent();
+  await page.keyboard.press("ArrowDown");
+  await expect(overlay.getByTestId("search-completion")).not.toHaveText(before!);
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("tab").filter({ hasText: "Bitbucket" })).toHaveCount(1);
 });

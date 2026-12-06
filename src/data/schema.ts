@@ -171,16 +171,3 @@ export async function migrate(sql: SqlDriver): Promise<void> {
     );
   }
 }
-
-/** For secondary windows: wait until the main window has migrated (never migrate from two windows at once). */
-export async function waitForSchema(sql: SqlDriver, timeoutMs = 20_000): Promise<void> {
-  const start = Date.now();
-  for (;;) {
-    const rows = await sql
-      .select<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`)
-      .catch(() => [] as { value: string }[]);
-    if (rows.length && Number(rows[0].value) >= MIGRATIONS.length) return;
-    if (Date.now() - start > timeoutMs) throw new Error("Open the main Forgor window first.");
-    await new Promise((r) => setTimeout(r, 250));
-  }
-}

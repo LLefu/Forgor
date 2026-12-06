@@ -6,7 +6,7 @@ function reset() {
   const group: Group = {
     id: "g1",
     tabs: [
-      { id: "t1", view: { kind: "today" } },
+      { id: "t1", view: { kind: "overview" } },
       { id: "t2", view: { kind: "all" } },
       { id: "t3", view: { kind: "trash" } },
     ],
@@ -22,7 +22,7 @@ function reset() {
     panelWindow: MAIN_WINDOW,
     tabs: group.tabs,
     activeTab: "t1",
-    view: { kind: "today" },
+    view: { kind: "overview" },
     back: [],
     forward: [],
     closedTabs: [],
@@ -39,20 +39,20 @@ describe("windows of their own", () => {
     ui().moveTabToNewWindow("t2");
     expect(ui().windows).toHaveLength(1);
     const win = ui().windows[0].id;
-    expect(kinds(MAIN_WINDOW)).toEqual(["today", "trash"]);
+    expect(kinds(MAIN_WINDOW)).toEqual(["overview", "trash"]);
     expect(kinds(win)).toEqual(["all"]);
     expect(windowOfGroup(ui().windows, ui().activeGroup)).toBe(win);
     expect(ui().view).toEqual({ kind: "all" });
     expect(ui().currentWindow).toBe(win);
     // New tabs open in the window worked in last
-    ui().setView({ kind: "search" });
-    expect(kinds(win)).toEqual(["all", "search"]);
+    ui().setView({ kind: "plugins" });
+    expect(kinds(win)).toEqual(["all", "plugins"]);
   });
 
   it("each window has its own split views; splitting stays in its window", () => {
     ui().moveTabToNewWindow("t2");
     const win = ui().windows[0].id;
-    ui().setView({ kind: "search" });
+    ui().setView({ kind: "plugins" });
     ui().splitTab(ui().activeTab!, ui().activeGroup, "right");
     expect(groupIds(ui().windows[0].layout)).toHaveLength(2);
     expect(groupIds(ui().layout)).toHaveLength(1);
@@ -90,11 +90,11 @@ describe("windows of their own", () => {
   it("closing a window moves its tabs to the main window", () => {
     ui().moveTabToNewWindow("t2");
     const win = ui().windows[0].id;
-    ui().setView({ kind: "search" });
+    ui().setView({ kind: "plugins" });
     ui().closeWindow(win);
     expect(ui().windows).toEqual([]);
-    expect(kinds(MAIN_WINDOW)).toEqual(["today", "trash", "all", "search"]);
-    expect(ui().view).toEqual({ kind: "search" });
+    expect(kinds(MAIN_WINDOW)).toEqual(["overview", "trash", "all", "plugins"]);
+    expect(ui().view).toEqual({ kind: "plugins" });
   });
 
   it("moving a tab back to the main window, and the main window's last tab leaves it empty but open", () => {
@@ -104,7 +104,7 @@ describe("windows of their own", () => {
     ui().moveTabToWindow("t3", win);
     expect(kinds(MAIN_WINDOW)).toEqual([]);
     expect(groupIds(ui().layout)).toHaveLength(1);
-    expect(kinds(win)).toEqual(["all", "today", "trash"]);
+    expect(kinds(win)).toEqual(["all", "overview", "trash"]);
     ui().moveTabToWindow("t2", MAIN_WINDOW);
     expect(kinds(MAIN_WINDOW)).toEqual(["all"]);
   });
@@ -128,7 +128,7 @@ describe("windows of their own", () => {
   it("windows are saved with their place on screen; one without tabs isn't restored", () => {
     const saved = loadSaved({
       groups: [
-        { id: "a", tabs: [{ id: "x", view: { kind: "today" } }], activeTab: "x" },
+        { id: "a", tabs: [{ id: "x", view: { kind: "overview" } }], activeTab: "x" },
         { id: "b", tabs: [{ id: "y", view: { kind: "all" } }], activeTab: "y" },
         { id: "c", tabs: [], activeTab: null },
       ],

@@ -45,6 +45,7 @@ const SHORTCUT_SCRIPT: &str = r#"
     else if (moveMods && (e.key === "ArrowRight" || e.key === "ArrowLeft")) id = e.key === "ArrowRight" ? "move-tab-next-split" : "move-tab-previous-split";
     else if (digitMods && /^Digit[0-9]$/.test(e.code)) id = "tab-" + e.code.slice(5);
     else if (plainMod && e.code === "Backslash") id = "split-right";
+    else if (mod && e.shiftKey && !e.altKey && e.code === "KeyF") id = "search";
     if (!id) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -58,6 +59,7 @@ const SHORTCUT_SCRIPT: &str = r#"
 
 /// Shortcut ids the page may send (anything else is ignored).
 const PASSED_SHORTCUTS: &[&str] = &[
+    "search",
     "close-tab",
     "next-tab",
     "previous-tab",
@@ -92,15 +94,16 @@ const FIND_SCRIPT: &str = r#"
   if (window.top === window) {
     window.addEventListener("message", (e) => {
       const what = e.data && e.data.forgorHubspot;
-      if (what === "find") tell("find");
+      if (what === "find" || what === "search") tell(what);
     });
   }
   window.addEventListener("keydown", (e) => {
     const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-    if (mod && !e.altKey && !e.shiftKey && e.code === "KeyF") {
+    if (mod && !e.altKey && e.code === "KeyF") {
       e.preventDefault();
       e.stopImmediatePropagation();
-      tell("find");
+      // ⇧⌘F: Forgor's search popup (any site loads here, so not only through HubSpot's app's `signal`).
+      tell(e.shiftKey ? "search" : "find");
     } else if (mod && !e.altKey && e.code === "KeyG") {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -164,6 +167,7 @@ enum HubspotEvent {
 fn find_event(url: &Url) -> Option<HubspotEvent> {
     match url.host_str()? {
         "find" => Some(HubspotEvent::Find { to: "open".into() }),
+        "search" => Some(HubspotEvent::Shortcut { id: "search".into() }),
         "find-next" => Some(HubspotEvent::Find { to: "next".into() }),
         "find-previous" => Some(HubspotEvent::Find { to: "previous".into() }),
         "found" => {
@@ -198,7 +202,7 @@ fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
         "forgor-hubspot" => {
             if let Some(event) = find_event(url) {
                 // The find bar is in Forgor's page: it gets the keys.
-                if matches!(event, HubspotEvent::Find { .. }) {
+                if matches!(event, HubspotEvent::Find { .. } | HubspotEvent::Shortcut { .. }) {
                     if let Some(main) = app.get_webview("main") {
                         let _ = main.set_focus();
                     }

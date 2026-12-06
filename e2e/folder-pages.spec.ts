@@ -72,7 +72,7 @@ test("a folder opens as a plugin's page with its own text; the folder note hides
   expect(await exists(page, "Acme/Acme migration.md")).toBe(false);
 
   // Opening the folder note (search, links…) shows the folder's page
-  await page.getByTestId("nav-today").click();
+  await page.getByTestId("nav-overview").click();
   await page.evaluate(async (a) => {
     const f = (await a.data.notes.listFolders()).find((x) => x.path === "Acme")!;
     a.app.openNote((await a.data.notes.getFolderNote(f.id))!.id);

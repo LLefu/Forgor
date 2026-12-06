@@ -16,9 +16,6 @@ import { AddColorDialogHost } from "@/components/ColorPicker";
 import { AttachmentPickerHost } from "@/components/AttachmentPicker";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Platform } from "@/platform/types";
-import { applyHotkey, listenForPopupRequests } from "./hotkey";
-import { emitChange } from "@/data/context";
-import { syncVault } from "@/data/notes";
 import { openExternal } from "@/platform/os";
 import { startUpdateChecks } from "./updates";
 import { ConfirmDialogHost } from "@/components/ConfirmDialog";
@@ -35,10 +32,7 @@ import { Workspace } from "./Workspace";
 import { PluginInfoPanel } from "@/features/plugins/PluginInfoPanel";
 
 export function Shell({ platform }: { platform: Platform }) {
-  const setView = useUI((s) => s.setView);
-  const openTodo = useUI((s) => s.openTodo);
   const goBack = useUI((s) => s.goBack);
-  const hotkey = useUI((s) => s.settings.hotkey);
   const sidebarHidden = useUI((s) => s.settings.sidebarHidden);
 
   // Keyboard shortcuts (the app's and plugins'; Settings → Shortcuts)
@@ -80,21 +74,6 @@ export function Shell({ platform }: { platform: Platform }) {
 
   // The work log: what the tab in front is about while the user is at the computer (app/workLog.ts)
   useEffect(() => startWorkLog(), []);
-
-  // Desktop: global shortcut + requests from the popup window
-  useEffect(() => {
-    if (platform.kind !== "tauri") return;
-    applyHotkey(hotkey).catch((err) => console.warn("Could not register global shortcut", err));
-    return listenForPopupRequests({
-      openNote: (id) => setView({ kind: "note", id }),
-      openTodo: (id) => openTodo(id),
-      dataChanged: () => {
-        void syncVault();
-        emitChange("todos", "notes", "folders");
-      },
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [platform.kind]);
 
   // The main window becomes the current one when clicked or focused (an extra window does the same for itself: windows.tsx).
   useEffect(() => {

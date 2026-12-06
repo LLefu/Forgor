@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import { Plus, RotateCcw, X } from "lucide-react";
 import { useUI } from "@/app/store";
 import { FIXED_SHORTCUTS, keysOf, usedBy, type Shortcut } from "@/app/shortcuts";
-import { applyHotkey } from "@/app/hotkey";
-import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Switch } from "@/components/ui/switch";
-import { comboFromEvent, fromGlobalCombo, isMac, isUsableCombo, normalizeCombo, reservedReason, shortcutLabel, toGlobalCombo } from "@/lib/keys";
+import { comboFromEvent, isMac, isUsableCombo, normalizeCombo, reservedReason, shortcutLabel } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { useAllShortcuts } from "./all";
 import { groupShortcuts, Keys } from "./ShortcutsHelp";
@@ -17,7 +15,7 @@ import { onAllWindows } from "@/app/allWindows";
  * keys, and a way to change them: click a combo to replace it, + to add one,
  * × to remove one, ↺ for the defaults. Taken or reserved combos are refused.
  */
-export function ShortcutsSettings({ desktop }: { desktop: boolean }) {
+export function ShortcutsSettings() {
   const shortcuts = useAllShortcuts();
   const groups = groupShortcuts(shortcuts);
   return (
@@ -26,7 +24,6 @@ export function ShortcutsSettings({ desktop }: { desktop: boolean }) {
         Click a shortcut to change it, then press the new keys (Esc cancels). Shortcuts the note editor uses itself, like {shortcutLabel("Mod+B")} for bold, stay
         the editor's while you're typing in a note.
       </p>
-      <GlobalShortcut desktop={desktop} shortcuts={shortcuts} />
       <TypingSection />
       {groups.map(({ group, items }) => (
         <section key={group}>
@@ -199,46 +196,5 @@ function Recorder({ onCombo, onCancel }: { onCombo: (combo: string) => void; onC
     <span className="inline-flex h-5 animate-pulse items-center rounded border border-primary bg-primary/10 px-1.5 text-[11px] text-primary" data-testid="shortcut-recording">
       Press keys…
     </span>
-  );
-}
-
-/** The quick menu's shortcut, which works from any app (registered with the system by Rust). */
-function GlobalShortcut({ desktop, shortcuts }: { desktop: boolean; shortcuts: Shortcut[] }) {
-  const hotkey = useUI((s) => s.settings.hotkey);
-  const overrides = useUI((s) => s.settings.shortcuts);
-  const update = useUI((s) => s.updateSetting);
-  const [recording, setRecording] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const combo = fromGlobalCombo(hotkey);
-
-  const onCombo = async (next: string) => {
-    const why = problem(next, "", shortcuts, overrides);
-    const global = toGlobalCombo(next);
-    if (why) return setError(why);
-    if (!global) return setError("Use a letter, number, Space or F-key with it.");
-    setRecording(false);
-    try {
-      await applyHotkey(global);
-      await update("hotkey", global);
-      setError(null);
-    } catch (e) {
-      setError(`Couldn't use ${shortcutLabel(next)}: ${String(e)}`);
-      await applyHotkey(hotkey).catch(() => {});
-    }
-  };
-
-  return (
-    <section>
-      <h3 className="mb-1 border-b pb-1 text-xs font-semibold text-foreground/80">From any app</h3>
-      <Line label={desktop ? "Quick menu (works while Forgor is in the background)" : "Quick menu (desktop app only)"} error={error} testId="shortcut-global">
-        {recording ? (
-          <Recorder onCombo={(c) => void onCombo(c)} onCancel={() => (setRecording(false), setError(null))} />
-        ) : (
-          <Button variant="ghost" size="sm" className="h-6 px-1" disabled={!desktop} onClick={() => (setRecording(true), setError(null))} aria-label="Change the quick menu shortcut">
-            <Keys combo={combo} />
-          </Button>
-        )}
-      </Line>
-    </section>
   );
 }

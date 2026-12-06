@@ -123,25 +123,3 @@ export function shortcutLabel(combo: string): string {
 }
 
 // ---------------------------------------------------------------- the global shortcut (Tauri's format)
-
-/** Our combo → the global-shortcut plugin's ("Mod+Shift+Space" → "CommandOrControl+Shift+Space"); null when it can't be global. */
-export function toGlobalCombo(combo: string): string | null {
-  const { mods, key } = parse(combo);
-  if (!/^([A-Z0-9]|Space|F([1-9]|1[0-9]))$/.test(key)) return null;
-  const parts = [mods.has("Mod") && "CommandOrControl", mods.has("Ctrl") && "Control", mods.has("Alt") && "Alt", mods.has("Shift") && "Shift"].filter(Boolean);
-  return [...parts, key].join("+");
-}
-
-/** The stored global shortcut ("CommandOrControl+Shift+Space", "Control+Alt+Space") in our format. */
-export function fromGlobalCombo(value: string): string {
-  const parts = value.split("+");
-  const key = parts.pop() ?? "";
-  const mods = parts.map((p) => {
-    const l = p.toLowerCase();
-    if (["commandorcontrol", "cmdorctrl", "command", "cmd", "super", "meta"].includes(l)) return "Mod";
-    if (["control", "ctrl"].includes(l)) return isMac ? "Ctrl" : "Mod";
-    if (["alt", "option"].includes(l)) return "Alt";
-    return "Shift";
-  });
-  return normalizeCombo([...mods, key.replace(/^Key/, "")].join("+"));
-}

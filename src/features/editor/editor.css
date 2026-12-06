@@ -412,3 +412,65 @@ body.resizing-media * {
 .note-editor .milkdown .plugin-code-preview {
   overflow-x: auto;
 }
+
+/* Underline (<u> in markdown, underline.ts). */
+.note-editor .milkdown .ProseMirror u {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* The caret drawn by styledCaret.ts: shows the style you're about to type in. */
+.note-editor .styled-caret > .ProseMirror {
+  caret-color: transparent;
+}
+.note-editor .styled-caret > .ProseMirror .cm-editor,
+.note-editor .styled-caret > .ProseMirror input,
+.note-editor .styled-caret > .ProseMirror textarea,
+.note-editor .styled-caret > .ProseMirror [contenteditable="true"] {
+  caret-color: auto;
+}
+.note-editor .milkdown .note-caret {
+  position: absolute;
+  z-index: 2;
+  width: 2px;
+  margin: 0 0 0 -1px;
+  padding: 0;
+  border-radius: 1px;
+  background: var(--foreground);
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  animation: note-caret-blink 1.06s steps(1, end) infinite;
+}
+.note-editor .milkdown .note-caret.is-bold {
+  width: 3px;
+  margin-left: -1.5px;
+}
+.note-editor .milkdown .note-caret.is-italic {
+  transform: skewX(-14deg);
+}
+.note-editor .milkdown .note-caret.is-underline::after,
+.note-editor .milkdown .note-caret.is-strike::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  width: 8px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: inherit;
+}
+.note-editor .milkdown .note-caret.is-underline::after {
+  bottom: -1px;
+}
+.note-editor .milkdown .note-caret.is-strike::before {
+  top: 50%;
+  margin-top: -0.75px;
+}
+@keyframes note-caret-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}

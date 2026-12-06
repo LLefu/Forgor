@@ -380,6 +380,7 @@ const SHORTCUT_SCRIPT: &str = r#"
     else if (moveMods && (e.key === "ArrowRight" || e.key === "ArrowLeft")) id = e.key === "ArrowRight" ? "move-tab-next-split" : "move-tab-previous-split";
     else if (digitMods && /^Digit[0-9]$/.test(e.code)) id = "tab-" + e.code.slice(5);
     else if (plainMod && e.code === "Backslash") id = "split-right";
+    else if (mod && e.shiftKey && !e.altKey && e.code === "KeyF") id = "search";
     else if (plainMod && e.code === "Comma") id = "go-settings";
     if (!id) return;
     // Immediate: T3's own key listener sits on window too, and a plain
@@ -394,6 +395,7 @@ const SHORTCUT_SCRIPT: &str = r#"
 
 /// Shortcut ids the page may send (anything else is ignored).
 const PASSED_SHORTCUTS: &[&str] = &[
+    "search",
     "close-tab",
     "next-tab",
     "previous-tab",

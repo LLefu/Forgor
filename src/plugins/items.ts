@@ -56,7 +56,9 @@ function usable(i: PluginItem): boolean {
     (i.role === undefined || i.role === null || ROLES.includes(i.role)) &&
     (i.done === undefined || typeof i.done === "boolean") &&
     (i.needsMe === undefined || typeof i.needsMe === "boolean") &&
-    isFiniteOrNull(i.estimateMin)
+    isFiniteOrNull(i.estimateMin) &&
+    (i.priority === undefined || i.priority === null || [1, 2, 3, 4].includes(i.priority)) &&
+    textOrNull(i.priorityLabel)
   );
 }
 

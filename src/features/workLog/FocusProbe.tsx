@@ -7,6 +7,7 @@ import { PluginBoundary } from "@/plugins/Boundary";
 import { getPlugin } from "@/plugins/registry";
 import { usePluginEnabled } from "@/plugins/host";
 import { usePluginTab } from "@/plugins/views";
+import { useOverviewView } from "@/features/overview/viewStore";
 
 /**
  * Tells the work log (app/workLog.ts) what the tab in front is about: the
@@ -16,11 +17,12 @@ import { usePluginTab } from "@/plugins/views";
  */
 export const WorkFocusProbe = memo(function WorkFocusProbe() {
   const view = useUI((s) => s.view);
+  const worklog = useOverviewView((s) => s.view.mode === "worklog");
   if (!view) return <Report subject={null} />;
   if (view.kind === "note") return <NoteSubject key={view.id} id={view.id} />;
   if (view.kind === "plugin") return <PluginSubject key={`${view.plugin}/${view.page}/${view.param ?? ""}`} view={view} />;
-  // Looking at the work log itself isn't work.
-  if (view.kind === "worklog") return <Report subject={null} />;
+  // Looking at the work log itself (the Overview's Work log switch) isn't work.
+  if (view.kind === "overview" && worklog) return <Report subject={null} />;
   return <Report subject={pageSubject(view.kind)} />;
 });
 

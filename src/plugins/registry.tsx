@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, type ReactNode } from "react";
+import { memo, useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { setViewRedirects, useUI, type PluginView } from "@/app/store";
 import { addRemoteQueries, queryClient } from "@/app/queries";
@@ -7,7 +7,7 @@ import type { Folder, NoteMeta } from "@/data/types";
 import { isFolderNotePath } from "@/lib/folderNote";
 import { LEGACY_FLAGS } from "@/data/settings";
 import type { WriteFn } from "@/platform/writing";
-import type { Plugin, QuickMenuItem } from "./types";
+import type { Plugin } from "./types";
 import { isPluginEnabled, pluginView, reloadPlugins, reportPluginFault, setEnabledPluginsLookup, setFaultHandler, setPluginLookup } from "./host";
 import { errorMessage } from "./faults";
 import { PluginBoundary } from "./Boundary";
@@ -242,9 +242,9 @@ function PluginMount({ plugin }: { plugin: Plugin }) {
   );
 }
 
-// A plugin's hooks (`useWriter`, `useQuickMenu`) run in a small component of their own, inside the plugin's
-// boundary, and hand their result to a store. Called from the app's own components (the editor, the popup) a
-// throwing plugin hook took the whole screen down.
+// A plugin's `useWriter` runs in a small component of its own, inside the plugin's boundary, and hands its
+// result to a store. Called from the app's own components (the editor) a throwing plugin hook took the whole
+// screen down.
 
 const useWriters = create<{ byId: Record<string, WriteFn | null> }>(() => ({ byId: {} }));
 
@@ -278,52 +278,4 @@ export function useEditorWriter(): WriteFn | null {
   const enabled = useEnabledPlugins();
   const byId = useWriters((s) => s.byId);
   return enabled.map((p) => byId[p.id]).find((w): w is WriteFn => !!w) ?? null;
-}
-
-interface QuickMenuPart {
-  items: QuickMenuItem[];
-  status?: ReactNode;
-  title?: string;
-}
-const useQuickMenuParts = create<{ byId: Record<string, QuickMenuPart> }>(() => ({ byId: {} }));
-
-function QuickMenuProbe({ plugin }: { plugin: Plugin }) {
-  const part = plugin.useQuickMenu!(true);
-  // Every render of this component only (the host below doesn't re-render with its parent: it is memoised).
-  useEffect(() => {
-    useQuickMenuParts.setState((s) => ({ byId: { ...s.byId, [plugin.id]: part } }));
-  });
-  useEffect(
-    () => () =>
-      useQuickMenuParts.setState((s) => {
-        const { [plugin.id]: _gone, ...rest } = s.byId;
-        return { byId: rest };
-      }),
-    [plugin.id],
-  );
-  return null;
-}
-
-/** Mount once in the popup window: runs each enabled plugin's `useQuickMenu`. */
-export const QuickMenuProbes = memo(function QuickMenuProbes() {
-  const enabled = useEnabledPlugins();
-  return (
-    <>
-      {enabled
-        .filter((p) => p.useQuickMenu)
-        .map((p) => (
-          <PluginBoundary key={p.id} id={p.id} plugin={p.name} quiet>
-            <QuickMenuProbe plugin={p} />
-          </PluginBoundary>
-        ))}
-    </>
-  );
-});
-
-/** The quick menu's plugin entries, status lines and title (popup window). */
-export function usePluginQuickMenu() {
-  const enabled = useEnabledPlugins();
-  const byId = useQuickMenuParts((s) => s.byId);
-  const parts = enabled.map((p) => byId[p.id]).filter((x): x is QuickMenuPart => !!x);
-  return { items: parts.flatMap((p) => p.items), status: parts.map((p) => p.status), title: parts.find((p) => p.title)?.title };
 }

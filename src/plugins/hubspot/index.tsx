@@ -8,6 +8,7 @@ import { onHubspotViewEvent, startHubspotView, stopHubspotView, hubspotViewGo } 
 import { HubspotPage } from "./HubspotPage";
 import { HubspotSettings } from "./HubspotSettings";
 import { FolderHubspot } from "./FolderHubspot";
+import { useHubspotOverviewActions } from "./overviewActions";
 import { PLUGIN, startHubspot, useHubspot, useHubspotWorkSubject } from "./state";
 
 /**
@@ -42,6 +43,7 @@ export const hubspotPlugin: Plugin = {
   },
   settings: HubspotSettings,
   folderSection: FolderHubspot,
+  useOverviewActions: useHubspotOverviewActions,
   start: () => {
     let stopped = false;
     let unlisten: (() => void) | null = null;

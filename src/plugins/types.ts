@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType } from "react";
 import type { Folder } from "@/data/types";
 import type { ModelId } from "@/platform/models";
 import type { WriteFn } from "@/platform/writing";
@@ -54,12 +54,18 @@ export interface Plugin {
   panels?: Record<string, ComponentType<{ param: string; fromFolder: string | null }>>;
   /** A section in a folder's panel. */
   folderSection?: ComponentType<{ folder: Folder }>;
+  /** Up to 1.9, cards and lists on the Today page. Today was removed in 1.10 (the Overview has what it showed): accepted and ignored, gone in 2.0. */
+  today?: unknown;
+  /**
+   * Buttons on the Overview page while a client (a top-level folder) is picked, next to the
+   * All work | Waiting on you switch: a hook returning what to show (nothing: [] or null).
+   * `folderIds` is the client and every folder below it. Since 1.10.0.
+   */
+  useOverviewActions?: (client: { folder: Folder; folderIds: string[] }) => OverviewAction[] | null;
   /** Folder notes (`Acme/Acme.md`, lib/folderNote.ts) are the folders' own text while this plugin is on: hidden from the explorer and folder lists, renamed with their folder, opening the folder's page. */
   folderNotes?: boolean;
   /** Clicking a folder opens this page of the plugin (with the folder id as param) instead of the folder panel; null: the panel. */
   folderView?: (folder: Folder) => string | null;
-  /** On the Today page: numbers in the row on top (`cards`, use `TodayCard`) and short lists of what needs attention (`section`, use `TodayList`). Show nothing while not set up. */
-  today?: { cards?: ComponentType; section?: ComponentType };
   /** In a note's top bar: before the folder path, and buttons on the right. */
   /** Parts of a note's top: before the folder path, buttons, and (since 1.3.2) full width above the title. */
   noteHeader?: { breadcrumb?: ComponentType<NoteHeaderProps>; actions?: ComponentType<NoteHeaderProps>; top?: ComponentType<NoteHeaderProps> };
@@ -69,11 +75,8 @@ export interface Plugin {
   hosts?: ComponentType[];
   /** Runs in the main window while enabled; returns how to stop. */
   start?: () => () => void;
-  /**
-   * Quick menu (popup window) entries and a status line. A hook, called in a
-   * component of its own while the plugin is enabled (`enabled` is always true).
-   */
-  useQuickMenu?: (enabled: boolean) => { items: QuickMenuItem[]; status?: ReactNode; title?: string };
+  /** @deprecated Since 1.10 there's no quick menu (the global-shortcut popup) any more: ignored (validate.ts drops it with a warning). */
+  useQuickMenu?: unknown;
   /** Why it can't be disabled right now (e.g. "Stop the recording first"), or null. */
   disableBlocked?: () => string | null;
   /** First parts of query keys that are remote: not refreshed on every local change, they refresh on their own. */
@@ -185,6 +188,9 @@ export interface PluginItem {
   dueDate?: string | null;
   /** Estimated (remaining) time in minutes. */
   estimateMin?: number | null;
+  /** Priority on Forgor's scale (1 urgent, 2 high, 3 medium, 4 none), with the source's own name in `priorityLabel` ("Highest"). Since 1.10.0. */
+  priority?: 1 | 2 | 3 | 4 | null;
+  priorityLabel?: string | null;
   /** The folder it belongs to (a client/project). */
   folderId?: string | null;
   /** Where it lives on the web. */
@@ -269,6 +275,16 @@ export interface PluginPage {
   tabMenu?: { label: string; run: () => void | Promise<void> }[];
 }
 
+/** A button on the Overview page for a client (see `Plugin.useOverviewActions`). */
+export interface OverviewAction {
+  label: string;
+  /** Tooltip. */
+  title?: string;
+  /** Default: the plugin's own icon. */
+  icon?: ComponentType<{ className?: string }>;
+  run: () => void;
+}
+
 /** What a plugin page is about, for the work log (see `PluginPage.useWorkSubject`). */
 export interface WorkSubjectInfo {
   /** Default: the tab's label. */
@@ -286,6 +302,7 @@ export interface NoteHeaderProps {
   editor: { hasSelection: () => boolean; runAI: (instruction: string) => void };
 }
 
+/** @deprecated Since 1.10 (no quick menu any more); kept for the public types until 2.0. */
 export interface QuickMenuItem {
   icon: ComponentType<{ className?: string }>;
   label: string;

@@ -16,7 +16,7 @@ test("a folder gets an uploaded icon everywhere it's shown, and loses it again",
   await page.getByTestId("folder-icon-upload").click();
   await (await chooser).setFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: svg });
 
-  // Explorer, panel header, and folder labels (e.g. a todo's folder in Today) show it instead of the folder symbol
+  // Explorer, panel header, and folder labels (e.g. a client on the Overview) show it instead of the folder symbol
   await expect(row.getByTestId("folder-icon")).toBeVisible();
   await expect(row.locator("svg.lucide-folder")).toHaveCount(0);
   await expect(panel.getByTestId("folder-icon").first()).toBeVisible();
@@ -24,8 +24,8 @@ test("a folder gets an uploaded icon everywhere it's shown, and loses it again",
   expect(src).toMatch(/^data:image\/png;base64,/);
   const size = await row.getByTestId("folder-icon").evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]);
   expect(size).toEqual([128, 128]);
-  await page.getByTestId("nav-today").click();
-  await expect(page.getByTestId("todo-row").getByTestId("folder-icon").first()).toBeVisible();
+  await page.getByTestId("nav-overview").click();
+  await expect(page.getByTestId("overview-list").getByTestId("folder-icon").first()).toBeVisible();
 
   // Other folders keep the normal symbol
   await expect(page.getByTestId("tree-folder-Internal").getByTestId("folder-icon")).toHaveCount(0);

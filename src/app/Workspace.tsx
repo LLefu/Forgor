@@ -3,14 +3,12 @@ import { MAIN_WINDOW, layoutOfWindow, useUI, type View } from "./store";
 import { useNotes } from "./queries";
 import { dropSide, type DropSide, type Layout } from "./layout";
 import { TabBar, useTabDrag, useTabDragCleanup } from "./TabBar";
-import { WorkLogPage } from "@/features/workLog/WorkLogPage";
+import { OverviewPage } from "@/features/overview/OverviewPage";
 import { NothingOpen } from "./NothingOpen";
 import { cn } from "@/lib/utils";
 import type { Platform } from "@/platform/types";
-import { TodayPage } from "@/features/today/TodayPage";
 import { AllTasks } from "@/features/todos/AllTasks";
 import { NoteView } from "@/features/editor/NoteView";
-import { SearchView } from "@/features/search/SearchView";
 import { TrashView } from "@/features/history/TrashView";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { PluginPageView } from "@/plugins/views";
@@ -204,20 +202,16 @@ function DropZones({ groupId }: { groupId: string }) {
 const MainView = memo(function MainView({ view, platform }: { view: View | null; platform: Platform }) {
   if (!view) return <NothingOpen />;
   switch (view.kind) {
-    case "today":
-      return <TodayPage />;
     case "all":
       return <AllTasks />;
     case "plugins":
       return <PluginsPage />;
     case "plugin":
       return <PluginPageView key={`${view.plugin}/${view.page}/${view.param ?? ""}`} view={view} />;
-    case "search":
-      return <SearchView />;
     case "trash":
       return <TrashView />;
-    case "worklog":
-      return <WorkLogPage />;
+    case "overview":
+      return <OverviewPage />;
     case "settings":
       return <SettingsView platform={platform} />;
     case "note":

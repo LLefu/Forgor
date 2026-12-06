@@ -1,0 +1,197 @@
+import { describe, expect, it } from "vitest";
+import type { Folder, Todo } from "@/data/types";
+import type { WorkEntry } from "@/lib/workLog";
+import type { Item } from "@/plugins/items";
+import { clientOf, filterRows, groupRows, inClient, itemRows, minutesPerClient, runningNow, sortRows, todoRows, topSubjects, type WorkRow } from "./work";
+
+const folders: Folder[] = [
+  { id: "acme", path: "Acme" },
+  { id: "acme-web", path: "Acme/Website" },
+  { id: "beta", path: "Beta" },
+  { id: "acme2", path: "Acme2" },
+];
+const today = "2026-12-06";
+
+const todo = (p: Partial<Todo>): Todo => ({
+  id: "t",
+  title: "Todo",
+  description: "",
+  status: "todo",
+  priority: "none",
+  dueDate: null,
+  dueTime: null,
+  startDate: null,
+  estimateMin: null,
+  rrule: null,
+  recurFromCompletion: false,
+  parentId: null,
+  folderId: null,
+  sortOrder: 0,
+  createdAt: "2026-12-01T10:00:00.000Z",
+  updatedAt: "2026-12-01T10:00:00.000Z",
+  completedAt: null,
+  deletedAt: null,
+  sourceNoteId: null,
+  noteCount: 0,
+  subtaskCount: 0,
+  subtaskDone: 0,
+  ...p,
+}) as Todo;
+
+const item = (p: Partial<Item>): Item => ({ id: "i", title: "Item", source: "jira", sourceName: "Jira", kind: "Jira ticket", open: () => {}, ...p }) as Item;
+
+const entry = (p: Partial<WorkEntry>): WorkEntry => ({
+  id: "w",
+  source: "forgor",
+  kind: "note",
+  title: "Note",
+  ref: null,
+  folderId: null,
+  start: "2026-12-06T09:00:00.000Z",
+  end: "2026-12-06T09:30:00.000Z",
+  attended: true,
+  detail: null,
+  ...p,
+});
+
+describe("clients", () => {
+  it("maps subfolders to their top-level folder, not to a similarly named one", () => {
+    const client = clientOf(folders);
+    expect(client("acme-web")).toBe("acme");
+    expect(client("acme2")).toBe("acme2");
+    expect(client(null)).toBeNull();
+    expect(client("gone")).toBeNull();
+    expect([...inClient(folders, "acme")].sort()).toEqual(["acme", "acme-web"]);
+  });
+});
+
+describe("rows", () => {
+  it("todos: open and recently done, due today or earlier waits on you", () => {
+    const rows = todoRows(
+      [
+        todo({ id: "a", dueDate: today, folderId: "acme-web" }),
+        todo({ id: "b", dueDate: "2026-12-09" }),
+        todo({ id: "c", completedAt: "2026-12-05T10:00:00.000Z" }),
+        todo({ id: "d", completedAt: "2026-11-01T10:00:00.000Z" }),
+        todo({ id: "e", deletedAt: "2026-12-05T10:00:00.000Z" }),
+        todo({ id: "f", title: "Answer Anna", description: "https://bikkelhart.slack.com/archives/C123/p1700000000" }),
+      ],
+      folders,
+      today,
+      { open: () => {}, complete: () => {} },
+    );
+    expect(rows.map((r) => [r.uid, r.needsMe, r.done, r.clientId])).toEqual([
+      ["todos:a", true, false, "acme"],
+      ["todos:b", false, false, null],
+      ["todos:c", false, true, null],
+      ["todos:f", true, false, null],
+    ]);
+  });
+
+  it("items keep needsMe only while open and drop old finished ones", () => {
+    const rows = itemRows(
+      [item({ id: "1", needsMe: true, folderId: "beta" }), item({ id: "2", needsMe: true, done: true, doneAt: "2026-12-04T00:00:00Z" }), item({ id: "3", done: true, doneAt: "2026-11-01T00:00:00Z" })],
+      folders,
+      today,
+    );
+    expect(rows.map((r) => [r.uid, r.needsMe, r.clientId])).toEqual([
+      ["jira:1", true, "beta"],
+      ["jira:2", false, null],
+    ]);
+  });
+});
+
+const row = (p: Partial<WorkRow>): WorkRow => ({
+  uid: p.title ?? "x",
+  source: "todos",
+  sourceName: "Todos",
+  title: "x",
+  key: null,
+  status: null,
+  role: null,
+  done: false,
+  doneAt: null,
+  needsMe: false,
+  createdAt: null,
+  updatedAt: null,
+  dueDate: null,
+  estimateMin: null,
+  priority: null,
+  priorityLabel: null,
+  folderId: null,
+  clientId: null,
+  url: null,
+  open: () => {},
+  ...p,
+});
+
+describe("list", () => {
+  it("sorts waiting first, done last, then by due date with undated after", () => {
+    const rows = [row({ title: "done", done: true }), row({ title: "late", dueDate: "2026-12-10" }), row({ title: "none" }), row({ title: "soon", dueDate: "2026-12-07" }), row({ title: "me", needsMe: true })];
+    expect(sortRows(rows, "due").map((r) => r.title)).toEqual(["me", "soon", "late", "none", "done"]);
+    expect(sortRows(rows, "title").map((r) => r.title)).toEqual(["me", "late", "none", "soon", "done"]);
+  });
+
+  it("filters by client, source, done and text (title or key)", () => {
+    const rows = [row({ title: "Fix login", clientId: "acme", source: "jira", key: "AC-1" }), row({ title: "Write", clientId: "beta" }), row({ title: "Old", clientId: "acme", done: true })];
+    const base = { client: null, sources: [], showDone: false, text: "" };
+    expect(filterRows(rows, { ...base, client: "acme" }).map((r) => r.title)).toEqual(["Fix login"]);
+    expect(filterRows(rows, { ...base, client: "acme", showDone: true })).toHaveLength(2);
+    expect(filterRows(rows, { ...base, sources: ["todos"] }).map((r) => r.title)).toEqual(["Write"]);
+    expect(filterRows(rows, { ...base, text: "ac-1" }).map((r) => r.title)).toEqual(["Fix login"]);
+  });
+
+  it("groups clients by name with no client last, and todos first by source", () => {
+    const rows = [row({ title: "a" }), row({ title: "b", clientId: "beta" }), row({ title: "c", clientId: "acme", source: "jira", sourceName: "Jira" })];
+    const name = (id: string) => (id === "acme" ? "Acme" : "Beta");
+    expect(groupRows(rows, "client", name).map((g) => g.label)).toEqual(["Acme", "Beta", "No client"]);
+    expect(groupRows(rows, "source", name).map((g) => g.label)).toEqual(["Todos", "Jira"]);
+  });
+
+  it("orders a client's rows by source (todos first), keeping the order within a source and done last", () => {
+    const rows = [
+      row({ title: "pr", clientId: "acme", source: "bitbucket", sourceName: "Bitbucket", needsMe: true }),
+      row({ title: "ticket 1", clientId: "acme", source: "jira", sourceName: "Jira" }),
+      row({ title: "todo 1", clientId: "acme" }),
+      row({ title: "ticket 2", clientId: "acme", source: "jira", sourceName: "Jira" }),
+      row({ title: "todo done", clientId: "acme", done: true }),
+      row({ title: "todo 2", clientId: "acme" }),
+    ];
+    expect(groupRows(rows, "client", () => "Acme")[0].rows.map((r) => r.title)).toEqual(["todo 1", "todo 2", "pr", "ticket 1", "ticket 2", "todo done"]);
+  });
+});
+
+describe("work log", () => {
+  it("counts only the user's own time per client", () => {
+    const m = minutesPerClient([entry({ folderId: "acme-web" }), entry({ folderId: "acme" }), entry({ folderId: "acme", attended: false }), entry({})], folders);
+    expect(m.get("acme")).toBe(60);
+    expect(m.get(null)).toBe(30);
+  });
+
+  it("running now = unattended work seen in the last few minutes", () => {
+    const now = Date.parse("2026-12-06T09:31:00.000Z");
+    const list = runningNow([entry({ id: "a", attended: false }), entry({ id: "b", attended: false, end: "2026-12-06T09:00:00.000Z" }), entry({ id: "c" })], now);
+    expect(list.map((e) => e.id)).toEqual(["a"]);
+  });
+
+  it("running now shows a thread once: its newest run, not the one that just ended", () => {
+    const now = Date.parse("2026-12-06T09:31:00.000Z");
+    const list = runningNow(
+      [
+        entry({ id: "old", attended: false, ref: "t3:1", start: "2026-12-06T09:00:00.000Z", end: "2026-12-06T09:29:00.000Z" }),
+        entry({ id: "new", attended: false, ref: "t3:1", start: "2026-12-06T09:29:00.000Z", end: "2026-12-06T09:30:30.000Z" }),
+        entry({ id: "other", attended: false, ref: "t3:2", end: "2026-12-06T09:30:00.000Z" }),
+      ],
+      now,
+    );
+    expect(list.map((e) => e.id).sort()).toEqual(["new", "other"]);
+  });
+
+  it("top subjects add up the same ref, most time first", () => {
+    const top = topSubjects([entry({ ref: "note:1", title: "A" }), entry({ ref: "note:2", title: "B", end: "2026-12-06T10:30:00.000Z" }), entry({ ref: "note:1", title: "A renamed" })]);
+    expect(top.map((s) => [s.ref, s.title, s.minutes])).toEqual([
+      ["note:2", "B", 90],
+      ["note:1", "A renamed", 60],
+    ]);
+  });
+});

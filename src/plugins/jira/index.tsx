@@ -9,12 +9,12 @@ import { JiraFolderPage, JiraOverview } from "./JiraPages";
 import { IssuePage, useIssueTab, useIssueWorkSubject } from "./IssuePage";
 import { JiraBoardPage, useBoardTab } from "./BoardPage";
 import { FolderJira } from "./FolderJira";
-import { JiraTodayCards, JiraTodaySection } from "./Today";
 import { JiraSettings } from "./JiraSettings";
 import { useMyIssues } from "./state";
 import { JIRA_NOTIFICATIONS, startJiraNotifications } from "./notify";
 import { jiraChat } from "./chat";
 import { jiraItems } from "./items";
+import { useJiraOverviewActions } from "./overviewActions";
 
 /** Sidebar: Jira, with how many open tickets are assigned to me (the overview's own query, so no extra request). */
 function JiraNav() {
@@ -54,7 +54,7 @@ export const jiraPlugin: Plugin = {
     issue: { useTab: useIssueTab, component: ({ param }) => (param ? <IssuePage param={param} /> : null), useWorkSubject: useIssueWorkSubject },
   },
   folderSection: FolderJira,
-  today: { cards: JiraTodayCards, section: JiraTodaySection },
+  useOverviewActions: useJiraOverviewActions,
   remoteQueries: ["jira"],
   notifications: JIRA_NOTIFICATIONS,
   start: startJiraNotifications,

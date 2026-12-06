@@ -282,3 +282,47 @@ test("a renderer can start its block with the code folded; the block's button op
   await blocks.nth(0).locator(".preview-toggle-button").click();
   await expect(blocks.nth(0).locator(".codemirror-host")).toBeVisible();
 });
+
+test("underline is <u> in markdown (⌘U), and the caret shows the style you type in", async ({ page }) => {
+  await noteWith(page, "Underline", "Some <u>lined</u> text.");
+  await expect(editor(page).locator(".ProseMirror u")).toHaveText("lined");
+  const caret = editor(page).locator(".note-caret");
+
+  await editor(page).getByText("text.").click();
+  await page.keyboard.press(lineEnd);
+  await expect(caret).toBeVisible();
+  await expect(caret).not.toHaveClass(/is-italic|is-bold|is-underline/);
+
+  // ⌘I before typing: the caret slants at once; ⌘B thickens it, ⌘U underlines it.
+  await page.keyboard.type(" ");
+  await page.keyboard.press(`${mod}+i`);
+  await expect(caret).toHaveClass(/is-italic/);
+  await page.keyboard.press(`${mod}+b`);
+  await expect(caret).toHaveClass(/is-bold/);
+  await page.keyboard.press(`${mod}+i`);
+  await page.keyboard.press(`${mod}+b`);
+  await page.keyboard.press(`${mod}+u`);
+  await expect(caret).toHaveClass(/is-underline/);
+  await expect(caret).not.toHaveClass(/is-italic|is-bold/);
+  await page.keyboard.type("new");
+  await expect(editor(page).locator(".ProseMirror u")).toHaveText(["lined", "new"]);
+  // The browser's own caret stays hidden after edits (ProseMirror rewrites the editor's class on each one).
+  await expect(editor(page).locator(".ProseMirror")).toHaveCSS("caret-color", "rgba(0, 0, 0, 0)");
+  // …and Crepe's virtual cursor doesn't draw a second caret.
+  await expect(editor(page).locator(".prosemirror-virtual-cursor")).toHaveCount(0);
+
+  // A range keeps the browser's own selection, no drawn caret.
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect(caret).toBeHidden();
+
+  await expect.poll(() => file(page, "Underline")).toContain("Some <u>lined</u> text. <u>new</u>");
+
+  // The toolbar has it too: underline "Some" with its button.
+  await editor(page).getByText("Some").click();
+  await page.keyboard.press(lineStart);
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowRight");
+  const button = page.locator('.milkdown-toolbar .toolbar-item:has(path[d^="M6 4v6"])');
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect.poll(() => file(page, "Underline")).toContain("<u>Some</u> <u>lined</u>");
+});

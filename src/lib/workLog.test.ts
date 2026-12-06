@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanWorkInput, folderForName, folderForPath, formatMinutes, minutesPerFolder, periodBounds, workBlocks, type WorkEntry } from "./workLog";
+import { cleanWorkInput, folderForName, folderForPath, formatMinutes, minutesPerFolder, periodBounds, totalsBySubject, workBlocks, type WorkEntry } from "./workLog";
 
 const at = (hm: string) => new Date(`2026-12-03T${hm}:00`).toISOString();
 let n = 0;
@@ -127,5 +127,25 @@ describe("folderForPath", () => {
     expect(folderForPath("/Users/me/Projects/lucanet", links)).toBe("other");
     expect(folderForPath("/Users/me/Projects/flynth", links)).toBeNull();
     expect(folderForPath("", links)).toBeNull();
+  });
+});
+
+describe("totalsBySubject", () => {
+  it("one line per thing, summed over every visit, most first; own time and what ran by itself apart", () => {
+    const entries = [
+      entry("09:00", "09:10", "a", "Plan"),
+      entry("09:10", "09:40", null, "Exact", { kind: "page", ref: "page:exact" }),
+      entry("10:00", "10:15", "a", "Plan"),
+      entry("09:00", "09:20", null, "Workflow ideas", { source: "code", kind: "agent", ref: null, attended: false }),
+      entry("09:30", "09:35", "b", "Workflow ideas", { source: "code", kind: "agent", ref: null, attended: false }),
+    ];
+    const own = totalsBySubject(entries, true);
+    expect(own.map((t) => [t.title, t.minutes, t.count])).toEqual([
+      ["Exact", 30, 1],
+      ["Plan", 25, 2],
+    ]);
+    const ran = totalsBySubject(entries, false);
+    expect(ran).toHaveLength(1);
+    expect(ran[0]).toMatchObject({ title: "Workflow ideas", minutes: 25, count: 2, folderId: "b" });
   });
 });

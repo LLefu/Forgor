@@ -34,7 +34,7 @@ export function sanitizeDefinition(input: unknown): { definition: PluginDefiniti
   const fn = (key: string, v: unknown) => v === undefined || isFn(v) || (drop(key, "it must be a function"), false);
 
   for (const key of ["icon", "settings", "sidebar", "folderSection"]) component(key, out[key]);
-  for (const key of ["useWriter", "useQuickMenu", "start", "disableBlocked", "folderView"]) fn(key, out[key]);
+  for (const key of ["useWriter", "start", "disableBlocked", "folderView", "useOverviewActions"]) fn(key, out[key]);
   if (out.folderNotes !== undefined && typeof out.folderNotes !== "boolean") drop("folderNotes", "it must be true or false");
 
   if (out.pages !== undefined) {
@@ -80,19 +80,16 @@ export function sanitizeDefinition(input: unknown): { definition: PluginDefiniti
       out.noteHeader = parts;
     }
   }
-  if (out.today !== undefined) {
-    if (!isRecord(out.today)) drop("today", "it must be an object with cards and/or section components");
-    else {
-      const parts: Record<string, unknown> = {};
-      for (const key of ["cards", "section"]) {
-        const c = out.today[key];
-        if (c === undefined) continue;
-        if (isComponent(c)) parts[key] = c;
-        else warnings.push(`today.${key} was ignored: it must be a component.`);
-      }
-      out.today = parts;
-    }
+  // Today was removed in 1.10: a plugin made for it still loads, its cards and lists just don't show.
+  if (out.useQuickMenu !== undefined) {
+    delete out.useQuickMenu;
+    warnings.push("“useQuickMenu” was ignored: Forgor has no quick menu (the global-shortcut popup) since 1.10.");
   }
+  if (out.today !== undefined) {
+    delete out.today;
+    warnings.push("“today” was ignored: Forgor has no Today page since 1.10 (what's due and waiting is on the Overview).");
+  }
+
   if (out.hosts !== undefined) {
     if (!Array.isArray(out.hosts)) drop("hosts", "it must be a list of components");
     else {

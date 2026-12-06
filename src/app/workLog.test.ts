@@ -47,12 +47,12 @@ describe("the work log", () => {
     expect(e).toMatchObject({ source: "forgor", kind: "note", ref: "note:a", folderId: "f1", attended: true, start: new Date(T0).toISOString() });
     expect(Date.parse(e.end) - T0).toBe(60_000);
 
-    // Away: 6 minutes without input (it notices at the next tick); the entry ends 6 minutes back.
-    await wait(6 * 60_000);
-    state.idleSec = 6 * 60;
+    // Away: 11 minutes without input (it notices at the next tick); the entry ends 11 minutes back.
+    await wait(11 * 60_000);
+    state.idleSec = 11 * 60;
     await wait(15_000);
     [e] = await listWorkLog(day);
-    expect(Date.parse(e.end) - T0).toBe(60_000 + 6 * 60_000 + 15_000 - 6 * 60_000);
+    expect(Date.parse(e.end) - T0).toBe(60_000 + 11 * 60_000 + 15_000 - 11 * 60_000);
   });
 
   it("drops short visits and continues an entry when coming back soon", async () => {

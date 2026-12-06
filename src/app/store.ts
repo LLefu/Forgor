@@ -7,7 +7,7 @@ import { newId } from "@/lib/utils";
 import { emitAppEvent } from "./events";
 import { groupIds, insertBeside, normalize, parseLayout, withSizes, type DropSide, type Layout } from "./layout";
 
-export type PageKind = "today" | "all" | "search" | "trash" | "settings" | "plugins" | "worklog";
+export type PageKind = "all" | "trash" | "settings" | "plugins" | "overview";
 /** A page of a plugin (src/plugins): `page` is one of its `pages`, `param` e.g. a folder id. */
 export type PluginView = { kind: "plugin"; plugin: string; page: string; param?: string };
 export type View = { kind: PageKind } | { kind: "note"; id: string } | PluginView;
@@ -221,6 +221,12 @@ export function migrateView(v: unknown): View | null {
   if (kind === "inbox") return { kind: "all" };
   // Archive too: completed todos go to the Trash.
   if (kind === "archive") return { kind: "trash" };
+  // Today was removed in 1.10: the Overview has what it showed (what's due, what waits on you).
+  if (kind === "today") return { kind: "overview" };
+  // The Search page was removed in 1.10: ⌘⇧F opens the search popup instead.
+  if (kind === "search") return null;
+  // The Work log page moved into the Overview (its "Work log" switch) before 1.10 shipped.
+  if (kind === "worklog") return { kind: "overview" };
   if (kind === "note") return typeof view.id === "string" ? { kind: "note", id: view.id } : null;
   if (kind === "plugin") {
     if (typeof view.plugin !== "string" || typeof view.page !== "string") return null;
@@ -353,7 +359,7 @@ function loadTabs(): Saved {
   }
   const id = newId();
   const tab = newId();
-  return { groups: [{ id, tabs: [{ id: tab, view: { kind: "today" } }], activeTab: tab }], layout: { kind: "group", id }, activeGroup: id, windows: [] };
+  return { groups: [{ id, tabs: [{ id: tab, view: { kind: "overview" } }], activeTab: tab }], layout: { kind: "group", id }, activeGroup: id, windows: [] };
 }
 
 function saveTabs(saved: Saved) {
@@ -390,6 +396,10 @@ export function activeGroupTabs(): Tab[] {
  */
 let redirect: (v: View) => View | null = () => null;
 let folderPage: (folderId: string) => PluginView | null = () => null;
+/** A page that's gone, asked for by a plugin made for an older Forgor: Today (removed in 1.10) is the Overview. */
+const gonePage = (v: View): View | null => ((v as { kind: string }).kind === "today" ? { kind: "overview" } : null);
+/** The Search page (up to 1.9, `{ kind: "search" }` from an older plugin) is the search popup now. */
+const isSearchPage = (v: View) => (v as { kind: string }).kind === "search";
 /** Where a view really goes (a folder note: its folder's page), or null. */
 export const redirectView = (v: View) => redirect(v);
 export function setViewRedirects(fns: { view: (v: View) => View | null; folderPage: (folderId: string) => PluginView | null }) {
@@ -514,7 +524,8 @@ export const useUI = create<UIState>((set, get) => {
     forward: [],
     // Global browser-style history over everything shown in any tab.
     setView: (asked, opts) => {
-      const v = redirect(asked) ?? asked;
+      if (isSearchPage(asked)) return set({ searchOverlay: true });
+      const v = gonePage(asked) ?? redirect(asked) ?? asked;
       const preview = !!opts?.preview && get().settings.previewTabs;
       const cur = get().view;
       if (cur && sameView(cur, v)) {
@@ -525,7 +536,8 @@ export const useUI = create<UIState>((set, get) => {
       navigate(v, preview);
     },
     openInTab: (asked) => {
-      const v = redirect(asked) ?? asked;
+      if (isSearchPage(asked)) return set({ searchOverlay: true });
+      const v = gonePage(asked) ?? redirect(asked) ?? asked;
       const { groups, activeGroup, layout, view: cur } = get();
       const group = groups.find((g) => g.id === activeGroup);
       const tab = group?.tabs.find((t) => t.id === group.activeTab);

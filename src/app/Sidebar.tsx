@@ -1,21 +1,18 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { TreeApi } from "react-arborist";
 import {
   ListTodo,
-  Sun,
-  Search,
   Settings,
   FilePlus,
   FolderPlus,
   ChevronsDownUp,
   LocateFixed,
   Puzzle,
-  Clock,
 } from "lucide-react";
 import { useResizableWidth } from "@/components/ResizeHandle";
 import { useUI } from "./store";
 import { useUpdates } from "./updates";
-import { Download, ArrowLeft, ArrowRight, PanelLeftClose } from "lucide-react";
+import { Download, ArrowLeft, ArrowRight, PanelLeftClose, LayoutDashboard, Eye, EyeOff } from "lucide-react";
 import { useTodos } from "./queries";
 import { Explorer, type TreeItem } from "@/features/explorer/Explorer";
 import { useRootDropZone } from "@/features/explorer/move";
@@ -28,6 +25,7 @@ import { useShortcutLabel } from "./shortcuts";
 import { NavItem } from "@/components/NavItem";
 import { NotificationsButton } from "@/features/notifications/NotificationsPanel";
 import { AIActivity } from "@/features/ai/AIActivity";
+import { useWaitingCount } from "@/features/overview/useWork";
 import { usePluginSidebarItems } from "@/plugins/views";
 import { moveKey, orderKeys } from "@/lib/sidebarOrder";
 
@@ -38,7 +36,6 @@ export function Sidebar() {
   const goBack = useUI((s) => s.goBack);
   const todoKeys = useShortcutLabel("new-todo");
   const sidebarKeys = useShortcutLabel("toggle-sidebar");
-  const searchKeys = useShortcutLabel("search-page");
   const backKeys = useShortcutLabel("back");
   const forwardKeys = useShortcutLabel("forward");
   const goForward = useUI((s) => s.goForward);
@@ -49,6 +46,7 @@ export function Sidebar() {
   const rootDrop = useRootDropZone(() => treeRef.current);
 
   const pluginItems = usePluginSidebarItems();
+  const waitingCount = useWaitingCount();
   const openCount = useMemo(() => todos.filter((t) => isOpen(t) && !t.parentId).length, [todos]);
 
   const { width, handle } = useResizableWidth("sidebarWidth", { min: 200, max: 520, edge: "right" });
@@ -98,11 +96,9 @@ export function Sidebar() {
 
       <SortableNav
         items={[
-          { key: "today", node: <NavItem icon={Sun} label="Today" target={{ kind: "today" }} /> },
+          { key: "overview", node: <NavItem icon={LayoutDashboard} label="Overview" count={waitingCount} target={{ kind: "overview" }} testId="nav-overview" /> },
           { key: "all", node: <NavItem icon={ListTodo} label="Todos" count={openCount} target={{ kind: "all" }} /> },
-          { key: "worklog", node: <NavItem icon={Clock} label="Work log" target={{ kind: "worklog" }} testId="nav-worklog" /> },
           ...pluginItems,
-          { key: "search", node: <NavItem icon={Search} label="Search" hint={searchKeys} target={{ kind: "search" }} /> },
         ]}
       />
 
@@ -171,17 +167,58 @@ export function Sidebar() {
   );
 }
 
+/** Holding the mouse on a sidebar page this long starts editing the sidebar (which pages show). */
+const HOLD_MS = 1000;
+
 /**
- * The sidebar's pages, in the user's order: drag one to move it
- * (`settings.sidebarOrder`). A thin line shows where it goes.
+ * The sidebar's pages: drag to reorder (`settings.sidebarOrder`). Hold one for a
+ * second to edit which show: each page gets an eye to hide or show
+ * it (`settings.sidebarHiddenItems`), hidden ones come back dimmed while editing,
+ * and Done (or Esc) ends it. While editing, clicking a page doesn't open it.
  */
 function SortableNav({ items }: { items: { key: string; node: React.ReactNode }[] }) {
   const saved = useUI((s) => s.settings.sidebarOrder);
+  const hidden = useUI((s) => s.settings.sidebarHiddenItems);
   const keys = items.map((i) => i.key);
   const order = orderKeys(keys, saved);
   const byKey = new Map(items.map((i) => [i.key, i.node]));
   const [dragging, setDragging] = useState<string | null>(null);
   const [target, setTarget] = useState<{ before: string | null } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const swallowClick = useRef(false);
+  const shown = editing ? order : order.filter((k) => !hidden.includes(k));
+
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setEditing(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [editing]);
+
+  const cancelHold = () => {
+    if (hold.current) window.clearTimeout(hold.current.timer);
+    hold.current = null;
+  };
+  const startHold = (e: React.PointerEvent) => {
+    if (e.button !== 0 || editing) return;
+    cancelHold();
+    const timer = window.setTimeout(() => {
+      hold.current = null;
+      swallowClick.current = true; // the click that ends this press must not open the page
+      setEditing(true);
+    }, HOLD_MS);
+    hold.current = { timer, x: e.clientX, y: e.clientY };
+  };
+  const toggleHidden = (key: string) => {
+    const next = hidden.includes(key) ? hidden.filter((k) => k !== key) : [...hidden, key];
+    void useUI.getState().updateSetting("sidebarHiddenItems", next);
+  };
 
   const drop = () => {
     if (dragging && target) {
@@ -193,44 +230,90 @@ function SortableNav({ items }: { items: { key: string; node: React.ReactNode }[
   };
 
   return (
-    <nav className="space-y-px px-2" data-testid="sidebar-nav" onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setTarget(null)}>
-      {order.map((key, i) => (
-        <div
-          key={key}
-          draggable
-          data-nav-key={key}
-          onDragStart={(e) => {
-            e.dataTransfer.effectAllowed = "move";
-            e.dataTransfer.setData("application/x-forgor-nav", key);
-            setDragging(key);
-          }}
-          onDragEnd={() => {
-            setDragging(null);
-            setTarget(null);
-          }}
-          onDragOver={(e) => {
-            if (!dragging) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "move";
-            const r = e.currentTarget.getBoundingClientRect();
-            const after = e.clientY > r.top + r.height / 2;
-            setTarget({ before: after ? (order[i + 1] ?? null) : key });
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            drop();
-          }}
-          className={cn(
-            "relative",
-            dragging === key && "opacity-40",
-            target && dragging && target.before === key && "before:absolute before:inset-x-1 before:-top-px before:h-0.5 before:rounded before:bg-primary",
-            target && dragging && target.before === null && i === order.length - 1 && "after:absolute after:inset-x-1 after:-bottom-px after:h-0.5 after:rounded after:bg-primary",
-          )}
-        >
-          {byKey.get(key)}
+    <>
+      <nav
+        className="space-y-px px-2"
+        data-testid="sidebar-nav"
+        data-editing={editing || undefined}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setTarget(null)}
+      >
+        {shown.map((key, i) => {
+          const isHidden = hidden.includes(key);
+          return (
+            <div
+              key={key}
+              draggable
+              data-nav-key={key}
+              data-hidden={isHidden || undefined}
+              onPointerDown={startHold}
+              onPointerMove={(e) => hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 6 && cancelHold()}
+              onPointerUp={cancelHold}
+              onPointerLeave={cancelHold}
+              onClickCapture={(e) => {
+                if (!swallowClick.current && !editing) return;
+                swallowClick.current = false;
+                if ((e.target as HTMLElement).closest("[data-nav-eye]")) return;
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onDragStart={(e) => {
+                cancelHold();
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("application/x-forgor-nav", key);
+                setDragging(key);
+              }}
+              onDragEnd={() => {
+                setDragging(null);
+                setTarget(null);
+              }}
+              onDragOver={(e) => {
+                if (!dragging) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                const r = e.currentTarget.getBoundingClientRect();
+                const after = e.clientY > r.top + r.height / 2;
+                setTarget({ before: after ? (shown[i + 1] ?? null) : key });
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                drop();
+              }}
+              className={cn(
+                "relative flex items-center",
+                dragging === key && "opacity-40",
+                target && dragging && target.before === key && "before:absolute before:inset-x-1 before:-top-px before:h-0.5 before:rounded before:bg-primary",
+                target && dragging && target.before === null && i === shown.length - 1 && "after:absolute after:inset-x-1 after:-bottom-px after:h-0.5 after:rounded after:bg-primary",
+              )}
+            >
+              <div className={cn("min-w-0 flex-1", editing && isHidden && "opacity-40")}>
+                {byKey.get(key)}
+              </div>
+              {editing && (
+                <button
+                  type="button"
+                  data-nav-eye
+                  onClick={() => toggleHidden(key)}
+                  aria-label={isHidden ? "Show in the sidebar" : "Hide from the sidebar"}
+                  aria-pressed={isHidden}
+                  title={isHidden ? "Show in the sidebar" : "Hide from the sidebar"}
+                  className="ml-1 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-3.5"
+                  data-testid="nav-eye"
+                >
+                  {isHidden ? <EyeOff /> : <Eye />}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+      {editing && (
+        <div className="px-2 pt-1.5">
+          <Button size="sm" className="h-7 w-full" onClick={() => setEditing(false)} data-testid="nav-edit-done">
+            Done
+          </Button>
         </div>
-      ))}
-    </nav>
+      )}
+    </>
   );
 }
 

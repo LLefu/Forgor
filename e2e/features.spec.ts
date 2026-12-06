@@ -48,7 +48,7 @@ test("tabs: notes open in tabs, reorder, middle-click and × close, right-click 
   await expect(tabs.nth(2)).not.toHaveAttribute("data-preview", "true");
   // Reorder to the order the rest of this test expects
   await tabs.nth(2).dragTo(tabs.nth(1), { targetPosition: { x: 5, y: 10 } });
-  await expect(tabs).toHaveCount(3); // Today + 2 notes
+  await expect(tabs).toHaveCount(3); // Overview + 2 notes
   await expect(tabs.nth(1)).toHaveAttribute("data-title", "Project plan");
   await expect(tabs.nth(2)).toHaveAttribute("data-title", "1-on-1 notes");
 
@@ -61,7 +61,7 @@ test("tabs: notes open in tabs, reorder, middle-click and × close, right-click 
   await page.getByTestId("nav-all").click();
   await expect(tabs).toHaveCount(4);
   await expect(tabs.nth(2)).toHaveAttribute("data-title", "Todos");
-  await page.getByTestId("nav-today").click();
+  await page.getByTestId("nav-overview").click();
   await page.getByTestId("nav-all").click();
   await expect(tabs).toHaveCount(4);
   await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
@@ -96,7 +96,7 @@ test("tabs: notes open in tabs, reorder, middle-click and × close, right-click 
   await expect(page.getByTestId("nothing-open")).toBeVisible();
   // Clicking the empty tab bar doesn't error
   await page.getByTestId("tabbar").click({ position: { x: 300, y: 10 } });
-  await page.getByTestId("nav-today").click();
+  await page.getByTestId("nav-overview").click();
   await expect(tabs).toHaveCount(1);
 });
 
@@ -121,8 +121,8 @@ test("split views: split from the menu, new tabs open in the focused one, drag t
   await expect(tabsIn(1).filter({ hasText: "Todos" })).toHaveCount(1);
   await groups.nth(0).getByTestId("main").click({ position: { x: 5, y: 5 } });
   await expect(groups.nth(0)).toHaveAttribute("data-active", "true");
-  await page.getByTestId("nav-search").click();
-  await expect(tabsIn(0).filter({ hasText: "Search" })).toHaveCount(1);
+  await page.getByTestId("nav-plugins").click();
+  await expect(tabsIn(0).filter({ hasText: "Plugins" })).toHaveCount(1);
   // One already open elsewhere is shown where it is
   await page.getByTestId("nav-all").click();
   await expect(groups.nth(1)).toHaveAttribute("data-active", "true");
@@ -130,10 +130,10 @@ test("split views: split from the menu, new tabs open in the focused one, drag t
 
   // Drag a tab onto the bottom edge of the right split view: a third one, below it
   const right = (await groups.nth(1).getByTestId("main").boundingBox())!;
-  await tabsIn(0).filter({ hasText: "Search" }).dragTo(groups.nth(1).getByTestId("main"), { targetPosition: { x: right.width / 2, y: right.height - 20 } });
+  await tabsIn(0).filter({ hasText: "Plugins" }).dragTo(groups.nth(1).getByTestId("main"), { targetPosition: { x: right.width / 2, y: right.height - 20 } });
   await expect(groups).toHaveCount(3);
   await expect(page.locator('[data-testid="split"][data-dir="column"]')).toHaveCount(1);
-  await expect(tabsIn(2)).toHaveText(["Search"]);
+  await expect(tabsIn(2)).toHaveText(["Plugins"]);
 
   // Drag a tab into another split view's tab bar
   await tabsIn(1).filter({ hasText: "Todos" }).dragTo(groups.nth(0).getByTestId("tabbar"), { targetPosition: { x: 400, y: 10 } });
@@ -141,9 +141,9 @@ test("split views: split from the menu, new tabs open in the focused one, drag t
   await expect(tabsIn(1)).toHaveCount(1);
 
   // The middle of a split view's page moves the tab in; a split view whose last tab leaves closes
-  await tabsIn(2).filter({ hasText: "Search" }).dragTo(groups.nth(0).getByTestId("main"));
+  await tabsIn(2).filter({ hasText: "Plugins" }).dragTo(groups.nth(0).getByTestId("main"));
   await expect(groups).toHaveCount(2);
-  await expect(tabsIn(0).filter({ hasText: "Search" })).toHaveCount(1);
+  await expect(tabsIn(0).filter({ hasText: "Plugins" })).toHaveCount(1);
 
   // Resize by dragging the line between them
   const left = (await groups.nth(0).boundingBox())!.width;
@@ -647,20 +647,66 @@ test("sidebar pages can be put in another order by dragging", async ({ page }) =
   await page.goto("/");
   const nav = page.getByTestId("sidebar-nav");
   const keys = () => nav.locator("[data-nav-key]").evaluateAll((els) => els.map((e) => e.getAttribute("data-nav-key")));
-  await expect(nav.locator('[data-nav-key="search"]')).toBeVisible();
+  await expect(nav.locator('[data-nav-key="all"]')).toBeVisible();
   const before = await keys();
-  expect(before.slice(0, 2)).toEqual(["today", "all"]);
-  expect(before.at(-1)).toBe("search");
+  expect(before.slice(0, 2)).toEqual(["overview", "all"]);
+  const lastKey = before.at(-1)!;
 
-  // Search on top: dropped on the upper half of Today.
-  await nav.locator('[data-nav-key="search"]').dragTo(nav.locator('[data-nav-key="today"]'), { targetPosition: { x: 20, y: 2 } });
-  await expect.poll(keys).toEqual(["search", ...before.slice(0, -1)]);
-  // Today to the end: the lower half of the last item.
+  // The last page on top: dropped on the upper half of Overview.
+  await nav.locator(`[data-nav-key="${lastKey}"]`).dragTo(nav.locator('[data-nav-key="overview"]'), { targetPosition: { x: 20, y: 2 } });
+  await expect.poll(keys).toEqual([lastKey, ...before.slice(0, -1)]);
+  // Overview to the end: the lower half of the last item.
   const last = nav.locator("[data-nav-key]").last();
   const box = (await last.boundingBox())!;
-  await nav.locator('[data-nav-key="today"]').dragTo(last, { targetPosition: { x: 20, y: box.height - 2 } });
-  await expect.poll(keys).toEqual(["search", ...before.slice(1, -1), "today"]);
+  await nav.locator('[data-nav-key="overview"]').dragTo(last, { targetPosition: { x: 20, y: box.height - 2 } });
+  await expect.poll(keys).toEqual([lastKey, ...before.slice(1, -1), "overview"]);
   // Still a working link.
-  await page.getByTestId("nav-today").click();
-  await expect(page.getByTestId("nav-today")).toHaveClass(/bg-accent/);
+  await page.getByTestId("nav-overview").click();
+  await expect(page.getByTestId("nav-overview")).toHaveClass(/bg-accent/);
+});
+
+test("holding a sidebar page edits which pages show: eye to hide, Done, hidden ones come back while editing", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByTestId("sidebar-nav");
+  const item = (key: string) => nav.locator(`[data-nav-key="${key}"]`);
+  const hold = async (key: string) => {
+    const box = (await item(key).boundingBox())!;
+    await page.mouse.move(box.x + 30, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(1150);
+    await page.mouse.up();
+  };
+
+  // A short click still just opens the page.
+  await page.getByTestId("nav-overview").click();
+  await expect(page.getByTestId("tab").filter({ hasText: "Overview" })).toHaveCount(1);
+  await expect(nav).not.toHaveAttribute("data-editing");
+
+  // Holding: editing, the release doesn't open the page.
+  await hold("all");
+  await expect(nav).toHaveAttribute("data-editing", "true");
+  await expect(page.getByTestId("tab").filter({ hasText: "Todos" })).toHaveCount(0);
+  await expect(nav.getByTestId("nav-eye")).toHaveCount(await nav.locator("[data-nav-key]").count());
+  // Clicking a page while editing doesn't open it either (force: Playwright waits for the eye buttons to appear first otherwise).
+  await page.getByTestId("nav-all").click({ force: true });
+  await expect(page.getByTestId("tab").filter({ hasText: "Todos" })).toHaveCount(0);
+
+  await item("all").getByTestId("nav-eye").click();
+  await expect(item("all")).toHaveAttribute("data-hidden", "true");
+  await page.getByTestId("nav-edit-done").click();
+  await expect(nav).not.toHaveAttribute("data-editing");
+  await expect(item("all")).toHaveCount(0);
+  await expect(page.getByTestId("nav-edit-done")).toHaveCount(0);
+
+  // Saved in the settings (the browser build's database is in memory, so no reload here).
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __wn: { sql: { select(q: string): Promise<{ value: string }[]> } } }).__wn.sql.select("SELECT value FROM settings WHERE key = 'sidebarHiddenItems'"))).toEqual([{ value: '["all"]' }]);
+  // Holding again shows it (dimmed) to bring it back.
+  await hold("overview");
+  await expect(item("all")).toHaveAttribute("data-hidden", "true");
+  await item("all").getByTestId("nav-eye").click();
+  await page.keyboard.press("Escape"); // Esc ends editing too
+  await expect(nav).not.toHaveAttribute("data-editing");
+  await expect(item("all")).toBeVisible();
+  await page.getByTestId("nav-all").click();
+  await expect(page.getByTestId("tab").filter({ hasText: "Todos" })).toHaveCount(1);
 });

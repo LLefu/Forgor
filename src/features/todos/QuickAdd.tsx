@@ -28,7 +28,6 @@ export function QuickAddDialog() {
   );
 }
 
-/** Also used by the global-hotkey popup window. */
 export function QuickAddForm({
   defaults,
   onDone,

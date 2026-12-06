@@ -11,7 +11,7 @@ describe("what a plugin returns is checked when it loads", () => {
       sidebar: C,
       pages: { main: { useTab: () => ({ label: "x", icon: C }), component: C } },
       panels: { p: C },
-      today: { cards: C, section: C },
+      folderSection: C,
       hosts: [C],
       shortcuts: [{ id: "a", label: "A", keys: ["Mod+Alt+A"], run() {} }],
       notifications: [{ kind: "k", label: "K", settings: C }],
@@ -42,7 +42,9 @@ describe("what a plugin returns is checked when it loads", () => {
     expect(d.start).toBeUndefined();
     expect(d.hosts).toEqual([C]);
     expect(Object.keys(d.pages as object)).toEqual(["ok"]);
-    expect(d.today).toEqual({ cards: C });
+    // Today was removed in 1.10: a plugin made for it still loads, its cards just don't show.
+    expect(d.today).toBeUndefined();
+    expect(r.warnings.join(" ")).toContain("“today” was ignored: Forgor has no Today page");
     expect(d.chat).toBeUndefined();
     expect(d.remoteQueries).toBeUndefined();
     expect(r.warnings.length).toBeGreaterThanOrEqual(8);

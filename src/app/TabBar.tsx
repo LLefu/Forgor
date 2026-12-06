@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { X, FileText, Sun, ListTodo, Search, Trash2, Settings, Puzzle, PanelLeftOpen, Clock } from "lucide-react";
+import { X, FileText, ListTodo, Trash2, Settings, Puzzle, PanelLeftOpen, LayoutDashboard } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useShortcutLabel } from "./shortcuts";
 import { MAIN_WINDOW, useUI, windowOfGroup, type PageKind, type PluginView, type Tab } from "./store";
@@ -19,13 +19,11 @@ import { ItemMenuItems, noteItem } from "@/features/explorer/ItemMenu";
 
 /** Labels and icons of the app's own pages (also the work log's names for them). */
 export const PAGE_TABS: Record<PageKind, { label: string; icon: React.ComponentType<{ className?: string }> }> = {
-  today: { label: "Today", icon: Sun },
   all: { label: "Todos", icon: ListTodo },
-  search: { label: "Search", icon: Search },
   trash: { label: "Trash", icon: Trash2 },
   settings: { label: "Settings", icon: Settings },
   plugins: { label: "Plugins", icon: Puzzle },
-  worklog: { label: "Work log", icon: Clock },
+  overview: { label: "Overview", icon: LayoutDashboard },
 };
 
 type TabButtonProps = Parameters<typeof TabButton>[0];

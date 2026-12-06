@@ -31,7 +31,6 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, Wry, WindowEvent,
 };
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 /// Bring the main window to the front (restoring it if hidden or minimised).
 pub(crate) fn show_main(app: &AppHandle) {
@@ -40,32 +39,6 @@ pub(crate) fn show_main(app: &AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
     }
-}
-
-/// Show the quick popup (New note / New todo / Search) centred on screen.
-fn show_popup(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("popup") {
-        let _ = w.center();
-        let _ = w.show();
-        let _ = w.set_focus();
-        let _ = w.emit("wn://popup-shown", ());
-    }
-}
-
-/// (Re)register the global shortcut that opens the popup. Called by the UI at
-/// startup and when the user changes it in Settings. Owning it on the Rust side
-/// means it keeps working across webview reloads and while the window is hidden.
-#[tauri::command]
-fn set_hotkey(app: AppHandle, combo: String) -> Result<(), String> {
-    let gs = app.global_shortcut();
-    let shortcut: Shortcut = combo.parse().map_err(|e| format!("Invalid shortcut \"{combo}\": {e}"))?;
-    gs.unregister_all().map_err(|e| e.to_string())?;
-    gs.on_shortcut(shortcut, |app, _shortcut, event| {
-        if event.state == ShortcutState::Pressed {
-            show_popup(app);
-        }
-    })
-    .map_err(|e| format!("Could not register \"{combo}\" (is another app using it?): {e}"))
 }
 
 /// The macOS menu bar: Tauri's default without "Close Window". Its ⌘W
@@ -122,14 +95,13 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let state = app.state::<meetings::MeetingsState>();
     let recording = state.is_recording();
     let open = MenuItem::with_id(app, "open", "Open Forgor", true, None::<&str>)?;
-    let quick = MenuItem::with_id(app, "quick", "Quick menu…", true, None::<&str>)?;
     let record = MenuItem::with_id(app, "record", if recording { "Stop recording" } else { "Start recording" }, true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     if recording || state.is_available() {
-        Menu::with_items(app, &[&open, &quick, &record, &sep, &quit])
+        Menu::with_items(app, &[&open, &record, &sep, &quit])
     } else {
-        Menu::with_items(app, &[&open, &quick, &sep, &quit])
+        Menu::with_items(app, &[&open, &sep, &quit])
     }
 }
 
@@ -158,7 +130,6 @@ pub fn run() {
         .plugin(tauri_plugin_sql::Builder::new().build())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
@@ -182,7 +153,6 @@ pub fn run() {
             snapshot::webview_shown,
             plugin_model::model_complete,
             plugin_model::model_cancel,
-            set_hotkey,
             presence::work_presence,
             windows::app_window_prepare,
             windows::app_window_close,
@@ -307,7 +277,6 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main(app),
-                    "quick" => show_popup(app),
                     "record" => {
                         let recording = app.state::<meetings::MeetingsState>().is_recording();
                         let result = if recording { meetings::stop(app).map(|_| ()) } else { meetings::start(app).map(|_| ()) };
@@ -332,13 +301,9 @@ pub fn run() {
             windows::on_event(window, event);
             match event {
             // Closing the main window keeps the app running in the tray,
-            // so the global shortcut keeps working. Quit from the tray menu.
+            // so background checks and notifications keep running. Quit from the tray menu.
             WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                 api.prevent_close();
-                let _ = window.hide();
-            }
-            // The popup disappears as soon as it loses focus.
-            WindowEvent::Focused(false) if window.label() == "popup" => {
                 let _ = window.hide();
             }
             _ => {}

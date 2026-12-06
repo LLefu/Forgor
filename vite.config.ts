@@ -39,7 +39,6 @@ export default defineConfig(({ command }) => ({
     rollupOptions: {
       input: {
         main: path.resolve(import.meta.dirname, "index.html"),
-        popup: path.resolve(import.meta.dirname, "popup.html"),
       },
     },
   },

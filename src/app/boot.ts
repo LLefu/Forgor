@@ -2,7 +2,7 @@ import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 import type { Platform, VaultFs } from "@/platform/types";
 import { createMemoryPlatform, MemoryVault } from "@/platform/memory";
 import { isTauri } from "@/platform/env";
-import { migrate, waitForSchema } from "@/data/schema";
+import { migrate } from "@/data/schema";
 import { loadSettings, saveSetting } from "@/data/settings";
 import { emitChange, setCtx } from "@/data/context";
 import { syncVault } from "@/data/notes";
@@ -69,39 +69,6 @@ async function doBoot(): Promise<BootResult> {
   }
   await activateVault(platform, vault, settings);
   return { platform, settings, needsVault: false };
-}
-
-/**
- * Popup window boot: same database, same vault, but no watcher or background
- * jobs (the main window owns those).
- */
-let popupPromise: Promise<Settings> | null = null;
-
-export function bootPopup(): Promise<Settings> {
-  popupPromise ??= doBootPopup();
-  return popupPromise;
-}
-
-async function doBootPopup(): Promise<Settings> {
-  const platform = await getPlatform();
-  // The main window owns migrations: running them from both windows at once
-  // raced ("duplicate column name"). The browser build has its own database.
-  if (platform.kind === "memory") await migrate(platform.sql);
-  else await waitForSchema(platform.sql);
-  const settings = await loadSettings(platform.sql);
-  if (platform.kind === "memory") {
-    const vault = new MemoryVault();
-    platform.vault = vault;
-    setCtx({ sql: platform.sql, vault });
-    await seedDemo();
-  } else if (settings.vaultPath) {
-    const vault = await platform.openVault(settings.vaultPath);
-    platform.vault = vault;
-    setCtx({ sql: platform.sql, vault });
-  } else {
-    throw new Error("Open Forgor once to choose a notes folder first.");
-  }
-  return settings;
 }
 
 let stopWatching: (() => void) | null = null;

@@ -4,7 +4,8 @@ import { commandsCtx, editorViewCtx, parserCtx, serializerCtx } from "@milkdown/
 import { clearTextInCurrentBlockCommand } from "@milkdown/kit/preset/commonmark";
 import { replaceAll, insert } from "@milkdown/kit/utils";
 import type { EditorView } from "@milkdown/kit/prose/view";
-import type { Node as ProseNode } from "@milkdown/kit/prose/model";
+import type { MarkType, Node as ProseNode } from "@milkdown/kit/prose/model";
+import type { Ctx } from "@milkdown/kit/ctx";
 import { AllSelection, NodeSelection, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
 import { closeHistory } from "@milkdown/kit/prose/history";
 import { Fragment } from "@milkdown/kit/prose/model";
@@ -41,6 +42,8 @@ import { renderMedia } from "./mediaWidget";
 import { installImageResize } from "./imageResize";
 import { buildSlashMenu, type ExtraSlashItem } from "./slashMenu";
 import { highlight, highlightSchema, runToggleHighlight } from "./highlight";
+import { underline, underlineSchema, runToggleUnderline } from "./underline";
+import { styledCaret } from "./styledCaret";
 import { insertToggle, toggle, toggleKeydown } from "./toggle";
 import { notionTyping } from "./typing";
 import { listColumns } from "./listColumns";
@@ -91,6 +94,7 @@ interface Props {
 
 const NO_EXTENSIONS: EditorExtensions = { key: "", slashItems: [], blockMenuItems: [], renderers: new Map() };
 
+const underlineIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v6a6 6 0 0 0 12 0V4"/><line x1="4" x2="20" y1="20" y2="20"/></svg>`;
 const highlightIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>`;
 
 /**
@@ -308,6 +312,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
           // Stopped from the AI activity list: Crepe puts the text back, nothing to report.
           onError: (e) => ((e.cause ?? e) as Error)?.name !== "AbortError" && showError(e.cause ?? e, "Writing tools"),
         },
+        // Our own caret shows the style you type in (styledCaret.ts); Crepe's virtual cursor drew a second one.
+        [Crepe.Feature.Cursor]: { virtual: false },
         [Crepe.Feature.Placeholder]: { text: "Start writing… type / for blocks, @ to link a note or todo, - [ ] for a todo", mode: "doc" },
         [Crepe.Feature.CodeMirror]: {
           theme: codeTheme,
@@ -320,15 +326,21 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
         },
         [Crepe.Feature.Toolbar]: {
           buildToolbar: (builder) => {
+            const markActive = (c: Ctx, type: MarkType) => {
+              const { state } = c.get(editorViewCtx);
+              const { from, to, empty, $from } = state.selection;
+              return empty ? !!type.isInSet(state.storedMarks ?? $from.marks()) : state.doc.rangeHasMark(from, to, type);
+            };
+            builder.getGroup("formatting").addItem("underline", {
+              icon: underlineIcon,
+              label: "Underline",
+              active: (c) => markActive(c, underlineSchema.type(c)),
+              onRun: (c) => runToggleUnderline(c),
+            });
             builder.getGroup("formatting").addItem("highlight", {
               icon: highlightIcon,
               label: "Highlight",
-              active: (c) => {
-                const { state } = c.get(editorViewCtx);
-                const type = highlightSchema.type(c);
-                const { from, to, empty, $from } = state.selection;
-                return empty ? !!type.isInSet(state.storedMarks ?? $from.marks()) : state.doc.rangeHasMark(from, to, type);
-              },
+              active: (c) => markActive(c, highlightSchema.type(c)),
               onRun: (c) => runToggleHighlight(c),
             });
           },
@@ -383,6 +395,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
 
     crepe.editor
       .use(highlight)
+      .use(underline)
+      .use(styledCaret)
       .use(toggle)
       .use(notionTyping(() => useUI.getState().settings.notionTyping))
       .use(listColumns(() => useUI.getState().settings.listColumns))
@@ -501,10 +515,11 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
     };
     el.addEventListener("keydown", onKeydown, true);
 
-    // ⌘⇧H (the shortcut registry sends it to whichever editor has the focus).
+    // ⌘⇧H and ⌘U (the shortcut registry sends them to whichever editor has the focus).
     const onCommand = (e: Event) => {
-      if ((e as CustomEvent).detail !== "highlight" || !crepeRef.current) return;
-      crepe.editor.action((c) => c.get(editorViewCtx).hasFocus() && runToggleHighlight(c));
+      const what = (e as CustomEvent).detail;
+      if (!crepeRef.current || (what !== "highlight" && what !== "underline")) return;
+      crepe.editor.action((c) => c.get(editorViewCtx).hasFocus() && (what === "highlight" ? runToggleHighlight(c) : runToggleUnderline(c)));
     };
     window.addEventListener("editor-command", onCommand);
 
