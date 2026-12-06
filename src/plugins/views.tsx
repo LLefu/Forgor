@@ -61,10 +61,14 @@ export function PluginPanelView() {
   const enabled = usePluginEnabled(panel?.plugin ?? "");
   const Panel = panel && enabled ? getPlugin(panel.plugin)?.panels?.[panel.panel] : undefined;
   if (!panel || !Panel) return null;
+  // In a card like Forgor's own panels (1.10), whatever the plugin draws: a
+  // panel made before then (a square `aside` with a left border) fits in too.
   return (
-    <PluginBoundary id={panel.plugin} plugin={getPlugin(panel.plugin)?.name ?? panel.plugin}>
-      <Panel key={`${panel.plugin}/${panel.panel}/${panel.param}`} param={panel.param} fromFolder={panel.fromFolder ?? null} />
-    </PluginBoundary>
+    <div className="plugin-panel panel-card flex min-h-0 shrink-0 overflow-hidden" data-testid="plugin-panel">
+      <PluginBoundary id={panel.plugin} plugin={getPlugin(panel.plugin)?.name ?? panel.plugin}>
+        <Panel key={`${panel.plugin}/${panel.panel}/${panel.param}`} param={panel.param} fromFolder={panel.fromFolder ?? null} />
+      </PluginBoundary>
+    </div>
   );
 }
 

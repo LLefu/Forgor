@@ -229,6 +229,13 @@ export interface UiApi {
   /** A sidebar entry; `target` is the view it opens. */
   NavItem: React.ComponentType<{ icon: Icon; label: string; target: View; count?: number; alert?: boolean; hint?: string; badge?: React.ReactNode; testId?: string }>;
   /**
+   * True inside the collapsed sidebar (⌘B keeps a column of icons). Since 1.10.0.
+   * NavItem handles it by itself (icon only, the label as a tooltip, `count`
+   * as a dot, `badge` as an amber dot); a `sidebar` component that draws
+   * something else should draw a 36px icon button while this is true.
+   */
+  useSidebarCollapsed(): boolean;
+  /**
    * This plugin's icon as Forgor draws it in the sidebar, tabs and cards: its
    * Forgor-style icon (`icon.svg` / `icon.png`, or the `icon` component), or
    * its `favicon.png` / `favicon.svg` when the user chose "Original logos"
@@ -627,11 +634,15 @@ export interface PluginDefinition {
   icon?: Icon;
   /** Its settings, in its panel on the Plugins page (use api.ui.Setting). */
   settings?: React.ComponentType;
-  /** Items in the sidebar, below Todos (use api.ui.NavItem). */
+  /** Items in the sidebar, below Todos (use api.ui.NavItem; in the collapsed sidebar it draws only its icon, see api.ui.useSidebarCollapsed). */
   sidebar?: React.ComponentType;
-  /** Its pages by name; open them with api.app.openPage(name, param). */
+  /**
+   * Its pages by name; open them with api.app.openPage(name, param). On a Mac a two-finger sideways
+   * swipe goes back / forward (since 1.10.0) unless something under the pointer scrolls sideways;
+   * mark a part that uses sideways wheel itself (a canvas, a timeline) with `data-no-swipe`.
+   */
   pages?: Record<string, PluginPage>;
-  /** Right-hand panels by name. */
+  /** Right-hand panels by name. Since 1.10.0 Forgor puts them in a rounded card: draw an `aside` with your width, no border or background. */
   panels?: Record<string, React.ComponentType<{ param: string; fromFolder: string | null }>>;
   /** A section in a folder's panel. */
   folderSection?: React.ComponentType<{ folder: Folder }>;

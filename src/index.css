@@ -4,13 +4,6 @@
 /* The plugin template's files are plugin code: plugins bring their own CSS (styles.css). */
 @source not "./features/plugins/template/files";
 
-/* The app's own shadows (not part of the plugin tokens): shadow-raised / -panel / -float. */
-@theme inline {
-  --shadow-raised: var(--raised-shadow);
-  --shadow-panel: var(--panel-shadow);
-  --shadow-float: var(--float-shadow);
-}
-
 /* Design tokens. Light is default, `.dark` on <html> switches. */
 :root {
   color-scheme: light;
@@ -162,6 +155,12 @@ html.dark {
  * The work area and the right-hand panel float as cards on the sidebar's color
  * (Shell.tsx: the window is bg-sidebar with p-2, the sidebar reaches the edges).
  */
+/* A plugin's panel inside its card (plugins/views.tsx): the card is the edge now, so an older panel's own left border and background go. */
+.plugin-panel > * {
+  border-left-width: 0;
+  background-color: transparent;
+}
+
 @utility panel-card {
   background: var(--background);
   border-radius: 10px;

@@ -33,6 +33,13 @@
   --color-p3: var(--p3);
   --color-p4: var(--p4);
 
+  /* Shadows (since 1.10.0): a hairline ring plus a soft drop, stronger in dark
+     mode. shadow-raised: a control lifted off its track (a segmented option),
+     shadow-panel: a card on the sidebar color, shadow-float: popovers, menus, dialogs. */
+  --shadow-raised: var(--raised-shadow);
+  --shadow-panel: var(--panel-shadow);
+  --shadow-float: var(--float-shadow);
+
   /* Small radii: 4px / 6px, 8px for cards */
   --radius-sm: 4px;
   --radius: 6px;

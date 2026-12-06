@@ -8,7 +8,7 @@ import * as notes from "@/data/notes";
 import * as todos from "@/data/todos";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { notify, notifyNew, pollForNotifications, type NotificationTarget, type NotifyItem } from "@/app/notifications";
-import { NavItem } from "@/components/NavItem";
+import { NavItem, useNavCompact } from "@/components/NavItem";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -193,6 +193,8 @@ export function createPluginApi(id: string) {
     },
     ui: {
       NavItem,
+      /** True inside the collapsed sidebar (the icon rail): a `sidebar` component that doesn't use NavItem should draw a 36px icon there. */
+      useSidebarCollapsed: useNavCompact,
       /** This plugin's icon as Forgor draws it: its Forgor-style icon, or its favicon when Settings → Appearance → Plugin icons is "Original logos". */
       PluginIcon: pluginIcon(id),
       Setting,

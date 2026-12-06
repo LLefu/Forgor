@@ -8,7 +8,9 @@ import { useUI } from "./store";
  * page gets the swipe as horizontal wheel events, a round arrow slides in
  * from that side while it builds up, and going past `SWIPE_DISTANCE` goes
  * there. A swipe that starts over something that scrolls sideways (the tab
- * bar, a code block, a board) scrolls that instead. The page can't tell
+ * bar, a code block, a board) scrolls that instead, and so does one over an
+ * element marked `data-no-swipe` (plugins: a canvas or timeline that uses
+ * sideways wheel itself). The page can't tell
  * when the fingers lift (no wheel phases in the web), so a gesture ends after
  * `GESTURE_GAP` without events; the momentum after a swipe that went back is
  * swallowed by the same gesture.
@@ -74,6 +76,8 @@ export function swipeStep(state: SwipeState, e: WheelInput): { state: SwipeState
 
 /** Whether `el` or one of its parents can still scroll sideways toward `dx`. */
 function scrollsSideways(el: Element | null, dx: number): boolean {
+  // A part that uses sideways wheel itself (a canvas, a timeline): `data-no-swipe`.
+  if (el?.closest?.("[data-no-swipe]")) return true;
   for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
     if (node.scrollWidth > node.clientWidth + 1) {
       const overflow = node.ownerDocument.defaultView?.getComputedStyle(node).overflowX;
