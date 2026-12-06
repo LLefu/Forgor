@@ -5,7 +5,7 @@ import { presence } from "@/platform/presence";
 import { queryClient } from "./queries";
 
 /**
- * The work log (1.10): what the user worked on and when, kept on this
+ * The work log (2.0): what the user worked on and when, kept on this
  * computer (table `work_log`, data/workLog.ts). Not tied to one feature: the
  * Exact plugin hands it to Claude for hours, plugins read it and add to it
  * (`api.workLog`).

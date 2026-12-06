@@ -221,11 +221,11 @@ export function migrateView(v: unknown): View | null {
   if (kind === "inbox") return { kind: "all" };
   // Archive too: completed todos go to the Trash.
   if (kind === "archive") return { kind: "trash" };
-  // Today was removed in 1.10: the Overview has what it showed (what's due, what waits on you).
+  // Today was removed in 2.0: the Overview has what it showed (what's due, what waits on you).
   if (kind === "today") return { kind: "overview" };
-  // The Search page was removed in 1.10: ⌘⇧F opens the search popup instead.
+  // The Search page was removed in 2.0: ⌘⇧F opens the search popup instead.
   if (kind === "search") return null;
-  // The Work log page moved into the Overview (its "Work log" switch) before 1.10 shipped.
+  // The Work log page moved into the Overview (its "Work log" switch) before 2.0 shipped.
   if (kind === "worklog") return { kind: "overview" };
   if (kind === "note") return typeof view.id === "string" ? { kind: "note", id: view.id } : null;
   if (kind === "plugin") {
@@ -396,7 +396,7 @@ export function activeGroupTabs(): Tab[] {
  */
 let redirect: (v: View) => View | null = () => null;
 let folderPage: (folderId: string) => PluginView | null = () => null;
-/** A page that's gone, asked for by a plugin made for an older Forgor: Today (removed in 1.10) is the Overview. */
+/** A page that's gone, asked for by a plugin made for an older Forgor: Today (removed in 2.0) is the Overview. */
 const gonePage = (v: View): View | null => ((v as { kind: string }).kind === "today" ? { kind: "overview" } : null);
 /** The Search page (up to 1.9, `{ kind: "search" }` from an older plugin) is the search popup now. */
 const isSearchPage = (v: View) => (v as { kind: string }).kind === "search";

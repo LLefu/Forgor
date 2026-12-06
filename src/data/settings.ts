@@ -64,12 +64,12 @@ export async function loadSettings(sql: SqlDriver): Promise<Settings> {
   // Up to 1.3 there was one account of each.
   if (!rows.some((r) => r.key === "jiraAccounts") && out.jiraAccount) out.jiraAccounts = [out.jiraAccount];
   if (!rows.some((r) => r.key === "bitbucketAccounts") && out.bitbucketAccount) out.bitbucketAccounts = [out.bitbucketAccount];
-  // Up to 1.9 "Go to Today" (Today became the Overview in 1.10): keep the user's own keys for it.
+  // Up to 1.9 "Go to Today" (Today became the Overview in 2.0): keep the user's own keys for it.
   if (out.shortcuts && "go-today" in out.shortcuts) {
     const { "go-today": keys, ...rest } = out.shortcuts;
     out.shortcuts = "go-overview" in rest ? rest : { ...rest, "go-overview": keys };
   }
-  // Up to 1.9 "Search page" (the page became the search popup in 1.10).
+  // Up to 1.9 "Search page" (the page became the search popup in 2.0).
   if (out.shortcuts && "search-page" in out.shortcuts) {
     const { "search-page": keys, ...rest } = out.shortcuts;
     out.shortcuts = "search" in rest ? rest : { ...rest, search: keys };

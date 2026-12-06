@@ -80,14 +80,14 @@ export function sanitizeDefinition(input: unknown): { definition: PluginDefiniti
       out.noteHeader = parts;
     }
   }
-  // Today was removed in 1.10: a plugin made for it still loads, its cards and lists just don't show.
+  // Removed in 2.0 (the quick menu and the Today page are gone): a plugin made for them still loads, without that part.
   if (out.useQuickMenu !== undefined) {
     delete out.useQuickMenu;
-    warnings.push("“useQuickMenu” was ignored: Forgor has no quick menu (the global-shortcut popup) since 1.10.");
+    warnings.push("“useQuickMenu” was ignored: Forgor has no quick menu (the global-shortcut popup) since 2.0.");
   }
   if (out.today !== undefined) {
     delete out.today;
-    warnings.push("“today” was ignored: Forgor has no Today page since 1.10 (what's due and waiting is on the Overview).");
+    warnings.push("“today” was ignored: Forgor has no Today page since 2.0 (what's due and waiting is on the Overview).");
   }
 
   if (out.hosts !== undefined) {

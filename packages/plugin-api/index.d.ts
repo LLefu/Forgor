@@ -144,7 +144,7 @@ export interface TodosApi {
 
 // ---------------------------------------------------------------- app
 
-/** What the main area shows. A plugin's pages are `{ kind: "plugin", plugin: <its id>, page, param }`. "overview" (the Overview page, with the work log on it) since 1.10.0; "today" is gone since 1.10.0 (opening it shows the Overview), and so is "search" (opening it shows the search popup). */
+/** What the main area shows. A plugin's pages are `{ kind: "plugin", plugin: <its id>, page, param }`. "overview" (the Overview page, with the work log on it) since 2.0.0; "today" is gone since 2.0.0 (opening it shows the Overview), and so is "search" (opening it shows the search popup). */
 export type View =
   | { kind: "all" | "trash" | "settings" | "plugins" | "overview" }
   | { kind: "note"; id: string }
@@ -262,10 +262,6 @@ export interface UiApi {
   PageHeader: React.ComponentType<{ title: string; subtitle?: string; icon?: React.ReactNode; children?: React.ReactNode }>;
   /** A titled list section (as in a folder's panel). */
   Section: React.ComponentType<{ title: string; count?: number; tone?: "danger"; collapsible?: boolean; heading?: React.ReactNode; children: React.ReactNode }>;
-  /** @deprecated Made for the Today page, removed in 1.10.0; still renders (a number with a label, click opens `target`), gone in 2.0. */
-  TodayCard: React.ComponentType<{ icon: Icon; label: string; count: number | undefined; detail?: string; tone?: "danger"; target: View; testId?: string }>;
-  /** @deprecated Made for the Today page, removed in 1.10.0; still renders (the first `max` rows, then "N more"), gone in 2.0. */
-  TodayList: React.ComponentType<{ title: string; rows: React.ReactNode[]; max?: number; target: View; testId?: string }>;
   /** A folder's symbol (its icon, or the folder glyph in its color). */
   FolderGlyph: React.ComponentType<{ icon?: string | null; color: string | null; open?: boolean; className?: string }>;
   /** A folder's name with its color. */
@@ -518,7 +514,7 @@ export interface PluginApi {
     useValue<T>(key: string, fallback: T): [T, (value: T) => Promise<void>];
   };
   /**
-   * The work log (since 1.10.0): what the user worked on and when, kept on this computer. Forgor logs the tab in front
+   * The work log (since 2.0.0): what the user worked on and when, kept on this computer. Forgor logs the tab in front
    * while a Forgor window is focused and the user isn't away (10 minutes without input anywhere on the computer), and
    * recorded meetings; plugins add their own (agent runs, syncs…). Every plugin can read every entry; what you add
    * always has your plugin's id as `source`. Give your pages a `useWorkSubject` so time on them gets a folder.
@@ -620,13 +616,6 @@ export interface NoteHeaderProps {
   editor: { hasSelection(): boolean; runAI(instruction: string): void };
 }
 
-/** @deprecated Since 1.10.0 there's no quick menu any more (see `useQuickMenu`); removed in 2.0. */
-export interface QuickMenuItem {
-  icon: Icon;
-  label: string;
-  hint: string;
-  action(): Promise<void> | void;
-}
 
 /** Everything is optional. The app shows a plugin's parts only while it is enabled. */
 export interface PluginDefinition {
@@ -638,11 +627,11 @@ export interface PluginDefinition {
   sidebar?: React.ComponentType;
   /**
    * Its pages by name; open them with api.app.openPage(name, param). On a Mac a two-finger sideways
-   * swipe goes back / forward (since 1.10.0) unless something under the pointer scrolls sideways;
+   * swipe goes back / forward (since 2.0.0) unless something under the pointer scrolls sideways;
    * mark a part that uses sideways wheel itself (a canvas, a timeline) with `data-no-swipe`.
    */
   pages?: Record<string, PluginPage>;
-  /** Right-hand panels by name. Since 1.10.0 Forgor puts them in a rounded card: draw an `aside` with your width, no border or background. */
+  /** Right-hand panels by name. Since 2.0.0 Forgor puts them in a rounded card: draw an `aside` with your width, no border or background. */
   panels?: Record<string, React.ComponentType<{ param: string; fromFolder: string | null }>>;
   /** A section in a folder's panel. */
   folderSection?: React.ComponentType<{ folder: Folder }>;
@@ -664,12 +653,6 @@ export interface PluginDefinition {
    * panel. Give users a way to the panel too: `api.app.openFolder(id, { panel: true })`. Since 1.3.0.
    */
   folderView?(folder: Folder): string | null;
-  /**
-   * @deprecated Since 1.10.0 Forgor has no Today page: this is accepted but not shown (the plugin's card says so),
-   * and it goes away in 2.0. What's due and what waits on the user is on the Overview: give your things as `items`
-   * with `needsMe`, and use `useOverviewActions` for buttons per client.
-   */
-  today?: { cards?: React.ComponentType; section?: React.ComponentType };
   /** In a note's top bar: before the folder path, and buttons on the right; `top` above the title. */
   noteHeader?: {
     breadcrumb?: React.ComponentType<NoteHeaderProps>;
@@ -686,8 +669,6 @@ export interface PluginDefinition {
   hosts?: React.ComponentType[];
   /** Runs in the main window while enabled; return how to stop (listeners, timers). */
   start?: () => () => void;
-  /** @deprecated Since 1.10.0: Forgor has no quick menu (the global-shortcut popup) any more, so this is ignored (the plugin's card says so). Removed in 2.0. */
-  useQuickMenu?: (enabled: boolean) => { items: QuickMenuItem[]; status?: React.ReactNode; title?: string };
   /** Why it can't be disabled right now, or null. */
   disableBlocked?: () => string | null;
   /** First parts of query keys that are remote (not refreshed on every local change). */

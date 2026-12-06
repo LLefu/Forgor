@@ -134,7 +134,7 @@ export const APP_SHORTCUTS: Shortcut[] = [
     group: "Go to",
     label: "Work log",
     keys: [],
-    // On the Overview since 1.10 (its third switch).
+    // On the Overview since 2.0 (its third switch).
     run: () => {
       useOverviewView.getState().set({ mode: "worklog" });
       ui().setView({ kind: "overview" });

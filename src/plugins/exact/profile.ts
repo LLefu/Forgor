@@ -8,7 +8,7 @@ import { showError } from "@/components/Toasts";
  * edit skill files, and a setting can be seen and changed. Forgor sends them
  * with every run (at the top of forgor/context.md); Claude fills missing
  * details and adds rules it learns with a `forgor-settings` block in its
- * answer (`forgor-instellingen`, from before 1.10, is still read), which
+ * answer (`forgor-instellingen`, from before 2.0, is still read), which
  * Forgor saves and takes out of the text.
  */
 

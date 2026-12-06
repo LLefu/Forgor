@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * One day of the work log (app/workLog.ts), on the Overview (its "Work log"
- * switch; a page of its own until 1.10): time per folder, then one line per
+ * switch; a page of its own until 2.0): time per folder, then one line per
  * thing worked on with its total for the day, and the same for what ran by
  * itself (agents, scripts). `folderIds`: only these folders (a client picked
  * on the Overview); null = everything. Read-only.

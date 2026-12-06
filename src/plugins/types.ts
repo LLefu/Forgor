@@ -54,8 +54,6 @@ export interface Plugin {
   panels?: Record<string, ComponentType<{ param: string; fromFolder: string | null }>>;
   /** A section in a folder's panel. */
   folderSection?: ComponentType<{ folder: Folder }>;
-  /** Up to 1.9, cards and lists on the Today page. Today was removed in 1.10 (the Overview has what it showed): accepted and ignored, gone in 2.0. */
-  today?: unknown;
   /**
    * Buttons on the Overview page while a client (a top-level folder) is picked, next to the
    * All work | Waiting on you switch: a hook returning what to show (nothing: [] or null).
@@ -75,8 +73,6 @@ export interface Plugin {
   hosts?: ComponentType[];
   /** Runs in the main window while enabled; returns how to stop. */
   start?: () => () => void;
-  /** @deprecated Since 1.10 there's no quick menu (the global-shortcut popup) any more: ignored (validate.ts drops it with a warning). */
-  useQuickMenu?: unknown;
   /** Why it can't be disabled right now (e.g. "Stop the recording first"), or null. */
   disableBlocked?: () => string | null;
   /** First parts of query keys that are remote: not refreshed on every local change, they refresh on their own. */
@@ -259,7 +255,7 @@ export interface PluginPage {
   component: ComponentType<{ param: string | undefined }>;
   /**
    * What the page is about while it's the tab in front, for the work log
-   * (app/workLog.ts; since 1.10): the folder (client) it belongs to and a
+   * (app/workLog.ts; since 2.0): the folder (client) it belongs to and a
    * stable `ref` (a ticket key…). A hook, like `useTab`. Without it the work log
    * still notes the page by its tab label, without a folder.
    */
@@ -302,10 +298,3 @@ export interface NoteHeaderProps {
   editor: { hasSelection: () => boolean; runAI: (instruction: string) => void };
 }
 
-/** @deprecated Since 1.10 (no quick menu any more); kept for the public types until 2.0. */
-export interface QuickMenuItem {
-  icon: ComponentType<{ className?: string }>;
-  label: string;
-  hint: string;
-  action: () => Promise<void> | void;
-}

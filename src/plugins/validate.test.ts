@@ -42,7 +42,7 @@ describe("what a plugin returns is checked when it loads", () => {
     expect(d.start).toBeUndefined();
     expect(d.hosts).toEqual([C]);
     expect(Object.keys(d.pages as object)).toEqual(["ok"]);
-    // Today was removed in 1.10: a plugin made for it still loads, its cards just don't show.
+    // Today was removed in 2.0: a plugin made for it still loads, its cards just don't show.
     expect(d.today).toBeUndefined();
     expect(r.warnings.join(" ")).toContain("“today” was ignored: Forgor has no Today page");
     expect(d.chat).toBeUndefined();

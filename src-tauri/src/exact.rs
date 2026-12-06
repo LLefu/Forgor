@@ -66,7 +66,7 @@ fn skills_dir(ws: &Path) -> PathBuf {
 }
 
 /// Writes the skill Claude reads: the page's SKILL.md (Forgor's default or the user's edit) and the company
-/// file. Everything else in `.claude/skills` goes (a skill imported before 1.10 would otherwise be read too).
+/// file. Everything else in `.claude/skills` goes (a skill imported before 2.0 would otherwise be read too).
 fn install_skill(ws: &Path, skill: &str, company: &str) -> Result<(), String> {
     if skill.trim().is_empty() {
         return Err("The hours skill is empty. Edit it in Exact's settings, or reset it to Forgor's default.".into());

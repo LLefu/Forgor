@@ -8,7 +8,7 @@ export interface OverviewView {
   /** Only these sources; empty = all. */
   sources: string[];
   showDone: boolean;
-  /** Everything, only what waits on the user, or the work log (since 1.10 here instead of a page of its own). */
+  /** Everything, only what waits on the user, or the work log (since 2.0 here instead of a page of its own). */
   mode: "all" | "waiting" | "worklog";
 }
 

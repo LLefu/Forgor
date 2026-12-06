@@ -20,7 +20,6 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import { showError } from "@/components/Toasts";
 import { FolderGlyph, FolderLabel, useFolderColor } from "@/features/folder/folderColors";
 import { PageHeader, Section } from "@/features/todos/TodosPage";
-import { TodayCard, TodayList } from "@/features/today/TodayCard";
 import { effectiveFolderColor, colorHex } from "@/lib/folderColors";
 import { iconFromPlugin } from "@/lib/folderIcon";
 import { listItems, useItems } from "./items";
@@ -149,7 +148,7 @@ export function createPluginApi(id: string) {
     /** Small data of this plugin (on this computer, not in the notes folder). */
     storage,
     /**
-     * The work log (since 1.10): what the user worked on and when, on this computer. Read every entry (the app's and
+     * The work log (since 2.0): what the user worked on and when, on this computer. Read every entry (the app's and
      * every plugin's); add this plugin's own (`source` is always this plugin's id).
      */
     workLog: {
@@ -212,8 +211,6 @@ export function createPluginApi(id: string) {
       TruncatedText,
       PageHeader,
       Section,
-      TodayCard,
-      TodayList,
       FolderGlyph,
       FolderLabel,
       useFolderColor,

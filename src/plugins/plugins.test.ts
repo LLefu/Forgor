@@ -49,7 +49,7 @@ describe("plugins after updating from 0.5.1", () => {
     expect(migrateView({ kind: "jira-folder", folderId: "f1" })).toEqual({ kind: "plugin", plugin: "jira", page: "folder", param: "f1" });
     expect(migrateView({ kind: "meetings" })).toEqual({ kind: "plugin", plugin: "meetings", page: "list" });
     expect(migrateView({ kind: "note", id: "n1" })).toEqual({ kind: "note", id: "n1" });
-    // Today was removed in 1.10: its tabs become the Overview.
+    // Today was removed in 2.0: its tabs become the Overview.
     expect(migrateView({ kind: "today" })).toEqual({ kind: "overview" });
     expect(migrateView({ kind: "inbox" })).toEqual({ kind: "all" }); // Inbox and Archive removed in 1.2
     expect(migrateView({ kind: "archive" })).toEqual({ kind: "trash" });
