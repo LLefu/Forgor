@@ -10,6 +10,7 @@ import {
   ChevronsDownUp,
   LocateFixed,
   Puzzle,
+  Clock,
 } from "lucide-react";
 import { useResizableWidth } from "@/components/ResizeHandle";
 import { useUI } from "./store";
@@ -99,6 +100,7 @@ export function Sidebar() {
         items={[
           { key: "today", node: <NavItem icon={Sun} label="Today" target={{ kind: "today" }} /> },
           { key: "all", node: <NavItem icon={ListTodo} label="Todos" count={openCount} target={{ kind: "all" }} /> },
+          { key: "worklog", node: <NavItem icon={Clock} label="Work log" target={{ kind: "worklog" }} testId="nav-worklog" /> },
           ...pluginItems,
           { key: "search", node: <NavItem icon={Search} label="Search" hint={searchKeys} target={{ kind: "search" }} /> },
         ]}

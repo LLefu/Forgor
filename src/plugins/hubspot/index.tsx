@@ -8,7 +8,7 @@ import { onHubspotViewEvent, startHubspotView, stopHubspotView, hubspotViewGo } 
 import { HubspotPage } from "./HubspotPage";
 import { HubspotSettings } from "./HubspotSettings";
 import { FolderHubspot } from "./FolderHubspot";
-import { PLUGIN, startHubspot, useHubspot } from "./state";
+import { PLUGIN, startHubspot, useHubspot, useHubspotWorkSubject } from "./state";
 
 /**
  * Hubspot (plugin id `hubspot`): a hub for HubSpot CMS development. Your
@@ -26,7 +26,7 @@ export const hubspotPlugin: Plugin = {
   id: PLUGIN,
   name: "Hubspot",
   description: "HubSpot CMS development: link your projects to folders, then run their scripts (dev server, watch, upload, deploy) in terminals you can type in, and HubSpot in a tab with one click between the live page, your local dev server and the editor.",
-  version: "1.0.1",
+  version: "1.1.0",
   author: "Forgor",
   icon: Boxes,
   favicon: hubspotFavicon,
@@ -36,6 +36,7 @@ export const hubspotPlugin: Plugin = {
     main: {
       useTab: () => ({ label: "Hubspot", icon: Boxes }),
       component: () => <HubspotPage />,
+      useWorkSubject: useHubspotWorkSubject,
       tabMenu: [{ label: "Reload page", run: () => hubspotViewGo("reload") }],
     },
   },

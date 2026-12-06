@@ -3,6 +3,7 @@ import { MAIN_WINDOW, layoutOfWindow, useUI, type View } from "./store";
 import { useNotes } from "./queries";
 import { dropSide, type DropSide, type Layout } from "./layout";
 import { TabBar, useTabDrag, useTabDragCleanup } from "./TabBar";
+import { WorkLogPage } from "@/features/workLog/WorkLogPage";
 import { NothingOpen } from "./NothingOpen";
 import { cn } from "@/lib/utils";
 import type { Platform } from "@/platform/types";
@@ -215,6 +216,8 @@ const MainView = memo(function MainView({ view, platform }: { view: View | null;
       return <SearchView />;
     case "trash":
       return <TrashView />;
+    case "worklog":
+      return <WorkLogPage />;
     case "settings":
       return <SettingsView platform={platform} />;
     case "note":

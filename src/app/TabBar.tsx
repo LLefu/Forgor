@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { X, FileText, Sun, ListTodo, Search, Trash2, Settings, Puzzle, PanelLeftOpen } from "lucide-react";
+import { X, FileText, Sun, ListTodo, Search, Trash2, Settings, Puzzle, PanelLeftOpen, Clock } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useShortcutLabel } from "./shortcuts";
 import { MAIN_WINDOW, useUI, windowOfGroup, type PageKind, type PluginView, type Tab } from "./store";
@@ -17,13 +17,15 @@ import { showError } from "@/components/Toasts";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/menu";
 import { ItemMenuItems, noteItem } from "@/features/explorer/ItemMenu";
 
-const PAGES: Record<PageKind, { label: string; icon: React.ComponentType<{ className?: string }> }> = {
+/** Labels and icons of the app's own pages (also the work log's names for them). */
+export const PAGE_TABS: Record<PageKind, { label: string; icon: React.ComponentType<{ className?: string }> }> = {
   today: { label: "Today", icon: Sun },
   all: { label: "Todos", icon: ListTodo },
   search: { label: "Search", icon: Search },
   trash: { label: "Trash", icon: Trash2 },
   settings: { label: "Settings", icon: Settings },
   plugins: { label: "Plugins", icon: Puzzle },
+  worklog: { label: "Work log", icon: Clock },
 };
 
 type TabButtonProps = Parameters<typeof TabButton>[0];
@@ -206,7 +208,7 @@ function TabButton({
 
   const note = tab.view.kind === "note" ? notes.find((n) => n.id === (tab.view as { id: string }).id) : null;
   const pageMenu = tab.view.kind === "plugin" ? (getPlugin(tab.view.plugin)?.pages?.[tab.view.page]?.tabMenu ?? []) : [];
-  const page = label ?? (tab.view.kind !== "note" && tab.view.kind !== "plugin" ? PAGES[tab.view.kind] : null);
+  const page = label ?? (tab.view.kind !== "note" && tab.view.kind !== "plugin" ? PAGE_TABS[tab.view.kind] : null);
   const title = page ? page.label : (note?.title ?? "Missing note");
   const Icon = page ? page.icon : FileText;
 

@@ -111,6 +111,15 @@ export function PullRequestPage({ param }: { param: string }) {
 }
 
 /** The pull request's tab: its title once loaded (from the same cached query as the page). */
+/** For the work log: the pull request and its folder. */
+export function usePullRequestWorkSubject(param: string | undefined) {
+  const ref = param ? parsePrRef(param) : null;
+  const { data: pr } = usePullRequest(ref);
+  const folder = useFolderForPullRequest(pr ?? undefined);
+  if (!param || !ref) return null;
+  return { kind: "pull-request", ref: `bitbucket:${param}`, title: pr ? `${ref.slug} #${ref.id} ${pr.title}` : `${ref.slug} #${ref.id}`, folderId: folder?.id ?? null };
+}
+
 export function usePullRequestTab(param: string | undefined) {
   const ref = param ? parsePrRef(param) : null;
   const { data: pr } = usePullRequest(ref);

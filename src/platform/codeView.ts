@@ -84,6 +84,8 @@ export interface CodeAgent {
   title: string;
   /** The project's name. */
   project: string;
+  /** The project's folder on disk (null when T3 doesn't say). */
+  projectPath: string | null;
   state: "working" | "needsYou" | "done" | "failed" | "stopped" | "idle";
   /** When its current (or last) run started (ISO). */
   startedAt: string | null;
@@ -101,6 +103,12 @@ export async function codeAgents(): Promise<CodeAgent[]> {
 /** Shows one thread in the Code webview. */
 export async function openCodeThread(thread: string) {
   if (isTauri()) await call("code_view_open_thread", { thread });
+}
+
+/** The thread open in the Code webview (null: none, or not the desktop app). */
+export async function codeViewThread(): Promise<string | null> {
+  if (!isTauri()) return null;
+  return call<string | null>("code_view_thread");
 }
 
 /** A Forgor shortcut pressed inside T3's page (only the few T3 doesn't use; code_view.rs SHORTCUT_SCRIPT). */

@@ -45,6 +45,10 @@ export function sanitizeDefinition(input: unknown): { definition: PluginDefiniti
         // `routeParam` and `tabMenu` are for built-in plugins only (they run in the app's own code paths).
         if (isRecord(page) && isFn(page.useTab) && isComponent(page.component)) {
           const { routeParam: _routeParam, tabMenu: _tabMenu, ...rest } = page;
+          if (rest.useWorkSubject !== undefined && !isFn(rest.useWorkSubject)) {
+            delete rest.useWorkSubject;
+            warnings.push(`Page “${name}”: useWorkSubject was ignored, it must be a function.`);
+          }
           pages[name] = rest;
         }
         else warnings.push(`Page “${name}” was ignored: it needs a useTab function and a component.`);

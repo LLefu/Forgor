@@ -34,7 +34,7 @@ export const exactPlugin: Plugin = {
   name: "Exact",
   description:
     "Hours for Exact (Bikkelhart): Claude Code runs your hours skill to make day and week proposals from your calendar, Slack, mail and Jira, plus what Forgor knows (recordings, todos, T3 Code). You check them here, save the week as draft lines in Exact and submit it. On claude.ai (Customize → Connectors), connect Bikkelhart Finance Power (not Staging), Google Calendar, Slack, Gmail, Google Drive and Atlassian.",
-  version: "1.0.0",
+  version: "1.1.0",
   author: "Forgor",
   icon: Clock,
   favicon: exactFavicon,

@@ -4,12 +4,12 @@ import { showError } from "@/components/Toasts";
 
 /**
  * The user's own details and rules for the hours skill, as Forgor settings
- * (the plugin's panel and the Exact page) instead of the skill's "Eigen
- * regels" section: in claude.ai that section is where the skill remembers
- * things, but Claude Code can't edit skill files, and a setting can be seen
- * and changed. Forgor sends them with every run (in forgor/context.md); Claude
- * fills missing details and adds rules it learns with a `forgor-instellingen`
- * block in its answer, which Forgor saves and takes out of the text.
+ * (the plugin's panel and the Exact page), not in the skill: Claude Code can't
+ * edit skill files, and a setting can be seen and changed. Forgor sends them
+ * with every run (at the top of forgor/context.md); Claude fills missing
+ * details and adds rules it learns with a `forgor-settings` block in its
+ * answer (`forgor-instellingen`, from before 1.10, is still read), which
+ * Forgor saves and takes out of the text.
  */
 
 export interface Profile {
@@ -45,32 +45,32 @@ export function updateProfile(patch: Partial<Profile>) {
   setPluginValue(PLUGIN, KEY, profile).catch((e) => showError(e, "Couldn't save your Exact settings"));
 }
 
-const DAYS = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"];
-const unknown = (v: string) => v.trim() || "nog onbekend";
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const unknown = (v: string) => v.trim() || "unknown";
 
 /** The settings as the first part of forgor/context.md. */
 export function profileMarkdown(p: Profile): string {
-  const rules = p.rules.length ? p.rules.map((r) => `- ${r}`).join("\n") : "(nog geen)";
+  const rules = p.rules.length ? p.rules.map((r) => `- ${r}`).join("\n") : "(none yet)";
   return [
-    "# Instellingen van de gebruiker in Forgor",
+    "# The user's settings in Forgor",
     "",
-    "Deze gaan voor de sectie Eigen regels in de skill (die je niet kunt wijzigen).",
+    "These win over anything in the skill.",
     "",
-    `- Naam: ${unknown(p.name)}`,
-    `- Slack-ID: ${unknown(p.slackId)}`,
+    `- Name: ${unknown(p.name)}`,
+    `- Slack ID: ${unknown(p.slackId)}`,
     `- Exact EmployeeID: ${unknown(p.employeeId)}`,
-    `- Normale uren per dag: ${String(p.hoursPerDay).replace(".", ",")}`,
-    `- Werkdagen: ${p.workdays.length ? p.workdays.map((d) => DAYS[d - 1]).join(", ") : "nog onbekend"}`,
-    "- Urenmap: weeks/ in de werkmap",
+    `- Normal hours per day: ${p.hoursPerDay}`,
+    `- Workdays: ${p.workdays.length ? p.workdays.map((d) => DAYS[d - 1]).join(", ") : "unknown"}`,
+    "- Hours folder: weeks/ in the working folder",
     "",
-    "## Eigen regels",
+    "## Rules",
     "",
     rules,
     "",
   ].join("\n");
 }
 
-const BLOCK = /```forgor-instellingen\s*\n([\s\S]*?)```\s*/g;
+const BLOCK = /```forgor-(?:settings|instellingen)\s*\n([\s\S]*?)```\s*/g;
 
 export interface ProfileUpdate {
   name?: string;
@@ -83,7 +83,7 @@ export interface ProfileUpdate {
 
 const text = (v: unknown, max = 120) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
 
-/** Claude's `forgor-instellingen` blocks in a text: what they say, and the text without them. */
+/** Claude's `forgor-settings` blocks in a text: what they say, and the text without them. */
 export function takeProfileBlocks(input: string): { update: ProfileUpdate | null; text: string } {
   let update: ProfileUpdate | null = null;
   const cleaned = input.replace(BLOCK, (match: string, body: string) => {

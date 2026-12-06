@@ -29,6 +29,7 @@ import {
   type TermSession,
 } from "@/platform/hubspot";
 import { useUI } from "@/app/store";
+import { beginWork, type WorkHandle } from "@/app/workLog";
 import { pluginView } from "../host";
 import { DEFAULT_PLACES, LOCAL, appBase, appPortal, devServerReady, editorAddress, modeOf, parseEditorUrl, previewOf } from "./links";
 import { ENVS, guessEnvs, pickDomain, scriptFor, type Env } from "./envs";
@@ -745,9 +746,64 @@ export function startHubspot(): () => void {
       }
     }),
   );
+  const stopLogging = logScriptRuns();
   return () => {
     stopped = true;
     unlisten.forEach((un) => un());
+    stopLogging();
+  };
+}
+
+/** The Forgor folder a project is linked to (the first, if several). */
+export const folderOfProject = (path: string, links = get().links) => Object.entries(links).find(([, paths]) => paths.includes(path))?.[0] ?? null;
+
+/** For the work log: the project picked on the page and its folder. */
+export function useHubspotWorkSubject() {
+  const project = useSelectedProject();
+  const links = useHubspot((s) => s.links);
+  const settings = useHubspot((s) => s.settings);
+  if (!project) return null;
+  return { kind: "hubspot", ref: `hubspot:${project.path}`, title: `Hubspot · ${projectName(project, settings)}`, folderId: folderOfProject(project.path, links) };
+}
+
+/** Every running script is a work log entry that ran by itself (a watch, an upload, a deploy). */
+function logScriptRuns(): () => void {
+  const runs = new Map<number, WorkHandle>();
+  const sync = (sessions: TermSession[]) => {
+    for (const s of sessions) {
+      if (!s.running || runs.has(s.id)) continue;
+      const project = get().projects.find((p) => p.path === s.path);
+      const name = project ? projectName(project) : prettyName(s.path.split(/[\\/]/).pop() ?? s.path);
+      try {
+        runs.set(
+          s.id,
+          beginWork(PLUGIN, {
+            kind: "script",
+            title: `${name} · npm run ${s.script}`,
+            ref: `hubspot:${s.path}`,
+            folderId: folderOfProject(s.path),
+            start: Date.now() - s.started < 86_400_000 ? Math.min(s.started, Date.now()) : Date.now(),
+            attended: false,
+            detail: { script: s.script, project: name },
+          }),
+        );
+      } catch (e) {
+        console.warn("Hubspot: couldn't log the script", e);
+      }
+    }
+    for (const [id, run] of runs) {
+      const s = sessions.find((x) => x.id === id);
+      if (s?.running) continue;
+      if (s && s.code !== null) run.update({ detail: { script: s.script, exit: s.code } });
+      run.end();
+      runs.delete(id);
+    }
+  };
+  const unsubscribe = useHubspot.subscribe((state, prev) => state.sessions !== prev.sessions && sync(state.sessions));
+  return () => {
+    unsubscribe();
+    for (const run of runs.values()) run.end();
+    runs.clear();
   };
 }
 

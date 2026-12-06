@@ -27,6 +27,8 @@ import { ToastHost } from "@/components/Toasts";
 import { ZoomIndicator } from "./zoom";
 import { startModels } from "./models";
 import { PluginRuntime } from "@/plugins/registry";
+import { WorkFocusProbe } from "@/features/workLog/FocusProbe";
+import { startWorkLog } from "./workLog";
 import { startStoreChecks } from "@/plugins/store";
 import { PluginPanelView } from "@/plugins/views";
 import { Workspace } from "./Workspace";
@@ -75,6 +77,9 @@ export function Shell({ platform }: { platform: Platform }) {
 
   // AI models: download progress (shared by meetings, writing tools…)
   useEffect(() => startModels(), []);
+
+  // The work log: what the tab in front is about while the user is at the computer (app/workLog.ts)
+  useEffect(() => startWorkLog(), []);
 
   // Desktop: global shortcut + requests from the popup window
   useEffect(() => {
@@ -125,6 +130,7 @@ export function Shell({ platform }: { platform: Platform }) {
       </AppWindows>
       {/* Enabled plugins: their startup work and dialogs */}
       <PluginRuntime />
+      <WorkFocusProbe />
     </TooltipProvider>
   );
 }

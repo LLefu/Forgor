@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, ExternalLink, CalendarDays, CalendarRange, Check, Clock, FilePen, FileUp, Loader2, MessageSquarePlus, Send, Settings2, Square, X } from "lucide-react";
+import { ArrowUp, ExternalLink, CalendarDays, CalendarRange, Check, Clock, FilePen, Loader2, MessageSquarePlus, Send, Settings2, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { DatePicker } from "@/components/DateTimePickers";
@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 import { openExternal } from "@/platform/os";
 import { groupEntries, skillConnectors } from "./stream";
 import { ExactSettings } from "./ExactSettings";
-import { answer, canDraft, clearConversation, draftPeriod, period, setScope, submitPeriod, importSkill, loadExact, proposeDay, proposeWeek, refreshStatus, stopRun, useExact, dayLabel } from "./state";
+import { EditSkillButton } from "./SkillEditor";
+import { answer, canDraft, clearConversation, draftPeriod, period, setScope, submitPeriod, loadExact, proposeDay, proposeWeek, refreshStatus, stopRun, useExact, dayLabel } from "./state";
 
 /**
  * Hours for Exact: Claude Code runs the user's hours skill (with their
@@ -38,7 +39,7 @@ export function ExactPage() {
     end.current?.scrollIntoView({ block: "end" });
   }, [s.entries.length, last, s.busy]);
 
-  const ready = s.status?.claude && s.status.skill;
+  const ready = !!s.status?.claude;
   const target = period(s.scope, date);
   const draftable = canDraft(s, target);
   const label = s.scope === "day" ? friendlyDate(date) : `week ${isoWeek(date)}`;
@@ -55,7 +56,7 @@ export function ExactPage() {
           if (button && !button.closest("[data-testid=exact-settings-toggle]")) setSettingsOpen(false);
         }}
       >
-      <PageHeader title="Exact" subtitle="Day and week proposals for Exact, made by Claude with your hours skill." icon={<Clock className="size-5 text-muted-foreground" />}>
+      <PageHeader title="Exact" subtitle="Day and week proposals for Exact, made by Claude from your work in Forgor, calendar, Slack, mail and Jira." icon={<Clock className="size-5 text-muted-foreground" />}>
         <div className="flex items-center gap-2">
         <Button variant={settingsOpen ? "secondary" : "outline"} size="sm" onClick={() => setSettingsOpen((o) => !o)} aria-pressed={settingsOpen} data-testid="exact-settings-toggle">
           <Settings2 /> Settings
@@ -69,7 +70,7 @@ export function ExactPage() {
       </PageHeader>
 
       <div className="space-y-3 border-b px-8 pb-3">
-        {s.status && !ready && <Setup claude={s.status.claude} skill={s.status.skill} />}
+        {s.status && !ready && <Setup />}
         {ready && (
           <div className="flex flex-wrap items-center gap-2" data-testid="exact-actions">
             <DatePicker value={date} onChange={(v) => v && setDate(v)} allowClear={false} aria-label="Date" testId="exact-date" className="rounded-md border-input px-2 hover:bg-accent" format={(d) => { const l = dayLabel(d); return l[0].toUpperCase() + l.slice(1); }} />
@@ -112,11 +113,8 @@ export function ExactPage() {
                 <ExternalLink /> Open Exact
               </Button>
             </Tooltip>
-            <span className="ml-auto text-xs text-muted-foreground">
-              Skill: {s.status!.skill}{" "}
-              <button className="underline-offset-2 hover:underline" onClick={() => void importSkill()} disabled={s.busy}>
-                (replace)
-              </button>
+            <span className="ml-auto">
+              <EditSkillButton variant="ghost" />
             </span>
           </div>
         )}
@@ -196,27 +194,16 @@ export function ExactPage() {
   );
 }
 
-function Setup({ claude, skill }: { claude: boolean; skill: string | null }) {
+function Setup() {
   return (
     <div className="space-y-3 rounded border bg-muted/30 p-4 text-sm" data-testid="exact-setup">
-      <p>Exact runs your hours skill in Claude Code, with the connectors you use on claude.ai. It needs:</p>
+      <p>Exact runs the hours skill in Claude Code, with the connectors you use on claude.ai. It needs:</p>
       <div className="flex items-center gap-2">
-        {claude ? <Check className="size-4 text-green-600" /> : <X className="size-4 text-destructive" />}
+        <X className="size-4 text-destructive" />
         <span className="flex-1">Claude Code on this computer, signed in with your company account</span>
-        {!claude && (
-          <Button size="sm" variant="outline" onClick={() => void openExternal("https://claude.com/claude-code")}>
-            Get it
-          </Button>
-        )}
-      </div>
-      <div className="flex items-center gap-2">
-        {skill ? <Check className="size-4 text-green-600" /> : <X className="size-4 text-destructive" />}
-        <span className="flex-1">Your hours skill (the .skill file a colleague sent you)</span>
-        {!skill && (
-          <Button size="sm" variant="outline" onClick={() => void importSkill()} data-testid="exact-import">
-            <FileUp /> Import skill…
-          </Button>
-        )}
+        <Button size="sm" variant="outline" onClick={() => void openExternal("https://claude.com/claude-code")}>
+          Get it
+        </Button>
       </div>
       <p className="text-muted-foreground" data-testid="exact-connectors-needed">
         And on claude.ai, under Customize → Connectors: <b>Bikkelhart Finance Power</b> (not Staging), <b>Google Calendar</b>, <b>Slack</b>, <b>Gmail</b>, <b>Google Drive</b> and <b>Atlassian</b>.

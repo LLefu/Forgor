@@ -7,7 +7,7 @@ import { pluginIcon, pluginView } from "../host";
 import { CodePage } from "./CodePage";
 import { runShortcutById } from "@/app/shortcuts";
 import { codeStatus, onCodeShortcut } from "@/platform/codeView";
-import { startAgentWatch, useAgentCounts } from "./agents";
+import { startAgentWatch, useAgentCounts, useCodeWorkSubject } from "./agents";
 import { startThemeSync } from "./theme";
 import { CodeSettings } from "./CodeSettings";
 
@@ -45,7 +45,7 @@ export const codePlugin: Plugin = {
   id: "code",
   name: "T3 Code",
   description: "Your coding agents (Claude Code, Codex…) inside Forgor, through T3 Code. Needs T3 Code installed on this computer.",
-  version: "1.2.2",
+  version: "1.3.0",
   author: "Forgor",
   icon: SquareCode,
   favicon: codeFavicon,
@@ -57,6 +57,7 @@ export const codePlugin: Plugin = {
       useTab: () => ({ label: "T3 Code", icon: SquareCode }),
       // Opened with a thread id as param: shows that thread.
       component: ({ param }) => <CodePage thread={param} />,
+      useWorkSubject: useCodeWorkSubject,
     },
   },
   start: () => {

@@ -7,7 +7,7 @@ import { newId } from "@/lib/utils";
 import { emitAppEvent } from "./events";
 import { groupIds, insertBeside, normalize, parseLayout, withSizes, type DropSide, type Layout } from "./layout";
 
-export type PageKind = "today" | "all" | "search" | "trash" | "settings" | "plugins";
+export type PageKind = "today" | "all" | "search" | "trash" | "settings" | "plugins" | "worklog";
 /** A page of a plugin (src/plugins): `page` is one of its `pages`, `param` e.g. a folder id. */
 export type PluginView = { kind: "plugin"; plugin: string; page: string; param?: string };
 export type View = { kind: PageKind } | { kind: "note"; id: string } | PluginView;

@@ -144,9 +144,9 @@ export interface TodosApi {
 
 // ---------------------------------------------------------------- app
 
-/** What the main area shows. A plugin's pages are `{ kind: "plugin", plugin: <its id>, page, param }`. */
+/** What the main area shows. A plugin's pages are `{ kind: "plugin", plugin: <its id>, page, param }`. "worklog" (the Work log page) since 1.10.0. */
 export type View =
-  | { kind: "today" | "all" | "search" | "trash" | "settings" | "plugins" }
+  | { kind: "today" | "all" | "search" | "trash" | "settings" | "plugins" | "worklog" }
   | { kind: "note"; id: string }
   | { kind: "plugin"; plugin: string; page: string; param?: string };
 
@@ -359,6 +359,85 @@ export interface ModelsApi {
   };
 }
 
+/** Small extra facts on a work log entry: text (≤ 500 characters), numbers, true/false, null; at most 20 keys. */
+export type WorkDetail = Record<string, string | number | boolean | null>;
+
+/** One entry of the work log. Since 1.10.0. */
+export interface WorkEntry {
+  id: string;
+  /** "forgor" (the tab in front, recorded meetings) or the id of the plugin that added it. */
+  source: string;
+  /** What sort of work: "note", "page", "meeting", a plugin page's name ("issue", "pr"…), or a plugin's own kind ("agent", "script"…). */
+  kind: string;
+  title: string;
+  /** What it was about, the same in every entry about it ("note:<id>", "jira:NZP-41"); null when there's nothing to point at. */
+  ref: string | null;
+  /** The folder (client, project) it belongs to; null when unknown. */
+  folderId: string | null;
+  /** ISO. */
+  start: string;
+  /** ISO. For work still going on: the last time it was seen (moves on about every minute). */
+  end: string;
+  /** The user's own attention (true), or work that ran by itself while they did something else (false: an agent run, a script). */
+  attended: boolean;
+  detail: WorkDetail | null;
+}
+
+/** What you pass to `record` / `begin`. Wrong values throw an error saying what's wrong. Since 1.10.0. */
+export interface WorkInput {
+  /** Up to 40 characters. */
+  kind: string;
+  /** Up to 200 characters. */
+  title: string;
+  /** Up to 200 characters; use the same ref for everything about one thing. */
+  ref?: string | null;
+  folderId?: string | null;
+  /** ISO or milliseconds; default now. */
+  start?: string | number;
+  /** ISO or milliseconds, not in the future, at most 24 hours after `start`; default `start` (a moment). */
+  end?: string | number;
+  /** Default true. Pass false for work that ran by itself: it's listed apart and not counted as the user's time. */
+  attended?: boolean;
+  detail?: WorkDetail | null;
+}
+
+/** An entry for work that goes on (see `api.workLog.begin`). Since 1.10.0. */
+export interface WorkHandle {
+  /** Change what it's about while it goes on. */
+  update(patch: { title?: string; ref?: string | null; folderId?: string | null; detail?: WorkDetail | null }): void;
+  /** It's over (at `at`, default now). Calling it again does nothing. */
+  end(at?: string | number): void;
+}
+
+/** What the tab in front is about, as your page tells the work log (`PluginPage.useWorkSubject`). Since 1.10.0. */
+export interface WorkSubjectInfo {
+  /** Default: the tab's label. */
+  title?: string;
+  /** Default: the page's name. */
+  kind?: string;
+  /** Stable id of what it's about ("jira:NZP-41"). */
+  ref?: string | null;
+  folderId?: string | null;
+}
+
+/** Since 1.10.0. */
+export interface WorkLogApi {
+  /** Entries in a period, oldest first: "YYYY-MM-DD" (local days, both included) or ISO times. Meetings included. */
+  list(from: string, to?: string): Promise<WorkEntry[]>;
+  /** The same as React state, refreshed as entries come in (undefined while loading). */
+  useEntries(from: string, to?: string): WorkEntry[] | undefined;
+  /** What Forgor is logging right now (null: the user is away, in another app, or nothing is open). */
+  useNow(): { source: string; kind: string; title: string; ref?: string | null; folderId?: string | null } | null;
+  /** Adds a finished entry (or a moment, without `end`); resolves with its id. */
+  record(entry: WorkInput): Promise<string>;
+  /**
+   * Starts an entry for work that goes on (a run, a sync, a call): saved at once, its end moves along about every
+   * minute until you call `end()` (if Forgor quits first, it ends where it was last seen). Pass `attended: false` for
+   * work that runs by itself. Begun again with the same `ref` and `start` (after a reload), it continues that entry.
+   */
+  begin(entry: Omit<WorkInput, "end">): WorkHandle;
+}
+
 export interface PluginApi {
   /** This plugin's id (from its manifest). */
   id: string;
@@ -421,6 +500,13 @@ export interface PluginApi {
     /** As React state: [value, set]. */
     useValue<T>(key: string, fallback: T): [T, (value: T) => Promise<void>];
   };
+  /**
+   * The work log (since 1.10.0): what the user worked on and when, kept on this computer. Forgor logs the tab in front
+   * while a Forgor window is focused and the user isn't away (5 minutes without input anywhere on the computer), and
+   * recorded meetings; plugins add their own (agent runs, syncs…). Every plugin can read every entry; what you add
+   * always has your plugin's id as `source`. Give your pages a `useWorkSubject` so time on them gets a folder.
+   */
+  workLog: WorkLogApi;
   /**
    * Desktop notifications, for the kinds declared in `notifications` (each gets a
    * switch in the plugin's panel; Settings turns all of them off). Checks run in
@@ -504,6 +590,12 @@ export interface PluginPage {
   /** The tab's label (a hook: may use other hooks). Since 1.6.0 the tab's icon is always the plugin's own (`api.ui.PluginIcon`), so `icon` is no longer drawn; keep returning one for older Forgor versions. */
   useTab(param: string | undefined): { label: string; icon: Icon };
   component: React.ComponentType<{ param: string | undefined }>;
+  /**
+   * What the page is about while it's the tab in front, for the work log: the folder (client) and a stable `ref`. A
+   * hook, like `useTab` (it may change its answer as data loads or the user picks something else on the page).
+   * Without it, time on the page is logged by its tab label, without a folder. Since 1.10.0.
+   */
+  useWorkSubject?(param: string | undefined): WorkSubjectInfo | null;
 }
 
 export interface NoteHeaderProps {

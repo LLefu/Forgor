@@ -6,7 +6,7 @@ import { basename } from "@/lib/paths";
 import type { Plugin } from "../types";
 import { pluginIcon, pluginView } from "../host";
 import { PullRequestsFolderPage, PullRequestsOverview } from "./PullRequestPages";
-import { PullRequestPage, usePullRequestTab } from "./PullRequestPage";
+import { PullRequestPage, usePullRequestTab, usePullRequestWorkSubject } from "./PullRequestPage";
 import { FolderBitbucket } from "./FolderBitbucket";
 import { BitbucketTodayCards, BitbucketTodaySection } from "./Today";
 import { BitbucketSettings } from "./BitbucketSettings";
@@ -29,7 +29,7 @@ export const bitbucketPlugin: Plugin = {
   name: "Bitbucket",
   description:
     "See your open pull requests and the ones waiting for your review: per folder (link repositories in the folder's panel) and all together. On a pull request's page: read the diff, approve or request changes, comment (also on a line), manage reviewers, merge or decline.",
-  version: "1.5.1",
+  version: "1.6.0",
   author: "Forgor",
   icon: GitPullRequest,
   favicon: bitbucketFavicon,
@@ -45,9 +45,10 @@ export const bitbucketPlugin: Plugin = {
         return { label: `Bitbucket · ${folder ? basename(folder.path) : "folder"}`, icon: FolderGit2 };
       },
       component: ({ param }) => (param ? <PullRequestsFolderPage key={param} folderId={param} /> : null),
+      useWorkSubject: (folderId) => (folderId ? { folderId } : null),
     },
     // One pull request (param: workspace/slug/id). A panel up to 1.4; now a tab.
-    pr: { useTab: usePullRequestTab, component: ({ param }) => (param ? <PullRequestPage param={param} /> : null) },
+    pr: { useTab: usePullRequestTab, component: ({ param }) => (param ? <PullRequestPage param={param} /> : null), useWorkSubject: usePullRequestWorkSubject },
   },
   folderSection: FolderBitbucket,
   today: { cards: BitbucketTodayCards, section: BitbucketTodaySection },

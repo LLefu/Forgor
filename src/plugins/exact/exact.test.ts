@@ -1,31 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { strToU8, zipSync } from "fflate";
-import { unpackSkill } from "./skill";
+import { DEFAULT_SKILL } from "./skill";
 import { applyEvent, groupEntries, skillConnectors, toolLabel, type Entry } from "./stream";
 import { isoWeek, workWeek } from "./context";
 import { canDraft, dayLabel, period, stillGoing, submitRange, unfinishedDays } from "./state";
 import { EMPTY_PROFILE, mergeProfile, profileMarkdown, takeProfileBlocks } from "./profile";
 
-const SKILL = "---\nname: uren-test\ndescription: Hours.\n---\n\n# Uren\n\nShared part.\n\n## Eigen regels\n\n- Naam: _invullen_\n- Slack-ID: _invullen_\n";
-
-describe("unpackSkill", () => {
-  it("reads a .skill zip with its references, named by its header", () => {
-    const zip = zipSync({
-      "uren-test/SKILL.md": strToU8(SKILL),
-      "uren-test/references/ids.md": strToU8("# Ids"),
-      "uren-test/run.sh": strToU8("rm -rf /"),
-      "__MACOSX/uren-test/._SKILL.md": strToU8("x"),
-    });
-    const s = unpackSkill("uren-exact.skill", zip);
-    expect(s.name).toBe("uren-test");
-    expect(Object.keys(s.files).sort()).toEqual(["SKILL.md", "references/ids.md"]);
-  });
-
-  it("reads a bare SKILL.md and refuses other files", () => {
-    expect(unpackSkill("SKILL.md", strToU8(SKILL)).files["SKILL.md"]).toBe(SKILL);
-    expect(() => unpackSkill("notes.md", strToU8("# Hi"))).toThrow(/isn't a skill/);
-    expect(() => unpackSkill("x.skill", strToU8("not a zip"))).toThrow(/not a zip/);
-    expect(() => unpackSkill("x.skill", zipSync({ "a/README.md": strToU8("x") }))).toThrow(/no SKILL.md/);
+describe("the default skill", () => {
+  it("is named, in English, and has none of Bikkelhart's IDs (the repo is public)", () => {
+    expect(DEFAULT_SKILL).toMatch(/^---\nname: exact-hours\n/);
+    expect(DEFAULT_SKILL).toContain("Forgor's work log");
+    // GUIDs, the Exact division and the Atlassian cloudId live in references/company.md, compiled in from outside the repo.
+    expect(DEFAULT_SKILL).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+    expect(DEFAULT_SKILL).not.toMatch(/division:?\s*`?\d{4,}/i);
   });
 });
 
@@ -86,8 +72,8 @@ describe("helpers", () => {
 
   it("tells Claude today isn't over, only when the period includes today", () => {
     const now = new Date(2026, 11, 3, 14, 31);
-    expect(stillGoing("2026-12-03", "2026-12-03", now)).toContain("het is nu 14:31");
-    expect(stillGoing("2026-11-30", "2026-12-04", now)).toContain("vandaag (2026-12-03)");
+    expect(stillGoing("2026-12-03", "2026-12-03", now)).toContain("it's 14:31 now");
+    expect(stillGoing("2026-11-30", "2026-12-04", now)).toContain("today (2026-12-03)");
     expect(stillGoing("2026-12-02", "2026-12-02", now)).toBe("");
   });
 });
@@ -98,6 +84,11 @@ describe("settings from Claude", () => {
     const { update, text } = takeProfileBlocks(answer);
     expect(text).toBe("Voorstel.\n\nIk heb je naam laten opslaan.");
     expect(update).toEqual({ name: "Tommy", slackId: "U1", employeeId: undefined, hoursPerDay: 7.5, workdays: [1, 2, 3], rules: ["Daily → BH · Overig"] });
+  });
+  it("reads the English block too", () => {
+    const { update, text } = takeProfileBlocks('Done.\n```forgor-settings\n{"name": "Tommy", "hoursPerDay": 8, "workdays": [1, 2], "rules": ["Weekly → BH · Team"]}\n```');
+    expect(text).toBe("Done.");
+    expect(update).toMatchObject({ name: "Tommy", hoursPerDay: 8, workdays: [1, 2], rules: ["Weekly → BH · Team"] });
   });
   it("leaves broken blocks and plain text alone", () => {
     const broken = "```forgor-instellingen\n{nope\n```";
@@ -114,9 +105,9 @@ describe("settings from Claude", () => {
   });
   it("sends the settings to Claude, saying what's still unknown", () => {
     const md = profileMarkdown({ ...EMPTY_PROFILE, name: "Tommy", rules: ["Daily → BH · Overig"] });
-    expect(md).toContain("- Naam: Tommy");
-    expect(md).toContain("- Slack-ID: nog onbekend");
-    expect(md).toContain("- Werkdagen: maandag, dinsdag, woensdag, donderdag, vrijdag");
+    expect(md).toContain("- Name: Tommy");
+    expect(md).toContain("- Slack ID: unknown");
+    expect(md).toContain("- Workdays: Monday, Tuesday, Wednesday, Thursday, Friday");
     expect(md).toContain("- Daily → BH · Overig");
   });
 });

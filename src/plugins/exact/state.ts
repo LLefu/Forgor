@@ -5,11 +5,11 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import { track } from "@/app/aiTasks";
 import { useUI } from "@/app/store";
 import { todayStr } from "@/lib/dates";
-import { cancelExact, exactStatus, installSkill, pickSkillFile, runExact, type ExactStatus } from "@/platform/exact";
+import { cancelExact, exactStatus, runExact, type ExactStatus } from "@/platform/exact";
 import { pluginView } from "../host";
 import { applyEvent, type Connector, type Entry } from "./stream";
 import { forgorContext, isoWeek, workWeek } from "./context";
-import { unpackSkill } from "./skill";
+import { loadSkill } from "./skill";
 import { loadProfile, mergeProfile, profileMarkdown, takeProfileBlocks, updateProfile, useProfile } from "./profile";
 
 /**
@@ -67,21 +67,6 @@ function save() {
   setPluginValue(PLUGIN, KEY, { entries: entries.slice(-400), session, proposal, week, range, scope } satisfies Saved).catch((e) => showError(e, "Couldn't save the hours conversation"));
 }
 
-export async function importSkill() {
-  const file = await pickSkillFile();
-  if (!file) return;
-  try {
-    const skill = unpackSkill(file.name, file.bytes);
-    // Your details and rules stay: they're Forgor settings (profile.ts), not part of the skill.
-    await installSkill(skill.name, skill.files);
-    useExact.setState((s) => ({ entries: [...s.entries, { kind: "divider", text: `Skill “${skill.name}” imported` }] }));
-    save();
-    await refreshStatus();
-  } catch (e) {
-    showError(e, "Couldn't import the skill");
-  }
-}
-
 async function run(opts: { prompt: string; shown: string; from: string; to: string; mode: "propose" | "draft" | "submit"; fresh?: { proposal: "day" | "week" | null; week: string | null; divider: string } }) {
   if (useExact.getState().busy) return;
   const before = useExact.getState();
@@ -101,7 +86,8 @@ async function run(opts: { prompt: string; shown: string; from: string; to: stri
   });
   try {
     const context = `${profileMarkdown(await loadProfile())}\n${await forgorContext(opts.from, opts.to)}`;
-    await runExact({ prompt: opts.prompt, session: opts.fresh ? null : before.session, mode: opts.mode, context, model: null }, (line) => {
+    const skill = await loadSkill();
+    await runExact({ prompt: opts.prompt, session: opts.fresh ? null : before.session, mode: opts.mode, context, skill, model: null }, (line) => {
       const s = useExact.getState();
       const { entries, info } = applyEvent(s.entries, line);
       useExact.setState({
@@ -121,7 +107,7 @@ async function run(opts: { prompt: string; shown: string; from: string; to: stri
   }
 }
 
-/** Claude's `forgor-instellingen` blocks in this run's answers: saved as settings, taken out of the text. */
+/** Claude's `forgor-settings` blocks in this run's answers: saved as settings, taken out of the text. */
 function saveProfileBlocks(from: number) {
   const all = useExact.getState().entries;
   let profile = useProfile.getState().profile;
@@ -147,19 +133,19 @@ export function dayLabel(date: string, now = new Date()): string {
   return name;
 }
 
-const weekday = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString("nl-NL", { weekday: "long" });
+const weekday = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long" });
 
 /** For a period that includes today: the day isn't over, so only count up to now. */
 export function stillGoing(from: string, to: string, now = new Date()): string {
   const today = todayStr(now);
   if (today < from || today > to) return "";
   const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  return ` Let op: vandaag (${today}) is nog bezig, het is nu ${time}. Tel voor vandaag alleen wat er tot nu toe is gebeurd: vul niet aan tot het normale aantal uren en zet de rest van de dag niet als Onbekend of als schatting. Zet onder het totaal dat de dag nog niet af is.`;
+  return ` Note: today (${today}) isn't over yet, it's ${time} now. For today, only count what has happened so far: don't fill up to the normal hours and don't put the rest of the day under Unknown or as an estimate. Say below the total that the day isn't over yet.`;
 }
 
 export function proposeDay(date: string) {
   return run({
-    prompt: `Dagmodus voor ${weekday(date)} ${date}. Maak het dagvoorstel volgens de skill en sla het op in het weekbestand.${stillGoing(date, date)}`,
+    prompt: `Day proposal for ${weekday(date)} ${date}. Make the day proposal as the skill describes and save it in the week file.${stillGoing(date, date)}`,
     shown: `Day proposal for ${dayLabel(date)}`,
     from: date,
     to: date,
@@ -172,7 +158,7 @@ export function proposeWeek(date: string) {
   const { from, to } = workWeek(date);
   const week = isoWeek(date);
   return run({
-    prompt: `Weekmodus voor week ${week} (${from} t/m ${to}). Bouw het weekvoorstel vanuit het weekbestand (ontbrekende dagen reconstrueer je eerst). Boek nog niet: dat gebeurt pas als ik in Forgor op "Save as draft" en "Submit" druk.${stillGoing(from, to)}`,
+    prompt: `Week proposal for week ${week} (${from} through ${to}). Build the week proposal from the week file (rebuild missing days first). Don't book yet: that only happens when I press "Save as draft" and "Submit" in Forgor.${stillGoing(from, to)}`,
     shown: `Week proposal for ${week}`,
     from,
     to,
@@ -227,9 +213,9 @@ export async function draftPeriod(scope: Scope, date: string) {
   if (!ok) return;
   const what =
     scope === "week"
-      ? `week ${isoWeek(date)} (${target.from} t/m ${target.to}) uit het laatste weekvoorstel`
-      : `${weekday(date)} ${date} uit het laatste ${s.proposal === "week" ? "weekvoorstel (alleen die dag)" : "dagvoorstel"}`;
-  return run({ ...target, prompt: `Akkoord: zet ${what} in dit gesprek als concept in Exact. Niet indienen.`, shown: `Save ${label} as draft`, mode: "draft" });
+      ? `week ${isoWeek(date)} (${target.from} through ${target.to}) from the last week proposal`
+      : `${weekday(date)} ${date} from the last ${s.proposal === "week" ? "week proposal (only that day)" : "day proposal"}`;
+  return run({ ...target, prompt: `Approved: save ${what} in this conversation as drafts in Exact. Don't submit.`, shown: `Save ${label} as draft`, mode: "draft" });
 }
 
 /**
@@ -260,7 +246,7 @@ export async function submitPeriod(scope: Scope, date: string) {
   const sameWeek = !!s.session && !!s.range && s.range.from >= week.from && s.range.to <= week.to;
   return run({
     ...range,
-    prompt: `Akkoord: dien de conceptregels van ${range.from} t/m ${range.to} in Exact in.${scope === "day" ? " Regels van latere dagen blijven concept." : ""}`,
+    prompt: `Approved: submit the draft lines from ${range.from} through ${range.to} in Exact.${scope === "day" ? " Lines of later days stay drafts." : ""}`,
     shown: `Submit ${label}`,
     mode: "submit",
     ...(sameWeek ? {} : { fresh: { proposal: null, week: null, divider: `Submit ${label}` } }),

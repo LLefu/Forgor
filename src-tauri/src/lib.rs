@@ -13,6 +13,7 @@ mod meetings;
 mod models;
 mod oauth;
 mod plugin_model;
+mod presence;
 mod secrets;
 mod slack_view;
 mod snapshot;
@@ -182,6 +183,7 @@ pub fn run() {
             plugin_model::model_complete,
             plugin_model::model_cancel,
             set_hotkey,
+            presence::work_presence,
             windows::app_window_prepare,
             windows::app_window_close,
             windows::app_window_focus,
@@ -242,6 +244,7 @@ pub fn run() {
             code_view::code_agents,
             code_view::code_take_over,
             code_view::code_view_open_thread,
+            code_view::code_view_thread,
             slack_view::slack_view_start,
             slack_view::slack_view_stop,
             slack_view::slack_view_place,
@@ -263,8 +266,6 @@ pub fn run() {
             gmail_view::gmail_view_probe,
             gmail_view::gmail_view_theme,
             exact::exact_status,
-            exact::exact_pick_skill,
-            exact::exact_install_skill,
             exact::exact_run,
             exact::exact_cancel,
             hubspot::hubspot_roots,

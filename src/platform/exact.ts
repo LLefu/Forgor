@@ -9,8 +9,8 @@ import { isTauri } from "./env";
 export interface ExactStatus {
   /** Claude Code's `claude` command was found. */
   claude: boolean;
-  /** The imported skill's name. */
-  skill: string | null;
+  /** This build has Bikkelhart's company IDs (the skill's references/company.md). */
+  companyIds: boolean;
 }
 
 export interface ExactRunRequest {
@@ -21,6 +21,8 @@ export interface ExactRunRequest {
   mode: "propose" | "draft" | "submit";
   /** What Forgor knows about the period (markdown). */
   context: string;
+  /** The skill's SKILL.md (Forgor's default or the user's edit), written to Claude's folder for the run. */
+  skill: string;
   model: string | null;
 }
 
@@ -31,33 +33,13 @@ async function call<T = void>(cmd: string, args?: Record<string, unknown>): Prom
 
 /** The browser build's fake (and e2e's: `__wn.fakeExact`). */
 export const fakeExact = {
-  skill: null as { name: string; files: Record<string, string> } | null,
   runs: [] as ExactRunRequest[],
-  /** What "Import skill…" picks next (the browser build has no file dialog). */
-  nextPick: null as { name: string; text: string } | null,
+  claude: true,
 };
 
 export async function exactStatus(): Promise<ExactStatus> {
-  if (!isTauri()) return { claude: true, skill: fakeExact.skill?.name ?? null };
+  if (!isTauri()) return { claude: fakeExact.claude, companyIds: false };
   return call<ExactStatus>("exact_status");
-}
-
-/** Asks for the skill file; null when cancelled. */
-export async function pickSkillFile(): Promise<{ name: string; bytes: Uint8Array } | null> {
-  if (!isTauri()) {
-    const p = fakeExact.nextPick;
-    return p && { name: p.name, bytes: new TextEncoder().encode(p.text) };
-  }
-  const picked = await call<{ name: string; bytes: number[] } | null>("exact_pick_skill");
-  return picked && { name: picked.name, bytes: new Uint8Array(picked.bytes) };
-}
-
-export async function installSkill(name: string, files: Record<string, string>): Promise<void> {
-  if (!isTauri()) {
-    fakeExact.skill = { name, files };
-    return;
-  }
-  await call("exact_install_skill", { name, files });
 }
 
 /** One Claude run; each stream-json line goes to `onEvent`. Resolves when it's done. */
@@ -98,7 +80,7 @@ async function fakeRun(request: ExactRunRequest, onEvent: (line: string) => void
   });
   const wait = () => new Promise((r) => setTimeout(r, 150));
   await wait();
-  send({ type: "assistant", message: { content: [{ type: "tool_use", name: "Skill", input: { skill: fakeExact.skill?.name ?? "uren" } }] } });
+  send({ type: "assistant", message: { content: [{ type: "tool_use", name: "Skill", input: { skill: "exact-hours" } }] } });
   await wait();
   send({ type: "assistant", message: { content: [{ type: "tool_use", name: "mcp__claude_ai_Google_Calendar__list_events", input: {} }] } });
   await wait();
@@ -108,10 +90,10 @@ async function fakeRun(request: ExactRunRequest, onEvent: (line: string) => void
   }
   const text =
     request.mode === "draft"
-      ? "Als concept in Exact gezet: 5 regels, 40,0 uur. Kijk ze na en druk dan op Indienen."
+      ? "Saved as drafts in Exact: 5 lines, 40.0 hours. Check them, then press Submit."
       : request.mode === "submit"
-        ? "Ingediend: 5 conceptregels, 40,0 uur."
-        : "| Project · activiteit | Uren | Waarop gebaseerd |\n|---|---|---|\n| BH · Overig | 0,25 | Daily (agenda 9:00) |\n| Acme · Development | 6,0 | ACME-12 (Forgor: T3 Code 10:00–15:30) |\n| Onbekend | ±1,75 | Zie vragen |\n\nTotaal: 8,0\n\n1. Waar hoort de middag van 15:30 tot 17:00 bij?\n\n```forgor-instellingen\n{\"naam\": \"Test Persoon\", \"regels\": [\"Daily → BH · Overig\"]}\n```\nIk heb je naam en een regel laten opslaan.";
+        ? "Submitted: 5 draft lines, 40.0 hours."
+        : "| Project · activity | Hours | Based on |\n|---|---|---|\n| BH · Overig | 0.25 | Daily (calendar 9:00) |\n| Acme · Development | 6.0 | ACME-12 (Forgor: work log 10:00–15:30) |\n| Unknown | ±1.75 | See questions |\n\nTotal: 8.0\n\n1. Where does the afternoon from 15:30 to 17:00 belong?\n\n```forgor-settings\n{\"name\": \"Test Person\", \"rules\": [\"Daily → BH · Overig\"]}\n```\nI had your name and a rule saved.";
   send({ type: "assistant", message: { content: [{ type: "text", text }] } });
   send({ type: "result", subtype: "success", is_error: false, session_id: session, total_cost_usd: 0.12 });
 }

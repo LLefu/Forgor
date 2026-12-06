@@ -122,6 +122,8 @@ jobs:
           # Gmail Forgor's Google OAuth client (compiled in by gmail.rs; kept out of the public repo).
           FORGOR_GMAIL_CLIENT_ID: ${{ secrets.FORGOR_GMAIL_CLIENT_ID }}
           FORGOR_GMAIL_CLIENT_SECRET: ${{ secrets.FORGOR_GMAIL_CLIENT_SECRET }}
+          # Bikkelhart's IDs for the Exact hours skill (references/company.md, compiled in by exact.rs; kept out of the public repo).
+          FORGOR_EXACT_REFERENCE: ${{ secrets.FORGOR_EXACT_REFERENCE }}
         with:
           tauriScript: npm run tauri
           args: ${{ matrix.args }}

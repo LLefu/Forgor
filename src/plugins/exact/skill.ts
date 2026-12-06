@@ -1,59 +1,41 @@
-import { strFromU8, unzipSync } from "fflate";
+import { create } from "zustand";
+import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
+import { showError } from "@/components/Toasts";
+import DEFAULT_SKILL from "./skill/SKILL.md?raw";
 
 /**
- * The user's hours skill, imported from the file a colleague sent (a `.skill`
- * is a zip with `<name>/SKILL.md` and `references/…`) or a bare SKILL.md.
- * It isn't shipped with Forgor: it holds company ids, and this repo is public.
+ * The hours skill Claude reads (SKILL.md). Forgor ships a default
+ * (skill/SKILL.md, the workflow only); the user can edit it in Exact's
+ * settings, and then their copy is used instead (plugin storage `skill`; null
+ * = the default, so Forgor's updates to it arrive). Bikkelhart's IDs aren't in
+ * it: they're compiled into the app (exact.rs `COMPANY`, references/company.md),
+ * because this repo is public. Every run writes the skill to Claude's folder.
  */
 
-export interface SkillFiles {
-  name: string;
-  /** Path inside the skill folder → text (markdown only). */
-  files: Record<string, string>;
-}
+export { DEFAULT_SKILL };
 
-const NAME = /^[a-z0-9-]{1,64}$/;
+const PLUGIN = "exact";
+const KEY = "skill";
 
-function frontMatterName(text: string): string | null {
-  const m = /^---\s*\n([\s\S]*?)\n---/.exec(text);
-  const name = m && /^name:\s*["']?([^"'\n]+?)["']?\s*$/m.exec(m[1]);
-  return name ? name[1].trim() : null;
-}
+export const useSkill = create<{ loaded: boolean; edited: string | null }>(() => ({ loaded: false, edited: null }));
 
-function slug(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64);
-}
-
-function named(files: Record<string, string>, fallback: string): SkillFiles {
-  const name = slug(frontMatterName(files["SKILL.md"]) ?? fallback);
-  if (!NAME.test(name)) throw new Error("The skill has no usable name.");
-  return { name, files };
-}
-
-export function unpackSkill(fileName: string, bytes: Uint8Array): SkillFiles {
-  if (/\.md$/i.test(fileName)) {
-    const text = strFromU8(bytes);
-    if (!frontMatterName(text)) throw new Error("That file isn't a skill (no name in its header).");
-    return named({ "SKILL.md": text }, "skill");
+export async function loadSkill(): Promise<string> {
+  if (!useSkill.getState().loaded) {
+    const saved = await getPluginValue<string | null>(PLUGIN, KEY, null);
+    useSkill.setState({ loaded: true, edited: typeof saved === "string" && saved.trim() ? saved : null });
   }
-  let entries: Record<string, Uint8Array>;
+  return useSkill.getState().edited ?? DEFAULT_SKILL;
+}
+
+/** Saves the user's version; the default's own text (or nothing) goes back to following Forgor's default. */
+export async function saveSkill(text: string): Promise<void> {
+  const edited = !text.trim() || text === DEFAULT_SKILL ? null : text;
+  useSkill.setState({ loaded: true, edited });
   try {
-    entries = unzipSync(bytes);
-  } catch {
-    throw new Error("That isn't a skill file (not a zip).");
+    await setPluginValue(PLUGIN, KEY, edited);
+  } catch (e) {
+    showError(e, "Couldn't save the hours skill");
   }
-  const names = Object.keys(entries).filter((n) => !n.endsWith("/") && !n.startsWith("__MACOSX/") && !n.split("/").some((p) => p.startsWith(".")));
-  const skill = names.filter((n) => n.split("/").pop() === "SKILL.md").sort((a, b) => a.split("/").length - b.split("/").length)[0];
-  if (!skill) throw new Error("The file has no SKILL.md.");
-  const base = skill.slice(0, -"SKILL.md".length);
-  const files: Record<string, string> = {};
-  for (const n of names) {
-    if (!n.startsWith(base) || !n.toLowerCase().endsWith(".md")) continue;
-    files[n.slice(base.length)] = strFromU8(entries[n]);
-  }
-  return named(files, base.replace(/\/$/, "").split("/").pop() || "skill");
 }
+
+export const resetSkill = () => saveSkill(DEFAULT_SKILL);

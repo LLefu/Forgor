@@ -695,6 +695,8 @@ pub struct Agent {
     id: String,
     title: String,
     project: String,
+    /// The project's folder on disk (T3's `workspaceRoot`), when T3 says it.
+    project_path: Option<String>,
     /// "working", "needsYou", "done", "failed", "stopped" or "idle".
     state: &'static str,
     /// When the current (or last) run started (ISO).
@@ -727,12 +729,15 @@ pub async fn code_agents(app: AppHandle, webview: Webview) -> Result<Vec<Agent>,
     only_main(&webview)?;
     let Some(origin) = running_origin(&app) else { return Ok(vec![]) };
     let snapshot = shell_snapshot(&app, &origin).await?;
-    let projects: std::collections::HashMap<String, String> = snapshot
+    let projects: std::collections::HashMap<String, (String, Option<String>)> = snapshot
         .get("projects")
         .and_then(|p| p.as_array())
         .into_iter()
         .flatten()
-        .filter_map(|p| Some((p.get("id")?.as_str()?.to_string(), p.get("title")?.as_str()?.to_string())))
+        .filter_map(|p| {
+            let root = p.get("workspaceRoot").and_then(|r| r.as_str()).map(str::to_string);
+            Some((p.get("id")?.as_str()?.to_string(), (p.get("title")?.as_str()?.to_string(), root)))
+        })
         .collect();
     let threads = snapshot.get("threads").and_then(|t| t.as_array()).cloned().unwrap_or_default();
     Ok(threads
@@ -742,9 +747,11 @@ pub async fn code_agents(app: AppHandle, webview: Webview) -> Result<Vec<Agent>,
             let id = s("id")?;
             let state = agent_state(t);
             let pending = t.get("pendingRuntimeRequest").and_then(|p| p.get("id")).and_then(|v| v.as_str()).unwrap_or("");
+            let project = s("projectId").and_then(|p| projects.get(&p).cloned());
             Some(Agent {
                 title: s("title").unwrap_or_else(|| "Untitled thread".into()),
-                project: s("projectId").and_then(|p| projects.get(&p).cloned()).unwrap_or_default(),
+                project_path: project.as_ref().and_then(|p| p.1.clone()),
+                project: project.map(|p| p.0).unwrap_or_default(),
                 state,
                 started_at: s("activityRunStartedAt").or_else(|| s("latestRunStartedAt")),
                 run: format!("{}|{}", s("latestRunId").unwrap_or_default(), pending),
@@ -764,20 +771,55 @@ pub async fn code_view_open_thread(app: AppHandle, webview: Webview, thread: Str
     }
     let view = app.get_webview(LABEL).ok_or("The Code page isn't open.")?;
     let origin = running_origin(&app).ok_or("T3 Code isn't running.")?;
-    let env = t3_home(&app)
-        .and_then(|h| std::fs::read_to_string(h.join("userdata").join("environment-id")).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
-        .ok_or("Couldn't find T3 Code's environment.")?;
+    let env = environment_id(&app).ok_or("Couldn't find T3 Code's environment.")?;
     let mut url = origin.clone();
     url.path_segments_mut().map_err(|_| "Bad address.")?.extend(["threads", env.as_str(), thread.as_str()]);
     view.navigate(url).map_err(|e| e.to_string())
+}
+
+/// T3's environment id (part of its thread addresses).
+fn environment_id(app: &AppHandle) -> Option<String> {
+    t3_home(app)
+        .and_then(|h| std::fs::read_to_string(h.join("userdata").join("environment-id")).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+}
+
+/// The thread a T3 address shows, if any: `/<environment>/<thread>` (T3's own route), or the older
+/// `/threads/<environment>/<thread>` that T3's links and `code_view_open_thread` use.
+fn thread_of(url: &url::Url, env: &str) -> Option<String> {
+    let parts: Vec<&str> = url.path_segments()?.collect();
+    let thread = match parts.as_slice() {
+        ["threads", e, thread, ..] | [e, thread, ..] if *e == env => *thread,
+        _ => return None,
+    };
+    (!thread.is_empty() && thread.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).then(|| thread.to_string())
+}
+
+/// The thread open in the Code webview, for the work log (T3 moves between threads without loading pages).
+#[tauri::command]
+pub async fn code_view_thread(app: AppHandle, webview: Webview) -> Result<Option<String>, String> {
+    only_main(&webview)?;
+    let Some(env) = environment_id(&app) else { return Ok(None) };
+    Ok(app.get_webview(LABEL).and_then(|v| v.url().ok()).and_then(|u| thread_of(&u, &env)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn thread_from_address() {
+        let at = |s: &str| thread_of(&url::Url::parse(s).unwrap(), "env-1");
+        assert_eq!(at("http://127.0.0.1:3773/env-1/abc-123"), Some("abc-123".into()));
+        assert_eq!(at("http://127.0.0.1:3773/threads/env-1/abc-123"), Some("abc-123".into()));
+        assert_eq!(at("http://127.0.0.1:3773/threads/env-1/abc-123/diff"), Some("abc-123".into()));
+        assert_eq!(at("http://127.0.0.1:3773/other-env/abc-123"), None);
+        assert_eq!(at("http://127.0.0.1:3773/settings/general"), None);
+        assert_eq!(at("http://127.0.0.1:3773/"), None);
+        assert_eq!(at("http://127.0.0.1:3773/pair"), None);
+    }
 
     fn colors(pairs: &[(&str, &str)]) -> HashMap<String, String> {
         pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()

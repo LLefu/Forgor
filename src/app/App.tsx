@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { boot, chooseVault, type BootResult } from "./boot";
 import { queryClient } from "./queries";
+import { fakePresence } from "@/platform/presence";
 import { useUI } from "./store";
 import { useApplyTheme } from "./theme";
 import { useZoom } from "./zoom";
@@ -57,6 +58,7 @@ export default function App() {
             fakeFavicon,
             fakeOAuth: fakeOAuthState,
             fakeLanguage,
+            fakePresence,
             notifications: {
               sent: sentNotifications,
               played: playedSounds,

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Setting } from "../ui";
 import { cn } from "@/lib/utils";
 import { loadProfile, updateProfile, useProfile } from "./profile";
+import { EditSkillButton } from "./SkillEditor";
 
 const DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 
@@ -84,6 +85,11 @@ export function ExactSettings() {
               </button>
             );
           })}
+        </div>
+      </Setting>
+      <Setting label="Hours skill" hint="The instructions Claude follows (how to rebuild a day, the sources, booking). Forgor's default unless you change it; your details and rules win over it.">
+        <div>
+          <EditSkillButton />
         </div>
       </Setting>
       <Setting label="Your rules" hint="How your hours are booked: which meeting or work goes to which project, preferences. Claude reads these before every proposal.">

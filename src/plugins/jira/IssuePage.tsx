@@ -103,6 +103,17 @@ export function useIssueTab(ref: string | undefined) {
   return { label: issue ? `${key} ${issue.summary}` : key, icon: Ticket };
 }
 
+const NO_ISSUE = { project: { key: "" }, site: "" };
+
+/** For the work log: the ticket and the folder its board is linked to. */
+export function useIssueWorkSubject(ref: string | undefined) {
+  const { data: issue } = useIssue(ref ?? null);
+  const folder = useFolderForIssue(issue ?? NO_ISSUE);
+  if (!ref) return null;
+  const key = parseIssueRef(ref).key;
+  return { kind: "jira-issue", ref: `jira:${ref}`, title: issue ? `${key} ${issue.summary}` : key, folderId: issue ? (folder?.id ?? null) : null };
+}
+
 function IssueBody({ issue, url }: { issue: JiraIssue; url?: string }) {
   const { data: meta } = useEditMeta(issue);
   return (

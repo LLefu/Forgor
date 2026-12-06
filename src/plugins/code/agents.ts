@@ -1,8 +1,15 @@
 import { create } from "zustand";
 import { useUI } from "@/app/store";
 import { track } from "@/app/aiTasks";
-import { codeAgents, type CodeAgent } from "@/platform/codeView";
+import { useQuery } from "@tanstack/react-query";
+import { codeAgents, codeViewThread, type CodeAgent } from "@/platform/codeView";
+import type { WorkSubjectInfo } from "../types";
 import { pluginView } from "../host";
+import { beginWork, type WorkHandle } from "@/app/workLog";
+import { queryClient } from "@/app/queries";
+import { listFolders } from "@/data/notes";
+import { getPluginValue } from "@/data/pluginStorage";
+import { folderForName, folderForPath } from "@/lib/workLog";
 
 /**
  * What the coding agents in T3 Code are doing, every few seconds (a local
@@ -16,6 +23,9 @@ const EVERY = 4000;
 
 /** How many agents work and how many wait for the user, for the sidebar item. */
 export const useAgentCounts = create<{ working: number; needsYou: number }>(() => ({ working: 0, needsYou: 0 }));
+
+/** Every agent T3 lists, with the folder it belongs to (for the work log: runs, and time in the T3 tab). */
+export const useAgentList = create<{ agents: (CodeAgent & { folderId: string | null })[] }>(() => ({ agents: [] }));
 
 /** A thread to show once the Code page's webview is there (from the activity list or a notification). */
 export const useCodeNav = create<{ thread: string | null }>(() => ({ thread: null }));
@@ -59,6 +69,62 @@ function syncActivity(agents: CodeAgent[]) {
   }
 }
 
+/** Agent runs in the work log (work that ran by itself), one entry per run: keyed by thread and run start. */
+const runs = new Map<string, WorkHandle>();
+
+/**
+ * The folder of each agent's project: the one a Hubspot project at the same path is linked to (by the Hubspot
+ * plugin's storage, no import), else the folder whose name is in the project's (T3 projects are named after the
+ * client: the user's choice).
+ */
+async function withFolders(agents: CodeAgent[]) {
+  if (!agents.length) return [];
+  const [links, folders] = await Promise.all([
+    getPluginValue<Record<string, string[]>>("hubspot", "links", {}).catch(() => ({})),
+    queryClient.fetchQuery({ queryKey: ["folders"], queryFn: listFolders }).catch(() => []),
+  ]);
+  return agents.map((a) => ({
+    ...a,
+    folderId: (a.projectPath && folderForPath(a.projectPath, links)) || (a.project && folderForName(a.project, folders)?.id) || null,
+  }));
+}
+
+function logRuns(agents: CodeAgent[]) {
+  const active = agents.filter((a) => a.state === "working" || a.state === "needsYou");
+  const keyOf = (a: CodeAgent) => `${a.id}|${a.startedAt ?? ""}`;
+  const keys = new Set(active.map(keyOf));
+  for (const [key, run] of runs) {
+    if (keys.has(key)) continue;
+    const a = agents.find((x) => keyOf(x) === key);
+    if (a) run.update({ detail: { project: a.project, state: a.state } });
+    run.end();
+    runs.delete(key);
+  }
+  const folderOf = new Map(useAgentList.getState().agents.map((a) => [a.id, a.folderId]));
+  const fresh = active.filter((a) => !runs.has(keyOf(a)));
+  for (const a of fresh) {
+    if (runs.has(keyOf(a))) continue;
+    const folderId = folderOf.get(a.id) ?? null;
+    const started = a.startedAt ? Date.parse(a.startedAt) : NaN;
+    try {
+      runs.set(
+        keyOf(a),
+        beginWork("code", {
+          kind: "agent",
+          title: a.title || "Agent",
+          ref: `t3:${a.id}`,
+          folderId,
+          start: Number.isFinite(started) && Date.now() - started < 86_400_000 ? Math.min(started, Date.now()) : Date.now(),
+          attended: false,
+          detail: { project: a.project || null },
+        }),
+      );
+    } catch (e) {
+      console.warn("T3 Code: couldn't log the agent run", e);
+    }
+  }
+}
+
 async function check() {
   let agents: CodeAgent[];
   try {
@@ -71,6 +137,8 @@ async function check() {
     agents = [];
   }
   syncActivity(agents);
+  useAgentList.setState({ agents: await withFolders(agents) });
+  logRuns(agents);
 }
 
 /** The plugin's `start` (main window, while enabled). */
@@ -87,6 +155,21 @@ export function startAgentWatch(): () => void {
     clearTimeout(timer);
     for (const t of tracked.values()) t.untrack();
     tracked.clear();
+    for (const run of runs.values()) run.end();
+    runs.clear();
+    useAgentList.setState({ agents: [] });
     useAgentCounts.setState({ working: 0, needsYou: 0 });
   };
+}
+
+/**
+ * The T3 Code tab's work subject: the thread open in its webview, with its project's folder (same rule as the
+ * runs). T3 moves between threads without loading pages, so the address is asked for every few seconds.
+ */
+export function useCodeWorkSubject(): WorkSubjectInfo | null {
+  const { data: thread } = useQuery({ queryKey: ["code", "open-thread"], queryFn: codeViewThread, refetchInterval: 5000 });
+  const agent = useAgentList((s) => (thread ? s.agents.find((a) => a.id === thread) : undefined));
+  if (!thread) return null;
+  const title = ["T3 Code", agent?.project, agent?.title].filter(Boolean).join(" · ");
+  return { kind: "thread", ref: `t3:${thread}`, title, folderId: agent?.folderId ?? null };
 }

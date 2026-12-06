@@ -252,6 +252,13 @@ export interface PluginPage {
   useTab: (param: string | undefined) => { label: string; icon: ComponentType<{ className?: string }> };
   component: ComponentType<{ param: string | undefined }>;
   /**
+   * What the page is about while it's the tab in front, for the work log
+   * (app/workLog.ts; since 1.10): the folder (client) it belongs to and a
+   * stable `ref` (a ticket key…). A hook, like `useTab`. Without it the work log
+   * still notes the page by its tab label, without a folder.
+   */
+  useWorkSubject?: (param: string | undefined) => WorkSubjectInfo | null;
+  /**
    * Built-in plugins only (sanitizeDefinition drops it): the page exists once.
    * Opening it with a param hands the param to this and shows the one tab
    * without it (a Slack notification opens its conversation in the Slack tab
@@ -260,6 +267,17 @@ export interface PluginPage {
   routeParam?: (param: string) => void;
   /** Built-in plugins only (sanitizeDefinition drops it): extra items in the tab's right-click menu (Slack's Reload). */
   tabMenu?: { label: string; run: () => void | Promise<void> }[];
+}
+
+/** What a plugin page is about, for the work log (see `PluginPage.useWorkSubject`). */
+export interface WorkSubjectInfo {
+  /** Default: the tab's label. */
+  title?: string;
+  /** Default: the page's name. */
+  kind?: string;
+  /** Stable id of what it's about ("jira:NZP-41"), the same in every entry about it. */
+  ref?: string | null;
+  folderId?: string | null;
 }
 
 export interface NoteHeaderProps {

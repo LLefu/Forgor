@@ -7,8 +7,11 @@
 //! context file the page writes) and shows the conversation.
 //!
 //! Its own working folder, `<app data>/exact/`, holds the skill
-//! (`.claude/skills/<name>/`, imported by the user: it isn't in this repo), the
-//! week files and Forgor's context. Runs read only that folder's settings
+//! (`.claude/skills/exact-hours/`, written for every run: Forgor's default from
+//! src/plugins/exact/skill/SKILL.md or the user's edited copy, which the page
+//! sends, plus `references/company.md`, Bikkelhart's IDs compiled in from
+//! `FORGOR_EXACT_REFERENCE`: they're kept out of this public repo), the week
+//! files and Forgor's context. Runs read only that folder's settings
 //! (`--setting-sources project`), so the user's own allow rules don't apply.
 //!
 //! Writing is guarded here, not by the prompt: connector tools that change
@@ -35,6 +38,16 @@ static CANCELLED: Mutex<bool> = Mutex::new(false);
 
 const MAX_CONTEXT: usize = 300_000;
 const MAX_SKILL_BYTES: usize = 1_000_000;
+/// The folder the skill is written to.
+const SKILL_NAME: &str = "exact-hours";
+
+/// Bikkelhart's company-wide IDs (Exact division, internal project, hour types, Atlassian site), as markdown:
+/// compiled in from `FORGOR_EXACT_REFERENCE` (release.yml from a GitHub secret, `npm run tauri` from
+/// ~/.tauri/forgor-exact-reference.md), never in the repo. Empty: the skill looks them up itself.
+const COMPANY: &str = match option_env!("FORGOR_EXACT_REFERENCE") {
+    Some(s) => s,
+    None => "",
+};
 
 fn only_main(caller: &Webview) -> Result<(), String> {
     if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
@@ -52,24 +65,24 @@ fn skills_dir(ws: &Path) -> PathBuf {
     ws.join(".claude").join("skills")
 }
 
-/// The installed skill's name (the folder in `.claude/skills` with a SKILL.md).
-fn installed_skill(ws: &Path) -> Option<String> {
-    std::fs::read_dir(skills_dir(ws)).ok()?.flatten().find_map(|e| {
-        let name = e.file_name().to_string_lossy().to_string();
-        (valid_skill_name(&name) && e.path().join("SKILL.md").is_file()).then_some(name)
-    })
-}
-
-fn valid_skill_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
-/// A file inside the skill: relative, plain names, markdown only.
-fn valid_skill_file(rel: &str) -> bool {
-    rel.ends_with(".md")
-        && rel.len() <= 200
-        && !rel.starts_with('/')
-        && rel.split('/').all(|part| !part.is_empty() && !part.starts_with('.') && part.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)))
+/// Writes the skill Claude reads: the page's SKILL.md (Forgor's default or the user's edit) and the company
+/// file. Everything else in `.claude/skills` goes (a skill imported before 1.10 would otherwise be read too).
+fn install_skill(ws: &Path, skill: &str, company: &str) -> Result<(), String> {
+    if skill.trim().is_empty() {
+        return Err("The hours skill is empty. Edit it in Exact's settings, or reset it to Forgor's default.".into());
+    }
+    if skill.len() > MAX_SKILL_BYTES {
+        return Err("The hours skill is too long (over 1 MB).".into());
+    }
+    let skills = skills_dir(ws);
+    let _ = std::fs::remove_dir_all(&skills);
+    let dir = skills.join(SKILL_NAME);
+    std::fs::create_dir_all(dir.join("references")).map_err(|e| format!("Couldn't save the skill: {e}"))?;
+    std::fs::write(dir.join("SKILL.md"), skill).map_err(|e| format!("Couldn't save the skill: {e}"))?;
+    if !company.trim().is_empty() {
+        std::fs::write(dir.join("references").join("company.md"), company).map_err(|e| format!("Couldn't save the skill: {e}"))?;
+    }
+    Ok(())
 }
 
 fn home() -> Option<PathBuf> {
@@ -123,66 +136,15 @@ fn child_path() -> std::ffi::OsString {
 pub struct ExactStatus {
     /// Claude Code's command line was found.
     claude: bool,
-    /// The installed skill's name.
-    skill: Option<String>,
+    /// This build has Bikkelhart's company IDs (`COMPANY`).
+    company_ids: bool,
 }
 
 #[tauri::command]
-pub fn exact_status(app: AppHandle, webview: Webview) -> Result<ExactStatus, String> {
+pub fn exact_status(webview: Webview) -> Result<ExactStatus, String> {
     only_main(&webview)?;
-    let ws = workspace(&app)?;
-    Ok(ExactStatus { claude: claude_path().is_some(), skill: installed_skill(&ws) })
+    Ok(ExactStatus { claude: claude_path().is_some(), company_ids: !COMPANY.trim().is_empty() })
 }
-
-#[derive(Serialize)]
-pub struct PickedFile {
-    name: String,
-    bytes: Vec<u8>,
-}
-
-/// Asks for the skill file (a `.skill`/`.zip`, or a SKILL.md); the page unpacks it.
-#[tauri::command]
-pub async fn exact_pick_skill(app: AppHandle, webview: Webview) -> Result<Option<PickedFile>, String> {
-    only_main(&webview)?;
-    use tauri_plugin_dialog::DialogExt;
-    let picked = app.dialog().file().set_title("Choose your hours skill").add_filter("Skill", &["skill", "zip", "md"]).blocking_pick_file();
-    let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
-    let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
-    if meta.len() > 5_000_000 {
-        return Err("That file is too big for a skill.".into());
-    }
-    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    Ok(Some(PickedFile { name, bytes }))
-}
-
-/// Replaces the installed skill (only one at a time) with these markdown files.
-#[tauri::command]
-pub fn exact_install_skill(app: AppHandle, webview: Webview, name: String, files: std::collections::HashMap<String, String>) -> Result<(), String> {
-    only_main(&webview)?;
-    if !valid_skill_name(&name) {
-        return Err(format!("\"{name}\" isn't a valid skill name."));
-    }
-    if !files.contains_key("SKILL.md") {
-        return Err("The skill has no SKILL.md.".into());
-    }
-    if files.keys().any(|k| !valid_skill_file(k)) || files.values().map(|v| v.len()).sum::<usize>() > MAX_SKILL_BYTES {
-        return Err("The skill has files Forgor doesn't accept (only markdown, up to 1 MB).".into());
-    }
-    let ws = workspace(&app)?;
-    let skills = skills_dir(&ws);
-    let _ = std::fs::remove_dir_all(&skills);
-    let dir = skills.join(&name);
-    for (rel, text) in &files {
-        let path = dir.join(rel);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(&path, text).map_err(|e| format!("Couldn't save the skill: {e}"))?;
-    }
-    Ok(())
-}
-
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -205,6 +167,8 @@ pub struct RunRequest {
     mode: RunMode,
     /// What Forgor knows about the period (markdown), saved as forgor/context.md.
     context: String,
+    /// The skill's SKILL.md: Forgor's default or the user's edited copy.
+    skill: String,
     /// Claude model alias or id; empty = the user's default.
     model: Option<String>,
 }
@@ -292,22 +256,23 @@ fn save_writers(ws: &Path, tools: &[String]) {
     }
 }
 
-const SYSTEM: &str = "Je draait in Forgor (een notitie-app), niet in een terminal. De gebruiker leest je antwoorden in Forgor en antwoordt in een volgend bericht.
-- Gebruik de urenskill in .claude/skills (lees die eerst). De werkmap is de urenmap: weekbestanden staan in weeks/.
-- Je kunt geen AskUserQuestion gebruiken: stel vragen kort en genummerd in je antwoord.
-- forgor/context.md bevat wat Forgor van deze periode weet (opnames van meetings, afgevinkte todos, bewerkte notities, Jira- en Bitbucket-activiteit, T3 Code-agents, welke map bij welk Jira-board of welke repo hoort). Lees het altijd en gebruik het als extra bron naast de bronnen uit de skill; noem het in \"Waarop gebaseerd\" als \"Forgor\".
-- De gegevens en Eigen regels van de gebruiker staan bovenaan forgor/context.md (instellingen in Forgor). Die gaan voor de sectie Eigen regels in de SKILL.md, die je niet kunt wijzigen. Schrijf geen bestanden voor gegevens of regels.
-- Heb je een ontbrekend gegeven opgezocht (naam, Slack-ID, Exact EmployeeID, uren per dag, werkdagen), of leer je een regel (een correctie, een besluit, welke afspraak of welk werk bij welk project · activiteit hoort, een voorkeur), zet dan aan het eind van je antwoord één blok met alleen wat nieuw is (werkdagen: 1 = maandag … 7 = zondag):
-```forgor-instellingen
-{\"naam\": \"…\", \"slackId\": \"…\", \"employeeId\": \"…\", \"urenPerDag\": 8, \"werkdagen\": [1, 2, 3, 4, 5], \"regels\": [\"Daily Techniek → BH Niet facturabel · Overig\"]}
+const SYSTEM: &str = "You're running inside Forgor (a notes app), not in a terminal. The user reads your answers in Forgor and replies in a next message.
+- Use the hours skill in .claude/skills (read it first). The working folder is the hours folder: week files are in weeks/.
+- You can't use AskUserQuestion: ask questions short and numbered in your answer.
+- forgor/context.md holds what Forgor knows about this period: the work log (what the user had open in Forgor, per folder = client, while at the computer), recorded meetings, completed todos, edited notes, Jira and Bitbucket activity, T3 Code agents, and which folder belongs to which Jira board or repository. Always read it and use it as a source next to the skill's; name it \"Forgor\" in \"Based on\".
+- The user's details and rules are at the top of forgor/context.md (settings in Forgor). They win over the skill. You can't edit the skill: don't write files for details or rules.
+- When you looked up a missing detail (name, Slack ID, Exact EmployeeID, hours per day, workdays), or learn a rule (a correction, a decision, which meeting or work goes to which project · activity, project or activity IDs, a preference), end your answer with one block with only what's new (workdays: 1 = Monday … 7 = Sunday):
+```forgor-settings
+{\"name\": \"…\", \"slackId\": \"…\", \"employeeId\": \"…\", \"hoursPerDay\": 8, \"workdays\": [1, 2, 3, 4, 5], \"rules\": [\"Daily Techniek → BH Niet facturabel · Overig\"]}
 ```
-Forgor slaat het op als instellingen en laat het blok niet zien; zeg in één zin wat je hebt laten opslaan.
-- Moet de gebruiker iets in Exact zelf aanpassen (een regel kan via de connector niet gewijzigd of verwijderd worden): zeg dat dat kan met de knop \"Open Exact\" in Forgor.
-- Een connector die niet verbonden is: zeg welke, en dat de gebruiker die op claude.ai bij Connectors moet verbinden. Ga door met de andere bronnen.";
+Forgor saves it as settings and doesn't show the block; say in one sentence what you had saved.
+- If the user has to change something in Exact itself (a line can't be changed or deleted through the connector): say they can with the \"Open Exact\" button in Forgor.
+- A connector that isn't connected: say which one, and that the user has to connect it on claude.ai under Connectors. Carry on with the other sources.
+- Always answer in English, also when the week file, notes, rules or sources are in Dutch. Only when the user writes to you themselves in another language, answer in that language.";
 
-const PROPOSE: &str = "Dit is een voorstel-run: schrijven naar Exact is in deze run niet mogelijk. Boeken gaat in Forgor in twee stappen: \"Save as draft\" (een dag of week uit het voorstel als conceptregels in Exact) en \"Submit\" (de concepten tot en met een gekozen datum, of een hele week). Noem de knoppen altijd bij die Engelse namen, ook in een Nederlands antwoord. De gebruiker zet dagen meestal per dag als concept: dat gaat voor de regel in de skill om pas aan het eind van de week te boeken. Zeg dat zo als je het over boeken hebt.";
-const DRAFT: &str = "De gebruiker heeft in Forgor op \"Save as draft\" gedrukt: dat is het akkoord om het voorstel (dag of week) zoals het laatst in dit gesprek stond als conceptregels in Exact aan te maken (stap 4 van de skill), maar NIET in te dienen. Dat gaat voor de regel in de skill om pas aan het eind van de week te boeken. Indienen kan in deze run niet: dat doet de gebruiker met \"Submit\" nadat die de concepten heeft nagekeken. Haal eerst op wat er voor die dagen al staat en maak die regels niet opnieuw aan (ze kunnen niet gewijzigd of verwijderd worden). Bij een dag is de omschrijving een korte opsomming van die dag per project/activiteit, geen weekoverzicht. Een regel waarover nog een vraag openstaat laat je liggen; noem die. Lees de dagen daarna terug, zet in het weekbestand welke dagen als concept in Exact staan en laat een tabel zien van de concepten.";
-const SUBMIT: &str = "De gebruiker heeft in Forgor op \"Submit\" gedrukt: dat is het akkoord om de conceptregels in Exact in te dienen van de periode in het bericht (tot en met die datum, ook concepten die de gebruiker zelf heeft gemaakt; latere dagen blijven concept, bijvoorbeeld bij het einde van een maand midden in de week). Maak in deze run geen regels aan (dat kan niet). Haal de periode op met exact_list_time_entries en vergelijk per dag met het weekbestand. Ontbreekt een werkdag of klopt een totaal niet, dien dan niets in en zeg wat er mist. Klopt het, dien dan alleen de conceptregels van die periode in en laat een tabel zien van wat er is ingediend.";
+const PROPOSE: &str = "This is a proposal run: writing to Exact isn't possible in this run. Booking happens in Forgor in two steps: \"Save as draft\" (a day or week from the proposal as draft lines in Exact) and \"Submit\" (the drafts up to a chosen date, or a whole week). Always call the buttons by those names. The user usually saves day by day as drafts; say so when you talk about booking.";
+const DRAFT: &str = "The user pressed \"Save as draft\" in Forgor: that's the approval to create the proposal (day or week) as it last stood in this conversation as draft lines in Exact (the skill's Save as draft), but NOT to submit it. Submitting isn't possible in this run: the user does that with \"Submit\" after checking the drafts. First fetch what's already there for those days and don't create those lines again (they can't be changed or deleted). For a day, the description is a short list of that day per project · activity, not a week overview. Leave a line that still has an open question, and name it. Then read the days back, mark in the week file which days are drafts in Exact, and show a table of the drafts.";
+const SUBMIT: &str = "The user pressed \"Submit\" in Forgor: that's the approval to submit the draft lines in Exact for the period in the message (through that date, also drafts the user made themselves; later days stay drafts, for example at the end of a month in the middle of a week). Don't create lines in this run (you can't). Fetch the period with exact_list_time_entries and compare each day with the week file. If a workday is missing or a total is off, submit nothing and say what's missing. If it's right, submit only that period's draft lines and show a table of what was submitted.";
 
 fn valid_session(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
@@ -322,7 +287,7 @@ fn args(req: &RunRequest, leave_out: &[String]) -> Vec<String> {
         "-p".into(),
         // Never starts with "-" (it would be read as an option).
         // Repeated every turn: a conversation from before the settings existed kept writing to SKILL.md.
-        format!("[Forgor · jouw gegevens en regels: bovenaan forgor/context.md]\n{}", req.prompt),
+        format!("[Forgor · your details and rules: top of forgor/context.md]\n{}", req.prompt),
         "--output-format".into(),
         "stream-json".into(),
         "--verbose".into(),
@@ -427,9 +392,6 @@ pub async fn exact_run(app: AppHandle, webview: Webview, request: RunRequest, on
     only_main(&webview)?;
     let claude = claude_path().ok_or("Claude Code isn't installed (no `claude` command found).")?;
     let ws = workspace(&app)?;
-    if installed_skill(&ws).is_none() {
-        return Err("Import your hours skill first.".into());
-    }
     // A run still going belongs to a page that reloaded (the page itself never starts two):
     // nobody gets its output any more, so it makes way for this one.
     if let Some(p) = RUNNING.lock().unwrap().as_mut() {
@@ -451,9 +413,10 @@ pub async fn exact_run(app: AppHandle, webview: Webview, request: RunRequest, on
             cut -= 1;
         }
         context.truncate(cut);
-        context.push_str("\n\n(afgekapt)\n");
+        context.push_str("\n\n(cut off)\n");
     }
     std::fs::write(ws.join("forgor").join("context.md"), context).map_err(|e| e.to_string())?;
+    install_skill(&ws, &request.skill, COMPANY)?;
     let log = app.path().app_log_dir().ok().map(|d| {
         let _ = std::fs::create_dir_all(&d);
         d.join("claude-exact.log")
@@ -557,17 +520,26 @@ mod tests {
     }
 
     #[test]
-    fn skill_files_stay_inside_the_skill() {
-        assert!(valid_skill_file("SKILL.md") && valid_skill_file("references/bikkelhart.md"));
-        for bad in ["../x.md", "/etc/x.md", "a/../b.md", ".hidden.md", "run.sh", "a//b.md"] {
-            assert!(!valid_skill_file(bad), "{bad}");
-        }
-        assert!(valid_skill_name("uren-exact") && !valid_skill_name("../x") && !valid_skill_name("Uren"));
+    fn the_skill_replaces_whatever_was_there() {
+        let ws = std::env::temp_dir().join(format!("forgor-exact-test-{}", std::process::id()));
+        let old = skills_dir(&ws).join("uren-exact");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("SKILL.md"), "old").unwrap();
+        install_skill(&ws, "---\nname: exact-hours\n---\nnew", "ids").unwrap();
+        assert!(!old.exists());
+        let dir = skills_dir(&ws).join(SKILL_NAME);
+        assert!(std::fs::read_to_string(dir.join("SKILL.md")).unwrap().ends_with("new"));
+        assert_eq!(std::fs::read_to_string(dir.join("references/company.md")).unwrap(), "ids");
+        // Without company IDs there's no company file; an empty skill is refused.
+        install_skill(&ws, "skill", "").unwrap();
+        assert!(!dir.join("references/company.md").exists());
+        assert!(install_skill(&ws, "  ", "").is_err());
+        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn the_prompt_never_reads_as_an_option_and_sessions_are_checked() {
-        let req = RunRequest { prompt: "--dangerously-skip-permissions".into(), session: Some("x; rm".into()), mode: RunMode::Propose, context: String::new(), model: None };
+        let req = RunRequest { prompt: "--dangerously-skip-permissions".into(), session: Some("x; rm".into()), mode: RunMode::Propose, context: String::new(), skill: String::new(), model: None };
         let a = args(&req, &["mcp__a__send".into()]);
         assert!(a[1].starts_with("[Forgor") && a[1].ends_with("]\n--dangerously-skip-permissions"));
         assert!(!a.contains(&"--resume".to_string()));
@@ -582,7 +554,7 @@ mod print_args {
     #[test]
     #[ignore]
     fn print() {
-        let req = super::RunRequest { prompt: std::env::var("FORGOR_PROMPT").unwrap_or_default(), session: None, mode: super::RunMode::Propose, context: String::new(), model: Some("haiku".into()) };
+        let req = super::RunRequest { prompt: std::env::var("FORGOR_PROMPT").unwrap_or_default(), session: None, mode: super::RunMode::Propose, context: String::new(), skill: String::new(), model: Some("haiku".into()) };
         let tools: Vec<String> = std::env::var("FORGOR_LEAVE_OUT").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(String::from).collect();
         for a in super::args(&req, &tools) {
             println!("ARG\t{}", a.replace('\n', "\\n"));

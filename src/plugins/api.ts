@@ -35,6 +35,8 @@ import { chooseCoverFor } from "@/features/editor/NoteCover";
 import { enabledPlugins, openPluginSettings, pluginIcon, pluginView, usePluginEnabled } from "./host";
 import { modelReady, useModelReady } from "@/app/models";
 import { runInTurn } from "@/app/aiTasks";
+import { beginWork, listWorkLog, recordWork, useWorkNow } from "@/app/workLog";
+import type { WorkInput } from "@/lib/workLog";
 import { complete, type CompleteOptions } from "@/platform/language";
 import type { ModelId } from "@/platform/models";
 import type { Plugin } from "./types";
@@ -146,6 +148,22 @@ export function createPluginApi(id: string) {
     },
     /** Small data of this plugin (on this computer, not in the notes folder). */
     storage,
+    /**
+     * The work log (since 1.10): what the user worked on and when, on this computer. Read every entry (the app's and
+     * every plugin's); add this plugin's own (`source` is always this plugin's id).
+     */
+    workLog: {
+      /** Entries in a period: "YYYY-MM-DD" (local days, both included) or ISO times; meetings included. */
+      list: (from: string, to?: string) => listWorkLog(from, to),
+      /** The same as React state, kept fresh. */
+      useEntries: (from: string, to?: string) => useQuery({ queryKey: ["work-log", from, to ?? from], queryFn: () => listWorkLog(from, to) }).data,
+      /** What's being logged right now (null: the user is away or in another app). */
+      useNow: () => useWorkNow((s) => s.subject),
+      /** Adds a finished entry (or a moment, without `end`); resolves with its id. */
+      record: (entry: WorkInput) => recordWork(id, entry),
+      /** Starts an entry for work that goes on (a run, a sync): its end follows until `end()`. */
+      begin: (entry: Omit<WorkInput, "end">) => beginWork(id, entry),
+    },
     /**
      * Signing in to a web service (OAuth 2 with PKCE in the system browser; platform/oauth.ts). The refresh token
      * stays in the keychain, in Rust: plugins only get short-lived access tokens.

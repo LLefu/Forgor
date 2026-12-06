@@ -5,6 +5,14 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### New
+- **Work log**: Forgor now keeps track of what you work on and when, on this computer only. While a Forgor window is in front and you're at the computer (5 minutes without any input anywhere counts as away), it notes the tab you're in: a note, a Jira ticket, a pull request, a Hubspot project, Slack, Gmail, T3 Code… with the folder (client) it belongs to where Forgor knows it (a ticket's board, a PR's repository, a Hubspot project's link; in T3 Code, the open thread's project, found like the agent runs below). Recorded meetings are in it, and work that ran by itself is listed apart without counting as your time: T3 Code agent runs (in the folder its Hubspot project is linked to when it's the same project, else the folder named in the project's name) and Hubspot scripts like watch, upload and deploy. The new **Work log** page in the sidebar shows a day: time per folder, the day as blocks per folder with what you worked on, and what ran by itself. Glances under 10 seconds aren't kept. (T3 Code 1.3.0, Hubspot 1.1.0, Jira 1.7.0, Bitbucket 1.6.0)
+- **Exact** proposes hours from the work log: Claude now gets your day as blocks per client with what you worked on and for how long, instead of piecing it together from your calendar, mail and Slack. (Exact 1.1.0)
+- **Exact** comes with the hours skill: no more importing the file a colleague sent. It's in English now and built around the work log. **Edit skill** (on the Exact page and in its settings) opens it in an editor, where you can change it or **Reset to default**. Bikkelhart's Exact IDs come with Forgor. Your details and rules stay in the settings, and they still win over the skill. (Exact 1.1.0)
+
+### Plugin API
+- `api.workLog` (since 1.10.0): read the work log (`list`, `useEntries`, `useNow`) and add your own entries (`record` for something finished, `begin` → `{ update, end }` for work that goes on; `attended: false` for work that runs by itself). Pages can tell it what they're about with `useWorkSubject(param)` (a hook returning `{ folderId?, ref?, title?, kind? }`), so time on them counts for the right folder. `View` has a new kind, `"worklog"` (the Work log page).
+
 ## 1.9.1 (2026-12-05)
 
 ### Fixed

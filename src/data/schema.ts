@@ -132,6 +132,23 @@ export const MIGRATIONS: string[][] = [
   // v11: the AI chat's search index: a vector per note section / todo / plugin item (plugins/chat/indexer.ts).
   // `hash` is of the text it was made from, so only changed text is embedded again.
   [`CREATE TABLE IF NOT EXISTS chat_index (key TEXT PRIMARY KEY, hash TEXT NOT NULL, vec TEXT NOT NULL)`],
+  // v12: the work log (1.10, app/workLog.ts): what the user worked on and when (the open tab while they were at the
+  // computer, attended = 1) and work that ran by itself (agents, scripts: attended = 0), from Forgor and plugins.
+  [
+    `CREATE TABLE IF NOT EXISTS work_log (
+      id TEXT PRIMARY KEY,
+      source TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      ref TEXT,
+      folder_id TEXT,
+      started_at TEXT NOT NULL,
+      ended_at TEXT NOT NULL,
+      attended INTEGER NOT NULL DEFAULT 1,
+      detail TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS work_log_start ON work_log(started_at)`,
+  ],
 ];
 
 export async function migrate(sql: SqlDriver): Promise<void> {
