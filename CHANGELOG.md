@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 2.0.1 (2026-12-07)
+
 ### Fixed
 - macOS: dragging a tab out into a window of its own crashed Forgor, and so did every start after it (the window is reopened at start). Slack's pop-out windows (adding a workspace, huddles) crashed it the same way.
 - T3 Code: **Update** downloaded the new version but Forgor kept starting the old one, so the button never went away. Forgor now runs the newest version `t3 update` installed when it's newer than the one in T3's app. (T3 Code 1.3.1)
