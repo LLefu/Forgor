@@ -52,8 +52,47 @@ fn launcher(app: &AppHandle) -> Option<PathBuf> {
     names.iter().map(|n| bin.join(n)).find(|p| p.is_file())
 }
 
+/// A version's numbers, for comparing ("0.1.15-nightly.20261207.5851" → [0, 1, 15]).
+fn version_key(v: &str) -> Vec<u64> {
+    v.trim().trim_start_matches('v').split(['-', '+']).next().unwrap_or("").split('.').map(|n| n.parse().unwrap_or(0)).collect()
+}
+
+/// The version of T3's desktop app the launcher runs (its Info.plist), when it can be read.
+fn launcher_app_version(launcher: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(launcher).ok()?;
+    let app = text.lines().find_map(|l| l.trim().strip_prefix("app='")?.split(".app/").next().map(|a| format!("{a}.app")))?;
+    let plist = std::fs::read_to_string(std::path::Path::new(&app).join("Contents").join("Info.plist")).ok()?;
+    let after = plist.split("<key>CFBundleShortVersionString</key>").nth(1)?;
+    Some(after.split("<string>").nth(1)?.split("</string>").next()?.trim().to_string())
+}
+
+/// The newest complete version `t3 update` installed (`<t3 home>/runtime/versions/<v>/t3`,
+/// marked by `.install-complete`), when it's newer than what the launcher runs. The
+/// launcher written by T3's desktop app always runs the app's own bundled server, and
+/// `t3 update` doesn't change that: it downloads a standalone `t3` here, so without
+/// this Forgor kept starting the old version after every update.
+fn updated_runtime(app: &AppHandle, launcher: Option<&std::path::Path>) -> Option<PathBuf> {
+    let dir = t3_home(app)?.join("runtime").join("versions");
+    let name = if cfg!(windows) { "t3.exe" } else { "t3" };
+    let (version, path) = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path().join(name);
+            (e.path().join(".install-complete").is_file() && path.is_file()).then(|| (e.file_name().to_string_lossy().into_owned(), path))
+        })
+        .max_by(|a, b| version_key(&a.0).cmp(&version_key(&b.0)))?;
+    match launcher.and_then(launcher_app_version) {
+        Some(bundled) if version_key(&bundled) >= version_key(&version) => None,
+        _ => Some(path),
+    }
+}
+
 fn t3_command(app: &AppHandle) -> Result<Command, String> {
-    let path = launcher(app).ok_or("T3 Code isn't installed (or hasn't been opened once yet).")?;
+    let launcher = launcher(app);
+    let path = updated_runtime(app, launcher.as_deref())
+        .or(launcher)
+        .ok_or("T3 Code isn't installed (or hasn't been opened once yet).")?;
     #[cfg(windows)]
     let mut cmd = {
         use std::os::windows::process::CommandExt;
@@ -124,7 +163,7 @@ pub async fn code_status(app: AppHandle, webview: Webview) -> Result<CodeStatus,
     };
     let running = running_origin(&app).is_some();
     let external = !managed && external_server_pid(&app).is_some();
-    Ok(CodeStatus { installed: launcher(&app).is_some(), running, managed, external })
+    Ok(CodeStatus { installed: launcher(&app).is_some() || updated_runtime(&app, None).is_some(), running, managed, external })
 }
 
 /// Starts `t3 serve` when no T3 server runs, and waits until it answers.
@@ -815,6 +854,26 @@ pub async fn code_view_thread(app: AppHandle, webview: Webview) -> Result<Option
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn compares_t3_versions_by_their_numbers() {
+        assert!(version_key("0.1.14") > version_key("0.1.13"));
+        assert!(version_key("v0.1.15-nightly.20261207.5851") > version_key("0.1.14"));
+        assert!(version_key("0.1.13") >= version_key("0.1.13"));
+        assert!(version_key("0.2.0") > version_key("0.1.99"));
+    }
+
+    #[test]
+    fn reads_the_desktop_apps_version_through_its_launcher() {
+        let dir = std::env::temp_dir().join(format!("forgor-t3-{}", std::process::id()));
+        let contents = dir.join("T3 Code (Beta).app").join("Contents");
+        std::fs::create_dir_all(&contents).unwrap();
+        std::fs::write(contents.join("Info.plist"), "<dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>0.1.13</string>\n</dict>").unwrap();
+        let launcher = dir.join("t3");
+        std::fs::write(&launcher, format!("#!/bin/sh\napp='{}/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta)'\nexec \"$app\"\n", dir.display())).unwrap();
+        assert_eq!(launcher_app_version(&launcher).as_deref(), Some("0.1.13"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn thread_from_address() {

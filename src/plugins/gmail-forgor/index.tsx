@@ -27,7 +27,7 @@ export const gmailForgorPlugin: Plugin = {
   id: PLUGIN,
   name: "Gmail Forgor",
   description: "Gmail itself in a tab, in Forgor's colors. New mail in your Primary inbox notifies you and becomes an item; archive or delete it and both are gone. Several Google accounts.",
-  version: "1.0.1",
+  version: "1.0.2",
   author: "Forgor",
   icon: Mail,
   favicon: gmailFavicon,

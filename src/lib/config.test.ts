@@ -32,6 +32,11 @@ describe("tauri.conf.json", () => {
     for (const w of conf.app.windows) expect(w.dragDropEnabled).toBe(false);
   });
 
+  it("lets panics unwind in release builds: wry catches Objective-C exceptions, which abort ends the app before the catch (window.open crashed)", () => {
+    const release = cargo.split("[profile.release]")[1]?.split(/^\[/m)[0] ?? "";
+    expect(release).not.toMatch(/^\s*panic\s*=\s*"abort"/m);
+  });
+
   it("keeps the main window's page running while hidden (notification checks and other timers)", () => {
     const main = conf.app.windows.find((w: { label: string }) => w.label === "main") as { backgroundThrottling?: string };
     expect(main.backgroundThrottling).toBe("disabled");

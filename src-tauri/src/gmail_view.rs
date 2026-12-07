@@ -531,7 +531,7 @@ struct GmailTheme {
 const THEME_SCRIPT: &str = r##"
 ((theme) => {
   if (window.top !== window || location.origin !== "https://mail.google.com") return;
-  const KEY = "forgor:theme", VARS = "forgor-theme", RULES = "forgor-theme-rules", COMPOSE = "forgor-theme-compose", ICONS = "forgor-theme-icons";
+  const KEY = "forgor:theme", VARS = "forgor-theme", RULES = "forgor-theme-rules", COPY = "forgor-theme-copy-", COMPOSE = "forgor-theme-compose", ICONS = "forgor-theme-icons";
   try {
     if (theme === undefined) theme = JSON.parse(localStorage.getItem(KEY) || "null");
     else if (theme) localStorage.setItem(KEY, JSON.stringify(theme));
@@ -562,7 +562,15 @@ const THEME_SCRIPT: &str = r##"
   const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
   const clamp = (t) => Math.min(1, Math.max(0, t));
 
+  // Memoized per palette: Gmail repeats a few hundred colors across tens of thousands of rules.
   const recolor = (c, F) => {
+    if (st.memoFor !== F.key) { st.memoFor = F.key; st.memo = new Map(); }
+    if (st.memo.has(c)) return st.memo.get(c);
+    const out = recolorNow(c, F);
+    st.memo.set(c, out);
+    return out;
+  };
+  const recolorNow = (c, F) => {
     const v = rgba(c);
     if (!v) return null;
     const [r, g, b, a] = v;
@@ -622,7 +630,12 @@ const THEME_SCRIPT: &str = r##"
     // Another picture: a filter from an earlier rule mustn't stay on it.
     return /^url\(/.test(val) ? { filter: "none" } : null;
   };
-  const build = (F, material, filters) => {
+  // One Gmail stylesheet's recolored copies, kept per sheet (`st.built`) for the palette it
+  // was made with and the sheet's rule count: Gmail loads stylesheets as you open things, and
+  // walking all of them again on every new one (tens of thousands of rules) held up the
+  // click that loaded it. Only new or changed sheets are walked now.
+  const buildSheet = (sheet, F, material) => {
+    const filters = new Set();
     const out = [];
     const walk = (rules, wrap) => {
       for (const r of rules) {
@@ -661,14 +674,51 @@ const THEME_SCRIPT: &str = r##"
         if (decls) out.push(wrap(r.selectorText + "{" + decls + "}"));
       }
     };
-    for (const sheet of document.styleSheets) {
+    walk(sheet.cssRules, (body) => body);
+    return { text: out.join("\n"), filters };
+  };
+  // Each Gmail sheet's copies go in a <style> of their own right after that sheet (`COPY` + n):
+  // copies keep Gmail's order among themselves and each follows its original, as one big sheet
+  // after all of Gmail's did, but a new Gmail sheet only adds one small sheet. Writing one big
+  // sheet again made WebKit parse megabytes after every click that loaded styles.
+  const removeCopies = () => { for (const el of document.querySelectorAll('style[id^="' + COPY + '"]')) el.remove(); st.copies = []; st.built = new WeakMap(); };
+  const build = (F, material, palette, filters) => {
+    if (!st.built) st.built = new WeakMap();
+    if (!st.copies) st.copies = [];
+    // First every sheet's copies, then the page: inserting sheets while walking the live
+    // `document.styleSheets` made WebKit update its sheet list again at every step.
+    const todo = [];
+    for (const sheet of [...document.styleSheets]) {
       const node = sheet.ownerNode;
       if (node && node.id && node.id.startsWith("forgor-")) continue;
-      let rules;
-      try { rules = sheet.cssRules; } catch (_) { continue; }
-      walk(rules, (body) => body);
+      let count;
+      try { count = sheet.cssRules.length; } catch (_) { continue; }
+      let done = st.built.get(sheet);
+      if (!done || done.palette !== palette || done.count !== count) {
+        done = { palette, count, el: done && done.el, written: done && done.written, ...buildSheet(sheet, F, material) };
+        st.built.set(sheet, done);
+      }
+      for (const f of done.filters) filters.add(f);
+      todo.push([node, done]);
     }
-    return out.join("\n");
+    const live = new Set();
+    for (const [node, done] of todo) {
+      if (!done.text) { if (done.el) { done.el.remove(); done.el = null; done.written = null; } continue; }
+      if (!done.el) {
+        done.el = document.createElement("style");
+        done.el.id = COPY + (st.copyId = (st.copyId || 0) + 1);
+        st.copies.push(done.el);
+      }
+      // The text first, then into place (a sheet that's already in the page is parsed again on each change):
+      // right after its sheet, or at the end of <head> for a sheet without an element of its own.
+      if (done.written !== done.text) { done.el.textContent = done.text; done.written = done.text; }
+      const after = node && node.isConnected ? node : null;
+      if (after ? after.nextSibling !== done.el : done.el.parentNode !== (document.head || document.documentElement)) {
+        if (after) after.after(done.el); else (document.head || document.documentElement).append(done.el);
+      }
+      live.add(done.el);
+    }
+    st.copies = st.copies.filter((el) => live.has(el) || (el.remove(), false));
   };
 
   // Mail itself (`.a3s`, the sender's HTML) isn't Gmail's styling: in dark mode its dark text
@@ -752,6 +802,10 @@ const THEME_SCRIPT: &str = r##"
       svg.setAttribute("style", "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none");
     }
     if (svg.parentNode !== document.documentElement) document.documentElement.append(svg);
+    // Unchanged: leave the filters alone (replacing them repaints every icon).
+    const sig = [...colors].sort().join(" ");
+    if (svg.getAttribute("data-colors") === sig) return;
+    svg.setAttribute("data-colors", sig);
     svg.replaceChildren();
     for (const c of colors) {
       const v = rgba(c);
@@ -777,6 +831,7 @@ const THEME_SCRIPT: &str = r##"
     const t = st.theme;
     if (!t) {
       for (const id of [VARS, RULES, COMPOSE, ICONS]) { const el = document.getElementById(id); if (el) el.remove(); }
+      removeCopies();
       st.key = "";
       unfixMail();
       return;
@@ -787,9 +842,15 @@ const THEME_SCRIPT: &str = r##"
     const c = t.colors || {};
     // Red, green, blue only: the alpha comes from Gmail's own color (a 6% hover stays 6%).
     const rgb = (x) => { const v = rgba(x || ""); return v && v.slice(0, 3); };
-    const F = { bg: rgb(c.bg), fg: rgb(c.fg), primary: rgb(c.primary) };
+    const F = { bg: rgb(c.bg), fg: rgb(c.fg), primary: rgb(c.primary), key: JSON.stringify(c) + JSON.stringify(t.vars || {}) };
     if (!F.bg || !F.fg || !F.primary) return;
-    const key = JSON.stringify(t.colors) + "|" + document.styleSheets.length;
+    let rulesNow = 0;
+    for (const sheet of document.styleSheets) {
+      const node = sheet.ownerNode;
+      if (node && node.id && node.id.startsWith("forgor-")) continue;
+      try { rulesNow += sheet.cssRules.length; } catch (_) {}
+    }
+    const key = JSON.stringify(t.colors) + "|" + document.styleSheets.length + "|" + rulesNow;
     if (key !== st.key) {
       // Other colors or mode: mail is looked at again.
       if (st.key.split("|")[0] !== key.split("|")[0]) unfixMail();
@@ -797,11 +858,13 @@ const THEME_SCRIPT: &str = r##"
       // Gmail's logo is a picture with grey text: its own dark-theme version in dark mode.
       const logo = t.mode === "dark" ? '\nimg[src*="/logo_gmail_lockup_default_"]{content:url("https://ssl.gstatic.com/ui/v1/icons/mail/rfr/logo_gmail_lockup_dark_2x_r7.png")}' : "";
       const filters = new Set();
-      rules.textContent = build(F, t.vars || {}, filters) + logo;
+      build(F, t.vars || {}, F.key, filters);
+      // RULES now only holds the logo; the recolored rules sit next to Gmail's sheets (`build`).
+      if (rules.textContent !== logo) rules.textContent = logo;
       icons(filters);
+      mails();
+      compose();
     }
-    mails();
-    compose();
   };
   place();
   if (!document.head) document.addEventListener("DOMContentLoaded", place, { once: true });
@@ -818,8 +881,15 @@ const THEME_SCRIPT: &str = r##"
     // whenever the number of stylesheets changed (cheap; `place` does nothing otherwise).
     setInterval(() => { if (st.theme) place(); }, 3000);
     // An opened mail: soon, not at the next 3 s look.
-    st.mailObserver = new MutationObserver(() => {
-      if (st.mailTimer || !st.theme || st.theme.mode !== "dark") return;
+    const MAILISH = '.a3s, [g_editable="true"]';
+    const touchesMail = (list) => list.some((m) => {
+      const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      if (el && el.closest(MAILISH)) return true;
+      for (const n of m.addedNodes) if (n.nodeType === 1 && (n.matches(MAILISH) || n.querySelector(MAILISH))) return true;
+      return false;
+    });
+    st.mailObserver = new MutationObserver((list) => {
+      if (st.mailTimer || !st.theme || st.theme.mode !== "dark" || !touchesMail(list)) return;
       st.mailTimer = setTimeout(() => { st.mailTimer = 0; mails(); compose(); }, 250);
     });
     const watchBody = () => document.body && st.mailObserver.observe(document.body, { childList: true, subtree: true });

@@ -71,5 +71,8 @@ objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKSnapshotConfigura
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# No `panic = "abort"`: wry catches Objective-C exceptions it expects (objc2's
+# `exception::catch`, e.g. the "ipc" handler added again when a new window
+# reuses the opener's configuration), and with abort they end the process
+# before the catch is reached. Every window.open crashed release builds on macOS.
 strip = true

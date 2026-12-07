@@ -5,6 +5,11 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Fixed
+- macOS: dragging a tab out into a window of its own crashed Forgor, and so did every start after it (the window is reopened at start). Slack's pop-out windows (adding a workspace, huddles) crashed it the same way.
+- T3 Code: **Update** downloaded the new version but Forgor kept starting the old one, so the button never went away. Forgor now runs the newest version `t3 update` installed when it's newer than the one in T3's app. (T3 Code 1.3.1)
+- Gmail: clicks were slow with **Match Forgor's theme** on. Gmail loads styles as you open things, and each time Forgor recolored all of Gmail's styles again; now only the new ones, and the page no longer re-reads one huge stylesheet (about 380 ms → 25 ms per load in a test at Gmail's size). (Gmail Forgor 1.0.2)
+
 ## 2.0.0 (2026-12-06)
 
 ### New

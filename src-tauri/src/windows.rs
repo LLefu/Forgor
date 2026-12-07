@@ -152,10 +152,17 @@ pub(crate) fn place_traffic_lights(window: &tauri::Window) {
         let first: NSRect = objc2::msg_send![&*buttons[0], frame];
         let second: NSRect = objc2::msg_send![&*buttons[1], frame];
         let step = second.origin.x - first.origin.x;
+        // The buttons' x is in their bar's coordinates, and the bar doesn't
+        // start at the window's left edge on every macOS version (the buttons
+        // then landed on the sidebar's back/forward arrows): measure it.
+        let bounds: NSRect = objc2::msg_send![&*bar, bounds];
+        let nil: *mut AnyObject = std::ptr::null_mut();
+        let in_window: NSRect = objc2::msg_send![&*bar, convertRect: bounds, toView: nil];
+        let left = TRAFFIC_LIGHTS_X - in_window.origin.x;
         for (i, button) in buttons.iter().enumerate() {
             let size: NSRect = objc2::msg_send![&**button, frame];
             // Centred, so the same whether the bar counts y up or down.
-            let origin = NSPoint::new(TRAFFIC_LIGHTS_X + i as f64 * step, ((TRAFFIC_LIGHTS_ROW - size.size.height) / 2.0).round());
+            let origin = NSPoint::new(left + i as f64 * step, ((TRAFFIC_LIGHTS_ROW - size.size.height) / 2.0).round());
             let () = objc2::msg_send![&**button, setFrameOrigin: origin];
         }
     }
