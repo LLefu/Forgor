@@ -27,7 +27,7 @@ function todo(p: Partial<Todo>): Todo {
     updatedAt: "",
     completedAt: null,
     deletedAt: null,
-    sourceNoteId: null,
+    sourceNoteId: null, source: null,
     noteCount: 0,
     subtaskCount: 0,
     subtaskDone: 0,

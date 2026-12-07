@@ -1,11 +1,16 @@
+import { useEffect } from "react";
 import { Puzzle } from "lucide-react";
+import { create } from "zustand";
 import { useUI, type PluginView } from "@/app/store";
 import { Button } from "@/components/ui/button";
-import type { Folder } from "@/data/types";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import type { Folder, Todo, TodoSource } from "@/data/types";
 import { PageHeader } from "@/features/todos/TodosPage";
 import { getPlugin, useEnabledPlugins } from "./registry";
 import { openPluginSettings, reportPluginFault, usePluginEnabled } from "./host";
-import type { NoteHeaderProps, Plugin } from "./types";
+import type { NoteHeaderProps, OverviewRow, Plugin } from "./types";
+import type { PluginRank } from "@/features/overview/work";
 import { SafeIcon } from "./SafeIcon";
 import { PluginBoundary } from "./Boundary";
 
@@ -90,6 +95,44 @@ export function usePluginSidebarItems() {
     });
 }
 
+/** The tag of a todo a plugin made ("Slack", "Gmail"): its own label, else the plugin's name; the plugin's icon with it. */
+export function TodoSourceTag({ source, className, iconOnly }: { source: TodoSource; className?: string; iconOnly?: boolean }) {
+  const plugin = getPlugin(source.plugin);
+  const label = source.label || plugin?.name || source.plugin;
+  // Icon only (the Overview's rows): the name in a tooltip; without the plugin's icon, the name stays.
+  if (iconOnly && plugin)
+    return (
+      <Tooltip content={`From ${label}`}>
+        <span className={cn("inline-flex shrink-0 items-center self-center", className)} aria-label={`From ${label}`} data-testid="todo-source-tag">
+          <SafeIcon plugin={plugin} className="size-3.5" />
+        </span>
+      </Tooltip>
+    );
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-1", className)} data-testid="todo-source-tag">
+      {plugin && <SafeIcon plugin={plugin} className="size-3" />}
+      {label}
+    </span>
+  );
+}
+
+/** Plugins' blocks in a todo's panel (`todoSection`), below its description. */
+export function PluginTodoSections({ todo }: { todo: Todo }) {
+  const plugins = useEnabledPlugins();
+  return (
+    <>
+      {plugins.map((p) => {
+        const Section = p.todoSection;
+        return Section ? (
+          <PluginBoundary key={p.id} id={p.id} plugin={p.name}>
+            <Section todo={todo} />
+          </PluginBoundary>
+        ) : null;
+      })}
+    </>
+  );
+}
+
 export function PluginFolderSections({ folder }: { folder: Folder }) {
   const plugins = useEnabledPlugins();
   return (
@@ -104,6 +147,79 @@ export function PluginFolderSections({ folder }: { folder: Folder }) {
       })}
     </>
   );
+}
+
+/** Plugins' sections at the top of the Overview's list (`overviewTop`); nothing without such a plugin. */
+export function PluginOverviewTop({ client, folderIds }: { client: Folder | null; folderIds: string[] | null }) {
+  const plugins = useEnabledPlugins().filter((p) => p.overviewTop);
+  if (!plugins.length) return null;
+  return (
+    <div className="mb-4 space-y-3" data-testid="overview-plugin-top">
+      {plugins.map((p) => {
+        const Top = p.overviewTop!;
+        return (
+          <PluginBoundary key={p.id} id={p.id} plugin={p.name} quiet>
+            <Top client={client} folderIds={folderIds} />
+          </PluginBoundary>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Plugins that rank the Overview's rows (`overviewPriority`): their id and the sort choice's name. */
+export function usePriorityProviders(): { id: string; label: string }[] {
+  return useEnabledPlugins()
+    .filter((p) => p.overviewPriority)
+    .map((p) => ({ id: p.id, label: p.overviewPriority!.label.slice(0, 30) }));
+}
+
+/** Each ranking plugin's latest answer (plugin id → row uid → rank), written by `PluginRankProbes`. */
+export const usePluginRanks = create<{ ranks: Record<string, Record<string, PluginRank>> }>(() => ({ ranks: {} }));
+
+/** Runs each ranking plugin's `useRanks` hook in a component of its own (fixed hook order, its own boundary). */
+export function PluginRankProbes({ rows }: { rows: OverviewRow[] }) {
+  const plugins = useEnabledPlugins().filter((p) => p.overviewPriority);
+  return (
+    <>
+      {plugins.map((p) => (
+        <PluginBoundary key={p.id} id={p.id} plugin={p.name} quiet>
+          <RankProbe id={p.id} use={p.overviewPriority!.useRanks} rows={rows} />
+        </PluginBoundary>
+      ))}
+    </>
+  );
+}
+
+/** Wrongly shaped ranks are left out; labels and tooltips are cut short. */
+export function cleanRanks(out: unknown): Record<string, PluginRank> {
+  const ranks: Record<string, PluginRank> = {};
+  if (!out || typeof out !== "object") return ranks;
+  for (const [uid, v] of Object.entries(out as Record<string, unknown>)) {
+    if (!v || typeof v !== "object") continue;
+    const { rank, label, tooltip } = v as Record<string, unknown>;
+    if (typeof rank !== "number" || !Number.isFinite(rank)) continue;
+    ranks[uid] = { rank, label: typeof label === "string" && label.trim() ? label.trim().slice(0, 20) : null, tooltip: typeof tooltip === "string" && tooltip.trim() ? tooltip.trim().slice(0, 300) : null };
+  }
+  return ranks;
+}
+
+function RankProbe({ id, use, rows }: { id: string; use: NonNullable<Plugin["overviewPriority"]>["useRanks"]; rows: OverviewRow[] }) {
+  const out = use(rows);
+  const json = JSON.stringify(cleanRanks(out));
+  useEffect(() => {
+    const ranks = JSON.parse(json) as Record<string, PluginRank>;
+    usePluginRanks.setState((s) => ({ ranks: { ...s.ranks, [id]: ranks } }));
+  }, [id, json]);
+  useEffect(
+    () => () =>
+      usePluginRanks.setState((s) => {
+        const { [id]: _gone, ...rest } = s.ranks;
+        return { ranks: rest };
+      }),
+    [id],
+  );
+  return null;
 }
 
 /**

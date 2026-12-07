@@ -37,6 +37,9 @@ import { format } from "date-fns";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { useResizableWidth } from "@/components/ResizeHandle";
 import { noteLinkProps } from "@/app/noteLink";
+import { PluginTodoSections, TodoSourceTag } from "@/plugins/views";
+import { openLink } from "@/app/links";
+import { OpenLinksButton } from "./OpenLinks";
 
 export function TodoDetail() {
   const id = useUI((s) => s.selectedTodoId);
@@ -180,7 +183,21 @@ function DetailBody({ todo }: { todo: Todo }) {
           <Prop icon={Folder} label="Folder">
             <FolderSelect value={todo.folderId} onChange={(id) => update({ folderId: id })} testId="detail-folder" />
           </Prop>
+          {todo.source && (
+            <Prop icon={Link2} label="From">
+              <span className="flex min-w-0 items-center gap-2 px-2" data-testid="detail-source">
+                <TodoSourceTag source={todo.source} />
+                {todo.source.url && (
+                  <button className="text-xs text-primary hover:underline" onClick={() => void openLink(todo.source!.url!)} data-testid="detail-source-open">
+                    Open
+                  </button>
+                )}
+              </span>
+            </Prop>
+          )}
         </div>
+
+        <OpenLinksButton todo={{ title, description, source: todo.source }} label className="mb-2 h-7 px-2" />
 
         <LinkTextarea
           value={description}
@@ -192,6 +209,7 @@ function DetailBody({ todo }: { todo: Todo }) {
           testId="detail-description"
         />
 
+        <PluginTodoSections todo={todo} />
         {!todo.parentId && <Subtasks todo={todo} />}
         <LinkedNotes todo={todo} />
 

@@ -58,7 +58,8 @@ function usable(i: PluginItem): boolean {
     (i.needsMe === undefined || typeof i.needsMe === "boolean") &&
     isFiniteOrNull(i.estimateMin) &&
     (i.priority === undefined || i.priority === null || [1, 2, 3, 4].includes(i.priority)) &&
-    textOrNull(i.priorityLabel)
+    textOrNull(i.priorityLabel) &&
+    textOrNull(i.branch)
   );
 }
 

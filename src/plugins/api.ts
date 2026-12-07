@@ -1,4 +1,6 @@
 import * as React from "react";
+import { useOwnerWindow } from "@/app/windowContext";
+import type { TodoSource } from "@/data/types";
 import { useQuery } from "@tanstack/react-query";
 import { useUI } from "@/app/store";
 import { onAppEvent, type AppEvents } from "@/app/events";
@@ -143,7 +145,7 @@ export function createPluginApi(id: string) {
         setFolderIcon: async (folderId: string, icon: Blob | string | null) =>
           notes.setFolderIcon(folderId, icon === null ? null : await iconFromPlugin(icon)),
       },
-      todos,
+      todos: todosFor(id),
     },
     /** Small data of this plugin (on this computer, not in the notes folder). */
     storage,
@@ -194,6 +196,8 @@ export function createPluginApi(id: string) {
       NavItem,
       /** True inside the collapsed sidebar (the icon rail): a `sidebar` component that doesn't use NavItem should draw a 36px icon there. */
       useSidebarCollapsed: useNavCompact,
+      /** The window this component is drawn in (Forgor's windows share one page, so the global `window` is always the main one). */
+      useWindow: usePluginWindow,
       /** This plugin's icon as Forgor draws it: its Forgor-style icon, or its favicon when Settings → Appearance → Plugin icons is "Original logos". */
       PluginIcon: pluginIcon(id),
       Setting,
@@ -254,4 +258,29 @@ export interface PluginManifest {
   minAppVersion?: string;
   requires?: string[];
   models?: Plugin["models"];
+}
+
+/** `api.ui.useWindow()`: the window a plugin's component is in, for listeners and measurements. */
+function usePluginWindow() {
+  const { id, win } = useOwnerWindow();
+  return { id, isMain: id === "main", window: win, document: win.document };
+}
+
+/**
+ * The todo data layer as a plugin gets it: a `source` it sets is always its
+ * own (plugin = its id), changes it makes carry `by: <its id>` in the todo
+ * events (so it can tell its own sync from the user's tick), and
+ * `findBySource` finds the todo it made from one of its things.
+ */
+function todosFor(pluginId: string) {
+  const own = <T extends { source?: TodoSource | null }>(input: T): T =>
+    input.source ? { ...input, source: { ...input.source, url: input.source.url ?? null, label: input.source.label ?? null, plugin: pluginId } } : input;
+  return {
+    ...todos,
+    createTodo: (input: todos.TodoInput) => todos.createTodo(own(input)),
+    updateTodo: (todoId: string, patch: todos.TodoPatch) => todos.updateTodo(todoId, own(patch), { by: pluginId }),
+    setDone: (todoId: string, done: boolean) => todos.setDone(todoId, done, { by: pluginId }),
+    deleteTodo: (todoId: string) => todos.deleteTodo(todoId, { by: pluginId }),
+    findBySource: (sourceId: string) => todos.findTodoBySource(pluginId, sourceId),
+  };
 }

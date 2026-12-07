@@ -1,5 +1,6 @@
 //! Gmail Forgor's reading side: the Gmail API, read-only, for Forgor's own
-//! notifications and items. (The mail itself is Gmail's web app in a child
+//! notifications and items (and, when the user turns on todos from starred or
+//! labelled threads, one narrow write: a star or own label on/off). (The mail itself is Gmail's web app in a child
 //! webview: gmail_view.rs.)
 //!
 //! - Google accounts sign in through the system browser (oauth.rs: PKCE, a
@@ -37,9 +38,13 @@ const CLIENT_SECRET: &str = match option_env!("FORGOR_GMAIL_CLIENT_SECRET") {
     None => "",
 };
 const SCOPE: &str = "https://www.googleapis.com/auth/gmail.readonly";
+/// Only asked for when the user turns on "Make todos from" (Gmail Forgor 1.1.0): Forgor then
+/// takes the star or a chosen label off a thread whose todo is ticked off. `gmail_thread_label`
+/// is the only command that uses it, and it can do nothing else.
+const MODIFY: &str = "https://www.googleapis.com/auth/gmail.modify";
 const API: &str = "https://gmail.googleapis.com/gmail/v1/users/me";
 
-fn provider(login_hint: Option<&str>) -> Result<oauth::Provider, String> {
+fn provider(login_hint: Option<&str>, modify: bool) -> Result<oauth::Provider, String> {
     if CLIENT_ID.is_empty() {
         return Err("Gmail Forgor can't sign in to Google in this build.".into());
     }
@@ -51,12 +56,18 @@ fn provider(login_hint: Option<&str>) -> Result<oauth::Provider, String> {
     if let Some(hint) = login_hint {
         auth_params.insert("login_hint".into(), hint.into());
     }
+    // Signing in again for more keeps what was granted before.
+    auth_params.insert("include_granted_scopes".into(), "true".into());
+    let mut scopes = vec![SCOPE.to_string()];
+    if modify {
+        scopes.push(MODIFY.into());
+    }
     Ok(oauth::Provider {
         client_id: CLIENT_ID.into(),
         client_secret: Some(CLIENT_SECRET.to_string()).filter(|s| !s.is_empty()),
         auth_url: "https://accounts.google.com/o/oauth2/v2/auth".into(),
         token_url: "https://oauth2.googleapis.com/token".into(),
-        scopes: vec![SCOPE.into()],
+        scopes,
         auth_params,
         token_path: None,
     })
@@ -90,9 +101,22 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// Per account: whether its sign-in includes `gmail.modify` (from Google's token answers).
+fn modify_granted() -> &'static Mutex<HashMap<String, bool>> {
+    static GRANTED: std::sync::OnceLock<Mutex<HashMap<String, bool>>> = std::sync::OnceLock::new();
+    GRANTED.get_or_init(Default::default)
+}
+
+fn has_modify(scope: &str) -> bool {
+    scope.split_whitespace().any(|s| s == MODIFY || s == "https://mail.google.com/")
+}
+
 fn keep(email: &str, body: &oauth::TokenResponse) -> Result<String, String> {
     if let Some(refresh) = &body.refresh_token {
         secrets::write(secret(email), refresh.clone())?;
+    }
+    if let Some(scope) = &body.scope {
+        modify_granted().lock().unwrap_or_else(|e| e.into_inner()).insert(email.to_ascii_lowercase(), has_modify(scope));
     }
     let token = body.access_token.clone().ok_or("Google gave no access token.")?;
     let expires = now_ms() + body.expires_in.unwrap_or(3600) * 1000;
@@ -115,7 +139,7 @@ async fn token(email: &str, fresh: bool) -> Result<String, String> {
     }
     let _one = oauth::sign_ins().lock().await;
     let refresh = secrets::read(secret(email))?.ok_or_else(|| format!("{SIGNED_OUT} {email} isn't signed in to Gmail Forgor."))?;
-    let p = provider(None)?;
+    let p = provider(None, false)?;
     match oauth::token_request(&p, vec![("grant_type", "refresh_token"), ("refresh_token", &refresh)]).await {
         Ok(body) => keep(email, &body),
         Err(oauth::Failure::InvalidGrant) => {
@@ -192,10 +216,10 @@ fn only_main(caller: &tauri::Webview) -> Result<(), String> {
 
 /// Signs a Google account in (the browser's account picker) and answers which one it was.
 #[tauri::command]
-pub async fn gmail_connect(webview: tauri::Webview, hint: Option<String>) -> Result<Profile, String> {
+pub async fn gmail_connect(webview: tauri::Webview, hint: Option<String>, modify: Option<bool>) -> Result<Profile, String> {
     only_main(&webview)?;
     let hint = hint.filter(|h| valid_email(h));
-    let p = provider(hint.as_deref())?;
+    let p = provider(hint.as_deref(), modify.unwrap_or(false))?;
     let body = {
         let _one = oauth::sign_ins().lock().await;
         oauth::sign_in(&p).await?
@@ -224,6 +248,7 @@ pub fn gmail_disconnect(webview: tauri::Webview, email: String) -> Result<(), St
         return Err("Not an email address.".into());
     }
     cache().lock().unwrap_or_else(|e| e.into_inner()).remove(&email.to_ascii_lowercase());
+    modify_granted().lock().unwrap_or_else(|e| e.into_inner()).remove(&email.to_ascii_lowercase());
     secrets::remove(secret(&email))
 }
 
@@ -411,6 +436,179 @@ pub async fn gmail_thread_labels(webview: tauri::Webview, email: String, id: Str
     }
 }
 
+
+// ------------------------------------------------------------------ todos (Gmail Forgor 1.1.0)
+
+/// A label Forgor may list threads of or take off one: the star, or one of the user's own labels
+/// (`Label_<n>`). Never INBOX, TRASH, SPAM, UNREAD or the like.
+fn todo_label(label: &str) -> bool {
+    label == "STARRED" || (label.starts_with("Label_") && label.len() <= 40 && label[6..].chars().all(|c| c.is_ascii_digit()) && label.len() > 6)
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Label {
+    id: String,
+    name: String,
+}
+
+/// The user's own labels (for picking which ones make todos).
+#[tauri::command]
+pub async fn gmail_labels(webview: tauri::Webview, email: String) -> Result<Vec<Label>, String> {
+    only_main(&webview)?;
+    if !valid_email(&email) {
+        return Err("Not an email address.".into());
+    }
+    Ok(labels_of(&get_json(&email, "/labels").await?))
+}
+
+fn labels_of(v: &serde_json::Value) -> Vec<Label> {
+    let mut out: Vec<Label> = v
+        .get("labels")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|l| l.get("type").and_then(|t| t.as_str()) == Some("user"))
+        .filter_map(|l| {
+            let id = l.get("id").and_then(|v| v.as_str()).filter(|id| todo_label(id))?;
+            let name = clean(l.get("name"), 200);
+            (!name.is_empty()).then(|| Label { id: id.into(), name })
+        })
+        .take(500)
+        .collect();
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out
+}
+
+/// The threads with this label now (the star or a label of the user's), newest first, at most 500.
+#[tauri::command]
+pub async fn gmail_labelled(webview: tauri::Webview, email: String, label: String) -> Result<Vec<String>, String> {
+    only_main(&webview)?;
+    if !valid_email(&email) || !todo_label(&label) {
+        return Err("Not a mailbox or label.".into());
+    }
+    let mut out: Vec<String> = vec![];
+    let mut page_token: Option<String> = None;
+    for _ in 0..5 {
+        let mut path = format!("/threads?labelIds={label}&maxResults=100");
+        if let Some(t) = &page_token {
+            path.push_str(&format!("&pageToken={}", url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>()));
+        }
+        let page = get_json(&email, &path).await?;
+        for t in page.get("threads").and_then(|v| v.as_array()).into_iter().flatten() {
+            if let Some(id) = t.get("id").and_then(|v| v.as_str()).filter(|s| valid_id(s)) {
+                if !out.iter().any(|x| x == id) {
+                    out.push(id.into());
+                }
+            }
+        }
+        page_token = page.get("nextPageToken").and_then(|v| v.as_str()).map(str::to_string);
+        if page_token.is_none() {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadInfo {
+    id: String,
+    /// The first message's subject.
+    subject: String,
+    /// Who it's from: the first sender that isn't this mailbox ("Anna <anna@x.nl>").
+    from: String,
+    /// The newest message's preview.
+    snippet: String,
+    /// When the newest message came in (ms).
+    at: u64,
+}
+
+fn thread_of(v: &serde_json::Value, me: &str) -> Option<ThreadInfo> {
+    let messages: Vec<Message> = v.get("messages").and_then(|v| v.as_array())?.iter().filter_map(message_of).collect();
+    let first = messages.first()?;
+    let last = messages.last()?;
+    let me = me.to_ascii_lowercase();
+    let from = messages.iter().map(|m| &m.from).find(|f| !f.to_ascii_lowercase().contains(&me)).unwrap_or(&first.from);
+    Some(ThreadInfo {
+        id: v.get("id").and_then(|v| v.as_str()).filter(|s| valid_id(s))?.into(),
+        subject: first.subject.clone(),
+        from: from.clone(),
+        snippet: last.snippet.clone(),
+        at: last.at,
+    })
+}
+
+/// A thread's subject, sender and preview (headers only, never a body). None: it's gone.
+#[tauri::command]
+pub async fn gmail_thread(webview: tauri::Webview, email: String, id: String) -> Result<Option<ThreadInfo>, String> {
+    only_main(&webview)?;
+    if !valid_email(&email) || !valid_id(&id) {
+        return Err("Not a mailbox or thread id.".into());
+    }
+    match get(&email, &format!("/threads/{id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject")).await? {
+        Got::Json(v) => Ok(thread_of(&v, &email)),
+        Got::NotFound => Ok(None),
+    }
+}
+
+/// Whether the account's sign-in lets Forgor take a star or label off (`gmail.modify`).
+#[tauri::command]
+pub async fn gmail_can_modify(webview: tauri::Webview, email: String) -> Result<bool, String> {
+    only_main(&webview)?;
+    if !valid_email(&email) {
+        return Err("Not an email address.".into());
+    }
+    let key = email.to_ascii_lowercase();
+    if let Some(v) = modify_granted().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Ok(*v);
+    }
+    // Not known this run: a fresh token's answer says.
+    token(&email, true).await?;
+    Ok(modify_granted().lock().unwrap_or_else(|e| e.into_inner()).get(&key).copied().unwrap_or(false))
+}
+
+/// Errors starting with this: the account must sign in again to allow changes.
+const NEEDS_MODIFY: &str = "needs-modify:";
+
+/// Puts the star or one of the user's labels on a thread, or takes it off (a todo ticked off or
+/// reopened in Forgor). The only change Forgor ever makes in Gmail: no other label, never
+/// sending, archiving or deleting.
+#[tauri::command]
+pub async fn gmail_thread_label(webview: tauri::Webview, email: String, thread: String, label: String, on: bool) -> Result<(), String> {
+    only_main(&webview)?;
+    if !valid_email(&email) || !valid_id(&thread) || !todo_label(&label) {
+        return Err("Not a mailbox, thread or label Forgor may change.".into());
+    }
+    let body = if on { serde_json::json!({ "addLabelIds": [label] }) } else { serde_json::json!({ "removeLabelIds": [label] }) };
+    let url = format!("{API}/threads/{thread}/modify");
+    for fresh in [false, true] {
+        let res = client()?
+            .post(&url)
+            .bearer_auth(token(&email, fresh).await?)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("Couldn't reach Gmail: {e}"))?;
+        let status = res.status().as_u16();
+        if status == 401 && !fresh {
+            continue;
+        }
+        if status == 404 {
+            return Ok(());
+        }
+        let v: serde_json::Value = res.json().await.unwrap_or(serde_json::Value::Null);
+        if status == 403 {
+            modify_granted().lock().unwrap_or_else(|e| e.into_inner()).insert(email.to_ascii_lowercase(), false);
+            return Err(format!("{NEEDS_MODIFY} Forgor may only read {email}: click Allow in Google in Gmail Forgor's settings to let it take stars and labels off."));
+        }
+        if !(200..300).contains(&status) {
+            return Err(google_error(status, &v));
+        }
+        return Ok(());
+    }
+    Err(format!("{SIGNED_OUT} Gmail didn't accept the sign-in for {email}: sign in again."))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -462,5 +660,33 @@ mod tests {
         let m = message_of(&v).unwrap();
         assert_eq!((m.from.as_str(), m.subject.as_str(), m.snippet.as_str(), m.at), ("Anna <anna@x.nl>", "Offerte", "Hi there", 1_796_169_600_000));
         assert!(message_of(&serde_json::json!({ "id": "a1" })).is_none());
+    }
+
+    #[test]
+    fn todos_only_touch_the_star_and_own_labels() {
+        for ok in ["STARRED", "Label_1", "Label_4029384756"] {
+            assert!(todo_label(ok), "{ok}");
+        }
+        for bad in ["INBOX", "TRASH", "SPAM", "UNREAD", "Label_", "Label_x", "Label_1/../x", "CATEGORY_PERSONAL", ""] {
+            assert!(!todo_label(bad), "{bad}");
+        }
+        assert!(has_modify("https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.modify"));
+        assert!(!has_modify("https://www.googleapis.com/auth/gmail.readonly"));
+        let labels = labels_of(&serde_json::json!({ "labels": [
+            { "id": "INBOX", "name": "INBOX", "type": "system" },
+            { "id": "Label_2", "name": "Opvolgen", "type": "user" },
+            { "id": "Label_1", "name": "acties", "type": "user" },
+            { "id": "../x", "name": "bad", "type": "user" }
+        ] }));
+        assert_eq!(labels, vec![Label { id: "Label_1".into(), name: "acties".into() }, Label { id: "Label_2".into(), name: "Opvolgen".into() }]);
+    }
+
+    #[test]
+    fn a_thread_is_from_the_first_other_sender() {
+        let msg = |id: &str, from: &str, subject: &str, at: &str| serde_json::json!({ "id": id, "threadId": "f1", "snippet": format!("text {id}"), "internalDate": at, "payload": { "headers": [{ "name": "From", "value": from }, { "name": "Subject", "value": subject }] } });
+        let v = serde_json::json!({ "id": "f1", "messages": [msg("a1", "Me <me@bh.nl>", "Offerte", "1"), msg("a2", "Anna <anna@acme.nl>", "Re: Offerte", "2")] });
+        let t = thread_of(&v, "ME@bh.nl").unwrap();
+        assert_eq!(t, ThreadInfo { id: "f1".into(), subject: "Offerte".into(), from: "Anna <anna@acme.nl>".into(), snippet: "text a2".into(), at: 2 });
+        assert!(thread_of(&serde_json::json!({ "id": "f1", "messages": [] }), "me@bh.nl").is_none());
     }
 }

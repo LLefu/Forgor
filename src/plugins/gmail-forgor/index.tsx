@@ -6,8 +6,11 @@ import type { Plugin } from "../types";
 import { pluginIcon, pluginView } from "../host";
 import { GmailPage } from "./GmailPage";
 import { GmailSettings } from "./GmailSettings";
+import { FolderGmail, GmailTodoSection } from "./GmailTodos";
 import { startGmailThemeSync } from "./theme";
-import { onGmailEvent, reloadGmailView, startGmailView, stopGmailView } from "@/platform/gmail";
+import { onGmailEvent, openGmailLink, reloadGmailView, startGmailView, stopGmailView } from "@/platform/gmail";
+import { registerLinkOpener } from "@/app/links";
+import { useUI } from "@/app/store";
 import { PLUGIN, gmailItems, parseThreadParam, startGmailSync, useGmail, useGmailNav } from "./state";
 
 /**
@@ -25,7 +28,7 @@ function GmailNavItem() {
 export const gmailForgorPlugin: Plugin = {
   id: PLUGIN,
   name: "Gmail Forgor",
-  description: "Gmail itself in a tab, in Forgor's colors. New mail in your Primary inbox notifies you and becomes an item; archive or delete it and both are gone. Several Google accounts.",
+  description: "Gmail itself in a tab, in Forgor's colors. New mail in your Primary inbox notifies you and becomes an item; archive or delete it and both are gone. Several Google accounts. Optionally, starred or labelled threads become todos.",
   version: "1.1.0",
   author: "Forgor",
   icon: Mail,
@@ -46,6 +49,8 @@ export const gmailForgorPlugin: Plugin = {
     },
   },
   settings: GmailSettings,
+  todoSection: GmailTodoSection,
+  folderSection: FolderGmail,
   start: () => {
     let stopped = false;
     let unlisten: (() => void) | null = null;
@@ -56,8 +61,17 @@ export const gmailForgorPlugin: Plugin = {
     void startGmailView().catch((err) => console.warn("Gmail Forgor: couldn't start Gmail", err));
     const stopSync = startGmailSync();
     const stopTheme = startGmailThemeSync();
+    // Gmail links (todos, notes, Slack messages…) open in this tab.
+    const stopLinks = registerLinkOpener(PLUGIN, {
+      matches: (u) => u.hostname === "mail.google.com" && u.pathname.startsWith("/mail/"),
+      open: async (url) => {
+        await openGmailLink(url);
+        useUI.getState().setView({ kind: "plugin", plugin: PLUGIN, page: "main" });
+      },
+    });
     return () => {
       stopped = true;
+      stopLinks();
       unlisten?.();
       stopSync();
       stopTheme();

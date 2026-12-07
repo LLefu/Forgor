@@ -13,8 +13,9 @@ test("Overview: all work or only what waits on you, and a client's own view", as
   const list = page.getByTestId("overview-list");
   const rows = list.getByTestId("overview-row");
   await expect(list).toContainText("Prepare demo for Acme");
-  // Subtasks aren't rows of their own.
-  await expect(list).not.toContainText("Check rollback");
+  // Open subtasks show indented under their parent, not as rows of their own (nor counted).
+  await expect(rows.filter({ hasText: "Check rollback" })).toHaveCount(0);
+  await expect(list.getByTestId("overview-subtask").filter({ hasText: "Check rollback" })).toHaveCount(1);
   await expect(page.getByTestId("overview-mode").getByRole("radio", { name: /Waiting on you/ })).toContainText("3");
 
   // Done: one click shows what was finished this week ("Share slides", ticked in a note).

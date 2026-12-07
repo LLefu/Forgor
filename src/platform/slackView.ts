@@ -38,6 +38,18 @@ export async function clickSlackNotification(id: string, url: string) {
   if (isTauri()) await call("slack_view_click", { id, url });
 }
 
+/** Slack links opened in the tab in the browser build (there's no Slack there). */
+export const fakeSlackLinks: string[] = [];
+
+/** Loads a Slack link (slack.com / a workspace's address, checked in Rust) in the Slack tab. */
+export async function openSlackLink(url: string) {
+  if (!isTauri()) {
+    fakeSlackLinks.push(url);
+    return;
+  }
+  await call("slack_view_link", { url });
+}
+
 /** A conversation waiting for me (checked in Rust: ids are Slack's, text is capped). */
 export interface SlackWaiting {
   team: string;
@@ -68,10 +80,67 @@ export type SlackEvent =
   /** `unread`: every unread conversation; null when the page couldn't tell. */
   | { kind: "unread"; conversations: number; mentions: number; dms: number; waiting: SlackWaiting[]; unread: SlackUnread[] | null }
   /** A Forgor shortcut pressed inside Slack's page (slack_view.rs SHORTCUT_SCRIPT): `runShortcutById`. */
-  | { kind: "shortcut"; id: string };
+  | { kind: "shortcut"; id: string }
+  /** Open saved messages and to-dos (only while `setSlackSaved(true)`); `ok` false = Slack couldn't be asked. */
+  | { kind: "saved"; ok: boolean; items: SlackSavedItem[] };
+
+/** An open saved message or to-do in Slack (checked in Rust; text is other people's: show as text only). */
+export interface SlackSavedItem {
+  team: string;
+  channel: string;
+  /** The message's ts. */
+  ts: string;
+  kind: "saved" | "todo";
+  /** When it was saved (ms). */
+  created: number;
+  text: string;
+  /** Who wrote it: a user id ("" unknown) and their name. */
+  user: string;
+  author: string;
+  /** "#general", a person's name. */
+  where: string;
+  /** The message on slack.com, "" when unknown. */
+  url: string;
+}
+
+/**
+ * Browser build/e2e: a pretend Slack's saved list. `items` are what Slack has open; `check()` reports them
+ * like the page does every minute (only while asked); `marks` are the ticks Forgor sent.
+ */
+export const fakeSlack = {
+  on: false,
+  items: [] as SlackSavedItem[],
+  marks: [] as { channel: string; ts: string; done: boolean }[],
+  handlers: new Set<(e: SlackEvent) => void>(),
+  check() {
+    if (!this.on) return;
+    for (const h of this.handlers) h({ kind: "saved", ok: true, items: this.items.map((i) => ({ ...i })) });
+  },
+};
+
+/** Whether Slack's page reports its saved messages and to-dos (every minute). */
+export async function setSlackSaved(on: boolean) {
+  if (!isTauri()) {
+    fakeSlack.on = on;
+    return;
+  }
+  await call("slack_view_saved", { on });
+}
+
+/** Ticks a saved message or to-do off in Slack, or opens it again. */
+export async function markSlackSaved(item: { team: string; channel: string; ts: string; kind: "saved" | "todo" }, done: boolean) {
+  if (!isTauri()) {
+    fakeSlack.marks.push({ channel: item.channel, ts: item.ts, done });
+    return;
+  }
+  await call("slack_view_saved_mark", { team: item.team, channel: item.channel, ts: item.ts, done, kind: item.kind });
+}
 
 export async function onSlackEvent(handler: (e: SlackEvent) => void): Promise<() => void> {
-  if (!isTauri()) return () => {};
+  if (!isTauri()) {
+    fakeSlack.handlers.add(handler);
+    return () => fakeSlack.handlers.delete(handler);
+  }
   const { listen } = await import("@tauri-apps/api/event");
   return listen<SlackEvent>("slack://event", (e) => handler(e.payload));
 }

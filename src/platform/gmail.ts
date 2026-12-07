@@ -43,6 +43,24 @@ export interface GmailMessage {
 
 /** Errors that mean the account must sign in again start with this. */
 export const SIGNED_OUT = "signed-out:";
+/** Errors that mean the account must sign in again to allow changes (`gmail.modify`). */
+export const NEEDS_MODIFY = "needs-modify:";
+
+/** One of the user's own Gmail labels. */
+export interface GmailLabel {
+  id: string;
+  name: string;
+}
+
+/** A thread's subject, sender and preview (other people's text: show it as text only). */
+export interface GmailThreadInfo {
+  id: string;
+  subject: string;
+  /** The first sender that isn't this mailbox. */
+  from: string;
+  snippet: string;
+  at: number;
+}
 
 async function call<T = void>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -62,13 +80,20 @@ export const fakeGmail = {
   nextAccount: "you@example.com",
   /** The next sign-in fails with this. */
   refuse: null as string | null,
-  boxes: new Map<string, { history: number; messages: FakeMessage[]; changes: { at: number; thread: string }[]; signedOut: boolean }>(),
+  boxes: new Map<
+    string,
+    { history: number; messages: FakeMessage[]; changes: { at: number; thread: string }[]; signedOut: boolean; modify: boolean; labels: GmailLabel[] }
+  >(),
+  /** Stars/labels Forgor put on or took off (`gmail_thread_label`). */
+  marks: [] as { email: string; thread: string; label: string; on: boolean }[],
   opened: [] as { email: string; thread: string | null }[],
+  /** Gmail links opened in the tab (app/links.ts). */
+  links: [] as string[],
   /** Looks at the mailboxes now (set by the plugin while it runs). */
   check: null as null | (() => Promise<void>),
   box(email: string) {
     let b = this.boxes.get(email);
-    if (!b) this.boxes.set(email, (b = { history: 100, messages: [], changes: [], signedOut: false }));
+    if (!b) this.boxes.set(email, (b = { history: 100, messages: [], changes: [], signedOut: false, modify: false, labels: [{ id: "Label_1", name: "Follow up" }] }));
     return b;
   },
   /** A mail arrives (Primary inbox unless `labels` says otherwise). Returns its thread id. */
@@ -80,6 +105,17 @@ export const fakeGmail = {
     b.messages.push({ id, threadId, labelIds: m.labels ?? ["INBOX", "UNREAD", "CATEGORY_PERSONAL"], from: m.from, subject: m.subject, snippet: m.snippet ?? "", at: Date.now(), added: b.history });
     b.changes.push({ at: b.history, thread: threadId });
     return threadId;
+  },
+  /** The user stars a thread or puts a label on it (or takes it off) in Gmail. */
+  label(email: string, thread: string, label: string, on: boolean) {
+    const b = this.box(email);
+    b.history += 1;
+    b.changes.push({ at: b.history, thread });
+    for (const m of b.messages) {
+      if (m.threadId !== thread) continue;
+      m.labelIds = m.labelIds.filter((l) => l !== label);
+      if (on) m.labelIds.push(label);
+    }
   },
   /** Something happened to a thread: archived (INBOX off), deleted (TRASH), read. */
   change(email: string, thread: string, how: "archive" | "trash" | "read" | "delete") {
@@ -97,7 +133,7 @@ export const fakeGmail = {
 };
 
 const fakeBackend = {
-  connect(): GmailProfile {
+  connect(modify: boolean): GmailProfile {
     if (fakeGmail.refuse) {
       const e = fakeGmail.refuse;
       fakeGmail.refuse = null;
@@ -105,6 +141,7 @@ const fakeBackend = {
     }
     const b = fakeGmail.box(fakeGmail.nextAccount);
     b.signedOut = false;
+    b.modify = b.modify || modify;
     return { email: fakeGmail.nextAccount, historyId: String(b.history) };
   },
   box(email: string) {
@@ -130,14 +167,30 @@ const fakeBackend = {
     const ms = this.box(email).messages.filter((m) => m.threadId === id);
     return ms.length ? [...new Set(ms.flatMap((m) => m.labelIds))] : null;
   },
+  labelled(email: string, label: string): string[] {
+    const ms = this.box(email).messages.filter((m) => m.labelIds.includes(label));
+    return [...new Set([...ms].sort((a, b) => b.at - a.at).map((m) => m.threadId))];
+  },
+  thread(email: string, id: string): GmailThreadInfo | null {
+    const ms = this.box(email).messages.filter((m) => m.threadId === id);
+    if (!ms.length) return null;
+    const from = ms.find((m) => !m.from.toLowerCase().includes(email.toLowerCase()))?.from ?? ms[0].from;
+    return { id, subject: ms[0].subject, from, snippet: ms[ms.length - 1].snippet, at: ms[ms.length - 1].at };
+  },
+  setLabel(email: string, thread: string, label: string, on: boolean) {
+    const b = this.box(email);
+    if (!b.modify) throw new Error(`${NEEDS_MODIFY} Forgor may only read ${email}: click Allow in Google in Gmail Forgor's settings to let it take stars and labels off.`);
+    fakeGmail.marks.push({ email, thread, label, on });
+    fakeGmail.label(email, thread, label, on);
+  },
 };
 
 // ------------------------------------------------------------------ API
 
 /** Signs a Google account in (the browser's account picker); answers which one. */
-export async function connectGmail(hint?: string): Promise<GmailProfile> {
-  if (!isTauri()) return fakeBackend.connect();
-  return call<GmailProfile>("gmail_connect", { hint: hint ?? null });
+export async function connectGmail(hint?: string, modify = false): Promise<GmailProfile> {
+  if (!isTauri()) return fakeBackend.connect(modify);
+  return call<GmailProfile>("gmail_connect", { hint: hint ?? null, modify });
 }
 
 export async function disconnectGmail(email: string): Promise<void> {
@@ -167,6 +220,36 @@ export async function gmailMessage(email: string, id: string): Promise<GmailMess
 export async function gmailThreadLabels(email: string, id: string): Promise<string[] | null> {
   if (!isTauri()) return fakeBackend.threadLabels(email, id);
   return call<string[] | null>("gmail_thread_labels", { email, id });
+}
+
+/** The user's own labels. */
+export async function gmailLabels(email: string): Promise<GmailLabel[]> {
+  if (!isTauri()) return [...fakeBackend.box(email).labels];
+  return call<GmailLabel[]>("gmail_labels", { email });
+}
+
+/** The threads with the star ("STARRED") or one of the user's labels now. */
+export async function gmailLabelled(email: string, label: string): Promise<string[]> {
+  if (!isTauri()) return fakeBackend.labelled(email, label);
+  return call<string[]>("gmail_labelled", { email, label });
+}
+
+/** A thread's subject, sender and preview, or null when it's gone. */
+export async function gmailThread(email: string, id: string): Promise<GmailThreadInfo | null> {
+  if (!isTauri()) return fakeBackend.thread(email, id);
+  return call<GmailThreadInfo | null>("gmail_thread", { email, id });
+}
+
+/** Whether the account's sign-in lets Forgor take a star or label off. */
+export async function gmailCanModify(email: string): Promise<boolean> {
+  if (!isTauri()) return fakeBackend.box(email).modify;
+  return call<boolean>("gmail_can_modify", { email });
+}
+
+/** Puts the star or one of the user's labels on a thread, or takes it off. */
+export async function setGmailThreadLabel(email: string, thread: string, label: string, on: boolean): Promise<void> {
+  if (!isTauri()) return fakeBackend.setLabel(email, thread, label, on);
+  await call("gmail_thread_label", { email, thread, label, on });
 }
 
 // ------------------------------------------------------------------ webview
@@ -200,6 +283,15 @@ export async function openInGmail(email: string, thread: string | null) {
     return;
   }
   await call("gmail_view_open", { email, thread });
+}
+
+/** Loads a Gmail link (mail.google.com/mail/…, checked in Rust) in Gmail's page. */
+export async function openGmailLink(url: string) {
+  if (!isTauri()) {
+    fakeGmail.links.push(url);
+    return;
+  }
+  await call("gmail_view_link", { url });
 }
 
 /** Theme spike (dev builds): writes what Gmail's page is drawn with to the temp folder. */

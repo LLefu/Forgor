@@ -341,6 +341,96 @@ const NOTIFY_SCRIPT: &str = r#"
   }).observe(document, { subtree: true, childList: true, characterData: true });
   addEventListener("load", () => setTimeout(ask, 3000));
   setInterval(askSoon, 60_000);
+
+  // Saved messages and to-dos (Slack's own lists, `saved.list`): Forgor makes
+  // todos of new ones, only while the user turned that on (Forgor switches
+  // this on with __forgorSaved(true)). Each open item goes with its message's
+  // text, who wrote it, where, and its link; text is looked up once.
+  let savedOn = false, savedTimer = 0, savedBusy = false;
+  const messages = new Map(); // channel/ts → { text, user, author, where, url }
+  const plainText = async (team, t) => {
+    let out = String(t || "");
+    for (const m of [...out.matchAll(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g)]) out = out.replace(m[0], "@" + ((await personName(team, m[1])) || "someone"));
+    return out
+      .replace(/<#[A-Z0-9]+\|([^>]*)>/g, (_, n) => '#' + n)
+      .replace(/<!(here|channel|everyone)[^>]*>/g, "@$1")
+      .replace(/<([^|>]+)\|([^>]+)>/g, "$2")
+      .replace(/<([^>]+)>/g, "$1")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  };
+  const messageOf = async (team, channel, ts) => {
+    const key = channel + "/" + ts;
+    if (messages.has(key)) return messages.get(key);
+    const ask = (q) => api(team, q);
+    let m = null;
+    try { m = ((await ask("conversations.replies?channel=" + channel + "&ts=" + ts + "&limit=1")).messages || []).find((x) => x.ts === ts) || null; } catch (_) {}
+    if (!m) try { m = ((await ask("conversations.history?channel=" + channel + "&latest=" + ts + "&inclusive=true&limit=1")).messages || [])[0] || null; } catch (_) {}
+    let url = "";
+    try { url = (await ask("chat.getPermalink?channel=" + channel + "&message_ts=" + ts)).permalink || ""; } catch (_) {}
+    const info = (await infoOf(team, channel)) || {};
+    const kind = info.is_im ? "ims" : info.is_mpim ? "mpims" : "channels";
+    const found = {
+      text: text(await plainText(team, m && m.text)),
+      user: (m && m.user) || "",
+      author: text((m && m.user && (await personName(team, m.user))) || (m && m.username) || ""),
+      where: text(await nameOf(team, kind, channel)),
+      url,
+    };
+    if (m) messages.set(key, found);
+    if (messages.size > 500) messages.delete(messages.keys().next().value);
+    return found;
+  };
+  const savedPass = async () => {
+    if (!savedOn || savedBusy) return;
+    savedBusy = true;
+    try {
+      const items = [];
+      // Slack lists a to-do under "saved" too: each message once.
+      const seen = new Set();
+      for (const team of teams()) {
+        for (const filter of ["saved", "todo"]) {
+          // Slack refuses a limit of 50 or more (invalid_arguments): pages of 49, following its cursor.
+          let cursor = "";
+          for (let page = 0; page < 5; page++) {
+            const r = await api(team, "saved.list?filter=" + filter + "&limit=49" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+            for (const x of r.saved_items || []) {
+              if (!x || x.item_type !== "message" || x.is_archived || x.state === "completed" || items.length >= 200) continue;
+              const key = team.id + "/" + x.item_id + "/" + x.ts;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              const kind = x.todo_state === "to_do" ? "todo" : x.todo_state === "saved" ? "saved" : filter;
+              items.push({ team: team.id, channel: x.item_id, ts: x.ts, kind, created: x.date_created || 0, ...(await messageOf(team, x.item_id, x.ts)) });
+            }
+            cursor = (r.response_metadata && r.response_metadata.next_cursor) || "";
+            if (!cursor || items.length >= 200) break;
+          }
+        }
+      }
+      send("saved", { ok: true, items });
+    } catch (e) {
+      send("saved", { ok: false, items: [] });
+    }
+    savedBusy = false;
+  };
+  window.__forgorSaved = (on) => {
+    savedOn = !!on;
+    clearInterval(savedTimer);
+    if (savedOn) { savedTimer = setInterval(savedPass, 60_000); setTimeout(savedPass, 1000); }
+  };
+  // Forgor's todo ticked off (or unticked): the same in Slack, like Slack's own checkmark.
+  window.__forgorSavedMark = async (team, channel, ts, done, kind) => {
+    const t = teams().find((x) => x.id === team);
+    if (!t) return;
+    const body = new FormData();
+    body.append("token", t.token);
+    body.append("item_type", "message");
+    body.append("item_id", channel);
+    body.append("ts", ts);
+    if (done) { body.append("mark", "completed"); body.append("todo_state", "completed"); body.append("date_due", "0"); }
+    else { body.append("mark", "uncompleted"); body.append("todo_state", kind === "saved" ? "saved" : "to_do"); }
+    try { await fetch("/api/saved.update", { method: "POST", body, credentials: "include" }); } catch (_) {}
+    setTimeout(savedPass, 1500);
+  };
 })();
 "#;
 
@@ -365,6 +455,70 @@ enum SlackEvent {
     Unread { conversations: u32, mentions: u32, dms: u32, waiting: Vec<Waiting>, unread: Option<Vec<UnreadConversation>> },
     /// A Forgor shortcut pressed inside Slack's page (one of `PASSED_SHORTCUTS`).
     Shortcut { id: String },
+    /// The open saved messages and to-dos (only while Forgor asked for them); `ok` false = couldn't tell.
+    Saved { ok: bool, items: Vec<SavedItem> },
+}
+
+/// An open saved message or to-do in Slack (checked: ids, ts, a slack.com link).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct SavedItem {
+    team: String,
+    channel: String,
+    ts: String,
+    /// saved or todo.
+    kind: &'static str,
+    /// When it was saved (ms since 1970).
+    created: u64,
+    text: String,
+    /// Who wrote it (a user id, "" when unknown) and their name.
+    user: String,
+    author: String,
+    /// "#general", a person's name.
+    r#where: String,
+    url: String,
+}
+
+/// A message ts: "1796655457.822869".
+fn message_ts(v: Option<&serde_json::Value>) -> Option<String> {
+    let s = v?.as_str()?;
+    let (a, b) = s.split_once('.')?;
+    (a.len() >= 9 && a.len() <= 11 && b.len() == 6 && a.chars().chain(b.chars()).all(|c| c.is_ascii_digit())).then(|| s.to_string())
+}
+
+/// A link to a message on slack.com, or "".
+fn slack_link(v: Option<&serde_json::Value>) -> String {
+    let s = v.and_then(|v| v.as_str()).unwrap_or_default();
+    match Url::parse(s) {
+        Ok(u) if s.len() <= 300 && u.scheme() == "https" && u.host_str().is_some_and(|h| h.ends_with(".slack.com")) => s.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn saved_items(v: Option<&serde_json::Value>) -> Vec<SavedItem> {
+    let Some(list) = v.and_then(|v| v.as_array()) else { return vec![] };
+    list.iter()
+        .take(200)
+        .filter_map(|i| {
+            let kind = match i.get("kind")?.as_str()? {
+                "saved" => "saved",
+                "todo" => "todo",
+                _ => return None,
+            };
+            Some(SavedItem {
+                team: slack_id(i.get("team"))?,
+                channel: slack_id(i.get("channel"))?,
+                ts: message_ts(i.get("ts"))?,
+                kind,
+                created: millis(i.get("created")),
+                text: clean(i.get("text"), 2000),
+                user: slack_id(i.get("user")).unwrap_or_default(),
+                author: clean(i.get("author"), 100),
+                r#where: clean(i.get("where"), 200),
+                url: slack_link(i.get("url")),
+            })
+        })
+        .collect()
 }
 
 /// A conversation waiting for me (the plugin's items).
@@ -538,6 +692,14 @@ fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Valu
             Some(id) if PASSED_SHORTCUTS.contains(&id) => SlackEvent::Shortcut { id: id.into() },
             _ => return Ok(()),
         },
+        "saved" => SlackEvent::Saved { ok: data.get("ok").and_then(|v| v.as_bool()).unwrap_or(false), items: saved_items(data.get("items")) },
+        // Debug builds: what a dev script (forgor-dev-slack.js) found in Slack's page.
+        "probe" if cfg!(debug_assertions) => {
+            let path = std::env::temp_dir().join("forgor-slack-probe.json");
+            std::fs::write(&path, serde_json::to_string_pretty(&data).unwrap_or_default()).map_err(|e| e.to_string())?;
+            eprintln!("Slack Forgor: probe written to {}", path.display());
+            return Ok(());
+        }
         _ => return Ok(()),
     };
     app.emit_to("main", "slack://event", event).map_err(|e| e.to_string())
@@ -803,6 +965,45 @@ pub async fn slack_view_click(app: AppHandle, webview: Webview, id: String, url:
         .map_err(|e| e.to_string())
 }
 
+/// A Slack link (https on slack.com or a workspace's `*.slack.com`) opened in
+/// the Slack tab instead of the browser (app/links.ts). Anything else is refused.
+#[tauri::command]
+pub async fn slack_view_link(app: AppHandle, webview: Webview, url: String) -> Result<(), String> {
+    only_main(&webview)?;
+    let url = Url::parse(&url).map_err(|_| "Not a Slack link.")?;
+    if !is_slack_link(&url) {
+        return Err("Not a Slack link.".into());
+    }
+    let view = ensure(&app)?;
+    view.navigate(url).map_err(|e| e.to_string())
+}
+
+fn is_slack_link(url: &Url) -> bool {
+    url.scheme() == "https" && url.username().is_empty() && url.password().is_none() && url.port().is_none() && url.host_str().is_some_and(|h| h == "slack.com" || h == "app.slack.com" || (h.ends_with(".slack.com") && h.matches('.').count() == 2))
+}
+
+/// Whether Slack's page reports its saved messages and to-dos (the plugin's
+/// "Make todos from" setting; off = it doesn't even ask Slack).
+#[tauri::command]
+pub async fn slack_view_saved(app: AppHandle, webview: Webview, on: bool) -> Result<(), String> {
+    only_main(&webview)?;
+    let view = ensure(&app)?;
+    view.eval(format!("window.__forgorSaved && window.__forgorSaved({on})")).map_err(|e| e.to_string())
+}
+
+/// Ticks a saved message or to-do off in Slack (or opens it again): only Slack's
+/// own `saved.update` with ids checked here.
+#[tauri::command]
+pub async fn slack_view_saved_mark(app: AppHandle, webview: Webview, team: String, channel: String, ts: String, done: bool, kind: String) -> Result<(), String> {
+    only_main(&webview)?;
+    let (Some(team), Some(channel), Some(ts)) = (slack_id(Some(&team.into())), slack_id(Some(&channel.into())), message_ts(Some(&ts.into()))) else {
+        return Err("Not a Slack message.".into());
+    };
+    let kind = if kind == "saved" { "saved" } else { "todo" };
+    let view = ensure(&app)?;
+    view.eval(format!("window.__forgorSavedMark && window.__forgorSavedMark({team:?}, {channel:?}, {ts:?}, {done}, {kind:?})")).map_err(|e| e.to_string())
+}
+
 // ------------------------------------------------------------------ theme
 
 /// Forgor's theme for Slack's page: None = never told (leave Slack alone),
@@ -976,6 +1177,33 @@ pub async fn slack_view_theme(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn saved_items_are_checked() {
+        let v = serde_json::json!([
+            { "team": "T1", "channel": "C062WJ43PS6", "ts": "1796655457.822869", "kind": "todo", "created": 1796669762, "text": "Als het niet kan", "user": "U025ZM4GCQ6", "author": "Ha", "where": "#techniek", "url": "https://bikkelhart.slack.com/archives/C062WJ43PS6/p1796655457822869" },
+            { "team": "T1", "channel": "C1", "ts": "1796655457.822869", "kind": "saved", "url": "https://evil.example/x" },
+            { "team": "T1", "channel": "C1", "ts": "17966.1", "kind": "todo" },
+            { "team": "T1", "channel": "c1", "ts": "1796655457.822869", "kind": "todo" },
+            { "team": "T1", "channel": "C1", "ts": "1796655457.822869", "kind": "other" }
+        ]);
+        let items = super::saved_items(Some(&v));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].kind, "todo");
+        assert_eq!(items[0].created, 1796669762000);
+        assert_eq!(items[1].url, "");
+    }
+
+    #[test]
+    fn slack_links() {
+        let ok = |u: &str| super::is_slack_link(&url::Url::parse(u).unwrap());
+        assert!(ok("https://bikkelhart.slack.com/archives/C123/p1700000000123456"));
+        assert!(ok("https://app.slack.com/client/T1/C2"));
+        assert!(!ok("http://bikkelhart.slack.com/archives/C1"));
+        assert!(!ok("https://slack.com.evil.example/x"));
+        assert!(!ok("https://a.b.slack.com/x"));
+        assert!(!ok("https://user@bikkelhart.slack.com/x"));
+    }
+
     use super::*;
 
     #[test]

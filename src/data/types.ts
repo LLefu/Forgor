@@ -45,11 +45,25 @@ export interface Todo {
   deletedAt: string | null;
   /** Set when the todo was created from a `- [ ]` line inside a note. */
   sourceNoteId: string | null;
+  /** Set when a plugin made it from something of its own (a Slack message, a mail thread). */
+  source: TodoSource | null;
   /** Computed: number of linked notes. */
   noteCount: number;
   /** Computed: subtasks total / done. */
   subtaskCount: number;
   subtaskDone: number;
+}
+
+/** Where a plugin's todo came from. One todo per `plugin` + `id`. */
+export interface TodoSource {
+  /** The plugin's id. */
+  plugin: string;
+  /** The plugin's own id for the thing (a thread, a message). */
+  id: string;
+  /** Where it lives on the web ("Open in …" in the todo's panel). */
+  url: string | null;
+  /** The tag shown on the todo ("Slack", "Gmail"); else the plugin's name. */
+  label: string | null;
 }
 
 export interface Folder {
@@ -122,6 +136,8 @@ export interface Settings {
   listColumns: boolean;
   /** One click opens a preview tab that the next one-click open replaces (app/store.ts); off: every open gets its own tab. */
   previewTabs: boolean;
+  /** Slack and Gmail links open in Forgor's own tabs while that plugin is on (app/links.ts); off: in the browser. */
+  linksInForgor: boolean;
   archiveAfterDays: number;
   vaultPath: string | null;
   upcomingDays: number;

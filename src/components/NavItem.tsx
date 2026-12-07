@@ -1,5 +1,5 @@
-import { sameView, useUI, windowOfGroup, type View } from "@/app/store";
-import { WindowMenuItems } from "@/app/windowMenu";
+import { useUI, type View } from "@/app/store";
+import { ViewWindowMenuItems } from "@/app/windowMenu";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/menu";
 import { createContext, useContext, useEffect } from "react";
 import { cn } from "@/lib/utils";
@@ -96,16 +96,11 @@ export function NavItem({
 
 /** Right-click: open the page in a new window, or move it to one of Forgor's other windows. */
 function WithWindowMenu({ target, testId, children }: { target: View; testId: string; children: React.ReactElement }) {
-  // The window the page's tab is in, null when it isn't open.
-  const current = useUI((s) => {
-    const group = s.groups.find((g) => g.tabs.some((t) => sameView(t.view, target)));
-    return group ? windowOfGroup(s.windows, group.id) : null;
-  });
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent>
-        <WindowMenuItems current={current} onNew={() => useUI.getState().openViewInWindow(target, null)} onPick={(w) => useUI.getState().openViewInWindow(target, w)} testId={testId} />
+        <ViewWindowMenuItems target={target} testId={testId} />
       </ContextMenuContent>
     </ContextMenu>
   );

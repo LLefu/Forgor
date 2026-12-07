@@ -148,3 +148,22 @@ test("a sidebar page opens in a new window from its menu, and moves between wind
   await expect(page.getByTestId("tab").filter({ hasText: "Overview" })).toHaveCount(1);
   await expect(second.getByTestId("tab")).toHaveText(["Todos"]);
 });
+
+test("a note opens in a new window from the explorer's menu, and moves between windows", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("tree-folder-Acme migration").getByTestId("tree-toggle").click();
+  await page.getByTestId("tree-note-Project plan").click({ button: "right" });
+  await expect(page.getByTestId("note-menu-new-window")).toHaveText("Open in new window");
+  const opened = page.waitForEvent("popup");
+  await page.getByTestId("note-menu-new-window").click();
+  const second = await opened;
+  await expect(second.getByTestId("tab")).toHaveText(["Project plan"]);
+  await expect(second.getByTestId("note-title")).toHaveValue("Project plan");
+
+  // Open there now: its menu offers the main window
+  await page.getByTestId("tree-note-Project plan").click({ button: "right" });
+  await expect(page.getByTestId("note-menu-new-window")).toHaveText("Move to new window");
+  await page.getByTestId("note-menu-move-window").click();
+  await page.getByTestId("note-menu-window-main").click();
+  await expect(page.getByTestId("tab").filter({ hasText: "Project plan" })).toHaveCount(1);
+});

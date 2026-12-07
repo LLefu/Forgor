@@ -64,11 +64,33 @@ export interface Todo {
   sourceNoteId: string | null;
   noteCount: number;
   subtaskCount: number;
+  /** How many of its subtasks are done. Since 2.0.2 (was there before, untyped). */
+  subtaskDone: number;
+  /** Where the todo came from, when a plugin made it (a Slack message, a mail, a ticket…). Since 2.0.2. */
+  source: TodoSource | null;
+}
+
+/**
+ * Where a todo came from. Forgor shows it as a tag (the plugin's icon and `label`) on the todo's row and in
+ * its panel, with an Open button for `url`. `plugin` is always the id of the plugin that set it: Forgor
+ * fills it in, so a plugin can only mark todos as its own. Since 2.0.2.
+ */
+export interface TodoSource {
+  plugin: string;
+  /** The plugin's own id for the thing (a message ts, a thread id, an issue key), ≤ 500 characters. */
+  id: string;
+  /** Opened by the todo panel's Open button (Slack and Gmail links open in Forgor's tabs). ≤ 2000 characters. */
+  url: string | null;
+  /** Short text on the tag ("Slack", "Mail", "PROJ-12"), ≤ 40 characters; null shows the plugin's name. */
+  label: string | null;
 }
 
 export type TodoInput = Partial<
   Pick<Todo, "title" | "description" | "status" | "priority" | "dueDate" | "dueTime" | "startDate" | "estimateMin" | "rrule" | "recurFromCompletion" | "parentId" | "folderId">
->;
+> & {
+  /** Since 2.0.2: mark the todo as made from something of yours (`plugin` is set by Forgor); null removes the mark. */
+  source?: { id: string; url?: string | null; label?: string | null } | null;
+};
 
 /** Notes and folders. Every change refreshes the app by itself. */
 export interface NotesApi {
@@ -136,6 +158,11 @@ export interface TodosApi {
   updateTodo(id: string, patch: TodoInput & { sortOrder?: number }): Promise<Todo | null>;
   setDone(id: string, done: boolean): Promise<Todo | null>;
   deleteTodo(id: string): Promise<void>;
+  /**
+   * The todo this plugin made from `sourceId` (its `source.id`), not in the Trash; the newest when there are
+   * several; null when there's none. Use it before creating one, so a sync doesn't make doubles. Since 2.0.2.
+   */
+  findBySource(sourceId: string): Promise<Todo | null>;
   linkNote(todoId: string, noteId: string): Promise<void>;
   unlinkNote(todoId: string, noteId: string): Promise<void>;
   notesForTodo(todoId: string): Promise<NoteMeta[]>;
@@ -175,6 +202,23 @@ export interface AppStore {
 export interface AppEvents {
   /** A folder was opened (explorer, breadcrumb, link…): its id. */
   "folder-open": string;
+  /**
+   * A todo was ticked off (also by recurring todos moving on), from anywhere: the list, a note's checkbox,
+   * a plugin. `by` is the id of the plugin that did it through `api.data.todos`, null for the user/Forgor,
+   * so a two-way sync can skip its own changes. Since 2.0.2.
+   */
+  "todo-completed": TodoEvent;
+  /** A done todo was unticked. Since 2.0.2. */
+  "todo-reopened": TodoEvent;
+  /** A todo went to the Trash. Since 2.0.2. */
+  "todo-deleted": TodoEvent;
+}
+
+/** Since 2.0.2. */
+export interface TodoEvent {
+  todo: Todo;
+  /** The plugin that made the change through `api.data.todos`, or null. */
+  by: string | null;
 }
 
 /** What a data hook returns (TanStack Query). */
@@ -229,12 +273,22 @@ export interface UiApi {
   /** A sidebar entry; `target` is the view it opens. */
   NavItem: React.ComponentType<{ icon: Icon; label: string; target: View; count?: number; alert?: boolean; hint?: string; badge?: React.ReactNode; testId?: string }>;
   /**
-   * True inside the collapsed sidebar (⌘B keeps a column of icons). Since 1.10.0.
+   * True inside the collapsed sidebar (⌘B keeps a column of icons). Since 2.0.0.
    * NavItem handles it by itself (icon only, the label as a tooltip, `count`
    * as a dot, `badge` as an amber dot); a `sidebar` component that draws
    * something else should draw a 36px icon button while this is true.
    */
   useSidebarCollapsed(): boolean;
+  /**
+   * The window this component is drawn in. Forgor's extra windows (tabs moved
+   * to a window of their own) are drawn by the main page into their own
+   * document, so the global `window` and `document` are always the main
+   * window's: in a second window, a listener on `window` (dragging, a
+   * click outside a popup, keys) never hears anything. Use this one instead:
+   * `const { window: win } = api.ui.useWindow(); useEffect(() => { win.addEventListener(…) }, [win])`.
+   * `id` is "main" or the window's id. Since 2.0.2.
+   */
+  useWindow(): { id: string; isMain: boolean; window: Window; document: Document };
   /**
    * This plugin's icon as Forgor draws it in the sidebar, tabs and cards: its
    * Forgor-style icon (`icon.svg` / `icon.png`, or the `icon` component), or
@@ -365,7 +419,7 @@ export interface ModelsApi {
 /** Small extra facts on a work log entry: text (≤ 500 characters), numbers, true/false, null; at most 20 keys. */
 export type WorkDetail = Record<string, string | number | boolean | null>;
 
-/** One entry of the work log. Since 1.10.0. */
+/** One entry of the work log. Since 2.0.0. */
 export interface WorkEntry {
   id: string;
   /** "forgor" (the tab in front, recorded meetings) or the id of the plugin that added it. */
@@ -386,7 +440,7 @@ export interface WorkEntry {
   detail: WorkDetail | null;
 }
 
-/** What you pass to `record` / `begin`. Wrong values throw an error saying what's wrong. Since 1.10.0. */
+/** What you pass to `record` / `begin`. Wrong values throw an error saying what's wrong. Since 2.0.0. */
 export interface WorkInput {
   /** Up to 40 characters. */
   kind: string;
@@ -404,7 +458,7 @@ export interface WorkInput {
   detail?: WorkDetail | null;
 }
 
-/** An entry for work that goes on (see `api.workLog.begin`). Since 1.10.0. */
+/** An entry for work that goes on (see `api.workLog.begin`). Since 2.0.0. */
 export interface WorkHandle {
   /** Change what it's about while it goes on. */
   update(patch: { title?: string; ref?: string | null; folderId?: string | null; detail?: WorkDetail | null }): void;
@@ -412,8 +466,36 @@ export interface WorkHandle {
   end(at?: string | number): void;
 }
 
-/** What the tab in front is about, as your page tells the work log (`PluginPage.useWorkSubject`). Since 1.10.0. */
-/** A button on the Overview page for a client (`useOverviewActions`). Since 1.10.0. */
+/** What the tab in front is about, as your page tells the work log (`PluginPage.useWorkSubject`). Since 2.0.0. */
+/** A row of the Overview as `overviewPriority.useRanks` sees it. Since 2.0.2. */
+export interface OverviewRow {
+  /** "todos:<todo id>" or "<plugin id>:<item id>": the key for your ranks. */
+  uid: string;
+  /** "todos" or the plugin the item is from. */
+  source: string;
+  /** The todo's or the item's own id. */
+  id: string;
+  /** The todo itself (todos only). */
+  todo: Todo | null;
+  title: string;
+  key: string | null;
+  needsMe: boolean;
+  done: boolean;
+  dueDate: string | null;
+  priority: 1 | 2 | 3 | 4 | null;
+  folderId: string | null;
+}
+
+/** Your priority for one Overview row: lower `rank` = more important. Since 2.0.2. */
+export interface OverviewRank {
+  rank: number;
+  /** Shown on the row ("Now", "#2"), ≤ 20 characters. */
+  label?: string | null;
+  /** On hover: why. */
+  tooltip?: string | null;
+}
+
+/** A button on the Overview page for a client (`useOverviewActions`). Since 2.0.0. */
 export interface OverviewAction {
   label: string;
   /** Tooltip. */
@@ -433,7 +515,7 @@ export interface WorkSubjectInfo {
   folderId?: string | null;
 }
 
-/** Since 1.10.0. */
+/** Since 2.0.0. */
 export interface WorkLogApi {
   /** Entries in a period, oldest first: "YYYY-MM-DD" (local days, both included) or ISO times. Meetings included. */
   list(from: string, to?: string): Promise<WorkEntry[]>;
@@ -606,7 +688,7 @@ export interface PluginPage {
   /**
    * What the page is about while it's the tab in front, for the work log: the folder (client) and a stable `ref`. A
    * hook, like `useTab` (it may change its answer as data loads or the user picks something else on the page).
-   * Without it, time on the page is logged by its tab label, without a folder. Since 1.10.0.
+   * Without it, time on the page is logged by its tab label, without a folder. Since 2.0.0.
    */
   useWorkSubject?(param: string | undefined): WorkSubjectInfo | null;
 }
@@ -636,12 +718,31 @@ export interface PluginDefinition {
   /** A section in a folder's panel. */
   folderSection?: React.ComponentType<{ folder: Folder }>;
   /**
+   * A section in a todo's panel (under its details, above the subtasks), for every todo: draw nothing
+   * (return null) for todos that aren't yours to add to, e.g. check `todo.source?.plugin`. Since 2.0.2.
+   */
+  todoSection?: React.ComponentType<{ todo: Todo }>;
+  /**
    * Buttons on the Overview page while the user has a client (a top-level folder) picked, next to its
    * "All work | Waiting on you" switch: a hook returning the buttons for that client, [] or null for none.
    * `folderIds` is the client and every folder below it (link your things to any of them). The app draws them
-   * (outline buttons with your plugin's icon unless you give one) and catches what `run` throws. Since 1.10.0.
+   * (outline buttons with your plugin's icon unless you give one) and catches what `run` throws. Since 2.0.0.
    */
   useOverviewActions?(client: { folder: Folder; folderIds: string[] }): OverviewAction[] | null;
+  /**
+   * A section at the top of the Overview's list (All work / Waiting on you, not the work log), above its switch.
+   * `client` is the picked client (a top-level folder; null = All), `folderIds` it and every folder below it.
+   * Nothing is drawn for users without such a plugin; keep it small. Since 2.0.2.
+   */
+  overviewTop?: React.ComponentType<{ client: Folder | null; folderIds: string[] | null }>;
+  /**
+   * Your own priority for the Overview's rows. While your plugin is on, the Overview gets a sort choice named
+   * `label` next to "Due" (ranked rows first, lowest `rank` first, unranked after in the usual order, done
+   * last) and shows each ranked row's `label` (with `tooltip` on hover). `useRanks` is a hook, run in a
+   * component of its own with the rows (top-level todos and items, not subtasks); return row uid → rank, or
+   * null. Wrongly shaped entries are skipped; labels are cut at 20 characters. Since 2.0.2.
+   */
+  overviewPriority?: { label: string; useRanks(rows: OverviewRow[]): Record<string, OverviewRank> | null | undefined };
   /**
    * Folder notes: while your plugin is on, `Acme/Acme.md` is the folder "Acme"'s own text. It's hidden from the
    * explorer and the folder's note list, renamed when the folder is, and opening it (search, "@" links) shows the
@@ -799,9 +900,11 @@ export interface PluginItem {
   dueDate?: string | null;
   /** Estimated (remaining) time in minutes. */
   estimateMin?: number | null;
-  /** Priority on Forgor's scale (1 urgent, 2 high, 3 medium, 4 none), with the source's own name in `priorityLabel` ("Highest"). Since 1.10.0. */
+  /** Priority on Forgor's scale (1 urgent, 2 high, 3 medium, 4 none), with the source's own name in `priorityLabel` ("Highest"). Since 2.0.0. */
   priority?: 1 | 2 | 3 | 4 | null;
   priorityLabel?: string | null;
+  /** The branch it's about (a pull request's source branch), so it can be tied to a ticket without the key in its title. Since 2.0.2. */
+  branch?: string | null;
   /** The folder it belongs to (a client or project): its top-level folder is the client. */
   folderId?: string | null;
   /** Where it lives on the web. */

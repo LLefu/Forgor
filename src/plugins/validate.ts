@@ -33,7 +33,7 @@ export function sanitizeDefinition(input: unknown): { definition: PluginDefiniti
   const component = (key: string, v: unknown) => v === undefined || isComponent(v) || (drop(key, "it must be a component"), false);
   const fn = (key: string, v: unknown) => v === undefined || isFn(v) || (drop(key, "it must be a function"), false);
 
-  for (const key of ["icon", "settings", "sidebar", "folderSection"]) component(key, out[key]);
+  for (const key of ["icon", "settings", "sidebar", "folderSection", "todoSection", "overviewTop"]) component(key, out[key]);
   for (const key of ["useWriter", "start", "disableBlocked", "folderView", "useOverviewActions"]) fn(key, out[key]);
   if (out.folderNotes !== undefined && typeof out.folderNotes !== "boolean") drop("folderNotes", "it must be true or false");
 
@@ -210,6 +210,8 @@ export function sanitizeDefinition(input: unknown): { definition: PluginDefiniti
       out.editor = editor;
     }
   }
+  if (out.overviewPriority !== undefined && !(isRecord(out.overviewPriority) && isText(out.overviewPriority.label) && isFn(out.overviewPriority.useRanks)))
+    drop("overviewPriority", "it needs a label and a useRanks hook");
   if (out.items !== undefined && !(isRecord(out.items) && isText(out.items.kind) && isFn(out.items.items))) drop("items", "it needs a kind and an items function");
   if (out.chat !== undefined && !(isRecord(out.chat) && isText(out.chat.kind) && isFn(out.chat.items))) drop("chat", "it needs a kind and an items function");
 

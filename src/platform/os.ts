@@ -24,6 +24,20 @@ export async function openExternal(url: string) {
   await openUrl(url);
 }
 
+/** Several web links in one new window of the default browser (each the usual way when it can't). */
+export async function openLinksWindow(urls: string[]) {
+  if (!isTauri()) {
+    fakeOpenedWindows.push(urls);
+    for (const url of urls) window.open(url, "_blank", "noopener");
+    return;
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("open_links_window", { urls });
+}
+
+/** Browser build: what "Open N links" sent to a new window (e2e). */
+export const fakeOpenedWindows: string[][] = [];
+
 /** Open a vault file (e.g. an attachment) with its default app, like double-clicking it. */
 export async function openVaultFile(vaultPath: string) {
   if (!isTauri()) {

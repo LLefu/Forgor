@@ -1,4 +1,4 @@
-import { PRIORITY_LABELS, type Folder, type Todo } from "@/data/types";
+import { PRIORITY_LABELS, type Folder, type Todo, type TodoSource } from "@/data/types";
 import type { Item } from "@/plugins/items";
 import type { ItemRole } from "@/plugins/types";
 import { addDaysStr } from "@/lib/dates";
@@ -38,9 +38,20 @@ export interface WorkRow {
   /** The top-level folder (the client) it belongs to. */
   clientId: string | null;
   url: string | null;
+  /** Todos a plugin made from something of its own: where from (a tag on the row; searched too). */
+  todoSource: TodoSource | null;
+  /** Open subtasks: their parent's uid (drawn indented under it, never on their own). */
+  parentUid: string | null;
   open: () => void;
   /** Todos only: tick it off (or untick). */
   complete?: (done: boolean) => void;
+}
+
+/** A plugin's own priority for a row (`overviewPriority`): lower rank = more important. */
+export interface PluginRank {
+  rank: number;
+  label: string | null;
+  tooltip: string | null;
 }
 
 /** Finished work stays visible (with "Show done") for this long. */
@@ -71,11 +82,15 @@ const SLACK_LINK = /https?:\/\/[\w.-]*slack\.com\/\S+/i;
 /**
  * Todos as rows: open ones, and ones finished in the last week. A todo waits
  * on the user when it's due today or earlier, or links to a Slack message.
+ * Open subtasks of those come along with `parentUid` set (drawn under their
+ * parent by `withSubtasks`, left out of counts and filters).
  */
 export function todoRows(todos: Todo[], folders: Folder[], today: string, actions: { open: (id: string) => void; complete: (id: string, done: boolean) => void }): WorkRow[] {
   const client = clientOf(folders);
-  return todos
-    .filter((t) => !t.deletedAt && !t.parentId && (!t.completedAt || recent(t.completedAt, today)))
+  const top = todos.filter((t) => !t.deletedAt && !t.parentId && (!t.completedAt || recent(t.completedAt, today)));
+  const shownParents = new Set(top.map((t) => t.id));
+  const subs = todos.filter((t) => !t.deletedAt && !t.completedAt && !!t.parentId && shownParents.has(t.parentId)).sort((a, b) => a.sortOrder - b.sortOrder);
+  return [...top, ...subs]
     .map((t) => ({
       uid: `${TODOS}:${t.id}`,
       source: TODOS,
@@ -96,16 +111,23 @@ export function todoRows(todos: Todo[], folders: Folder[], today: string, action
       folderId: t.folderId,
       clientId: client(t.folderId),
       url: null,
+      todoSource: t.source,
+      parentUid: t.parentId ? `${TODOS}:${t.parentId}` : null,
       open: () => actions.open(t.id),
       complete: (done: boolean) => actions.complete(t.id, done),
     }));
 }
 
-/** The plugins' items as rows (finished ones only while recent). */
-export function itemRows(items: Item[], folders: Folder[], today: string): WorkRow[] {
+/**
+ * The plugins' items as rows (finished ones only while recent). An item a
+ * todo was made from (the todo's `source`: same plugin and id) is left out
+ * while that todo exists: the todo stands for it.
+ */
+export function itemRows(items: Item[], folders: Folder[], today: string, todos: Todo[] = []): WorkRow[] {
   const client = clientOf(folders);
+  const mirrored = new Set(todos.filter((t) => !t.deletedAt && t.source).map((t) => `${t.source!.plugin}:${t.source!.id}`));
   return items
-    .filter((i) => !i.done || recent(i.doneAt, today))
+    .filter((i) => (!i.done || recent(i.doneAt, today)) && !mirrored.has(`${i.source}:${i.id}`))
     .map((i) => ({
       uid: `${i.source}:${i.id}`,
       source: i.source,
@@ -126,6 +148,8 @@ export function itemRows(items: Item[], folders: Folder[], today: string): WorkR
       folderId: i.folderId ?? null,
       clientId: client(i.folderId),
       url: i.url ?? null,
+      todoSource: null,
+      parentUid: null,
       open: () => i.open(),
     }));
 }
@@ -143,11 +167,20 @@ const byText = (a: string, b: string) => a.localeCompare(b, undefined, { sensiti
 /** Newest first; missing last. */
 const byNewest = (a: string | null, b: string | null) => (a === b ? 0 : !a ? 1 : !b ? -1 : b.localeCompare(a));
 
-export function sortRows(rows: WorkRow[], sort: Sort): WorkRow[] {
+/**
+ * `ranks` (a plugin's priority, the Overview's sort choice next to the default):
+ * ranked rows first, lowest rank first, then the rest as usual; done work still last.
+ */
+export function sortRows(rows: WorkRow[], sort: Sort, ranks?: Record<string, PluginRank> | null): WorkRow[] {
   const out = [...rows];
   out.sort((a, b) => {
     // What waits on the user first, done work last.
     if (a.done !== b.done) return a.done ? 1 : -1;
+    if (ranks) {
+      const ra = ranks[a.uid]?.rank;
+      const rb = ranks[b.uid]?.rank;
+      if (ra !== rb) return ra === undefined ? 1 : rb === undefined ? -1 : ra - rb;
+    }
     if (a.needsMe !== b.needsMe) return a.needsMe ? -1 : 1;
     if (sort === "due") {
       if (a.dueDate !== b.dueDate) return !a.dueDate ? 1 : !b.dueDate ? -1 : a.dueDate.localeCompare(b.dueDate);
@@ -173,11 +206,22 @@ export function filterRows(rows: WorkRow[], f: Filters): WorkRow[] {
   const q = f.text.trim().toLowerCase();
   return rows.filter(
     (r) =>
+      !r.parentUid &&
       (f.showDone || !r.done) &&
       (!f.client || r.clientId === f.client) &&
       (!f.sources.length || f.sources.includes(r.source)) &&
-      (!q || r.title.toLowerCase().includes(q) || (r.key ?? "").toLowerCase().includes(q)),
+      (!q || r.title.toLowerCase().includes(q) || (r.key ?? "").toLowerCase().includes(q) || sourceText(r).includes(q)),
   );
+}
+
+/** A todo's source tag as searched: its label and the plugin's id ("Slack", "slack-forgor"). */
+const sourceText = (r: WorkRow) => (r.todoSource ? `${r.todoSource.label ?? ""} ${r.todoSource.plugin}`.toLowerCase() : "");
+
+/** Each row followed by its open subtasks (from `all`, in their own order), as `{ row, depth }`. */
+export function withSubtasks(rows: WorkRow[], all: WorkRow[]): { row: WorkRow; depth: number }[] {
+  const subs = new Map<string, WorkRow[]>();
+  for (const r of all) if (r.parentUid) subs.set(r.parentUid, [...(subs.get(r.parentUid) ?? []), r]);
+  return rows.flatMap((row) => [{ row, depth: 0 }, ...(row.done ? [] : (subs.get(row.uid) ?? [])).map((sub) => ({ row: sub, depth: 1 }))]);
 }
 
 export interface RowGroup {

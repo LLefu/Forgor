@@ -1,5 +1,6 @@
 import { ctx, emitChange } from "./context";
-import type { NoteMeta, Priority, Todo, TodoStatus } from "./types";
+import type { NoteMeta, Priority, Todo, TodoSource, TodoStatus } from "./types";
+import { emitAppEvent } from "@/app/events";
 import { newId, nowIso } from "@/lib/utils";
 import { addDaysStr, shouldTrash, todayStr } from "@/lib/dates";
 import { nextOccurrence } from "@/lib/recurrence";
@@ -28,6 +29,10 @@ interface TodoRow {
   completed_at: string | null;
   deleted_at: string | null;
   source_note_id: string | null;
+  source_plugin: string | null;
+  source_id: string | null;
+  source_url: string | null;
+  source_label: string | null;
   note_count: number;
   subtask_count: number;
   subtask_done: number;
@@ -61,6 +66,7 @@ function toTodo(r: TodoRow): Todo {
     completedAt: r.completed_at,
     deletedAt: r.deleted_at,
     sourceNoteId: r.source_note_id,
+    source: r.source_plugin && r.source_id ? { plugin: r.source_plugin, id: r.source_id, url: r.source_url, label: r.source_label } : null,
     noteCount: Number(r.note_count ?? 0),
     subtaskCount: Number(r.subtask_count ?? 0),
     subtaskDone: Number(r.subtask_done ?? 0),
@@ -77,6 +83,12 @@ export async function listTodos(): Promise<Todo[]> {
 
 export async function getTodo(id: string): Promise<Todo | null> {
   const rows = await ctx().sql.select<TodoRow>(`${SELECT} WHERE t.id = ?`, [id]);
+  return rows[0] ? toTodo(rows[0]) : null;
+}
+
+/** The todo a plugin made from its thing `id` (not in the Trash; done ones too), newest first. */
+export async function findTodoBySource(plugin: string, id: string): Promise<Todo | null> {
+  const rows = await ctx().sql.select<TodoRow>(`${SELECT} WHERE t.source_plugin = ? AND t.source_id = ? AND t.deleted_at IS NULL ORDER BY t.created_at DESC`, [plugin, id]);
   return rows[0] ? toTodo(rows[0]) : null;
 }
 
@@ -105,8 +117,21 @@ export type TodoInput = Partial<
     | "parentId"
     | "folderId"
     | "sourceNoteId"
+    | "source"
   >
 > & { id?: string };
+
+/** Who made a change, for the todo events: a plugin's id, or null for the user / Forgor itself. */
+export interface ChangeOpts {
+  fromNote?: boolean;
+  by?: string | null;
+}
+
+function validSource(s: TodoSource | null | undefined): TodoSource | null {
+  if (!s || typeof s.plugin !== "string" || !s.plugin || typeof s.id !== "string" || !s.id) return null;
+  const text = (v: unknown, max: number) => (typeof v === "string" && v ? v.slice(0, max) : null);
+  return { plugin: s.plugin, id: s.id.slice(0, 500), url: text(s.url, 2000), label: text(s.label, 40) };
+}
 
 async function nextSortOrder(): Promise<number> {
   const [{ m }] = await ctx().sql.select<{ m: number | null }>(`SELECT MAX(sort_order) AS m FROM todos`);
@@ -118,10 +143,12 @@ export async function createTodo(input: TodoInput): Promise<Todo> {
   const id = input.id ?? newId();
   const now = nowIso();
   const status = input.status ?? "todo";
+  const source = validSource(input.source);
   await sql.execute(
     `INSERT INTO todos (id, title, description, status, priority, due_date, due_time, start_date, estimate_min, rrule,
-       recur_from_completion, parent_id, folder_id, sort_order, created_at, updated_at, completed_at, source_note_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       recur_from_completion, parent_id, folder_id, sort_order, created_at, updated_at, completed_at, source_note_id,
+       source_plugin, source_id, source_url, source_label)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       (input.title ?? "").trim() || "Untitled",
@@ -141,6 +168,10 @@ export async function createTodo(input: TodoInput): Promise<Todo> {
       now,
       status === "done" ? now : null,
       input.sourceNoteId ?? null,
+      source?.plugin ?? null,
+      source?.id ?? null,
+      source?.url ?? null,
+      source?.label ?? null,
     ],
   );
   await reindex(id);
@@ -168,14 +199,16 @@ const COLUMN: Record<string, string> = {
 
 export type TodoPatch = Partial<Omit<TodoInput, "id">> & { sortOrder?: number };
 
+const SOURCE_COLUMNS = ["source_plugin", "source_id", "source_url", "source_label"] as const;
+
 /**
  * Update fields. Changing status to/from "done" goes through completion logic
  * (recurrence, completed_at, inline note sync).
  */
-export async function updateTodo(id: string, patch: TodoPatch, opts: { fromNote?: boolean } = {}): Promise<Todo | null> {
+export async function updateTodo(id: string, patch: TodoPatch, opts: ChangeOpts = {}): Promise<Todo | null> {
   const before = await getTodo(id);
   if (!before) return null;
-  const { status, ...rest } = patch;
+  const { status, source: newSource, ...rest } = patch;
   if (rest.dueDate === null) rest.dueTime = null;
 
   const sets: string[] = [];
@@ -185,6 +218,14 @@ export async function updateTodo(id: string, patch: TodoPatch, opts: { fromNote?
     if (!col) continue;
     sets.push(`${col} = ?`);
     params.push(typeof v === "boolean" ? (v ? 1 : 0) : ((v ?? null) as string | number | null));
+  }
+  if (newSource !== undefined) {
+    const s = validSource(newSource);
+    const values = [s?.plugin ?? null, s?.id ?? null, s?.url ?? null, s?.label ?? null];
+    SOURCE_COLUMNS.forEach((c, i) => {
+      sets.push(`${c} = ?`);
+      params.push(values[i]);
+    });
   }
   if (status && status !== before.status) {
     sets.push(`status = ?`);
@@ -208,14 +249,15 @@ export async function updateTodo(id: string, patch: TodoPatch, opts: { fromNote?
   return getTodo(id);
 }
 
-export function setDone(id: string, done: boolean, opts: { fromNote?: boolean } = {}) {
+export function setDone(id: string, done: boolean, opts: ChangeOpts = {}) {
   return updateTodo(id, { status: done ? "done" : "todo" }, opts);
 }
 
-async function onCompletionChange(id: string, done: boolean, opts: { fromNote?: boolean }) {
+async function onCompletionChange(id: string, done: boolean, opts: ChangeOpts) {
   const { sql } = ctx();
   await sql.execute(`UPDATE todos SET completed_at = ? WHERE id = ?`, [done ? nowIso() : null, id]);
   const todo = (await getTodo(id))!;
+  emitAppEvent(done ? "todo-completed" : "todo-reopened", { todo, by: opts.by ?? null });
   if (todo.sourceNoteId && !opts.fromNote) {
     await pushToNote(todo.sourceNoteId, (md) => setTaskChecked(md, id, done));
   }
@@ -283,7 +325,7 @@ async function reindex(id: string) {
 
 // ---------------------------------------------------------------- delete / restore
 
-export async function deleteTodo(id: string): Promise<void> {
+export async function deleteTodo(id: string, opts: ChangeOpts = {}): Promise<void> {
   const { sql } = ctx();
   const t = await getTodo(id);
   if (!t) return;
@@ -300,6 +342,7 @@ export async function deleteTodo(id: string): Promise<void> {
     now,
   ]);
   emitChange("todos", "trash");
+  emitAppEvent("todo-deleted", { todo: t, by: opts.by ?? null });
 }
 
 /** Back from the Trash; `restored_at` keeps a completed one out of trashCompleted for another N days. */

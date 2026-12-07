@@ -108,6 +108,7 @@ export const bitbucketItems: PluginItemSource = {
         estimateMin: null,
         folderId: folderForPullRequest(folders, p)?.id ?? null,
         url: p.url,
+        branch: p.source || null,
         open: () => openPullRequest(prRef(p)),
       };
     };

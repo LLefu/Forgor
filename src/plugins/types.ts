@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { Folder } from "@/data/types";
+import type { Folder, Todo } from "@/data/types";
 import type { ModelId } from "@/platform/models";
 import type { WriteFn } from "@/platform/writing";
 
@@ -54,12 +54,26 @@ export interface Plugin {
   panels?: Record<string, ComponentType<{ param: string; fromFolder: string | null }>>;
   /** A section in a folder's panel. */
   folderSection?: ComponentType<{ folder: Folder }>;
+  /** A section in a todo's panel, below its description (e.g. the thread a todo was made from: check `todo.source`). Since 2.0.2. */
+  todoSection?: ComponentType<{ todo: Todo }>;
   /**
    * Buttons on the Overview page while a client (a top-level folder) is picked, next to the
    * All work | Waiting on you switch: a hook returning what to show (nothing: [] or null).
-   * `folderIds` is the client and every folder below it. Since 1.10.0.
+   * `folderIds` is the client and every folder below it. Since 2.0.0.
    */
   useOverviewActions?: (client: { folder: Folder; folderIds: string[] }) => OverviewAction[] | null;
+  /**
+   * A section at the top of the Overview's list (All work / Waiting on you), above the switch. Drawn only
+   * for plugins that have it. `client` is the picked client (null = All), `folderIds` it and its subfolders.
+   * Since 2.0.2.
+   */
+  overviewTop?: ComponentType<{ client: Folder | null; folderIds: string[] | null }>;
+  /**
+   * The plugin's own priority for the Overview's rows: a small label on the rows it ranks (with a tooltip)
+   * and a sort choice named `label` next to the default one. Neither shows without such a plugin.
+   * `useRanks` is a hook (runs in a component of its own) given the rows; it returns uid → rank. Since 2.0.2.
+   */
+  overviewPriority?: { label: string; useRanks: (rows: OverviewRow[]) => Record<string, OverviewRank> | null | undefined };
   /** Folder notes (`Acme/Acme.md`, lib/folderNote.ts) are the folders' own text while this plugin is on: hidden from the explorer and folder lists, renamed with their folder, opening the folder's page. */
   folderNotes?: boolean;
   /** Clicking a folder opens this page of the plugin (with the folder id as param) instead of the folder panel; null: the panel. */
@@ -184,9 +198,11 @@ export interface PluginItem {
   dueDate?: string | null;
   /** Estimated (remaining) time in minutes. */
   estimateMin?: number | null;
-  /** Priority on Forgor's scale (1 urgent, 2 high, 3 medium, 4 none), with the source's own name in `priorityLabel` ("Highest"). Since 1.10.0. */
+  /** Priority on Forgor's scale (1 urgent, 2 high, 3 medium, 4 none), with the source's own name in `priorityLabel` ("Highest"). Since 2.0.0. */
   priority?: 1 | 2 | 3 | 4 | null;
   priorityLabel?: string | null;
+  /** The branch it's about (a pull request's source branch), so it can be tied to a ticket without the key in its title. Since 2.0.2. */
+  branch?: string | null;
   /** The folder it belongs to (a client/project). */
   folderId?: string | null;
   /** Where it lives on the web. */
@@ -269,6 +285,32 @@ export interface PluginPage {
   routeParam?: (param: string) => void;
   /** Built-in plugins only (sanitizeDefinition drops it): extra items in the tab's right-click menu (Slack's Reload). */
   tabMenu?: { label: string; run: () => void | Promise<void> }[];
+}
+
+/** A row of the Overview as `overviewPriority.useRanks` sees it. Since 2.0.2. */
+export interface OverviewRow {
+  /** "todos:<todo id>" or "<plugin id>:<item id>": the key of the returned ranks. */
+  uid: string;
+  /** "todos" or the plugin whose item it is. */
+  source: string;
+  /** The todo's or item's own id. */
+  id: string;
+  /** The todo (todos only). */
+  todo: Todo | null;
+  title: string;
+  key: string | null;
+  needsMe: boolean;
+  done: boolean;
+  dueDate: string | null;
+  priority: 1 | 2 | 3 | 4 | null;
+  folderId: string | null;
+}
+
+/** A plugin's priority for one row: lower `rank` = more important (sorted first); `label` shows on the row, `tooltip` on hover. Since 2.0.2. */
+export interface OverviewRank {
+  rank: number;
+  label?: string | null;
+  tooltip?: string | null;
 }
 
 /** A button on the Overview page for a client (see `Plugin.useOverviewActions`). */

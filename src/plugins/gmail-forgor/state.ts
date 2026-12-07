@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { deleteNotifications, notifyMany } from "@/app/notifications";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { queryClient } from "@/app/queries";
+import { onRefresh } from "@/app/refresh";
 import { useUI } from "@/app/store";
 import {
   SIGNED_OUT,
@@ -15,6 +16,7 @@ import {
   type GmailMessage,
 } from "@/platform/gmail";
 import { pluginView } from "../host";
+import { allowedModify, gmailTodoPass, startGmailTodos, useGmailTodos } from "./todos";
 import type { PluginItem } from "../types";
 
 export const PLUGIN = "gmail-forgor";
@@ -275,6 +277,9 @@ export function checkGmail(): Promise<void> {
         console.warn(`Gmail Forgor: couldn't look at ${account.email}`, e);
       }
     }
+    // Starred / labelled threads as todos (only when the user turned it on).
+    const fine = useGmail.getState().accounts.map((a) => a.email).filter((e) => !useGmail.getState().problems[e]);
+    await gmailTodoPass(fine).catch((e) => console.warn("Gmail Forgor: todo sync failed", e));
   });
 }
 
@@ -282,7 +287,10 @@ export function checkGmail(): Promise<void> {
 export function connectAccount(hint?: string): Promise<Account> {
   return inTurn(async () => {
     await load();
-    const p = await connectGmail(hint);
+    // Making todos asks for the right to take a star or label off too.
+    const modify = useGmailTodos.getState().mode !== "off";
+    const p = await connectGmail(hint, modify);
+    if (modify) allowedModify(p.email);
     const { accounts } = useGmail.getState();
     const known = accounts.find((a) => a.email === p.email);
     // New: starts from now (mail already there doesn't notify). Signed in again: carries on where it was.
@@ -328,7 +336,11 @@ export function startGmailSync(): () => void {
   };
   window.addEventListener("focus", onFocus);
   fakeGmail.check = checkGmail;
+  const stopRefresh = onRefresh(PLUGIN, checkGmail);
+  const stopTodos = startGmailTodos({ accounts: () => useGmail.getState().accounts.map((a) => a.email), check: () => void checkGmail() });
   return () => {
+    stopTodos();
+    stopRefresh();
     fakeGmail.check = null;
     clearTimeout(first);
     clearInterval(timer);

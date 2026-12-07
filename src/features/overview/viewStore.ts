@@ -10,10 +10,12 @@ export interface OverviewView {
   showDone: boolean;
   /** Everything, only what waits on the user, or the work log (since 2.0 here instead of a page of its own). */
   mode: "all" | "waiting" | "worklog";
+  /** "due" (the default order) or "plugin:<id>": a plugin's own priority (`overviewPriority`), offered only while one is on. */
+  sort: string;
 }
 
 const STORE = "forgor.overview.v2";
-const DEFAULT_VIEW: OverviewView = { client: null, group: "client", sources: [], showDone: false, mode: "all" };
+const DEFAULT_VIEW: OverviewView = { client: null, group: "client", sources: [], showDone: false, mode: "all", sort: "due" };
 const MODES = ["all", "waiting", "worklog"];
 
 function loadView(): OverviewView {
@@ -23,6 +25,7 @@ function loadView(): OverviewView {
     return {
       ...view,
       mode: MODES.includes(view.mode) ? view.mode : "all",
+      sort: typeof view.sort === "string" ? view.sort : "due",
       sources: Array.isArray(view.sources) ? view.sources.filter((x) => typeof x === "string") : [],
     };
   } catch {

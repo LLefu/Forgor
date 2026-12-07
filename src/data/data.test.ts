@@ -526,3 +526,24 @@ describe("folder notes", () => {
     }
   });
 });
+
+describe("todo sources and events (schema v13)", () => {
+  it("stores where a plugin's todo came from, finds it again and reports changes with who made them", async () => {
+    const { onAppEvent } = await import("@/app/events");
+    const seen: string[] = [];
+    const stops = (["todo-completed", "todo-reopened", "todo-deleted"] as const).map((e) => onAppEvent(e, ({ todo, by }) => seen.push(`${e}:${todo.title}:${by}`)));
+    const t = await todos.createTodo({ title: "Reply to Joa", source: { plugin: "slack-forgor", id: "C1/1700.1", url: "https://x.slack.com/archives/C1/p1700", label: "Slack" } });
+    expect(t.source).toEqual({ plugin: "slack-forgor", id: "C1/1700.1", url: "https://x.slack.com/archives/C1/p1700", label: "Slack" });
+    expect((await todos.findTodoBySource("slack-forgor", "C1/1700.1"))?.id).toBe(t.id);
+    expect(await todos.findTodoBySource("gmail-forgor", "C1/1700.1")).toBeNull();
+    // Too long a label is cut; an empty id is no source.
+    const long = await todos.createTodo({ title: "x", source: { plugin: "p", id: "", url: null, label: null } });
+    expect(long.source).toBeNull();
+    await todos.setDone(t.id, true, { by: "slack-forgor" });
+    await todos.setDone(t.id, false);
+    await todos.deleteTodo(t.id);
+    expect(await todos.findTodoBySource("slack-forgor", "C1/1700.1")).toBeNull();
+    stops.forEach((s) => s());
+    expect(seen).toEqual(["todo-completed:Reply to Joa:slack-forgor", "todo-reopened:Reply to Joa:null", "todo-deleted:Reply to Joa:null"]);
+  });
+});

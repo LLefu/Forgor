@@ -232,7 +232,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
 }
 
 /// Debug builds only (started at launch, lib.rs): runs a script dropped in the
-/// temp folder in Gmail's page (`forgor-dev-gmail.js`) or Forgor's
+/// temp folder in Gmail's page (`forgor-dev-gmail.js`), Slack's (`forgor-dev-slack.js`) or Forgor's
 /// (`forgor-dev-main.js`), then deletes it, so the theme or the app's windows
 /// can be checked without clicking.
 pub(crate) fn dev_scripts(app: &AppHandle) {
@@ -241,12 +241,13 @@ pub(crate) fn dev_scripts(app: &AppHandle) {
     STARTED.call_once(move || {
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_millis(400));
-            for (file, label) in [("forgor-dev-gmail.js", LABEL), ("forgor-dev-main.js", "main")] {
+            for (file, label) in [("forgor-dev-gmail.js", LABEL), ("forgor-dev-slack.js", "slack"), ("forgor-dev-main.js", "main")] {
                 let path = std::env::temp_dir().join(file);
                 let Ok(script) = std::fs::read_to_string(&path) else { continue };
                 let _ = std::fs::remove_file(&path);
-                if let Some(view) = app.get_webview(label) {
-                    let _ = view.eval(script);
+                match app.get_webview(label) {
+                    Some(view) => eprintln!("dev script {file}: page {:?}, eval {:?}", view.url().map(|u| u.to_string()), view.eval(script).err()),
+                    None => eprintln!("dev script {file}: no {label} webview"),
                 }
             }
         });
@@ -324,6 +325,23 @@ pub async fn gmail_view_open(app: AppHandle, webview: Webview, email: String, th
         "(() => {{ if (location.host === 'mail.google.com' && document.title.toLowerCase().includes({email})) location.hash = {hash}; else location.href = {url}; }})()"
     ))
     .map_err(|e| e.to_string())
+}
+
+/// A Gmail link (https://mail.google.com/mail/…) opened in the Gmail tab
+/// instead of the browser (app/links.ts). Anything else is refused.
+#[tauri::command]
+pub async fn gmail_view_link(app: AppHandle, webview: Webview, url: String) -> Result<(), String> {
+    only_main(&webview)?;
+    let url = Url::parse(&url).map_err(|_| "Not a Gmail link.")?;
+    if !is_gmail_link(&url) {
+        return Err("Not a Gmail link.".into());
+    }
+    let view = ensure(&app)?;
+    view.navigate(url).map_err(|e| e.to_string())
+}
+
+fn is_gmail_link(url: &Url) -> bool {
+    url.scheme() == "https" && url.username().is_empty() && url.password().is_none() && url.port().is_none() && url.host_str() == Some("mail.google.com") && url.path().starts_with("/mail/")
 }
 
 /// Theme spike (debug builds): asks Gmail's page what it's drawn with; the
@@ -955,6 +973,15 @@ pub async fn gmail_view_theme(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gmail_links() {
+        let ok = |u: &str| super::is_gmail_link(&url::Url::parse(u).unwrap());
+        assert!(ok("https://mail.google.com/mail/u/0/#inbox/FMfcgzQ"));
+        assert!(!ok("https://mail.google.com/chat/"));
+        assert!(!ok("https://mail.google.com.evil.example/mail/"));
+        assert!(!ok("http://mail.google.com/mail/"));
+    }
+
     #[test]
     fn the_tab_only_shows_gmail_and_sign_in() {
         let ok = |u: &str, after: bool| page_allowed(&Url::parse(u).unwrap(), after);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Folder, Todo } from "@/data/types";
 import type { WorkEntry } from "@/lib/workLog";
 import type { Item } from "@/plugins/items";
-import { clientOf, filterRows, groupRows, inClient, itemRows, minutesPerClient, runningNow, sortRows, todoRows, topSubjects, type WorkRow } from "./work";
+import { clientOf, filterRows, groupRows, inClient, itemRows, minutesPerClient, runningNow, sortRows, todoRows, topSubjects, withSubtasks, type WorkRow } from "./work";
 
 const folders: Folder[] = [
   { id: "acme", path: "Acme" },
@@ -31,7 +31,7 @@ const todo = (p: Partial<Todo>): Todo => ({
   updatedAt: "2026-12-01T10:00:00.000Z",
   completedAt: null,
   deletedAt: null,
-  sourceNoteId: null,
+  sourceNoteId: null, source: null,
   noteCount: 0,
   subtaskCount: 0,
   subtaskDone: 0,
@@ -121,6 +121,8 @@ const row = (p: Partial<WorkRow>): WorkRow => ({
   folderId: null,
   clientId: null,
   url: null,
+  todoSource: null,
+  parentUid: null,
   open: () => {},
   ...p,
 });
@@ -195,3 +197,41 @@ describe("work log", () => {
     ]);
   });
 });
+
+describe("todos from plugins, subtasks and plugin ranks", () => {
+  const today = "2026-12-07";
+  const actions = { open: () => {}, complete: () => {} };
+
+  it("leaves out an item while a todo made from it exists, and searches the todo's source tag", () => {
+    const todos = [todo({ id: "t1", title: "Answer Joa", source: { plugin: "slack-forgor", id: "C1", url: null, label: "Slack" } })];
+    const items = [
+      { source: "slack-forgor", sourceName: "Slack Forgor", kind: "Slack conversation", id: "C1", title: "Joa", open: () => {} },
+      { source: "slack-forgor", sourceName: "Slack Forgor", kind: "Slack conversation", id: "C2", title: "Menno", open: () => {} },
+    ] as Item[];
+    expect(itemRows(items, [], today, todos).map((r) => r.uid)).toEqual(["slack-forgor:C2"]);
+    expect(itemRows(items, [], today, [{ ...todos[0], deletedAt: "2026-12-06T10:00:00Z" }]).map((r) => r.uid)).toEqual(["slack-forgor:C1", "slack-forgor:C2"]);
+    const rows = todoRows(todos, [], today, actions);
+    expect(filterRows(rows, { client: null, sources: [], showDone: false, text: "slack" }).map((r) => r.title)).toEqual(["Answer Joa"]);
+  });
+
+  it("puts open subtasks under their parent, never on their own", () => {
+    const todos = [
+      todo({ id: "p", title: "Launch" }),
+      todo({ id: "s2", title: "Second", parentId: "p", sortOrder: 2 }),
+      todo({ id: "s1", title: "First", parentId: "p", sortOrder: 1 }),
+      todo({ id: "s3", title: "Finished", parentId: "p", completedAt: "2026-12-07T09:00:00Z" }),
+      todo({ id: "o", title: "Orphan", parentId: "gone" }),
+    ];
+    const rows = todoRows(todos, [], today, actions);
+    const shown = filterRows(rows, { client: null, sources: [], showDone: false, text: "" });
+    expect(shown.map((r) => r.title)).toEqual(["Launch"]);
+    expect(withSubtasks(shown, rows).map(({ row, depth }) => `${depth}:${row.title}`)).toEqual(["0:Launch", "1:First", "1:Second"]);
+  });
+
+  it("sorts by a plugin's ranks: ranked first, lowest first, done still last", () => {
+    const rows = [row({ uid: "a", title: "a", needsMe: true }), row({ uid: "b", title: "b" }), row({ uid: "c", title: "c" }), row({ uid: "d", title: "d", done: true })];
+    const ranks = { c: { rank: 1, label: "Now", tooltip: null }, b: { rank: 2, label: null, tooltip: null }, d: { rank: 0, label: null, tooltip: null } };
+    expect(sortRows(rows, "due", ranks).map((r) => r.uid)).toEqual(["c", "b", "a", "d"]);
+  });
+});
+

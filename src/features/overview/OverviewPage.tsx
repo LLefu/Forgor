@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, CheckSquare, ChevronDown, X, Folder as FolderIcon, FolderOpen, LayoutDashboard, Layers, List, Loader2, RefreshCw, Search } from "lucide-react";
-import { useNotes } from "@/app/queries";
+import { useNotes, useTodos } from "@/app/queries";
 import { useUI } from "@/app/store";
 import { listWorkLog } from "@/app/workLog";
 import { noteLinkProps } from "@/app/noteLink";
@@ -24,7 +24,9 @@ import { pluginIcon } from "@/plugins/host";
 import { useOverviewView, type OverviewView } from "./viewStore";
 import { WorkCard, WorkLogDay } from "@/features/workLog/WorkLogPage";
 import { useWorkRows } from "./useWork";
-import { PluginOverviewActions } from "@/plugins/views";
+import { refreshAll } from "@/app/refresh";
+import { PluginOverviewActions, PluginOverviewTop, PluginRankProbes, TodoSourceTag, usePluginRanks, usePriorityProviders } from "@/plugins/views";
+import type { OverviewRow } from "@/plugins/types";
 import {
   filterRows,
   groupRows,
@@ -35,7 +37,9 @@ import {
   sortRows,
   topSubjects,
   TODOS,
+  withSubtasks,
   type Group,
+  type PluginRank,
   type WorkRow,
 } from "./work";
 
@@ -57,6 +61,22 @@ export function OverviewPage() {
   const setView = useOverviewView((s) => s.set);
   const [text, setText] = useState("");
   const { rows, folders, today, items, loading } = useWorkRows();
+  const { data: todos = [] } = useTodos();
+  // Plugins' own priority (overviewPriority): a sort choice and labels on rows, only while such a plugin is on.
+  const providers = usePriorityProviders();
+  const allRanks = usePluginRanks((s) => s.ranks);
+  const sortPlugin = view.sort.startsWith("plugin:") && providers.some((p) => `plugin:${p.id}` === view.sort) ? view.sort.slice(7) : null;
+  const ranks: Record<string, PluginRank> | null = allRanks[sortPlugin ?? providers[0]?.id ?? ""] ?? null;
+  const rankRows: OverviewRow[] = useMemo(() => {
+    if (!providers.length) return [];
+    const byId = new Map(todos.map((t) => [t.id, t]));
+    return rows
+      .filter((r) => !r.parentUid)
+      .map((r) => {
+        const id = r.uid.slice(r.source.length + 1);
+        return { uid: r.uid, source: r.source, id, todo: r.source === TODOS ? (byId.get(id) ?? null) : null, title: r.title, key: r.key, needsMe: r.needsMe, done: r.done, dueDate: r.dueDate, priority: r.priority, folderId: r.folderId };
+      });
+  }, [rows, todos, providers.length]);
   const week = useQuery({
     queryKey: ["work-log", "overview", mondayOf(today), today],
     queryFn: () => listWorkLog(mondayOf(today), today),
@@ -80,7 +100,7 @@ export function OverviewPage() {
   // Clients with something open or worked on this week, plus the one picked.
   const railItems: RailItem[] = useMemo(() => {
     const active = new Set<string>();
-    for (const r of rows) if (!r.done && r.clientId) active.add(r.clientId);
+    for (const r of rows) if (!r.done && r.clientId && !r.parentUid) active.add(r.clientId);
     for (const [c, m] of weekMinutes) if (c && m >= 1) active.add(c);
     if (view.client) active.add(view.client);
     return clients
@@ -91,7 +111,7 @@ export function OverviewPage() {
         name: basename(f.path),
         icon: f.icon,
         color: effectiveFolderColor(f.id, folders),
-        count: rows.filter((r) => r.clientId === f.id && r.needsMe).length,
+        count: rows.filter((r) => r.clientId === f.id && r.needsMe && !r.parentUid).length,
         live: runningNow(entries, now).some((e) => e.folderId && inClient(folders, f.id).has(e.folderId)),
       }));
   }, [clients, rows, weekMinutes, view.client, folders, entries, now]);
@@ -112,7 +132,7 @@ export function OverviewPage() {
   const waitingCount = filterRows(rows, { ...filters, showDone: false }).filter((r) => r.needsMe).length;
   const running = runningNow(entries, now).filter(inView);
   const allShown = filterRows(rows, { ...filters, showDone: view.showDone });
-  const shown = sortRows(waiting ? allShown.filter((r) => r.needsMe) : allShown, "due");
+  const shown = sortRows(waiting ? allShown.filter((r) => r.needsMe) : allShown, "due", sortPlugin ? ranks : null);
   const sourceNames = useMemo(() => new Map(rows.map((r) => [r.source, r.sourceName])), [rows]);
   // The sources in the picker, each with what it would show (everything else filtered as now).
   const sources = useMemo(() => {
@@ -132,12 +152,20 @@ export function OverviewPage() {
   const cols: Cols = {
     client: !client && view.group !== "client" && shown.some((r) => r.clientId),
     status: shown.some((r) => r.role || r.status),
+    rank: !!ranks && shown.some((r) => ranks[r.uid]?.label),
     estimate: shown.some((r) => r.estimateMin),
     due: shown.some((r) => r.dueDate),
   };
   const groups = groupRows(shown, client && view.group === "client" ? "source" : view.group, clientName);
 
-  const refresh = () => void items.refresh();
+  // Plugins that sync on their own timer (Gmail, Slack's saved list) sync now too, then the items are read again.
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = () => {
+    setRefreshing(true);
+    void refreshAll()
+      .then(() => items.refresh())
+      .finally(() => setRefreshing(false));
+  };
 
   const weekTotal = client ? (weekMinutes.get(client.id) ?? 0) : [...weekMinutes.values()].reduce((a, b) => a + b, 0);
   const hours =
@@ -160,9 +188,9 @@ export function OverviewPage() {
               <FolderOpen /> Folder
             </Button>
           )}
-          <Tooltip content="Refresh tickets, pull requests and messages">
+          <Tooltip content="Refresh tickets, pull requests, mail and messages, and sync todos from Slack and Gmail">
             <Button size="icon" variant="ghost" onClick={refresh} aria-label="Refresh" data-testid="overview-refresh">
-              <RefreshCw className={items.isLoading ? "animate-spin" : undefined} />
+              <RefreshCw className={items.isLoading || refreshing ? "animate-spin" : undefined} />
             </Button>
           </Tooltip>
         </div>
@@ -174,6 +202,9 @@ export function OverviewPage() {
             Couldn't load {items.errors.map((e) => e.sourceName).join(", ")}: {items.errors[0].message}
           </p>
         )}
+
+        {providers.length > 0 && <PluginRankProbes rows={rankRows} />}
+        {!worklog && <PluginOverviewTop client={client} folderIds={client ? clientFolderList : null} />}
 
         <div className="mb-6">
           <div className="mb-3 flex min-h-8 flex-wrap items-center gap-2">
@@ -223,6 +254,15 @@ export function OverviewPage() {
             </div>
             <SourcePicker value={view.sources} sources={sources} onChange={(sources) => setView({ sources })} />
             <div className="ml-auto flex items-center gap-2">
+              {providers.length > 0 && (
+                <Segmented<string>
+                  label="Sort"
+                  value={sortPlugin ? `plugin:${sortPlugin}` : "due"}
+                  onChange={(sort) => setView({ sort })}
+                  testId="overview-sort"
+                  options={[{ value: "due", label: "Due", title: "Waiting on you first, then by due date" }, ...providers.map((p) => ({ value: `plugin:${p.id}`, label: p.label, title: `${p.label}'s priority` }))]}
+                />
+              )}
               <Segmented<Group>
                 label="Group by"
                 value={client && view.group === "client" ? "source" : view.group}
@@ -295,8 +335,8 @@ export function OverviewPage() {
                       <span className="tabular-nums">{g.rows.length}</span>
                     </div>
                   )}
-                  {g.rows.map((r) => (
-                    <WorkRowView key={r.uid} row={r} cols={cols} today={today} />
+                  {withSubtasks(g.rows, rows).map(({ row: r, depth }) => (
+                    <WorkRowView key={r.uid} row={r} depth={depth} rank={ranks?.[r.uid] ?? null} cols={cols} today={today} />
                   ))}
                 </div>
               ))}
@@ -404,15 +444,17 @@ function PriorityBar({ priority, label }: { priority: WorkRow["priority"]; label
 /** The optional columns of the list (see `gridColumns`). */
 interface Cols {
   client: boolean;
+  /** A plugin's priority label (overviewPriority). */
+  rank: boolean;
   status: boolean;
   estimate: boolean;
   due: boolean;
 }
 
 /** Source, priority, waiting dot, key, title, then the optional ones. */
-const gridColumns = (c: Cols) => ["auto", "auto", "auto", "auto", "minmax(0,1fr)", c.client && "auto", c.status && "auto", c.estimate && "auto", c.due && "auto"].filter(Boolean).join(" ");
+const gridColumns = (c: Cols) => ["auto", "auto", "auto", "auto", "minmax(0,1fr)", c.rank && "auto", c.client && "auto", c.status && "auto", c.estimate && "auto", c.due && "auto"].filter(Boolean).join(" ");
 
-function WorkRowView({ row, cols, today }: { row: WorkRow; cols: Cols; today: string }) {
+function WorkRowView({ row, depth, rank, cols, today }: { row: WorkRow; depth: number; rank: PluginRank | null; cols: Cols; today: string }) {
   const Icon = sourceIcon(row.source);
   const overdue = !row.done && !!row.dueDate && row.dueDate < today;
   // "Review · Review requested" says it twice: the role only when the status doesn't already.
@@ -427,7 +469,7 @@ function WorkRowView({ row, cols, today }: { row: WorkRow; cols: Cols; today: st
       onClick={row.open}
       onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && row.open()}
       className="col-span-full grid h-8 cursor-pointer grid-cols-subgrid items-center rounded px-2 text-left text-[13px] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-      data-testid="overview-row"
+      data-testid={depth ? "overview-subtask" : "overview-row"}
       title={row.title}
     >
       {row.complete ? (
@@ -446,7 +488,21 @@ function WorkRowView({ row, cols, today }: { row: WorkRow; cols: Cols; today: st
       <span className="truncate text-xs tabular-nums text-muted-foreground" title={row.key ?? undefined}>
         {shortKey(row.key)}
       </span>
-      <span className={cn("min-w-0 truncate", row.done && "text-muted-foreground line-through")}>{row.title}</span>
+      <span className={cn("flex min-w-0 items-center gap-1.5", depth > 0 && "pl-5 text-muted-foreground")}>
+        <span className={cn("min-w-0 truncate", row.done && "text-muted-foreground line-through")}>{row.title}</span>
+        {row.todoSource && <TodoSourceTag source={row.todoSource} iconOnly />}
+      </span>
+      {cols.rank && (
+        <span className="text-right text-xs">
+          {rank?.label && (
+            <Tooltip content={rank.tooltip ?? rank.label}>
+              <span className="rounded bg-foreground/[0.06] px-1.5 py-0.5 tabular-nums text-muted-foreground" data-testid="overview-rank">
+                {rank.label}
+              </span>
+            </Tooltip>
+          )}
+        </span>
+      )}
       {cols.client && <span className="max-w-36 truncate text-xs">{row.clientId ? <FolderLabel folderId={row.clientId} /> : null}</span>}
       {cols.status && <span className="max-w-44 truncate text-right text-xs text-muted-foreground">{status}</span>}
       {cols.estimate && (

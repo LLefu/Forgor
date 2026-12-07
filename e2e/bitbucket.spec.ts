@@ -63,6 +63,12 @@ test("overview: my open PRs everywhere; review requests from linked repositories
   await page.getByTestId("nav-pull-requests").click();
   await expect.poll(() => refs(page, "pr-group-review")).toEqual(["acme/mobile-app/17"]); // not #18: I approved it
   await expect.poll(() => refs(page, "pr-group-mine")).toEqual(["acme/website/42", "side-projects/blog/7"]);
+  // "Show all PRs" brings back the review request I approved (an approver who merges), marked Approved
+  await page.getByTestId("pr-show-all").click();
+  await expect.poll(() => refs(page, "pr-group-review")).toEqual(["acme/mobile-app/17", "acme/mobile-app/18"]);
+  await expect(page.locator('[data-ref="acme/mobile-app/18"]')).toContainText("Approved");
+  await page.getByTestId("pr-show-all").click();
+  await expect.poll(() => refs(page, "pr-group-review")).toEqual(["acme/mobile-app/17"]);
   await expect(page.getByTestId("pr-list")).not.toContainText("Cookie banner");
   await expect(page.getByTestId("pr-list")).not.toContainText("Analytics setup");
   const list = page.getByTestId("pr-list");

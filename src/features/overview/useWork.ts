@@ -14,7 +14,7 @@ export function useWorkRows() {
   const today = todayStr();
   const rows = useMemo(() => {
     const actions = { open: (id: string) => useUI.getState().openTodo(id), complete: (id: string, done: boolean) => void setDone(id, done) };
-    return [...todoRows(todos, folders, today, actions), ...itemRows(items.items, folders, today)];
+    return [...todoRows(todos, folders, today, actions), ...itemRows(items.items, folders, today, todos)];
   }, [todos, folders, items.items, today]);
   return { rows, folders, today, items, loading: todosLoading || items.isLoading };
 }
@@ -22,5 +22,5 @@ export function useWorkRows() {
 /** How many things wait on the user (the sidebar's count). */
 export function useWaitingCount() {
   const { rows } = useWorkRows();
-  return useMemo(() => rows.filter((r) => r.needsMe).length, [rows]);
+  return useMemo(() => rows.filter((r) => r.needsMe && !r.parentUid).length, [rows]);
 }

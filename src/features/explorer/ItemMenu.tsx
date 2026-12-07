@@ -14,6 +14,7 @@ import {
 import { ColorSwatches, uploadFolderIcon } from "@/features/folder/folderColors";
 import { askFolderIconFromWebsite } from "@/features/folder/FolderIconFromWebsite";
 import { revealInOs } from "@/platform/os";
+import { ViewWindowMenuItems } from "@/app/windowMenu";
 import { confirmDialog } from "@/components/ConfirmDialog";
 
 /** A note or folder as shown in the explorer (also used by tabs). */
@@ -152,6 +153,12 @@ export function ItemMenuItems({ item, onOpenFolder, showReveal }: { item: TreeIt
             )}
           </ContextMenuSubContent>
         </ContextMenuSub>
+      )}
+      {!isFolder && (
+        <>
+          <ViewWindowMenuItems target={{ kind: "note", id: item.refId }} testId="note-menu" />
+          <ContextMenuSeparator />
+        </>
       )}
       <ContextMenuItem onSelect={() => useUI.getState().requestRename(item.id)}>
         <Pencil /> Rename

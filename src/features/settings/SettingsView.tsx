@@ -149,6 +149,9 @@ export function SettingsView({ platform }: { platform: Platform }) {
             >
               <Switch checked={settings.previewTabs} onCheckedChange={(v) => void update("previewTabs", v)} aria-label="Preview tabs" data-testid="preview-tabs" />
             </Row>
+            <Row label="Open links in Forgor" hint="Slack and Gmail links open in Forgor's Slack and Gmail tabs while those plugins are on. Off: every link opens in your browser.">
+              <Switch checked={settings.linksInForgor} onCheckedChange={(v) => void update("linksInForgor", v)} aria-label="Open links in Forgor" data-testid="links-in-forgor" />
+            </Row>
             <Row label="Sidebar order" hint="Drag the pages at the top of the sidebar to put them in another order.">
               <Button variant="outline" size="sm" disabled={!settings.sidebarOrder.length} onClick={() => void update("sidebarOrder", [])} data-testid="reset-sidebar-order">
                 Reset

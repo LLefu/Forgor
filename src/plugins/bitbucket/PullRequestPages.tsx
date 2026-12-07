@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { FolderGit2, Loader2, RefreshCw, Search, Settings } from "lucide-react";
+import { CheckCircle2, FolderGit2, Loader2, RefreshCw, Search, Settings } from "lucide-react";
 import { useFolders } from "@/app/queries";
 import { useUI } from "@/app/store";
 import { openExternal } from "@/platform/os";
@@ -111,6 +111,10 @@ function PullRequestListPage({
   const account = useBitbucketAccount();
   const [role, setRole] = useStored<RoleFilter>(`${storageKey}.role`, "all");
   const [view, setView] = useStored<PageView>(`${storageKey}.view`, "prs");
+  // Review requests I approved need nothing from me, so they're hidden unless asked for (an approver who merges).
+  const [allStored, setAll] = useStored<"0" | "1">(`${storageKey}.all`, "0");
+  const showAll = allStored === "1";
+  const counts = useMemo(() => (p: PullRequest) => showAll || !approvedByMe(p), [showAll]);
   const pipelines = useRecentPipelines(view === "pipelines" ? pipelineRepos : NO_REPOS);
   const [text, setText] = useState("");
   const prs = useMemo(() => query.data ?? [], [query.data]);
@@ -125,7 +129,7 @@ function PullRequestListPage({
       return cache.get(p)!;
     };
   }, [folders]);
-  const prRail = useMemo(() => (rail ? projectItems(prs.filter((p) => !approvedByMe(p)), folders, projectOf) : []), [rail, prs, folders, projectOf]);
+  const prRail = useMemo(() => (rail ? projectItems(prs.filter(counts), folders, projectOf) : []), [rail, prs, folders, projectOf, counts]);
   const pipelineRail = useMemo(() => (rail && view === "pipelines" ? pipelineItems(pipelines.repos, folders) : []), [rail, view, pipelines.repos, folders]);
   const railItems = view === "pipelines" ? pipelineRail : prRail;
   const railKey = railItems.some((r) => r.id === railPick) ? railPick : null;
@@ -135,10 +139,10 @@ function PullRequestListPage({
     const inProject = railKey ? prs.filter((p) => projectOf(p) === railKey) : prs;
     return q ? inProject.filter((p) => [p.title, p.repo.name, p.source, p.author.name, `#${p.id}`].some((s) => s.toLowerCase().includes(q))) : inProject;
   }, [prs, text, railKey, projectOf]);
-  // Review requests I approved need nothing from me: not listed, not counted.
-  const review = matching.filter((p) => p.role === "review" && !approvedByMe(p));
+  const review = matching.filter((p) => p.role === "review" && counts(p));
   const mine = matching.filter((p) => p.role === "mine");
-  const open = prs.filter((p) => !approvedByMe(p)).length;
+  const open = prs.filter(counts).length;
+  const approvedCount = prs.filter((p) => p.role === "review" && approvedByMe(p)).length;
 
   if (!account) return <NotConnected />;
 
@@ -192,6 +196,19 @@ function PullRequestListPage({
             <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search title, repository or branch" className="pl-7" aria-label="Search pull requests" />
           </div>
+          <button
+            type="button"
+            aria-pressed={showAll}
+            onClick={() => setAll(showAll ? "0" : "1")}
+            title="Also show review requests you already approved"
+            data-testid="pr-show-all"
+            className={cn(
+              "flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs tabular-nums transition-colors [&_svg]:size-3.5",
+              showAll ? "border-primary/50 bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+          >
+            <CheckCircle2 /> Show all PRs{approvedCount ? ` · ${approvedCount} approved` : ""}
+          </button>
         </div>
 
         {hint && <p className="mb-3 text-xs text-muted-foreground">{hint}</p>}

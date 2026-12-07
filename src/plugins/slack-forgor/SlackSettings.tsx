@@ -1,11 +1,13 @@
 import { Switch } from "@/components/ui/switch";
 import { useUI } from "@/app/store";
+import { SlackTodoSettings } from "./SlackTodos";
 
 /** The Slack Forgor plugin's settings. */
 export function SlackSettings() {
   const on = useUI((s) => s.settings.slackMatchTheme);
   const update = useUI((s) => s.updateSetting);
   return (
+    <div className="space-y-5">
     <div className="flex items-start justify-between gap-4">
       <div>
         <div className="text-[13px] font-medium">Match Forgor&apos;s theme</div>
@@ -14,6 +16,8 @@ export function SlackSettings() {
         </p>
       </div>
       <Switch checked={on} onCheckedChange={(v) => void update("slackMatchTheme", v)} aria-label="Match Forgor's theme" data-testid="slack-match-theme" />
+    </div>
+    <SlackTodoSettings />
     </div>
   );
 }

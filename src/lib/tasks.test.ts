@@ -12,7 +12,7 @@ function todo(p: Partial<Todo>): Todo {
     id: `t${n}`, title: `Task ${n}`, description: "", status: "todo", priority: 4, dueDate: null, dueTime: null, startDate: null,
     estimateMin: null, rrule: null, recurFromCompletion: false, parentId: null, folderId: null, sortOrder: n,
     createdAt: `2026-09-${String(n).padStart(2, "0")}T00:00:00Z`, updatedAt: "", completedAt: null,
-    deletedAt: null, sourceNoteId: null, noteCount: 0, subtaskCount: 0, subtaskDone: 0, ...p,
+    deletedAt: null, sourceNoteId: null, source: null, noteCount: 0, subtaskCount: 0, subtaskDone: 0, ...p,
   };
 }
 

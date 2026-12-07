@@ -16,7 +16,7 @@ import { AddColorDialogHost } from "@/components/ColorPicker";
 import { AttachmentPickerHost } from "@/components/AttachmentPicker";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Platform } from "@/platform/types";
-import { openExternal } from "@/platform/os";
+import { openLink } from "./links";
 import { startUpdateChecks } from "./updates";
 import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 import { FolderIconFromWebsiteHost } from "@/features/folder/FolderIconFromWebsite";
@@ -62,7 +62,7 @@ export function Shell({ platform }: { platform: Platform }) {
 
   // External links clicked in the editor
   useEffect(() => {
-    const onOpen = (e: Event) => void openExternal((e as CustomEvent<string>).detail);
+    const onOpen = (e: Event) => void openLink((e as CustomEvent<string>).detail);
     window.addEventListener("open-external", onOpen);
     return () => window.removeEventListener("open-external", onOpen);
   }, []);

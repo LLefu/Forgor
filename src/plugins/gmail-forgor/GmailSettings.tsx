@@ -7,8 +7,8 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import { showError } from "@/components/Toasts";
 import { useUI } from "@/app/store";
 import { isTauri } from "@/platform/env";
-import { probeGmailTheme } from "@/platform/gmail";
 import { connectAccount, disconnectAccount, useGmail } from "./state";
+import { GmailTodoSettings } from "./GmailTodos";
 
 /** Gmail Forgor's settings: the accounts it reads new mail from, and the theme. */
 export function GmailSettings() {
@@ -16,6 +16,7 @@ export function GmailSettings() {
     <div className="space-y-5">
       <Accounts />
       <Setting label="New items" hint="Every new email in your Primary inbox becomes a notification and an item. Archive it, delete it or move it to another tab (in Gmail here, on your phone, anywhere) and both are gone. Reading it keeps them." />
+      <GmailTodoSettings />
       <MatchTheme />
     </div>
   );
@@ -38,7 +39,7 @@ function Accounts() {
   return (
     <Setting
       label={accounts.length > 1 ? "Accounts" : "Account"}
-      hint={`Forgor reads new mail through Google (read-only) for its notifications and items; Gmail's page signs in on its own. Only your company's Google Workspace accounts can connect.${isTauri() ? "" : " (The browser build uses a demo mailbox.)"}`}
+      hint={`Forgor reads new mail through Google for its notifications and items (it only reads, unless you allow it to take stars off for todos); Gmail's page signs in on its own. Only your company's Google Workspace accounts can connect.${isTauri() ? "" : " (The browser build uses a demo mailbox.)"}`}
     >
       <div className="divide-y rounded border" data-testid="gmail-accounts">
         {accounts.map((a) => {
@@ -94,11 +95,6 @@ function MatchTheme() {
         <p className="mt-0.5 text-xs text-muted-foreground">
           Gmail takes Forgor&apos;s colors and light or dark mode, and follows along when you change them. Only inside Forgor: your Gmail theme elsewhere stays as it is.
         </p>
-        {import.meta.env.DEV && isTauri() && (
-          <Button size="sm" variant="outline" className="mt-2" onClick={() => void probeGmailTheme().catch(showError)}>
-            Theme probe (dev)
-          </Button>
-        )}
       </div>
       <Switch checked={on} onCheckedChange={(v) => void update("gmailMatchTheme", v)} aria-label="Match Forgor's theme" data-testid="gmail-match-theme" />
     </div>

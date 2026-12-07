@@ -1,4 +1,5 @@
 import { Repeat, FileText, ListTree, Clock, CircleDashed, Hourglass, Ban } from "lucide-react";
+import { TodoSourceTag } from "@/plugins/views";
 import type { Todo } from "@/data/types";
 import { useUI } from "@/app/store";
 import { useFolders } from "@/app/queries";
@@ -10,6 +11,7 @@ import { Tooltip, TruncatedText } from "@/components/ui/tooltip";
 import { notesForTodo } from "@/data/todos";
 import { useQuery } from "@tanstack/react-query";
 import { FolderLabel } from "@/features/folder/folderColors";
+import { OpenLinksButton } from "./OpenLinks";
 
 export const PRIORITY_COLOR: Record<number, string> = {
   1: "var(--p1)",
@@ -82,9 +84,11 @@ export function TodoRow({ todo, showDate = true, showFolder = true }: { todo: To
             </span>
           ) : null}
           {todo.noteCount > 0 && <NoteBadge todoId={todo.id} count={todo.noteCount} />}
+          {todo.source && <TodoSourceTag source={todo.source} />}
           {folder && <FolderLabel folderId={folder.id} />}
         </div>
       </div>
+      <OpenLinksButton todo={todo} />
     </div>
   );
 }

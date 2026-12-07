@@ -12,7 +12,7 @@ const notes: ChatDoc[] = [
   ...noteDocs({ id: "fd", title: "Overleg Fietsdepot", updatedAt: "2026-09-12T10:00:00Z", content: meeting(["Lancering van de webshop is 1 december"], ["Lisa: thema opzetten"]) }, "Fietsdepot webshop"),
 ];
 const todo = (id: string, title: string, dueDate: string | null, status: Todo["status"] = "todo") =>
-  ({ id, title, description: "", status, priority: 4, dueDate, dueTime: null, startDate: null, estimateMin: null, rrule: null, recurFromCompletion: false, parentId: null, folderId: null, sortOrder: 0, createdAt: "", updatedAt: "", completedAt: null, deletedAt: null, sourceNoteId: null, noteCount: 0, subtaskCount: 0, subtaskDone: 0 }) as Todo;
+  ({ id, title, description: "", status, priority: 4, dueDate, dueTime: null, startDate: null, estimateMin: null, rrule: null, recurFromCompletion: false, parentId: null, folderId: null, sortOrder: 0, createdAt: "", updatedAt: "", completedAt: null, deletedAt: null, sourceNoteId: null, source: null, noteCount: 0, subtaskCount: 0, subtaskDone: 0 }) as Todo;
 const todos = [
   todoDoc(todo("t1", "Offerte proefritten sturen", "2026-10-23"), "Fietsdepot webshop"),
   todoDoc(todo("t2", "Redirect-lijst controleren", "2026-11-05"), "Fietsdepot webshop"),

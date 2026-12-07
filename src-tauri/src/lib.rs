@@ -10,6 +10,7 @@ mod bitbucket;
 mod chat;
 mod jira;
 mod language;
+mod links;
 mod meetings;
 mod models;
 mod oauth;
@@ -226,18 +227,27 @@ pub fn run() {
             slack_view::slack_view_hide,
             slack_view::slack_view_reload,
             slack_view::slack_view_click,
+            slack_view::slack_view_link,
+            slack_view::slack_view_saved,
+            slack_view::slack_view_saved_mark,
             gmail::gmail_connect,
             gmail::gmail_disconnect,
             gmail::gmail_profile,
             gmail::gmail_history,
             gmail::gmail_message,
             gmail::gmail_thread_labels,
+            gmail::gmail_labels,
+            gmail::gmail_labelled,
+            gmail::gmail_thread,
+            gmail::gmail_can_modify,
+            gmail::gmail_thread_label,
             gmail_view::gmail_view_start,
             gmail_view::gmail_view_stop,
             gmail_view::gmail_view_place,
             gmail_view::gmail_view_hide,
             gmail_view::gmail_view_reload,
             gmail_view::gmail_view_open,
+            gmail_view::gmail_view_link,
             gmail_view::gmail_view_probe,
             gmail_view::gmail_view_theme,
             exact::exact_status,
@@ -251,6 +261,7 @@ pub fn run() {
             hubspot::hubspot_sessions,
             hubspot::hubspot_local_up,
             downloads::download_reveal,
+            links::open_links_window,
             hubspot::hubspot_output,
             hubspot::hubspot_write,
             hubspot::hubspot_resize,

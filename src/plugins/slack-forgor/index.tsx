@@ -6,8 +6,12 @@ import type { Plugin } from "../types";
 import { pluginIcon, pluginView } from "../host";
 import { SlackPage } from "./SlackPage";
 import { SlackSettings } from "./SlackSettings";
+import { FolderSlack, SlackTodoSection } from "./SlackTodos";
+import { startSlackTodos } from "./todos";
 import { startSlackThemeSync } from "./theme";
-import { reloadSlackView } from "@/platform/slackView";
+import { openSlackLink, reloadSlackView } from "@/platform/slackView";
+import { registerLinkOpener } from "@/app/links";
+import { useUI } from "@/app/store";
 import { PLUGIN, parseNotificationParam, slackItems, startSlack, useSlackNav, useSlackState } from "./state";
 
 /**
@@ -64,11 +68,25 @@ export const slackForgorPlugin: Plugin = {
     },
   },
   settings: SlackSettings,
+  todoSection: SlackTodoSection,
+  folderSection: FolderSlack,
   start: () => {
     const stopSlack = startSlack();
+    // Saved messages and to-dos as todos (off unless the user turns it on).
+    const stopTodos = startSlackTodos();
     // Slack's page in Forgor's colors (theme.ts).
     const stopTheme = startSlackThemeSync();
+    // Slack links (todos, notes, mails…) open in this tab.
+    const stopLinks = registerLinkOpener(PLUGIN, {
+      matches: (u) => u.hostname === "slack.com" || (u.hostname.endsWith(".slack.com") && u.hostname.split(".").length === 3),
+      open: async (url) => {
+        await openSlackLink(url);
+        useUI.getState().setView({ kind: "plugin", plugin: PLUGIN, page: "main" });
+      },
+    });
     return () => {
+      stopTodos();
+      stopLinks();
       stopTheme();
       stopSlack();
     };

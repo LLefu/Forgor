@@ -4,7 +4,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import type { Nodes, PhrasingContent, RootContent } from "mdast";
 import { ImageIcon } from "lucide-react";
-import { openExternal } from "@/platform/os";
+import { openLink } from "@/app/links";
 import { LinkText } from "./LinkText";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +30,7 @@ function A({ href, children }: { href: string; children: ReactNode }) {
       href={href}
       onClick={(e) => {
         e.preventDefault();
-        void openExternal(href);
+        void openLink(href);
       }}
       className="text-primary underline underline-offset-2"
     >

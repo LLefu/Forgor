@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { openExternal } from "@/platform/os";
+import { openLink } from "@/app/links";
 import { cn } from "@/lib/utils";
 
 /**
@@ -47,12 +47,12 @@ export function LinkText({ text }: { text: string }) {
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              void openExternal(p.href!);
+              void openLink(p.href!);
             }}
             onAuxClick={(e) => {
               if (e.button !== 1) return;
               e.preventDefault();
-              void openExternal(p.href!);
+              void openLink(p.href!);
             }}
             data-testid="text-link"
           >
