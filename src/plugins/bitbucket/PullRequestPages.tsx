@@ -13,14 +13,16 @@ import { cn } from "@/lib/utils";
 import { effectiveFolderColor } from "@/lib/folderColors";
 import { ProjectRail, type RailItem } from "@/components/ProjectRail";
 import type { Folder } from "@/data/types";
-import { approvedByMe, type PullRequest } from "@/lib/bitbucket";
+import { approvedByMe, pipelineDone, sameRepo, type BitbucketRepoRef, type PullRequest } from "@/lib/bitbucket";
 import { openPluginSettings, pluginIcon } from "../host";
 
 const BitbucketIcon = pluginIcon("bitbucket");
-import { folderForPullRequest, useBitbucketAccount, useLinkedRepos, usePullRequests, type PullRequestsResult } from "./state";
+import { folderForPullRequest, useBitbucketAccount, useLinkedRepos, usePullRequests, useRecentPipelines, type PullRequestsResult } from "./state";
 import { PullRequestRow, Segmented } from "./PullRequestRow";
+import { RecentPipelines } from "./RecentPipelines";
 
 type RoleFilter = "all" | "review" | "mine";
+type PageView = "prs" | "pipelines";
 
 /** Remembered per device (like the open tabs). */
 function useStored<T extends string>(key: string, fallback: T): [T, (v: T) => void] {
@@ -48,11 +50,18 @@ function useStored<T extends string>(key: string, fallback: T): [T, (v: T) => vo
 export function PullRequestsOverview() {
   const repos = useLinkedRepos();
   const query = usePullRequests(repos, true);
+  // Pipelines: the linked repositories, and those my open PRs are in.
+  const pipelineRepos = useMemo(() => {
+    const list = [...repos];
+    for (const p of query.data ?? []) if (!list.some((r) => sameRepo(r, p.repo))) list.push({ ...p.repo, account: p.me });
+    return list;
+  }, [repos, query.data]);
   return (
     <PullRequestListPage
       title="Bitbucket"
       icon={<BitbucketIcon className="size-5 text-muted-foreground" />}
       query={query}
+      pipelineRepos={pipelineRepos}
       storageKey="forgor.bitbucket"
       rail
       hint={repos.length === 0 ? "Review requests come from repositories linked to a folder: link one in a folder's panel." : undefined}
@@ -72,6 +81,7 @@ export function PullRequestsFolderPage({ folderId }: { folderId: string }) {
       subtitle={repos.map((r) => r.name).join(" · ")}
       icon={folder ? <FolderGlyph icon={folder.icon} color={null} className="size-5 text-muted-foreground" /> : <FolderGit2 className="size-5 text-muted-foreground" />}
       query={query}
+      pipelineRepos={repos}
       storageKey="forgor.bitbucket.folder"
     />
   );
@@ -82,6 +92,7 @@ function PullRequestListPage({
   subtitle,
   icon,
   query,
+  pipelineRepos,
   storageKey,
   hint,
   rail = false,
@@ -90,6 +101,8 @@ function PullRequestListPage({
   subtitle?: string;
   icon: React.ReactNode;
   query: PullRequestsResult;
+  /** The repositories whose newest runs the Pipelines switch shows. */
+  pipelineRepos: BitbucketRepoRef[];
   storageKey: string;
   hint?: string;
   /** The overview: the projects of the open PRs on the left (a folder, else the repository); a click shows only that project's. */
@@ -97,6 +110,8 @@ function PullRequestListPage({
 }) {
   const account = useBitbucketAccount();
   const [role, setRole] = useStored<RoleFilter>(`${storageKey}.role`, "all");
+  const [view, setView] = useStored<PageView>(`${storageKey}.view`, "prs");
+  const pipelines = useRecentPipelines(view === "pipelines" ? pipelineRepos : NO_REPOS);
   const [text, setText] = useState("");
   const prs = useMemo(() => query.data ?? [], [query.data]);
   const { data: folders = [] } = useFolders();
@@ -110,7 +125,9 @@ function PullRequestListPage({
       return cache.get(p)!;
     };
   }, [folders]);
-  const railItems = useMemo(() => (rail ? projectItems(prs.filter((p) => !approvedByMe(p)), folders, projectOf) : []), [rail, prs, folders, projectOf]);
+  const prRail = useMemo(() => (rail ? projectItems(prs.filter((p) => !approvedByMe(p)), folders, projectOf) : []), [rail, prs, folders, projectOf]);
+  const pipelineRail = useMemo(() => (rail && view === "pipelines" ? pipelineItems(pipelines.repos, folders) : []), [rail, view, pipelines.repos, folders]);
+  const railItems = view === "pipelines" ? pipelineRail : prRail;
   const railKey = railItems.some((r) => r.id === railPick) ? railPick : null;
 
   const matching = useMemo(() => {
@@ -127,20 +144,39 @@ function PullRequestListPage({
 
   const counted = (n: number) => (query.isSuccess ? n : undefined);
   const railItem = railItems.find((r) => r.id === railKey);
+  const running = pipelines.repos.reduce((n, r) => n + (r.pipelines?.filter((p) => !pipelineDone(p.state)).length ?? 0), 0);
+  const shownRepos = railKey ? pipelines.repos.filter((r) => repoProjectKey(folders, r.repo) === railKey) : pipelines.repos;
+  const busy = view === "pipelines" ? pipelines.isFetching : query.isFetching;
   const page = (
     <div className="@container mx-auto max-w-3xl pb-16" data-testid="pr-page">
       <PageHeader
         title={railItem ? railItem.name : title}
         icon={railItem?.icon ? <FolderGlyph icon={railItem.icon} color={null} className="size-5" /> : icon}
-        subtitle={[subtitle, query.isSuccess ? `${open} open` : null].filter(Boolean).join(" · ") || undefined}
+        subtitle={[subtitle, view === "pipelines" ? (pipelines.isLoading ? null : `${running} running`) : query.isSuccess ? `${open} open` : null].filter(Boolean).join(" · ") || undefined}
       >
         <Tooltip content="Refresh">
-          <Button size="icon" variant="ghost" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh">
-            <RefreshCw className={query.isFetching ? "animate-spin" : undefined} />
+          <Button size="icon" variant="ghost" onClick={() => void (view === "pipelines" ? pipelines.refetch() : query.refetch())} disabled={busy} aria-label="Refresh">
+            <RefreshCw className={busy ? "animate-spin" : undefined} />
           </Button>
         </Tooltip>
       </PageHeader>
       <div className="px-8">
+        <Segmented<PageView>
+          label="Show"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "prs", label: "Pull requests" },
+            { value: "pipelines", label: "Pipelines" },
+          ]}
+          testId="pr-view"
+        />
+        {view === "pipelines" ? (
+          <div className="mt-4">
+            <RecentPipelines result={pipelines} repos={shownRepos} />
+          </div>
+        ) : (
+        <div className="mt-4">
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Segmented<RoleFilter>
             label="Show"
@@ -178,6 +214,8 @@ function PullRequestListPage({
             <Group title="Mine" prs={mine} shown={role !== "review"} empty="You have no open pull requests." iconSlot={iconSlot} testId="pr-group-mine" />
           </div>
         )}
+        </div>
+        )}
       </div>
     </div>
   );
@@ -199,6 +237,34 @@ function PullRequestListPage({
       <div className="min-w-0 flex-1">{page}</div>
     </div>
   );
+}
+
+const NO_REPOS: BitbucketRepoRef[] = [];
+
+/** A repository's project: the folder it's linked to, else itself (the same keys as `projectKey`). */
+function repoProjectKey(folders: Folder[], repo: BitbucketRepoRef) {
+  const folder = folders.find((f) => f.bitbucketRepos?.some((r) => sameRepo(r, repo)));
+  return folder ? `f:${folder.id}` : `r:${repo.workspace}/${repo.slug}`;
+}
+
+/** The rail in Pipelines: projects whose repositories have runs; the count is what's running, the dot says so too. */
+function pipelineItems(repos: { repo: BitbucketRepoRef; pipelines: { state: Parameters<typeof pipelineDone>[0] }[] | undefined }[], folders: Folder[]): RailItem[] {
+  const items = new Map<string, RailItem>();
+  for (const { repo, pipelines } of repos) {
+    if (!pipelines?.length) continue;
+    const id = repoProjectKey(folders, repo);
+    const running = pipelines.filter((p) => !pipelineDone(p.state)).length;
+    const item = items.get(id);
+    if (item) {
+      item.count = (item.count ?? 0) + running;
+      item.live = item.live || running > 0;
+      continue;
+    }
+    const folder = id.startsWith("f:") ? folders.find((f) => f.id === id.slice(2)) : undefined;
+    const base = folder ? { id, name: basename(folder.path), icon: folder.icon, color: effectiveFolderColor(folder.id, folders) } : { id, name: repo.name };
+    items.set(id, { ...base, count: running, live: running > 0 });
+  }
+  return [...items.values()].sort((a, b) => Number(b.id.startsWith("f:")) - Number(a.id.startsWith("f:")) || a.name.localeCompare(b.name));
 }
 
 /** A PR's project: its folder (by linked repo, or a Jira board on a ticket key in it), else its repository. */

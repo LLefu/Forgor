@@ -5,14 +5,26 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Added
+- Right-click a page in the sidebar to open it in a new window, or in one of Forgor's other windows. A tab's menu also has **Move to window** with every other open window, not only the main one.
+- Downloads in Slack, Gmail, T3 Code and the Hubspot tab show a notice while the file downloads and when it's saved, with **Show in Finder**. T3 Code's downloads used to be cancelled. (Slack Forgor 1.2.0, Gmail Forgor 1.1.0, T3 Code 1.4.0, Hubspot 1.2.0)
+- Jira tickets: replies show under the comment they answer, like on Jira's site, and **Reply** writes one in that thread. Your own comments and replies can be edited ("· edited" shows on changed ones) or deleted (after asking). (Jira 1.8.0)
+- Hubspot: **HubDB** in the bar is a menu of the tables you pick per account (the gear chooses them from the account's tables); a click opens that table, and **All HubDB tables** goes to HubDB itself. (Hubspot 1.2.0)
+- Hubspot: **Responsive** next to Desktop, Tablet and Phone: the page at any size, dragged at its sides, bottom or corners (double-click a handle for the whole height again). (Hubspot 1.2.0)
+- Bitbucket: **Files changed** shows code in color, by the file's language, like Bitbucket. (Bitbucket 1.7.0)
+- Jira board: filter by **Person** (or unassigned), **Status** and, on a scrum board's Active sprint tab, **Sprint** (any open sprint, also the next one; none picked = the active ones). Filters are kept per board folder. (Jira 1.8.0)
+- Jira board: sub-tasks are grouped under their parent in swimlanes, like Jira's, instead of showing as cards of their own. Each parent is a row (click it to open the ticket, fold it with the arrow), with everything else in **Other work items** below. (Jira 1.8.0)
+- Bitbucket: a pull request's **Pipelines** tab lists the runs on its branch, newest first, with each step and its log (the latest run's state shows on the tab, and running ones update by themselves). **Stop** a running pipeline or **Rerun** a finished one (the same branch, commit and pipeline). The Bitbucket page also has a **Pull requests | Pipelines** switch: Pipelines shows the last 5 runs of every repository (linked to a folder, or with your open pull requests), any branch, by project in the rail, with what's running counted; a run opens into its steps and logs, and its pull request opens from it. Needs an API token with the pipeline scopes `read:pipeline:bitbucket` and `write:pipeline:bitbucket`: an older token shows what's missing. (Bitbucket 1.7.0)
+
 ### Fixed
-- Pull requests with merge conflicts now say so, like in Bitbucket: "This pull request can't be merged" with the files to resolve, and Merge is off until they are. A merge that Bitbucket finishes in the background is followed until it's done, so a failure shows instead of nothing happening. (Bitbucket 1.6.1)
-- Jira board: several quick drags each stay where you dropped them. They're sent one after another, a refresh no longer shows a move undone while the next one is on its way, and one that fails no longer undoes the others. (Jira 1.7.1)
-- Slack: adding a workspace (or signing in to another one) opened Slack in a separate window, and the workspace never showed up in the Slack tab. It now loads in the tab. (Slack Forgor 1.1.2)
-- Hubspot: **Local** opens the dev server when it's already running, also when you started it yourself in a terminal, instead of starting a second one. When another project's dev server is on hslocal.net:3000, it asks to stop that one first. (Hubspot 1.1.1)
+- Pull requests with merge conflicts now say so, like in Bitbucket: "This pull request can't be merged" with the files to resolve, and Merge is off until they are. A merge that Bitbucket finishes in the background is followed until it's done, so a failure shows instead of nothing happening. (Bitbucket 1.7.0)
+- Jira board: several quick drags each stay where you dropped them. They're sent one after another, a refresh no longer shows a move undone while the next one is on its way, and one that fails no longer undoes the others. (Jira 1.8.0)
+- Slack: adding a workspace (or signing in to another one) opened Slack in a separate window, and the workspace never showed up in the Slack tab. It now loads in the tab. (Slack Forgor 1.2.0)
+- Hubspot: **Local** opens the dev server when it's already running, also when you started it yourself in a terminal, instead of starting a second one. When another project's dev server is on hslocal.net:3000, it asks to stop that one first. (Hubspot 1.2.0)
 - A window sometimes couldn't be clicked at all after a tab was dragged out into a window of its own, until another tab was moved.
 - A tab dragged to another window only landed when dropped right between two tabs; dropping it anywhere in the tab bar works now.
 - In a window of its own, a tooltip could stay open after the pointer left its button, and on macOS a HubSpot, Slack, Gmail or T3 tab under it then stayed a frozen picture that couldn't be clicked.
+- Hubspot: looking up an account's domains or a page's details for an account the global HubSpot CLI doesn't know (only a project's own config does) could get the default account's answer instead.
 - Clicking **Update to …** in the sidebar opens Settings on the General tab, where the update is.
 
 ## 2.0.1 (2026-12-07)

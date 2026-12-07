@@ -189,6 +189,22 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await page.getByTestId("hubspot-place-remove").click();
   await expect(page.getByTestId("hubspot-place-blog")).toHaveCount(0);
 
+  // HubDB: a menu, empty until the gear picks tables; a table opens straight away
+  await page.getByTestId("hubspot-place-hubdb").click();
+  await expect(page.getByTestId("hubspot-hubdb-empty")).toBeVisible();
+  await page.getByTestId("hubspot-hubdb-choose").click();
+  await expect(page.getByTestId("hubspot-hubdb-option")).toHaveText(["FAQ", "Team members", "Vacancies"].map((t) => new RegExp(t)));
+  await page.getByTestId("hubspot-hubdb-option").filter({ hasText: "Vacancies" }).click();
+  await page.getByTestId("hubspot-hubdb-option").filter({ hasText: "FAQ" }).click();
+  await page.getByTestId("hubspot-hubdb-save").click();
+  await page.getByTestId("hubspot-place-hubdb").click();
+  await expect(page.getByTestId("hubspot-hubdb-table")).toHaveText(["Vacancies", "FAQ"]);
+  await page.getByTestId("hubspot-hubdb-table").filter({ hasText: "FAQ" }).click();
+  await expect(page.getByTestId("hubspot-address")).toHaveValue("https://app-eu1.hubspot.com/hubdb/145818607/table/5001");
+  await page.getByTestId("hubspot-place-hubdb").click();
+  await page.getByTestId("hubspot-hubdb-all").click();
+  await expect(page.getByTestId("hubspot-address")).toHaveValue("https://app-eu1.hubspot.com/hubdb/145818607");
+
   // Project settings: Accept/Prod accounts.
   // Project settings: right-click the project in the plugin's projects bar.
   await projects.first().click({ button: "right" });
@@ -213,6 +229,29 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   // Never wider than the area itself.
   await expect.poll(() => browser.locator("> div").evaluate((el) => el.getBoundingClientRect().width)).toBe(Math.min(776, (await browser.boundingBox())!.width));
   expect(await page.evaluate(() => localStorage.getItem("forgor.hubspot.device"))).toBe("tablet");
+  // Responsive: any size; the sides grow together (it stays centred), the bottom sets the height
+  await page.getByTestId("hubspot-device-responsive").click();
+  await expect(browser).toHaveAttribute("data-device", "responsive");
+  const box = page.getByTestId("hubspot-responsive");
+  const drag = async (testId: string, dx: number, dy: number) => {
+    const h = (await page.getByTestId(testId).boundingBox())!;
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width / 2 + dx / 2, h.y + h.height / 2 + dy / 2, { steps: 3 });
+    await page.mouse.move(h.x + h.width / 2 + dx, h.y + h.height / 2 + dy, { steps: 3 });
+    await page.mouse.up();
+  };
+  await drag("hubspot-resize-right", -100, 0);
+  await expect(page.getByTestId("hubspot-responsive-size")).toHaveText("824 × full");
+  await expect.poll(() => box.evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(824);
+  await drag("hubspot-resize-bottom", 0, -150);
+  await expect(page.getByTestId("hubspot-responsive-size")).toHaveText(/^824 × \d+$/);
+  const height = Number((await page.getByTestId("hubspot-responsive-size").textContent())!.split("× ")[1]);
+  await expect.poll(() => box.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(height);
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem("forgor.hubspot.responsive")))!)).toEqual({ width: 824, height });
+  // Double-click a handle: the whole height again
+  await page.getByTestId("hubspot-resize-bottom").dblclick();
+  await expect(page.getByTestId("hubspot-responsive-size")).toHaveText("824 × full");
   await page.getByTestId("hubspot-device-desktop").click();
   await expect(browser).toHaveAttribute("data-device", "desktop");
   await page.getByTestId("hubspot-inspect").click();

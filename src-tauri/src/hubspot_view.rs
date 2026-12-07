@@ -244,7 +244,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
             let _ = page_app.emit_to("main", "hubspot://event", HubspotEvent::Page { url: payload.url().to_string(), loading });
         })
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
-        .on_download(|_, _| true)
+        .on_download(crate::downloads::handler(app.clone(), "Hubspot"))
         // HubSpot opens previews and live pages in a new tab: here they open in this one.
         .on_new_window(move |url, _| {
             match popup_app.get_webview(LABEL) {

@@ -160,6 +160,15 @@ export const paths = {
   behind: (workspace: string, slug: string, destination: string, source: string) =>
     `/2.0/repositories/${enc(workspace)}/${enc(slug)}/commits/${enc(destination)}?exclude=${enc(source)}&pagelen=100&fields=${enc("values.hash,next")}`,
   members: (workspace: string) => `/2.0/workspaces/${enc(workspace)}/members?pagelen=100`,
+  /** A branch's pipeline runs, newest first (a pull request's runs are on its source branch). */
+  pipelines: (workspace: string, slug: string, branch: string) =>
+    `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines?target.branch=${enc(branch)}&sort=-created_on&pagelen=10`,
+  /** The repository's newest runs, any branch. */
+  repoPipelines: (workspace: string, slug: string, n: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines?sort=-created_on&pagelen=${n}`,
+  pipelineSteps: (workspace: string, slug: string, pipeline: string) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines/${enc(pipeline)}/steps?pagelen=100`,
+  /** A step's log (text). */
+  stepLog: (workspace: string, slug: string, pipeline: string, step: string) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines/${enc(pipeline)}/steps/${enc(step)}/log`,
+  stopPipeline: (workspace: string, slug: string, pipeline: string) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines/${enc(pipeline)}/stopPipeline`,
   // Changes (src-tauri/src/bitbucket.rs#valid_change lists the same ones)
   approve: (r: PrRef) => `${prPath(r)}/approve`,
   requestChanges: (r: PrRef) => `${prPath(r)}/request-changes`,
@@ -446,4 +455,95 @@ export function matchRepos(repos: BitbucketRepoRef[], query: string): BitbucketR
   const q = query.trim().toLowerCase();
   if (!q) return repos;
   return repos.filter((r) => r.name.toLowerCase().includes(q) || r.slug.toLowerCase().includes(q) || r.workspace.toLowerCase().includes(q));
+}
+
+// ---------------------------------------------------------------- pipelines
+
+/** A pipeline run or step, as one word: waiting, running, paused (a manual step), or how it ended. */
+export type PipelineState = "pending" | "running" | "paused" | "passed" | "failed" | "stopped";
+
+export interface Pipeline {
+  /** "{…}" */
+  uuid: string;
+  number: number;
+  state: PipelineState;
+  /** Which pipeline of bitbucket-pipelines.yml ("default", "pull-requests: **", "custom: deploy"). */
+  pipeline: string;
+  branch: string;
+  /** The pull request it ran for (a pull-requests pipeline), else null. */
+  pullRequest: number | null;
+  commit: string;
+  /** Who or what started it ("Push", "Manual", "Schedule"), and who. */
+  trigger: string;
+  creator: string | null;
+  created: string;
+  /** Seconds; null while it hasn't started. */
+  duration: number | null;
+}
+
+export interface PipelineStep {
+  uuid: string;
+  name: string;
+  state: PipelineState;
+  started: string | null;
+  duration: number | null;
+}
+
+/** Bitbucket's `state` (`{ name, result: { name }, stage: { name } }`) as one word. */
+export function pipelineState(v: unknown): PipelineState {
+  const s = obj(v);
+  const name = str(s.name).toUpperCase();
+  const result = str(obj(s.result).name).toUpperCase();
+  const stage = str(obj(s.stage).name).toUpperCase();
+  if (name === "COMPLETED") return result === "SUCCESSFUL" ? "passed" : result === "STOPPED" ? "stopped" : "failed";
+  if (name === "IN_PROGRESS") return stage === "PAUSED" || stage === "HALTED" ? "paused" : "running";
+  if (name === "PAUSED" || name === "HALTED") return "paused";
+  return "pending";
+}
+
+export const pipelineDone = (s: PipelineState) => s === "passed" || s === "failed" || s === "stopped";
+
+const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : s);
+
+export function toPipeline(v: unknown): Pipeline {
+  const x = obj(v);
+  const target = obj(x.target);
+  const selector = obj(target.selector);
+  const kind = str(selector.type);
+  const pattern = str(selector.pattern);
+  const seconds = typeof x.duration_in_seconds === "number" ? x.duration_in_seconds : typeof x.build_seconds_used === "number" ? x.build_seconds_used : null;
+  return {
+    uuid: str(x.uuid),
+    number: typeof x.build_number === "number" ? x.build_number : 0,
+    state: pipelineState(x.state),
+    pipeline: !kind || kind === "default" ? "default" : pattern ? `${kind}: ${pattern}` : kind,
+    branch: str(target.ref_name) || str(target.source),
+    pullRequest: typeof obj(target.pullrequest).id === "number" ? (obj(target.pullrequest).id as number) : null,
+    commit: str(obj(target.commit).hash),
+    trigger: capital(str(obj(x.trigger).name).replace(/_/g, " ")),
+    creator: str(obj(x.creator).display_name) || null,
+    created: str(x.created_on),
+    duration: seconds,
+  };
+}
+
+export function toPipelineStep(v: unknown): PipelineStep {
+  const x = obj(v);
+  return {
+    uuid: str(x.uuid),
+    name: str(x.name) || "Step",
+    state: pipelineState(x.state),
+    started: str(x.started_on) || null,
+    duration: typeof x.duration_in_seconds === "number" ? x.duration_in_seconds : null,
+  };
+}
+
+/** "1m 05s", "42s". */
+export function formatDuration(seconds: number | null): string {
+  if (seconds == null) return "";
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }

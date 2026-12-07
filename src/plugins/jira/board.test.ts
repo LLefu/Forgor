@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toIssue, toIssueTypes, toTransitions, transitionInto, type JiraBoardColumn } from "@/lib/jira";
-import { applyMove, listOf, rankBody, type BoardData } from "./board";
+import { applyMove, boardIssues, listOf, matchFilter, NO_FILTER, rankBody, swimlanes, type BoardData } from "./board";
 
 const issue = (key: string, statusId = "1") => ({ ...toIssue({ key, fields: {} }), statusId });
 const todo: JiraBoardColumn = { name: "To Do", statusIds: ["1"] };
@@ -78,5 +78,32 @@ describe("toIssueTypes", () => {
       ],
     });
     expect(types.map((t) => t.name)).toEqual(["Task", "Story", "Bug"]);
+  });
+});
+
+describe("board filters and swimlanes", () => {
+  const sub = (key: string, parent: string) => ({ ...issue(key), subtask: true, parent: { key: parent, summary: `Parent ${parent}` } });
+  it("shows the picked sprints, else the active ones", () => {
+    const d: BoardData = { ...board(), sprints: [...board().sprints, { sprint: { ...sprint(12), state: "future" }, issues: [issue("C-1")] }] };
+    expect(keys(boardIssues(d))).toEqual(["A-1", "A-2", "A-3"]);
+    expect(keys(boardIssues(d, [12]))).toEqual(["C-1"]);
+    expect(keys(boardIssues(d, [99]))).toEqual(["A-1", "A-2", "A-3"]); // a sprint that's gone
+  });
+  it("filters on people (unassigned = none) and statuses", () => {
+    const mine = { ...issue("A-1"), assigneeId: "me", status: "To Do" };
+    const nobody = { ...issue("A-2"), status: "Done" };
+    expect(matchFilter(NO_FILTER, mine)).toBe(true);
+    expect([mine, nobody].filter((i) => matchFilter({ ...NO_FILTER, people: ["none"] }, i)).map((i) => i.key)).toEqual(["A-2"]);
+    expect([mine, nobody].filter((i) => matchFilter({ ...NO_FILTER, statuses: ["To Do"] }, i)).map((i) => i.key)).toEqual(["A-1"]);
+  });
+  it("puts sub-tasks in their parent's lane, the parent as its header, the rest last", () => {
+    const all = [issue("A-1"), sub("A-5", "A-2"), issue("A-2"), sub("A-6", "A-9"), sub("A-7", "A-2"), issue("A-3")];
+    const lanes = swimlanes(all, all);
+    expect(lanes.map((l) => l.parent?.key ?? null)).toEqual(["A-2", "A-9", null]);
+    expect(keys(lanes[0].issues)).toEqual(["A-5", "A-7"]);
+    expect(lanes[0].issue?.key).toBe("A-2");
+    expect(lanes[1].issue).toBeNull(); // its parent isn't on the board
+    expect(keys(lanes[2].issues)).toEqual(["A-1", "A-3"]);
+    expect(swimlanes([issue("A-1")], [])).toEqual([{ parent: null, issue: null, issues: [issue("A-1")] }]);
   });
 });

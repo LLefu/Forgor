@@ -15,6 +15,8 @@ export interface JiraIssue {
   type: string | null;
   /** A sub-task (the backlog leaves them out, like Jira's). */
   subtask: boolean;
+  /** The ticket it belongs to (a sub-task's parent, or a story's epic on team-managed projects). */
+  parent: { key: string; summary: string } | null;
   project: { key: string; name: string };
   assignee: string | null;
   /** The assignee's account id (for "Assign to me" and the picker). */
@@ -91,6 +93,10 @@ export interface JiraComment {
   authorId: string | null;
   authorAvatar: string | null;
   created: string;
+  /** Changed after it was written ("edited"). */
+  edited: boolean;
+  /** A reply: the comment it answers (Jira's `parentId`, not in its documented API but sent since 2025). */
+  parentId: string | null;
   body: AdfNode | null;
 }
 
@@ -171,7 +177,7 @@ export interface AdfNode {
   marks?: { type: string; attrs?: Record<string, unknown> }[];
 }
 
-export const LIST_FIELDS = "summary,status,priority,issuetype,project,assignee,reporter,created,updated,duedate,labels,timeestimate,timeoriginalestimate,resolutiondate";
+export const LIST_FIELDS = "summary,status,priority,issuetype,parent,project,assignee,reporter,created,updated,duedate,labels,timeestimate,timeoriginalestimate,resolutiondate";
 export const DETAIL_FIELDS = `${LIST_FIELDS},description,attachment`;
 
 /** Jira's own sprint field (a custom field, with a different id per site). */
@@ -215,6 +221,7 @@ export const paths = {
   edit: (key: string) => `/rest/api/3/issue/${enc(key)}`,
   assignee: (key: string) => `/rest/api/3/issue/${enc(key)}/assignee`,
   addComment: (key: string) => `/rest/api/3/issue/${enc(key)}/comment`,
+  editComment: (key: string, id: string) => `/rest/api/3/issue/${enc(key)}/comment/${enc(id)}`,
   toSprint: (sprintId: number) => `/rest/agile/1.0/sprint/${sprintId}/issue`,
   toBacklog: () => "/rest/agile/1.0/backlog/issue",
   /** The order of tickets (body: issues + rankBeforeIssue / rankAfterIssue). */
@@ -269,6 +276,11 @@ export function toEditMeta(raw: unknown): JiraEditMeta {
 
 export const toUser = (u: { accountId?: string; displayName?: string }): JiraUser => ({ accountId: u.accountId ?? "", displayName: u.displayName ?? "Unknown", avatar: avatarOf(u) });
 
+function toParent(raw: unknown): JiraIssue["parent"] {
+  const p = raw as { key?: string; fields?: { summary?: string } } | null | undefined;
+  return p?.key ? { key: p.key, summary: String(p.fields?.summary ?? "") } : null;
+}
+
 export function toIssue(raw: Raw, site = "", sprintField?: string | null): JiraIssue {
   const f = raw.fields ?? {};
   const status = f.status as { id?: string | number; name?: string; statusCategory?: { key?: string } } | undefined;
@@ -284,6 +296,7 @@ export function toIssue(raw: Raw, site = "", sprintField?: string | null): JiraI
     priority: name(f.priority),
     type: name(f.issuetype),
     subtask: (f.issuetype as { subtask?: boolean } | null)?.subtask === true,
+    parent: toParent(f.parent),
     project: { key: project?.key ?? raw.key.split("-")[0], name: project?.name ?? "" },
     assignee: name(f.assignee),
     assigneeId: (f.assignee as { accountId?: string } | null)?.accountId ?? null,
@@ -341,15 +354,46 @@ export function mediaAttachments(doc: AdfNode | null, attachments: JiraAttachmen
   return result;
 }
 
-export function toComment(raw: { id: string; author?: unknown; created?: string; body?: unknown }): JiraComment {
+export function toComment(raw: { id: string; author?: unknown; created?: string; updated?: string; body?: unknown; parentId?: unknown }): JiraComment {
   return {
     id: raw.id,
     author: name(raw.author) ?? "Unknown",
     authorId: (raw.author as { accountId?: string } | null)?.accountId ?? null,
     authorAvatar: avatarOf(raw.author),
     created: raw.created ?? "",
+    // Jira sets updated a few ms after created on a new comment.
+    edited: !!raw.updated && !!raw.created && Date.parse(raw.updated) - Date.parse(raw.created) > 5000,
     body: (raw.body as AdfNode | null) ?? null,
+    parentId: typeof raw.parentId === "number" || (typeof raw.parentId === "string" && raw.parentId) ? String(raw.parentId) : null,
   };
+}
+
+/**
+ * Comments as Jira shows them: threads newest first, each with its replies
+ * oldest first under it. A reply to a reply goes under the thread's first
+ * comment; a reply whose comment is gone stands as a thread of its own.
+ */
+export function commentThreads(comments: JiraComment[]): { comment: JiraComment; replies: JiraComment[] }[] {
+  const byId = new Map(comments.map((c) => [c.id, c]));
+  const root = (c: JiraComment): JiraComment => {
+    const seen = new Set<string>();
+    let cur = c;
+    while (cur.parentId && byId.has(cur.parentId) && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      cur = byId.get(cur.parentId)!;
+    }
+    return cur;
+  };
+  const threads = new Map<string, { comment: JiraComment; replies: JiraComment[] }>();
+  for (const c of comments) {
+    const r = root(c);
+    const t = threads.get(r.id) ?? { comment: r, replies: [] };
+    if (r !== c) t.replies.push(c);
+    threads.set(r.id, t);
+  }
+  const time = (c: JiraComment) => Date.parse(c.created) || 0;
+  for (const t of threads.values()) t.replies.sort((a, b) => time(a) - time(b));
+  return [...threads.values()].sort((a, b) => time(b.comment) - time(a.comment));
 }
 
 /**

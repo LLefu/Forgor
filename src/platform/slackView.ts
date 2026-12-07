@@ -67,7 +67,6 @@ export type SlackEvent =
   | { kind: "title"; title: string }
   /** `unread`: every unread conversation; null when the page couldn't tell. */
   | { kind: "unread"; conversations: number; mentions: number; dms: number; waiting: SlackWaiting[]; unread: SlackUnread[] | null }
-  | { kind: "download"; name: string; failed: boolean }
   /** A Forgor shortcut pressed inside Slack's page (slack_view.rs SHORTCUT_SCRIPT): `runShortcutById`. */
   | { kind: "shortcut"; id: string };
 

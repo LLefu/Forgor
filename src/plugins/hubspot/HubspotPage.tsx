@@ -17,6 +17,7 @@ import {
   Monitor,
   MoreHorizontal,
   MousePointerSquareDashed,
+  Scaling,
   Smartphone,
   Tablet,
   PencilLine,
@@ -67,6 +68,7 @@ import { APP_PLACES, DEFAULT_PLACES, appPortal, previewOf, appUrl, bustCache, ha
 import { ENVS, guessEnvs } from "./envs";
 import { accountLabel, actionsOf, findAccount, groupActions, type Action, type Group } from "./scripts";
 import { Terminal } from "./Terminal";
+import { HubdbMenu } from "./Hubdb";
 import {
   appFor,
   closeFind,
@@ -110,6 +112,8 @@ import {
   useSelectedProject,
   setDevice,
   useDevice,
+  setResponsiveSize,
+  RESPONSIVE_MIN,
   DEVICE_WIDTH,
   type Device,
 } from "./state";
@@ -381,6 +385,7 @@ const DEVICES: { device: Device; label: string; icon: typeof Monitor }[] = [
   { device: "desktop", label: "Desktop: the whole width", icon: Monitor },
   { device: "tablet", label: `Tablet: ${DEVICE_WIDTH.tablet} px wide`, icon: Tablet },
   { device: "phone", label: `Phone: ${DEVICE_WIDTH.phone} px wide`, icon: Smartphone },
+  { device: "responsive", label: "Responsive: any size, drag its edges", icon: Scaling },
 ];
 
 /** Desktop | Tablet | Phone: the width the page in the tab gets. */
@@ -518,6 +523,8 @@ function ModeChip({ mode }: { mode: Mode | "preview" }) {
  * address (same app domain), else the environment's account. The bar's
  * buttons are yours to pick: + adds one, right-click removes or moves it.
  */
+const PLACE_BUTTON = "h-6 shrink-0 rounded px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground";
+
 function Places({ project }: { project: HubProject | null }) {
   const url = useHubspot((s) => s.url);
   const chosen = useHubspot((s) => s.places);
@@ -553,9 +560,13 @@ function Places({ project }: { project: HubProject | null }) {
       {places.map((place, i) => (
         <ContextMenu key={place.id}>
           <ContextMenuTrigger asChild>
-            <button onClick={() => openUrl(appUrl(portal, place.id, base))} className="h-6 shrink-0 rounded px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" data-testid={`hubspot-place-${place.id}`}>
-              {place.label}
-            </button>
+            {place.id === "hubdb" ? (
+              <HubdbMenu portal={portal} base={base} project={project} className={PLACE_BUTTON} />
+            ) : (
+              <button onClick={() => openUrl(appUrl(portal, place.id, base))} className={PLACE_BUTTON} data-testid={`hubspot-place-${place.id}`}>
+                {place.label}
+              </button>
+            )}
           </ContextMenuTrigger>
           <ContextMenuContent>
             <ContextMenuItem onSelect={() => void openExternal(appUrl(portal, place.id, base))}>Open in the browser</ContextMenuItem>
@@ -712,23 +723,112 @@ function FindBar() {
 
 // ------------------------------------------------------------------ the tab
 
-function Browser() {
+/** The element the HubSpot webview is placed over (a component of its own: a new layout mounts it anew, so it's placed again). */
+function ViewArea({ className, style }: { className?: string; style?: React.CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
+  useWebviewPlacement(ref, placeHubspotView, hideHubspotView, "hubspot");
+  return <div ref={ref} className={className} style={style} />;
+}
+
+function Browser() {
   const device = useDevice((s) => s.device);
   const zoom = useUI((s) => s.settings.zoom);
-  useWebviewPlacement(ref, placeHubspotView, hideHubspotView, "hubspot");
+  if (device === "responsive") return <ResponsiveBrowser zoom={zoom} />;
   // The webview isn't zoomed with Forgor's page: a phone's 390 px there is 390 / zoom px here.
   const width = DEVICE_WIDTH[device];
   const style = width ? { width: width / zoom } : undefined;
   return (
     <div className={cn("flex min-h-0 flex-1 justify-center", width && "bg-muted")} data-testid="hubspot-browser" data-device={device}>
       {isTauri() ? (
-        <div ref={ref} className={cn("min-h-0", width ? "max-w-full shrink-0" : "min-w-0 flex-1")} style={style} />
+        <ViewArea className={cn("min-h-0", width ? "max-w-full shrink-0" : "min-w-0 flex-1")} style={style} />
       ) : (
         <div className={cn("flex min-h-0 items-center justify-center bg-background p-8 text-sm text-muted-foreground", width ? "max-w-full border-x" : "flex-1")} style={style}>
           HubSpot opens here in the desktop app.
         </div>
       )}
+    </div>
+  );
+}
+
+type Edge = "left" | "right" | "bottom" | "corner-left" | "corner-right";
+
+/**
+ * Responsive: the page at any size, centred, dragged at its sides (both grow
+ * together, it stays centred), its bottom, or a bottom corner; double-click a
+ * handle for the whole height again. While dragging, `data-drop-overlay`
+ * covers it, so the webview steps aside (a picture stands in) and the
+ * pointer stays with the page.
+ */
+function ResponsiveBrowser({ zoom }: { zoom: number }) {
+  const size = useDevice((s) => s.size);
+  const area = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const start = (edge: Edge, e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    // The drag keeps coming to this page over the webview (pointer capture; on macOS AppKit
+    // also sends a drag's moves to the view it started in), so the webview stays and resizes live.
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    const win = target.ownerDocument.defaultView ?? window;
+    const box = area.current!.getBoundingClientRect();
+    const from = { x: e.clientX, y: e.clientY, ...size, height: size.height ?? (box.height - 24) * zoom };
+    let last = size;
+    let moved = false;
+    const move = (m: PointerEvent) => {
+      // A click (or the double-click for the whole height) isn't a drag: the cover would take the second click.
+      if (!moved && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 3) return;
+      if (!moved) setDragging(true);
+      moved = true;
+      const dx = (m.clientX - from.x) * zoom;
+      const dy = (m.clientY - from.y) * zoom;
+      const sideways = edge === "bottom" ? 0 : edge === "left" || edge === "corner-left" ? -dx : dx;
+      const width = Math.round(Math.min((box.width - 32) * zoom, Math.max(RESPONSIVE_MIN.width, from.width + 2 * sideways)));
+      const height = edge === "left" || edge === "right" ? size.height : Math.round(Math.min((box.height - 24) * zoom, Math.max(RESPONSIVE_MIN.height, from.height + dy)));
+      last = { width, height };
+      setResponsiveSize(last, false);
+    };
+    const up = () => {
+      win.removeEventListener("pointermove", move);
+      win.removeEventListener("pointerup", up);
+      setDragging(false);
+      if (moved) setResponsiveSize(last);
+    };
+    win.addEventListener("pointermove", move);
+    win.addEventListener("pointerup", up);
+  };
+  const fullHeight = () => setResponsiveSize({ ...size, height: null });
+  const handle = (edge: Edge, className: string, label: string) => (
+    <div
+      role="separator"
+      aria-label={label}
+      onPointerDown={(e) => start(edge, e)}
+      onDoubleClick={fullHeight}
+      className={cn("absolute z-10 flex items-center justify-center", className)}
+      data-testid={`hubspot-resize-${edge}`}
+    >
+      <span className={cn("rounded-full bg-muted-foreground/40", edge === "bottom" ? "h-1 w-8" : edge.startsWith("corner") ? "size-2" : "h-8 w-1")} />
+    </div>
+  );
+  const style = { width: size.width / zoom, height: size.height ? size.height / zoom : undefined };
+  return (
+    <div ref={area} className="relative flex min-h-0 flex-1 justify-center overflow-hidden bg-muted px-4 pb-6 pt-0" data-testid="hubspot-browser" data-device="responsive">
+      <div className={cn("relative flex max-w-full shrink-0 flex-col", !size.height && "h-full")} style={style} data-testid="hubspot-responsive">
+        {isTauri() ? (
+          <ViewArea className="min-h-0 flex-1" />
+        ) : (
+          <div className="flex min-h-0 flex-1 items-center justify-center border-x bg-background p-8 text-sm text-muted-foreground">HubSpot opens here in the desktop app.</div>
+        )}
+        {handle("left", "-left-3 top-0 h-full w-3 cursor-ew-resize", "Drag to change the width")}
+        {handle("right", "-right-3 top-0 h-full w-3 cursor-ew-resize", "Drag to change the width")}
+        {handle("bottom", "-bottom-3 left-0 h-3 w-full cursor-ns-resize", "Drag to change the height (double-click: the whole height)")}
+        {handle("corner-left", "-bottom-3 -left-3 size-3 cursor-nesw-resize", "Drag to change the size")}
+        {handle("corner-right", "-bottom-3 -right-3 size-3 cursor-nwse-resize", "Drag to change the size")}
+      </div>
+      <span className="pointer-events-none absolute bottom-1 right-3 font-mono text-[10px] tabular-nums text-muted-foreground" data-testid="hubspot-responsive-size">
+        {size.width} × {size.height ?? "full"}
+      </span>
+      {dragging && <div className="absolute inset-0 z-20 cursor-grabbing" />}
     </div>
   );
 }

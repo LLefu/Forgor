@@ -97,9 +97,26 @@ const encode = (text: string) => btoa(String.fromCharCode(...new TextEncoder().e
 const termListeners = new Set<(e: TermEvent) => void>();
 
 /** The browser build's projects and terminals (and e2e's: `__wn.fakeHubspot`). */
+export interface HubdbTable {
+  id: string;
+  label: string;
+  name: string;
+}
+
 export const fakeHubspot = {
   /** Something outside Forgor serves hslocal.net:3000. */
   localUp: false,
+  /** HubDB tables per account. */
+  hubdb: new Map<number, HubdbTable[]>([
+    [
+      145818607,
+      [
+        { id: "5001", label: "FAQ", name: "faq" },
+        { id: "5002", label: "Team members", name: "team" },
+        { id: "5003", label: "Vacancies", name: "vacancies" },
+      ],
+    ],
+  ]),
   roots: ["/Users/you/Projects"] as string[],
   /** The folder the next "Add folder" picks. */
   nextRoot: "/Users/you/Clients" as string | null,
@@ -222,6 +239,14 @@ export async function globalAccounts(): Promise<HubAccount[]> {
 }
 
 /** An account's app domain (read with the HubSpot CLI's own login). */
+/** The account's HubDB tables, sorted by label (`hs api` with the CLI's login: src-tauri/src/hubspot.rs). */
+export async function hubdbTables(path: string, account: number): Promise<HubdbTable[]> {
+  if (isTauri()) return call("hubspot_hubdb_tables", { path, account });
+  const tables = fakeHubspot.hubdb.get(account);
+  if (!tables) throw new Error(`No HubSpot CLI login has account ${account}: add it with \`hs account auth\`.`);
+  return tables;
+}
+
 export async function accountInfo(path: string, account: number): Promise<AccountInfo> {
   if (isTauri()) return call("hubspot_account_info", { path, account });
   const info = fakeHubspot.accountInfo.get(account);

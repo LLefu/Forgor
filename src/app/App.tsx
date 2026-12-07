@@ -20,6 +20,7 @@ import { fakeJira } from "@/platform/jira";
 import { fakeExact } from "@/platform/exact";
 import { fakeGmail } from "@/platform/gmail";
 import { fakeHubspot } from "@/platform/hubspot";
+import { fakeDownloads } from "@/platform/downloads";
 import { fakeFavicon } from "@/platform/favicon";
 import { fakeBitbucket } from "@/platform/bitbucket";
 import { fakeOAuthState } from "@/platform/oauth";
@@ -55,6 +56,7 @@ export default function App() {
             fakeExact,
             fakeGmail,
             fakeHubspot,
+            fakeDownloads,
             fakeFavicon,
             fakeOAuth: fakeOAuthState,
             fakeLanguage,

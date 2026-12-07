@@ -23,7 +23,7 @@ export interface JiraBackend {
   /** GET a REST path ("/rest/api/3/…", "/rest/agile/1.0/…"). */
   get<T>(account: JiraAccount, path: string): Promise<T>;
   /** A change (PUT/POST on one of the paths jira.rs allows). Answers Jira's JSON, or null. */
-  send<T = unknown>(account: JiraAccount, method: "POST" | "PUT", path: string, body?: unknown): Promise<T>;
+  send<T = unknown>(account: JiraAccount, method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T>;
   /** An attachment's bytes (they need the login, so the webview can't load them itself). */
   attachment(account: JiraAccount, id: string): Promise<ArrayBuffer>;
 }
@@ -98,10 +98,13 @@ const FAKE_ISSUES = [
   { key: "WEB-23", summary: "Favicon", status: STATUS.done, priority: "Low", type: "Task", project: PROJECTS.WEB, due: null, updated: "2026-10-06T09:00:00.000+0200", assignee: "Lisa Jansen", sprint: 11 },
   { key: "WEB-24", summary: "Search page", status: STATUS.todo, priority: "Medium", type: "Story", project: PROJECTS.WEB, due: null, updated: "2026-10-05T09:00:00.000+0200", assignee: null, sprint: 12 },
   { key: "WEB-25", summary: "Newsletter form", status: STATUS.todo, priority: "Low", type: "Story", project: PROJECTS.WEB, due: null, updated: "2026-10-04T09:00:00.000+0200", assignee: null, sprint: null },
+  // Sub-tasks of WEB-24 in the next sprint (the board page's swimlanes; pick "WEB Sprint 8" in its Sprint filter).
+  { key: "WEB-26", summary: "Search page: results list", status: STATUS.progress, priority: "Medium", type: "Sub-task", project: PROJECTS.WEB, due: null, updated: "2026-10-05T10:00:00.000+0200", assignee: "Lisa Jansen", sprint: 12, parent: "WEB-24" },
+  { key: "WEB-27", summary: "Search page: filters", status: STATUS.todo, priority: "Low", type: "Sub-task", project: PROJECTS.WEB, due: null, updated: "2026-10-05T11:00:00.000+0200", assignee: "Sanne de Vries", sprint: 12, parent: "WEB-24" },
   { key: "APP-44", summary: "Push notification settings", status: STATUS.todo, priority: "Medium", type: "Story", project: PROJECTS.APP, due: null, updated: "2026-10-03T09:00:00.000+0200", assignee: "Joost Bakker" },
 ];
 
-type FakeIssue = (typeof FAKE_ISSUES)[number] & { assignee?: string | null; sprint?: number | null };
+type FakeIssue = (typeof FAKE_ISSUES)[number] & { assignee?: string | null; sprint?: number | null; parent?: string };
 
 const FAKE_BOARDS = [
   { id: 1, name: "WEB board", type: "scrum", location: { projectKey: "WEB", projectName: "Website", displayName: "Website (WEB)" } },
@@ -188,6 +191,13 @@ const ISSUE_TYPES = [
 /** Comments added while the fake runs (fakeJira.comment). */
 const EXTRA_COMMENTS = new Map<string, { id: string; author: ReturnType<typeof person>; created: string; updated: string; body: unknown }[]>();
 
+/** Comments edited while the fake runs, by "<key>/<comment id>". */
+const EDITED_COMMENTS = new Map<string, { body: unknown; updated: string }>();
+/** Comments deleted while the fake runs, by "<key>/<comment id>". */
+const DELETED_COMMENTS = new Set<string>();
+const withEdits = <C extends { id: string }>(key: string, list: C[]) =>
+  list.filter((c) => !DELETED_COMMENTS.has(`${key}/${c.id}`)).map((c) => ({ ...c, ...EDITED_COMMENTS.get(`${key}/${c.id}`) }));
+
 /** Browser build / e2e: make things happen on the fake site (for notifications). */
 export const fakeJira = {
   assign(key: string, summary: string) {
@@ -228,7 +238,8 @@ function fakeIssue(i: FakeIssue) {
       summary: e.summary ?? i.summary,
       status: e.status ?? i.status,
       priority: { name: e.priority ?? i.priority },
-      issuetype: { name: i.type, subtask: false },
+      issuetype: { name: i.type, subtask: i.type === "Sub-task" },
+      parent: i.parent ? { key: i.parent, fields: { summary: FAKE_ISSUES.find((x) => x.key === i.parent)?.summary ?? "" } } : undefined,
       project: i.project,
       assignee: fakeAssignee(i),
       reporter: person("Sanne de Vries"),
@@ -328,10 +339,20 @@ function fakeBackend(): JiraBackend {
       if (method === "POST" && (m = /^\/rest\/api\/3\/issue\/([\w-]+)\/comment$/.exec(path))) {
         touch(m[1]);
         const list = EXTRA_COMMENTS.get(m[1]) ?? [];
-        const c = { id: `x${Date.now()}${list.length}`, author: ME, created: now, updated: now, body: b.body };
+        const c = { id: `x${Date.now()}${list.length}`, author: ME, created: now, updated: now, body: b.body, ...(b.parentId ? { parentId: b.parentId } : {}) };
         list.push(c);
         EXTRA_COMMENTS.set(m[1], list);
         return c as T;
+      }
+      if (method === "PUT" && (m = /^\/rest\/api\/3\/issue\/([\w-]+)\/comment\/(\w+)$/.exec(path))) {
+        touch(m[1]);
+        EDITED_COMMENTS.set(`${m[1]}/${m[2]}`, { body: b.body, updated: now });
+        return null as T;
+      }
+      if (method === "DELETE" && (m = /^\/rest\/api\/3\/issue\/([\w-]+)\/comment\/(\w+)$/.exec(path))) {
+        touch(m[1]);
+        DELETED_COMMENTS.add(`${m[1]}/${m[2]}`);
+        return null as T;
       }
       if (method === "POST" && (m = /^\/rest\/agile\/1\.0\/sprint\/(\d+)\/issue$/.exec(path))) {
         const keys: string[] = b.issues ?? [];
@@ -412,14 +433,12 @@ function fakeBackend(): JiraBackend {
       if ((m = /^\/rest\/api\/3\/issue\/createmeta\/([\w-]+)\/issuetypes$/.exec(p))) return { issueTypes: ISSUE_TYPES, total: ISSUE_TYPES.length } as T;
       if (p === "/rest/api/3/search/jql") return { issues: fakeSearch(q.get("jql") ?? "", ISSUES), isLast: true } as T;
       if ((m = /^\/rest\/api\/3\/issue\/([\w-]+)\/comment$/.exec(p))) {
-        return {
-          comments: [
+        const comments = withEdits(m[1], [
             { id: "1", author: person("Sanne de Vries"), created: "2026-10-11T09:00:00.000+0200", updated: "2026-10-11T09:00:00.000+0200", body: doc("Can you look at this before Friday?") },
-            { id: "2", author: ME, created: "2026-10-12T10:00:00.000+0200", updated: "2026-10-12T10:00:00.000+0200", body: doc(`On it. ${m[1]} is next.`) },
+            { id: "2", author: ME, created: "2026-10-12T10:00:00.000+0200", updated: "2026-10-12T10:00:00.000+0200", body: doc(`On it. ${m[1]} is next.`), parentId: 1 },
             ...(EXTRA_COMMENTS.get(m[1]) ?? []),
-          ],
-          total: 2 + (EXTRA_COMMENTS.get(m[1])?.length ?? 0),
-        } as T;
+        ]);
+        return { comments, total: comments.length } as T;
       }
       if (p === "/rest/api/3/field") return [{ id: "summary", name: "Summary", schema: { type: "string" } }, { id: SPRINT_FIELD, name: "Sprint", schema: { type: "array", custom: "com.pyxis.greenhopper.jira:gh-sprint" } }] as T;
       if ((m = /^\/rest\/api\/3\/issue\/([\w-]+)\/transitions$/.exec(p))) return { transitions: TRANSITIONS } as T;

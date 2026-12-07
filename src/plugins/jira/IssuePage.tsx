@@ -1,9 +1,11 @@
-import { useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ExternalLink, Loader2, Pencil, RefreshCw, Reply, Ticket } from "lucide-react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronDown, ExternalLink, Loader2, Pencil, RefreshCw, Reply, Ticket, Trash2 } from "lucide-react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { useUI } from "@/app/store";
 import {
   addIssueComment,
+  deleteIssueComment,
+  editIssueComment,
   assignIssue,
   meAsUser,
   editIssueFields,
@@ -21,7 +23,7 @@ import {
   useSprints,
   useTransitions,
 } from "./state";
-import { issueUrl, type AdfNode, type JiraComment, type JiraIssue, type JiraUser, type StatusCategory } from "@/lib/jira";
+import { commentThreads, issueUrl, type AdfNode, type JiraComment, type JiraIssue, type JiraUser, type StatusCategory } from "@/lib/jira";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -29,6 +31,7 @@ import { TabBackButton } from "@/components/TabBack";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/menu";
 import { Avatar, CollapsedCompose, Section } from "@/components/Compose";
 import { showError } from "@/components/Toasts";
+import { confirmDialog } from "@/components/ConfirmDialog";
 import { FolderLabel } from "@/features/folder/folderColors";
 import { openExternal } from "@/platform/os";
 import { friendlyDate, todayStr } from "@/lib/dates";
@@ -235,7 +238,9 @@ function Activity({ issue, url }: { issue: JiraIssue; url?: string }) {
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const editor = useRef<JiraEditorHandle>(null);
-  const newestFirst = [...comments].reverse();
+  const threads = useMemo(() => commentThreads(comments), [comments]);
+  /** The thread a reply is being written in (its first comment's id). */
+  const [replying, setReplying] = useState<{ root: string; initial: AdfNode | null } | null>(null);
 
   const save = async (doc: AdfNode | null) => {
     if (!doc) return;
@@ -244,16 +249,20 @@ function Activity({ issue, url }: { issue: JiraIssue; url?: string }) {
     setBusy(false);
   };
 
-  /** Jira's comments are flat: a reply is a new comment mentioning the author. */
-  const reply = (c: JiraComment) => {
-    const mention = c.authorId && c.authorId !== me?.accountId ? { id: c.authorId, name: c.author } : null;
-    if (draft && editor.current) {
-      if (mention) editor.current.insertMention(mention);
-    } else {
-      const start: AdfNode[] = mention ? [{ type: "mention", attrs: { id: mention.id, text: `@${mention.name}`, accessLevel: "" } }, { type: "text", text: " " }] : [];
-      setDraft({ initial: start.length ? { type: "doc", content: [{ type: "paragraph", content: start }] } : null });
-    }
-    box.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  /**
+   * Like Jira: a reply goes in the thread (`parentId` = the thread's first comment). Replying to a
+   * reply by someone else starts with a mention of them, so they're told.
+   */
+  const reply = (root: JiraComment, to: JiraComment) => {
+    const mention = to !== root && to.authorId && to.authorId !== me?.accountId ? { id: to.authorId, name: to.author } : null;
+    const start: AdfNode[] = mention ? [{ type: "mention", attrs: { id: mention.id, text: `@${mention.name}`, accessLevel: "" } }, { type: "text", text: " " }] : [];
+    setReplying({ root: root.id, initial: start.length ? { type: "doc", content: [{ type: "paragraph", content: start }] } : null });
+  };
+  const saveReply = async (doc: AdfNode | null) => {
+    if (!doc || !replying) return;
+    setBusy(true);
+    if (await run("Couldn't add the reply", () => addIssueComment(issue, doc, replying.root))) setReplying(null);
+    setBusy(false);
   };
 
   return (
@@ -284,27 +293,109 @@ function Activity({ issue, url }: { issue: JiraIssue; url?: string }) {
       ) : comments.length === 0 ? (
         <p className="mt-4 text-sm text-muted-foreground">No comments yet.</p>
       ) : (
-        <ul className="mt-5 space-y-5" data-testid="issue-comments">
-          {newestFirst.map((c) => (
-            <li key={c.id} className="flex gap-3" data-testid="issue-comment">
-              <Avatar name={c.author} src={c.authorAvatar} className="mt-0.5" />
-              <div className="min-w-0 flex-1">
-                <div className="mb-1 flex items-baseline gap-2 text-xs">
-                  <span className="font-semibold">{c.author}</span>
-                  <span className="text-muted-foreground" title={when(c.created)}>
-                    {ago(c.created)}
-                  </span>
-                </div>
-                <JiraDoc doc={c.body} issueUrl={url} attachments={issue.attachments} />
-                <button className="mt-1 inline-flex items-center gap-1 rounded px-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => reply(c)} data-testid="issue-comment-reply">
-                  <Reply className="size-3.5" /> Reply
-                </button>
-              </div>
+        <ul className="mt-5 space-y-6" data-testid="issue-comments">
+          {threads.map(({ comment: root, replies }) => (
+            <li key={root.id} data-testid="issue-thread">
+              <ul className="space-y-4">
+                <CommentItem issue={issue} url={url} comment={root} mine={!!me && root.authorId === me.accountId} onReply={() => reply(root, root)} />
+              </ul>
+              {(replies.length > 0 || replying?.root === root.id) && (
+                <ul className="ml-[13px] mt-3 space-y-4 border-l pl-[19px]" data-testid="issue-replies">
+                  {replies.map((c) => (
+                    <CommentItem key={c.id} issue={issue} url={url} comment={c} mine={!!me && c.authorId === me.accountId} onReply={() => reply(root, c)} />
+                  ))}
+                  {replying?.root === root.id && (
+                    <li className="flex gap-3">
+                      <Avatar name={me?.displayName ?? "Me"} className="mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <JiraEditor
+                          key={JSON.stringify(replying!.initial)}
+                          issue={issue}
+                          issueUrl={url}
+                          initial={replying!.initial}
+                          onSubmit={(doc) => void saveReply(doc)}
+                          onCancel={() => setReplying(null)}
+                          placeholder="Reply…"
+                          busy={busy}
+                          autoFocus
+                          testId="issue-reply-box"
+                        />
+                      </div>
+                    </li>
+                  )}
+                </ul>
+              )}
             </li>
           ))}
         </ul>
       )}
     </Section>
+  );
+}
+
+/** One comment: reply to it, or edit it when it's mine. */
+function CommentItem({ issue, url, comment: c, mine, onReply }: { issue: JiraIssue; url?: string; comment: JiraComment; mine: boolean; onReply: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const save = async (doc: AdfNode | null) => {
+    if (!doc) return;
+    setBusy(true);
+    if (await run("Couldn't save the comment", () => editIssueComment(issue, c.id, doc))) setEditing(false);
+    setBusy(false);
+  };
+  const remove = async () => {
+    const ok = await confirmDialog({ title: "Delete this comment?", message: "It's deleted in Jira too, for everyone.", confirmLabel: "Delete", destructive: true });
+    if (!ok) return;
+    setBusy(true);
+    await run("Couldn't delete the comment", () => deleteIssueComment(issue, c.id));
+    setBusy(false);
+  };
+  const action = "mt-1 inline-flex items-center gap-1 rounded px-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground";
+  return (
+    <li className="flex gap-3" data-testid="issue-comment">
+      <Avatar name={c.author} src={c.authorAvatar} className="mt-0.5" />
+      <div className="min-w-0 flex-1">
+        <div className="mb-1 flex items-baseline gap-2 text-xs">
+          <span className="font-semibold">{c.author}</span>
+          <span className="text-muted-foreground" title={when(c.created)}>
+            {ago(c.created)}
+          </span>
+          {c.edited && <span className="text-muted-foreground">· edited</span>}
+        </div>
+        {editing ? (
+          <JiraEditor
+            issue={issue}
+            issueUrl={url}
+            initial={c.body}
+            onSubmit={(doc) => void save(doc)}
+            onCancel={() => setEditing(false)}
+            placeholder="Edit the comment…"
+            busy={busy}
+            autoFocus
+            testId="issue-comment-edit-box"
+          />
+        ) : (
+          <>
+            <JiraDoc doc={c.body} issueUrl={url} attachments={issue.attachments} />
+            <div className="flex gap-1">
+              <button className={action} onClick={onReply} data-testid="issue-comment-reply">
+                <Reply className="size-3.5" /> Reply
+              </button>
+              {mine && (
+                <button className={action} onClick={() => setEditing(true)} data-testid="issue-comment-edit">
+                  <Pencil className="size-3.5" /> Edit
+                </button>
+              )}
+              {mine && (
+                <button className={action} onClick={() => void remove()} disabled={busy} data-testid="issue-comment-delete">
+                  <Trash2 className="size-3.5" /> Delete
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </li>
   );
 }
 

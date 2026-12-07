@@ -683,7 +683,10 @@ fn hs_api_with(dir: &str, config: Option<&Path>, account: u64, endpoint: &str) -
 /// login worked).
 fn hs_api_any(app: &AppHandle, project: &Project, account: u64, endpoint: &str) -> Result<serde_json::Value, String> {
     let has = |p: &Project| p.accounts_from == "project" && p.accounts.iter().any(|a| a.id == account);
-    let mut configs: Vec<Option<PathBuf>> = vec![None];
+    // Only logins that list the account: for one it doesn't know, `hs api -a <id>` quietly
+    // answers with the default account's data (HubDB tables, domains of the sandbox).
+    let global = global_config().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let mut configs: Vec<Option<PathBuf>> = if parse_cli_config(&global).0.iter().any(|a| a.id == account) { vec![None] } else { vec![] };
     if has(project) {
         configs.push(Some(Path::new(&project.path).join("hubspot.config.yml")));
     }
@@ -702,7 +705,7 @@ fn hs_api_any(app: &AppHandle, project: &Project, account: u64, endpoint: &str) 
             }
         }
     }
-    Err(first_error.unwrap_or_else(|| "HubSpot refused it.".into()))
+    Err(first_error.unwrap_or_else(|| format!("No HubSpot CLI login has account {account}: add it with `hs account auth`.")))
 }
 
 /// Makes `account` the CLI's default (the environment switch): HubL projects
@@ -753,6 +756,51 @@ pub async fn hubspot_account_info(app: AppHandle, webview: Webview, path: String
         let details = hs_api_any(&app, &project, account, "/account-info/v3/details")?;
         let domains = hs_api_any(&app, &project, account, "/cms/v3/domains?limit=100").map(|d| domains_from(&d)).unwrap_or_default();
         Ok(AccountInfo { ui_domain: details.get("uiDomain").and_then(|v| v.as_str()).map(str::to_string), domains })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ------------------------------------------------------------------ HubDB
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct HubdbTable {
+    id: String,
+    /// What HubSpot shows (the table's label), else its name.
+    label: String,
+    name: String,
+}
+
+/// From `/cms/v3/hubdb/tables`: id, label and name, sorted by label.
+pub fn hubdb_tables_from(json: &serde_json::Value) -> Vec<HubdbTable> {
+    let mut tables: Vec<HubdbTable> = json
+        .get("results")
+        .and_then(|r| r.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            let id = match t.get("id")? {
+                serde_json::Value::String(s) if s.chars().all(|c| c.is_ascii_digit()) && !s.is_empty() => s.clone(),
+                serde_json::Value::Number(n) => n.as_u64()?.to_string(),
+                _ => return None,
+            };
+            let text = |k: &str| t.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(str::to_string);
+            let name = text("name").unwrap_or_else(|| id.clone());
+            Some(HubdbTable { label: text("label").unwrap_or_else(|| name.clone()), name, id })
+        })
+        .collect();
+    tables.sort_by_key(|t| t.label.to_lowercase());
+    tables
+}
+
+/// The account's HubDB tables (drafts included, so a new table shows before it's published).
+#[tauri::command]
+pub async fn hubspot_hubdb_tables(app: AppHandle, webview: Webview, path: String, account: u64) -> Result<Vec<HubdbTable>, String> {
+    only_main(&webview)?;
+    let project = known_project(&app, &path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let json = hs_api_any(&app, &project, account, "/cms/v3/hubdb/tables/draft?limit=1000").or_else(|_| hs_api_any(&app, &project, account, "/cms/v3/hubdb/tables?limit=1000"))?;
+        Ok(hubdb_tables_from(&json))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -852,6 +900,19 @@ pub async fn hubspot_page_info(webview: Webview, url: String) -> Result<PageInfo
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn hubdb_tables() {
+        let json = serde_json::json!({ "results": [
+            { "id": "5001", "name": "team", "label": "Team members" },
+            { "id": 5002, "name": "faq" },
+            { "id": "../x", "name": "bad" },
+            { "name": "no id" }
+        ] });
+        let tables = hubdb_tables_from(&json);
+        assert_eq!(tables.iter().map(|t| (t.id.as_str(), t.label.as_str())).collect::<Vec<_>>(), vec![("5002", "faq"), ("5001", "Team members")]);
+        assert!(hubdb_tables_from(&serde_json::json!({})).is_empty());
+    }
     use super::*;
 
     #[test]

@@ -182,6 +182,9 @@ test("the PR page: branches, reviewers, builds, the description, the ticket, ope
   await expect(panel.getByTestId("pr-file")).toHaveCount(3);
   const hero = panel.locator('[data-testid="pr-file"][data-path="src/components/Hero.tsx"]');
   await expect(hero.locator('[data-kind="add"]')).toHaveCount(6);
+  // Code in color, by the file's language (TypeScript/JSX here)
+  await expect(hero.locator(".tok-keyword").first()).toHaveText("import");
+  await expect(hero.locator(".tok-string").first()).toBeVisible();
   await expect(hero.getByTestId("pr-thread")).toContainText("Could this be eager");
 
   // Commits: behind the destination, the commits
@@ -272,6 +275,69 @@ test("reviewing a PR: approve, request changes, comment with a mention, reply, r
   await dialog.getByTestId("pr-merge-confirm").click();
   await expect(panel.getByTestId("pr-state")).toHaveText("Merged");
   await expect(panel.getByTestId("pr-actions")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("a PR's pipelines: runs with their steps and logs; stop a running one, run a finished one again", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("nav-pull-requests").click();
+  await page.locator('[data-ref="acme/website/42"]').click();
+  const panel = page.getByTestId("pr-detail");
+  await panel.getByTestId("pr-tab-pipelines").click();
+  const run = (n: number) => panel.locator(`[data-testid="pr-pipeline"][data-number="${n}"]`);
+  await expect(panel.getByTestId("pr-pipeline")).toHaveCount(2);
+  await expect(run(312)).toHaveAttribute("data-state", "running");
+  await expect(run(312)).toContainText("pull-requests: **");
+  // The newest run is open, on its running step's log
+  await expect(run(312).getByTestId("pr-pipeline-step")).toHaveText([/Build/, /Test/, /Deploy to staging/]);
+  await expect(run(312).getByTestId("pr-pipeline-log")).toContainText("Running 48 tests");
+  await run(312).getByTestId("pr-pipeline-step").filter({ hasText: "Build" }).click();
+  await expect(run(312).getByTestId("pr-pipeline-log")).toContainText("Build: all good");
+  // Another run: its steps
+  await run(311).getByRole("button", { expanded: false }).click();
+  await expect(run(311).getByTestId("pr-pipeline-step")).toHaveText([/Build/, /Test/]);
+  await expect(run(312).getByTestId("pr-pipeline-steps")).toHaveCount(0);
+  // Stop the running one; run the finished one again
+  await run(312).getByTestId("pr-pipeline-stop").click();
+  await expect(run(312)).toHaveAttribute("data-state", "stopped");
+  await run(311).getByTestId("pr-pipeline-rerun").click();
+  await expect(panel.getByTestId("pr-pipeline")).toHaveCount(3);
+  await expect(panel.getByTestId("pr-pipeline").first()).toHaveAttribute("data-state", "running");
+  await expect(panel.getByTestId("pr-pipeline").first()).toContainText("Manual · Demo User");
+
+  // A PR whose branch has no pipelines
+  await page.getByTestId("nav-pull-requests").click();
+  await page.locator('[data-ref="side-projects/blog/7"]').first().click();
+  await page.getByTestId("pr-detail").getByTestId("pr-tab-pipelines").click();
+  await expect(page.getByTestId("pr-pipelines-empty")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("the Bitbucket page's Pipelines switch: each repository's newest runs; a run opens into its steps; its PR opens", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("nav-pull-requests").click();
+  await page.getByTestId("pr-view-pipelines").click();
+  const website = page.locator('[data-testid="pipelines-repo"][data-repo="acme/website"]');
+  await expect(website.getByTestId("pr-pipeline")).toHaveCount(2);
+  await expect(website.getByTestId("pr-pipeline").first()).toHaveAttribute("data-state", "running");
+  await expect(page.getByTestId("pr-page")).toContainText("1 running");
+  // Closed until clicked, then its steps and log
+  await expect(website.getByTestId("pr-pipeline-steps")).toHaveCount(0);
+  await website.locator('[data-testid="pr-pipeline"][data-number="312"]').getByRole("button", { expanded: false }).click();
+  await expect(website.getByTestId("pr-pipeline-step")).toHaveText([/Build/, /Test/, /Deploy to staging/]);
+  // The run's pull request opens its page; the switch is remembered
+  await website.locator('[data-testid="pr-pipeline"][data-number="312"]').getByTestId("pipeline-pr").click();
+  await expect(page.getByTestId("pr-detail")).toBeVisible();
+  await page.getByTestId("nav-pull-requests").click();
+  await expect(page.getByTestId("pr-view-pipelines")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("pr-view-prs").click();
+  await expect(page.getByTestId("pr-list")).toBeVisible();
   expect(errors).toEqual([]);
 });
 

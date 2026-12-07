@@ -26,6 +26,8 @@ export interface BitbucketBackend {
   text(account: BitbucketAccount, path: string): Promise<string>;
   /** A change on a pull request (one of the paths bitbucket.rs allows). Answers Bitbucket's JSON, or null. */
   send<T = unknown>(account: BitbucketAccount, method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T>;
+  /** Runs a pipeline again with the same target (Rust reads it from Bitbucket; the page can't pick one). */
+  rerunPipeline(account: BitbucketAccount, workspace: string, slug: string, pipeline: string): Promise<unknown>;
 }
 
 let backend: BitbucketBackend | null = null;
@@ -43,6 +45,7 @@ function tauriBackend(): BitbucketBackend {
     get: (a, path) => invoke("bitbucket_get", { email: a.email, path }),
     text: (a, path) => invoke("bitbucket_text", { email: a.email, path }),
     send: (a, method, path, body) => invoke("bitbucket_send", { email: a.email, method, path, body: body ?? null }),
+    rerunPipeline: (a, workspace, slug, pipeline) => invoke("bitbucket_pipeline_rerun", { email: a.email, workspace, slug, pipeline }),
   };
 }
 
@@ -151,6 +154,63 @@ const PRS: FakePr[] = [
     comments: 5, updated: "2026-10-01T10:00:00.000000+00:00", description: "", reviewers: [{ user: SANNE, state: "approved" }], files: [],
   },
 ];
+
+/** Pipeline runs per "workspace/slug branch", newest first: #42's branch has a run going and a passed one, #17's a failed one. */
+type FakeStep = { uuid: string; name: string; state: Record<string, unknown>; started_on?: string; duration_in_seconds?: number; log: string };
+type FakePipeline = { uuid: string; build_number: number; state: Record<string, unknown>; target: Record<string, unknown>; trigger: { name: string }; creator: typeof ME; created_on: string; duration_in_seconds?: number; steps: FakeStep[] };
+const done = (result: string) => ({ name: "COMPLETED", result: { name: result } });
+const RUNNING = { name: "IN_PROGRESS", stage: { name: "RUNNING" } };
+const PENDING = { name: "PENDING" };
+const fakeLog = (name: string, ok: boolean) =>
+  [`+ npm ci`, `added 812 packages in 21s`, `+ npm run ${name.toLowerCase().replace(/\s+/g, "-")}`, ok ? `${name}: all good` : `${name}: 2 failed`, ok ? "" : "Error: expected 200, got 500"].filter(Boolean).join("\n");
+let pipelineNumber = 400;
+const PIPELINES: Record<string, FakePipeline[]> = {};
+function fakePipeline(pr: FakePr, n: number, state: "passed" | "failed" | "running", created: string): FakePipeline {
+  const step = (name: string, s: "passed" | "failed" | "running" | "pending", i: number): FakeStep => ({
+    uuid: `{step-${n}-${i}}`,
+    name,
+    state: s === "passed" ? done("SUCCESSFUL") : s === "failed" ? done("FAILED") : s === "running" ? RUNNING : PENDING,
+    started_on: s === "pending" ? undefined : created,
+    duration_in_seconds: s === "passed" || s === "failed" ? 40 + i * 25 : undefined,
+    log: s === "running" ? "+ npm ci\nadded 812 packages in 21s\n+ npm test\nRunning 48 tests…" : fakeLog(name, s !== "failed"),
+  });
+  const steps =
+    state === "passed"
+      ? [step("Build", "passed", 0), step("Test", "passed", 1)]
+      : state === "failed"
+      ? [step("Build", "passed", 0), step("Test", "failed", 1)]
+      : [step("Build", "passed", 0), step("Test", "running", 1), step("Deploy to staging", "pending", 2)];
+  return {
+    uuid: `{pipeline-${n}}`,
+    build_number: n,
+    state: state === "passed" ? done("SUCCESSFUL") : state === "failed" ? done("FAILED") : RUNNING,
+    target: { type: "pipeline_pullrequest_target", source: pr.source, destination: pr.destination, commit: { hash: `5aa7fb2${pr.id}e1c0d3` }, selector: { type: "pull-requests", pattern: "**" }, pullrequest: { id: pr.id } },
+    trigger: { name: "PUSH" },
+    creator: pr.author,
+    created_on: created,
+    duration_in_seconds: state === "running" ? undefined : 95,
+    steps,
+  };
+}
+function pipelinesOf(ws: string, slug: string, branch: string): FakePipeline[] {
+  const key = `${ws}/${slug} ${branch}`;
+  if (!PIPELINES[key]) {
+    const pr = PRS.find((x) => x.repo.workspace === ws && x.repo.slug === slug && x.source === branch);
+    PIPELINES[key] =
+      pr?.id === 42 ? [fakePipeline(pr, 312, "running", pr.updated), fakePipeline(pr, 311, "passed", CREATED)] : pr?.id === 17 ? [fakePipeline(pr, 298, "failed", pr.updated)] : [];
+  }
+  return PIPELINES[key];
+}
+function findPipeline(ws: string, slug: string, uuid: string): FakePipeline {
+  for (const [key, list] of Object.entries(PIPELINES)) {
+    if (!key.startsWith(`${ws}/${slug} `)) continue;
+    const p = list.find((x) => x.uuid === uuid);
+    if (p) return p;
+  }
+  throw new Error("Not found in Bitbucket (deleted, or no access).");
+}
+const rawPipeline = ({ steps, ...p }: FakePipeline) => (void steps, p);
+const rawStep = ({ log, ...s }: FakeStep) => (void log, s);
 
 /** Browser build / e2e: make things happen in the fake (for notifications). */
 export const fakeBitbucket = {
@@ -378,6 +438,18 @@ function fakeBackend(): BitbucketBackend {
         if (m[4] === "/commits") return { values: commitsOf(pr) } as T;
         return rawPr(pr) as T;
       }
+      if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pipelines$/.exec(p))) {
+        const [ws, slug] = [decodeURIComponent(m[1]), decodeURIComponent(m[2])];
+        const branch = q.get("target.branch");
+        if (branch) return { values: pipelinesOf(ws, slug, branch).map(rawPipeline) } as T;
+        // Any branch, newest first: the runs of this repository's PR branches.
+        const all = PRS.filter((x) => x.repo.workspace === ws && x.repo.slug === slug).flatMap((x) => pipelinesOf(ws, slug, x.source));
+        all.sort((x, y) => y.created_on.localeCompare(x.created_on));
+        return { values: all.slice(0, Number(q.get("pagelen") ?? 10)).map(rawPipeline) } as T;
+      }
+      if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pipelines\/([^/]+)\/steps$/.exec(p))) {
+        return { values: findPipeline(decodeURIComponent(m[1]), decodeURIComponent(m[2]), decodeURIComponent(m[3])).steps.map(rawStep) } as T;
+      }
       // How far behind the destination the source branch is: #42 a few commits, the rest none.
       if (/^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/commits\/([^/]+)$/.test(p)) {
         const source = q.get("exclude") ?? "";
@@ -389,12 +461,38 @@ function fakeBackend(): BitbucketBackend {
     },
     text: async (account: BitbucketAccount, path: string) => {
       await tick();
+      const log = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pipelines\/([^/]+)\/steps\/([^/]+)\/log$/.exec(path);
+      if (log && workspacesOf(account).includes(decodeURIComponent(log[1]))) {
+        const step = findPipeline(decodeURIComponent(log[1]), decodeURIComponent(log[2]), decodeURIComponent(log[3])).steps.find((x) => x.uuid === decodeURIComponent(log[4]));
+        if (!step) throw new Error("Not found in Bitbucket (deleted, or no access).");
+        return step.log;
+      }
       const m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pullrequests\/(\d+)\/diff$/.exec(path);
       if (!m || !workspacesOf(account).includes(decodeURIComponent(m[1]))) throw new Error(`Fake Bitbucket doesn't know ${path}`);
       return diffOf(findPr(m));
     },
+    rerunPipeline: async (account, workspace, slug, uuid) => {
+      await tick();
+      if (!workspacesOf(account).includes(workspace)) throw new Error("Not found in Bitbucket (deleted, or no access).");
+      const was = findPipeline(workspace, slug, uuid);
+      const list = Object.entries(PIPELINES).find(([, l]) => l.includes(was))![1];
+      const pr = PRS.find((x) => x.repo.workspace === workspace && x.repo.slug === slug && x.source === was.target.source)!;
+      const run = fakePipeline(pr, ++pipelineNumber, "running", new Date().toISOString());
+      run.trigger = { name: "MANUAL" };
+      run.creator = isClient(account) ? CLIENT_ME : ME;
+      list.unshift(run);
+      return rawPipeline(run);
+    },
     send: async <T,>(account: BitbucketAccount, method: string, path: string, body?: unknown): Promise<T> => {
       await tick();
+      const stop = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pipelines\/([^/]+)\/stopPipeline$/.exec(path);
+      if (stop && method === "POST" && workspacesOf(account).includes(decodeURIComponent(stop[1]))) {
+        const run = findPipeline(decodeURIComponent(stop[1]), decodeURIComponent(stop[2]), decodeURIComponent(stop[3]));
+        if (run.state.name === "COMPLETED") throw new Error("Bitbucket couldn't do this right now: the pipeline has already finished");
+        run.state = done("STOPPED");
+        for (const st of run.steps) if (st.state.name !== "COMPLETED") st.state = done("STOPPED");
+        return null as T;
+      }
       const m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pullrequests\/(\d+)(?:\/(.+))?$/.exec(path);
       if (!m || !workspacesOf(account).includes(decodeURIComponent(m[1]))) throw new Error(`Forgor doesn't make this change in Bitbucket: ${method} ${path}`);
       const pr = findPr(m);

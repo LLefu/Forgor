@@ -363,8 +363,6 @@ enum SlackEvent {
     Title { title: String },
     /// `unread`: every unread conversation; None when the page couldn't tell (sidebar fallback).
     Unread { conversations: u32, mentions: u32, dms: u32, waiting: Vec<Waiting>, unread: Option<Vec<UnreadConversation>> },
-    /// A file Slack downloads (to the Downloads folder): started, or failed.
-    Download { name: String, failed: bool },
     /// A Forgor shortcut pressed inside Slack's page (one of `PASSED_SHORTCUTS`).
     Shortcut { id: String },
 }
@@ -689,7 +687,6 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
     let home: Url = HOME.parse().map_err(|e: url::ParseError| e.to_string())?;
     let nav_app = app.clone();
     let popup_app = app.clone();
-    let download_app = app.clone();
     let mut builder = WebviewBuilder::new(LABEL, WebviewUrl::External(home))
         // Web Inspector: only the HubSpot tab has it in release builds (Cargo feature `devtools`).
         .devtools(cfg!(debug_assertions))
@@ -708,22 +705,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         // Hidden most of the time, and it must keep receiving messages.
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
-        // Files: wry puts them in Downloads (adding " (1)" when the name is
-        // taken); without a handler WebKit cancels every download.
-        .on_download(move |_, event| {
-            match event {
-                tauri::webview::DownloadEvent::Requested { destination, .. } => {
-                    let name = destination.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let _ = download_app.emit_to("main", "slack://event", SlackEvent::Download { name, failed: false });
-                }
-                tauri::webview::DownloadEvent::Finished { success: false, path, .. } => {
-                    let name = path.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
-                    let _ = download_app.emit_to("main", "slack://event", SlackEvent::Download { name, failed: true });
-                }
-                _ => {}
-            }
-            true
-        })
+        // Files: downloads.rs (without a handler WebKit cancels every download).
+        .on_download(crate::downloads::handler(app.clone(), "Slack"))
         .on_new_window(move |url, features| {
             match new_window_kind(&url) {
                 NewWindow::PopOut => match pop_out(&popup_app, features) {

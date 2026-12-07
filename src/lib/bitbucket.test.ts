@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commentThreads, mentionNames, summarizeBuilds, toBuilds, toComment, toCommit, toEvents, jiraKeys, mergePullRequests, myReview, nextPath, parsePrRef, paths, plainDescription, prRef, sumDiffstat, toPullRequest, withMentionIds } from "./bitbucket";
+import { commentThreads, mentionNames, summarizeBuilds, toBuilds, toComment, toCommit, toEvents, jiraKeys, mergePullRequests, myReview, nextPath, parsePrRef, paths, plainDescription, prRef, sumDiffstat, toPullRequest, withMentionIds, formatDuration, pipelineState, toPipeline } from "./bitbucket";
 
 const ME = "{me}";
 const raw = (over: Record<string, unknown> = {}) => ({
@@ -167,5 +167,35 @@ describe("the PR page's data", () => {
     );
     expect(pr).toMatchObject({ closeSourceBranch: true, mergeStrategies: ["merge_commit", "squash"], defaultMergeStrategy: "squash" });
     expect(pr.people.map((p) => p.name)).toEqual(["Me", "Ann", "Bob", "Cas"]);
+  });
+});
+
+describe("pipelines", () => {
+  it("reads a run's state as one word", () => {
+    expect(pipelineState({ name: "COMPLETED", result: { name: "SUCCESSFUL" } })).toBe("passed");
+    expect(pipelineState({ name: "COMPLETED", result: { name: "FAILED" } })).toBe("failed");
+    expect(pipelineState({ name: "COMPLETED", result: { name: "ERROR" } })).toBe("failed");
+    expect(pipelineState({ name: "COMPLETED", result: { name: "STOPPED" } })).toBe("stopped");
+    expect(pipelineState({ name: "IN_PROGRESS", stage: { name: "RUNNING" } })).toBe("running");
+    expect(pipelineState({ name: "IN_PROGRESS", stage: { name: "PAUSED" } })).toBe("paused");
+    expect(pipelineState({ name: "PENDING" })).toBe("pending");
+  });
+  it("reads a run: number, pipeline, branch, trigger", () => {
+    const p = toPipeline({
+      uuid: "{a}",
+      build_number: 311,
+      state: { name: "IN_PROGRESS", stage: { name: "RUNNING" } },
+      target: { type: "pipeline_pullrequest_target", source: "feature/x", commit: { hash: "abc123" }, selector: { type: "pull-requests", pattern: "**" } },
+      trigger: { name: "PUSH" },
+      creator: { display_name: "Sanne" },
+      created_on: "2026-10-20T15:30:00Z",
+      duration_in_seconds: 65,
+    });
+    expect(p).toMatchObject({ uuid: "{a}", number: 311, state: "running", pipeline: "pull-requests: **", branch: "feature/x", commit: "abc123", trigger: "Push", creator: "Sanne", duration: 65 });
+    expect(toPipeline({ target: { ref_name: "main", selector: { type: "branches", pattern: "main" } } }).pipeline).toBe("branches: main");
+    expect(toPipeline({ target: { ref_name: "main", selector: { type: "default" } } }).pipeline).toBe("default");
+    expect(formatDuration(65)).toBe("1m 05s");
+    expect(formatDuration(42)).toBe("42s");
+    expect(formatDuration(3700)).toBe("1h 01m");
   });
 });

@@ -115,7 +115,7 @@ pub async fn jira_get(site: String, email: String, path: String) -> Result<serde
 }
 
 /// The changes Forgor makes in Jira, and nothing else: a ticket's fields, its
-/// status, assignee, sprint and order, new tickets and new comments. Plugins share the webview, so
+/// status, assignee, sprint and order, new tickets, new and edited comments. Plugins share the webview, so
 /// a general "send anything" would let any of them delete tickets with the
 /// user's token.
 fn valid_change(method: &str, path: &str) -> bool {
@@ -126,6 +126,8 @@ fn valid_change(method: &str, path: &str) -> bool {
         ("PUT", ["", "rest", "api", "3", "issue", k]) => key(k),
         ("POST", ["", "rest", "api", "3", "issue", k, "transitions" | "comment"]) => key(k),
         ("PUT", ["", "rest", "api", "3", "issue", k, "assignee"]) => key(k),
+        // Editing or deleting a comment (the page only offers it on the user's own).
+        ("PUT" | "DELETE", ["", "rest", "api", "3", "issue", k, "comment", c]) => key(k) && id(c),
         ("POST", ["", "rest", "agile", "1.0", "sprint", s, "issue"]) => id(s),
         ("POST", ["", "rest", "agile", "1.0", "backlog", "issue"]) => true,
         // The board page: the order of tickets (rank) and new tickets.
@@ -198,6 +200,10 @@ mod tests {
         assert!(valid_change("PUT", "/rest/api/3/issue/WEB-12"));
         assert!(valid_change("POST", "/rest/api/3/issue/WEB-12/transitions"));
         assert!(valid_change("POST", "/rest/api/3/issue/WEB-12/comment"));
+        assert!(valid_change("PUT", "/rest/api/3/issue/WEB-12/comment/10042"));
+        assert!(valid_change("DELETE", "/rest/api/3/issue/WEB-12/comment/10042"));
+        assert!(!valid_change("DELETE", "/rest/api/3/issue/WEB-12"));
+        assert!(!valid_change("PUT", "/rest/api/3/issue/WEB-12/comment/abc"));
         assert!(valid_change("PUT", "/rest/api/3/issue/WEB-12/assignee"));
         assert!(valid_change("POST", "/rest/agile/1.0/sprint/12/issue"));
         assert!(valid_change("POST", "/rest/agile/1.0/backlog/issue"));

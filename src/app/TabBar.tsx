@@ -16,6 +16,7 @@ import { useOwnerWindow } from "./windowContext";
 import { showError } from "@/components/Toasts";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/menu";
 import { ItemMenuItems, noteItem } from "@/features/explorer/ItemMenu";
+import { WindowMenuItems } from "./windowMenu";
 
 /** Labels and icons of the app's own pages (also the work log's names for them). */
 export const PAGE_TABS: Record<PageKind, { label: string; icon: React.ComponentType<{ className?: string }> }> = {
@@ -208,7 +209,7 @@ function TabButton({
   const splitTab = useUI((s) => s.splitTab);
   const pinTab = useUI((s) => s.pinTab);
   const count = useUI((s) => s.groups.find((g) => g.id === groupId)?.tabs.length ?? 0);
-  const inMain = useUI((s) => windowOfGroup(s.windows, groupId) === MAIN_WINDOW);
+  const windowId = useUI((s) => windowOfGroup(s.windows, groupId));
   const { data: notes = [] } = useNotes();
 
   const note = tab.view.kind === "note" ? notes.find((n) => n.id === (tab.view as { id: string }).id) : null;
@@ -299,14 +300,13 @@ function TabButton({
           Split down
         </ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuItem disabled={!inMain && count < 2} onSelect={() => useUI.getState().moveTabToNewWindow(tab.id)} data-testid="tab-new-window">
-          Move to new window
-        </ContextMenuItem>
-        {!inMain && (
-          <ContextMenuItem onSelect={() => useUI.getState().moveTabToWindow(tab.id, MAIN_WINDOW)} data-testid="tab-main-window">
-            Move to main window
-          </ContextMenuItem>
-        )}
+        <WindowMenuItems
+          current={windowId}
+          newDisabled={windowId !== MAIN_WINDOW && count < 2}
+          onNew={() => useUI.getState().moveTabToNewWindow(tab.id)}
+          onPick={(w) => useUI.getState().moveTabToWindow(tab.id, w)}
+          testId="tab"
+        />
         {note && (
           <>
             <ContextMenuSeparator />

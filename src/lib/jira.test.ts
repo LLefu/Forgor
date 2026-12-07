@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adfText, avatarOf, columnOf, filterIssues, mentions, matchBoards, mediaAttachments, paths, sortIssues, toBoardColumns, toBoardSprints, toIssue, type JiraIssue } from "./jira";
+import { adfText, avatarOf, columnOf, commentThreads, toComment, filterIssues, mentions, matchBoards, mediaAttachments, paths, sortIssues, toBoardColumns, toBoardSprints, toIssue, type JiraIssue } from "./jira";
 
 const issue = (key: string, patch: Partial<JiraIssue> = {}): JiraIssue => ({
   key,
@@ -11,6 +11,7 @@ const issue = (key: string, patch: Partial<JiraIssue> = {}): JiraIssue => ({
   priority: "Medium",
   type: "Task",
   subtask: false,
+  parent: null,
   project: { key: key.split("-")[0], name: "" },
   assignee: null,
   reporter: null,
@@ -125,5 +126,27 @@ describe("jira", () => {
     expect(mentions(doc, "me-1")).toBe(true);
     expect(mentions(doc, "other")).toBe(false);
     expect(mentions(null, "me-1")).toBe(false);
+  });
+});
+
+describe("commentThreads", () => {
+  const c = (id: string, created: string, parentId: string | null = null) => toComment({ id, created, updated: created, parentId: parentId ?? undefined });
+  it("puts replies under their comment, oldest first, and threads newest first", () => {
+    const threads = commentThreads([c("1", "2026-10-01T10:00:00Z"), c("2", "2026-10-02T10:00:00Z"), c("3", "2026-10-03T10:00:00Z", "1"), c("4", "2026-10-02T12:00:00Z", "1")]);
+    expect(threads.map((t) => [t.comment.id, t.replies.map((r) => r.id)])).toEqual([
+      ["2", []],
+      ["1", ["4", "3"]],
+    ]);
+  });
+  it("a reply to a reply joins the thread; a reply whose comment is gone stands alone", () => {
+    const threads = commentThreads([c("1", "2026-10-01T10:00:00Z"), c("2", "2026-10-02T10:00:00Z", "1"), c("3", "2026-10-03T10:00:00Z", "2"), c("9", "2026-10-04T10:00:00Z", "77")]);
+    expect(threads.map((t) => [t.comment.id, t.replies.map((r) => r.id)])).toEqual([
+      ["9", []],
+      ["1", ["2", "3"]],
+    ]);
+  });
+  it("reads Jira's numeric parentId", () => {
+    expect(toComment({ id: "5", parentId: 144694 }).parentId).toBe("144694");
+    expect(toComment({ id: "5" }).parentId).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import { isTauri } from "@/platform/env";
 import { connectBitbucket, disconnectBitbucket } from "./state";
 
 const TOKEN_PAGE = "https://id.atlassian.com/manage-profile/security/api-tokens";
-const SCOPES = ["read:user:bitbucket", "read:workspace:bitbucket", "read:repository:bitbucket", "read:pullrequest:bitbucket", "write:pullrequest:bitbucket"];
+const SCOPES = ["read:user:bitbucket", "read:workspace:bitbucket", "read:repository:bitbucket", "read:pullrequest:bitbucket", "write:pullrequest:bitbucket", "read:pipeline:bitbucket", "write:pipeline:bitbucket"];
 
 /** The Bitbucket plugin's settings: the connected accounts. */
 export function BitbucketSettings() {

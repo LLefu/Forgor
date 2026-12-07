@@ -25,6 +25,7 @@ import { ZoomIndicator } from "./zoom";
 import { startModels } from "./models";
 import { PluginRuntime } from "@/plugins/registry";
 import { WorkFocusProbe } from "@/features/workLog/FocusProbe";
+import { DownloadNotices } from "@/features/downloads/DownloadNotices";
 import { startWorkLog } from "./workLog";
 import { startStoreChecks } from "@/plugins/store";
 import { PluginPanelView } from "@/plugins/views";
@@ -116,6 +117,7 @@ export function Shell({ platform }: { platform: Platform }) {
       {/* Enabled plugins: their startup work and dialogs */}
       <PluginRuntime />
       <WorkFocusProbe />
+      <DownloadNotices />
     </TooltipProvider>
   );
 }

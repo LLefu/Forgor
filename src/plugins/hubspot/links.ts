@@ -36,6 +36,9 @@ export const DEFAULT_PLACES: string[] = ["pages", "design-manager", "blog", "fil
 
 export const appUrl = (portal: number, place: PlaceId, base = APP) => base + APP_PLACES.find((x) => x.id === place)!.path(portal);
 
+/** One HubDB table in HubSpot's editor. */
+export const hubdbTableUrl = (portal: number, table: string, base = APP) => `${base}/hubdb/${portal}/table/${encodeURIComponent(table)}`;
+
 /**
  * The account a HubSpot app page is about, and its app domain: HubSpot's
  * addresses carry the account id right after the first part

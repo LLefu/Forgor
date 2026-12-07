@@ -30,7 +30,7 @@ export const jiraPlugin: Plugin = {
   id: "jira",
   name: "Jira",
   description: "See the Jira tickets assigned to you: per folder (link boards in the folder's panel) and all together, with a project rail to filter by folder and open its board (backlog and active sprint). On a ticket's page: edit the title and description, change the status, assignee, priority and sprint, and comment with @mentions.",
-  version: "1.7.1",
+  version: "1.8.0",
   author: "Forgor",
   icon: Ticket,
   favicon: jiraFavicon,

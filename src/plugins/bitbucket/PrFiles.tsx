@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, FileCode2, FileMinus2, FilePen, FilePlus2, Folder, Loader2, MessageSquare, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { commentThreads, type PrComment, type PullRequest } from "@/lib/bitbucket";
@@ -6,6 +6,7 @@ import { fileTree, treeOrder, type DiffFile, type DiffLine, type FileTreeNode } 
 import { CommentThread, NewComment } from "./PrComments";
 import { usePrComments, usePrDiff } from "./state";
 import { useOwnerWindow } from "@/app/windowContext";
+import { highlightFile, parserFor, type Token } from "@/lib/diffHighlight";
 
 /** Files over this many lines start folded (they still open with a click). */
 const BIG_FILE = 400;
@@ -14,6 +15,39 @@ const STATUS_ICON = { added: FilePlus2, removed: FileMinus2, modified: FilePen, 
 const STATUS_CLS = { added: "text-success", removed: "text-destructive", modified: "text-muted-foreground", renamed: "text-primary" } as const;
 
 type Thread = ReturnType<typeof commentThreads>[number];
+
+/** A file's lines in color (by its name's language), once it's open; plain until then or without a language. */
+function useDiffColors(file: DiffFile, open: boolean): Map<DiffLine, Token[]> | null {
+  const [colors, setColors] = useState<{ file: DiffFile; map: Map<DiffLine, Token[]> } | null>(null);
+  useEffect(() => {
+    if (!open || file.binary || colors?.file === file) return;
+    let live = true;
+    void parserFor(file.path).then((parser) => {
+      if (live && parser) setColors({ file, map: highlightFile(parser, file) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [file, open, colors]);
+  return colors?.file === file ? colors.map : null;
+}
+
+function Code({ line, tokens }: { line: DiffLine; tokens: Token[] | undefined }) {
+  if (!tokens) return <>{line.text}</>;
+  return (
+    <>
+      {tokens.map((t, i) =>
+        t.cls ? (
+          <span key={i} className={t.cls}>
+            {t.text}
+          </span>
+        ) : (
+          <Fragment key={i}>{t.text}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
 
 /** "Files changed": the file tree and every file's diff, with comments on their lines. */
 export function PrFiles({ pr }: { pr: PullRequest }) {
@@ -109,6 +143,7 @@ function FileDiff({ pr, file, threads }: { pr: PullRequest; file: DiffFile; thre
   const lines = file.hunks.reduce((n, h) => n + h.lines.length, 0);
   const [open, setOpen] = useState(lines <= BIG_FILE);
   const [commenting, setCommenting] = useState<DiffLine | null>(null);
+  const colors = useDiffColors(file, open);
   const Icon = STATUS_ICON[file.status];
   const all = file.hunks.flatMap((h) => h.lines);
   // Comments on lines this diff doesn't show (outdated, or outside the hunks): above the diff.
@@ -147,7 +182,7 @@ function FileDiff({ pr, file, threads }: { pr: PullRequest; file: DiffFile; thre
             <p className="px-3 py-2 text-sm text-muted-foreground">{file.status === "renamed" ? "Renamed without changes." : "No changes to show."}</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse font-mono text-[12px] leading-[1.55]">
+              <table className="code-colors w-full border-collapse font-mono text-[12px] leading-[1.55]">
                 <tbody>
                   {file.hunks.map((h, hi) => (
                     <Fragment key={hi}>
@@ -178,7 +213,7 @@ function FileDiff({ pr, file, threads }: { pr: PullRequest; file: DiffFile; thre
                               </td>
                               <td className="whitespace-pre pl-4 pr-3">
                                 <span className="mr-2 select-none text-muted-foreground/70">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
-                                {l.text}
+                                <Code line={l} tokens={colors?.get(l)} />
                               </td>
                             </tr>
                             {(here.length > 0 || isCommenting) && (

@@ -89,9 +89,68 @@ export function boardColumns(data: BoardData): JiraBoardColumn[] {
   return data.kind === "kanban" && data.columns.length > 1 && /^backlog$/i.test(data.columns[0].name) ? data.columns.slice(1) : data.columns;
 }
 
-/** What the board tab shows: the active sprints' tickets (scrum) or everything (kanban). */
-export function boardIssues(data: BoardData): JiraIssue[] {
-  return data.kind === "kanban" ? data.backlog : data.sprints.filter((s) => s.sprint.state === "active").flatMap((s) => s.issues);
+/** The sprints the board tab shows: the picked ones still on the board, else the active ones. */
+export function shownSprints(data: BoardData, picked: number[] = []): BoardData["sprints"] {
+  const chosen = data.sprints.filter((s) => picked.includes(s.sprint.id));
+  return chosen.length ? chosen : data.sprints.filter((s) => s.sprint.state === "active");
+}
+
+/** What the board tab shows: the shown sprints' tickets (scrum) or everything (kanban). */
+export function boardIssues(data: BoardData, picked: number[] = []): JiraIssue[] {
+  return data.kind === "kanban" ? data.backlog : shownSprints(data, picked).flatMap((s) => s.issues);
+}
+
+/** The board's filters (each empty = everyone / every status / the active sprints). */
+export interface BoardFilter {
+  /** Assignee account ids; "none" = unassigned. */
+  people: string[];
+  /** Status names. */
+  statuses: string[];
+  /** Sprint ids (scrum, board tab). */
+  sprints: number[];
+}
+export const NO_FILTER: BoardFilter = { people: [], statuses: [], sprints: [] };
+
+export function matchFilter(f: BoardFilter, i: JiraIssue): boolean {
+  if (f.people.length && !f.people.includes(i.assigneeId ?? "none")) return false;
+  if (f.statuses.length && !f.statuses.includes(i.status)) return false;
+  return true;
+}
+
+/** A swimlane: a parent and its sub-tasks, or (parent null) every other ticket. */
+export interface Lane {
+  parent: { key: string; summary: string } | null;
+  /** The parent's own ticket when the board has it (its status, assignee). */
+  issue: JiraIssue | null;
+  issues: JiraIssue[];
+}
+
+/**
+ * Like Jira's "Subtasks" swimlanes: every parent with sub-tasks among `issues`
+ * gets a lane of its own (in the board's order, by the parent or else its
+ * first sub-task) and isn't a card itself; the rest is one last lane. Without
+ * sub-tasks there's just that one.
+ */
+export function swimlanes(issues: JiraIssue[], all: JiraIssue[]): Lane[] {
+  const lanes = new Map<string, Lane>();
+  const order = new Map<string, number>();
+  issues.forEach((i, n) => {
+    if (i.subtask && i.parent) {
+      let lane = lanes.get(i.parent.key);
+      if (!lane) {
+        lane = { parent: i.parent, issue: all.find((x) => x.key === i.parent!.key) ?? null, issues: [] };
+        lanes.set(i.parent.key, lane);
+        order.set(i.parent.key, n);
+      }
+      lane.issues.push(i);
+    }
+  });
+  issues.forEach((i, n) => {
+    if (lanes.has(i.key)) order.set(i.key, Math.min(order.get(i.key)!, n));
+  });
+  const rest = issues.filter((i) => !lanes.has(i.key) && !(i.subtask && i.parent));
+  const parents = [...lanes.values()].sort((a, b) => order.get(a.parent!.key)! - order.get(b.parent!.key)!);
+  return [...parents, { parent: null, issue: null, issues: rest }];
 }
 
 // ---------------------------------------------------------------- changes

@@ -525,6 +525,7 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
         // Trackpad swipes: back / forward in Forgor (swipe.rs).
         .initialization_script(&crate::swipe::to_forgor(r#"location.href = "forgor-shortcut://" + id;"#))
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
+        .on_download(crate::downloads::handler(app.clone(), "T3 Code"))
         // Forgor's theme: T3 keeps it in its page's storage, so after the first
         // load it starts in it; this catches changes made while it wasn't loaded.
         .on_page_load(|view, payload| {

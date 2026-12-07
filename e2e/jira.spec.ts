@@ -147,6 +147,32 @@ test("the overview's rail: folders with a board filter the list; a double-click 
   // My tickets stand out (a ring around my picture): WEB-9 is mine, WEB-22 Joost's
   await expect(column("In Review").locator('[data-testid="board-card"][data-mine]')).toHaveText([/WEB-9/]);
   await expect(board.locator('[data-testid="board-card"][data-mine]').getByTestId("mine-avatar")).toHaveCount(3);
+  await expect(board.getByTestId("board-lane")).toHaveCount(0); // no sub-tasks in this sprint: plain columns
+  // Filters: Person, Status, Sprint (the next sprint has WEB-24's sub-tasks: swimlanes)
+  await board.getByTestId("board-filter-person").click();
+  await page.getByTestId("board-filter-person-option").filter({ hasText: "Joost Bakker" }).click();
+  await page.keyboard.press("Escape");
+  await expect(board.getByTestId("board-card")).toHaveText([/WEB-22/]);
+  await board.getByTestId("board-filter-status").click();
+  await page.getByTestId("board-filter-status-option").filter({ hasText: "To Do" }).click();
+  await page.keyboard.press("Escape");
+  await expect(board.getByTestId("board-card")).toHaveCount(0);
+  await board.getByTestId("board-filter-clear").click();
+  await expect(board.getByTestId("board-card")).toHaveCount(6);
+  await board.getByTestId("board-filter-sprint").click();
+  await page.getByTestId("board-filter-sprint-option").filter({ hasText: "WEB Sprint 8" }).click();
+  await page.keyboard.press("Escape");
+  await expect(board.getByTestId("board-filter-sprint")).toHaveText(/WEB Sprint 8/);
+  const lane = (key: string) => board.locator(`[data-testid="board-lane"][data-key="${key}"]`);
+  await expect(board.getByTestId("board-lane")).toHaveCount(2); // WEB-24's, then the rest
+  await expect(lane("WEB-24").getByTestId("board-lane-parent")).toHaveText(/WEB-24\s*Search page/);
+  await expect(lane("WEB-24").locator('[data-testid="board-column"][data-name="In Progress"]').getByTestId("board-card")).toHaveText([/WEB-26/]);
+  await expect(lane("WEB-24").locator('[data-testid="board-column"][data-name="To Do"]').getByTestId("board-card")).toHaveText([/WEB-27/]);
+  await expect(board.locator('[data-testid="board-card"][data-key="WEB-24"]')).toHaveCount(0); // the parent heads its lane
+  await lane("WEB-24").getByTestId("board-lane-toggle").click();
+  await expect(lane("WEB-24").getByTestId("board-card")).toHaveCount(0);
+  await board.getByTestId("board-filter-clear").click();
+  await expect(board.getByTestId("board-lane")).toHaveCount(0);
   await board.getByLabel("Search the board").fill("Joost");
   await expect(board.getByTestId("board-card")).toHaveText([/WEB-22/]);
 
@@ -389,6 +415,35 @@ test("the ticket page changes the ticket: title, description, status, assignee, 
   await expect(box.locator("[data-mention]")).toHaveText("@Sanne de Vries");
   await panel.getByTestId("issue-comment-box-save").click();
   await expect(panel.getByTestId("issue-comments").getByTestId("issue-comment").first()).toContainText("Sanne de Vries can you check?");
+
+  // My own comments (also replies) can be edited; others' can't
+  const sanne = panel.getByTestId("issue-comment").filter({ hasText: "Can you look at this before Friday?" });
+  await expect(sanne.getByTestId("issue-comment-edit")).toHaveCount(0);
+  const mine = panel.getByTestId("issue-comment").filter({ hasText: "can you check?" });
+  await mine.getByTestId("issue-comment-edit").click();
+  const edit = mine.getByTestId("issue-comment-edit-box").locator(".ProseMirror");
+  await expect(edit).toHaveText("@Sanne de Vries can you check?");
+  await edit.press("End");
+  await edit.pressSequentially(" Before Friday");
+  await mine.getByTestId("issue-comment-edit-box-save").click();
+  await expect(panel.getByTestId("issue-comment-edit-box")).toHaveCount(0);
+  await expect(panel.getByTestId("issue-comments").getByTestId("issue-comment").first()).toContainText("can you check? Before Friday");
+
+  // …and deleted (after asking); others' can't
+  await expect(sanne.getByTestId("issue-comment-delete")).toHaveCount(0);
+  await mine.getByTestId("issue-comment-delete").click();
+  await page.getByTestId("confirm-dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(panel.getByTestId("issue-comment").filter({ hasText: "can you check?" })).toHaveCount(0);
+
+  // Replies sit under the comment they answer, like in Jira; Reply writes one in that thread
+  const thread = panel.getByTestId("issue-thread").filter({ hasText: "Can you look at this before Friday?" });
+  await expect(thread.getByTestId("issue-replies")).toContainText("is next.");
+  await thread.getByTestId("issue-comment-reply").first().click();
+  const replyBox = thread.getByTestId("issue-reply-box").locator(".ProseMirror");
+  await replyBox.pressSequentially("Done now");
+  await thread.getByTestId("issue-reply-box-save").click();
+  await expect(thread.getByTestId("issue-reply-box")).toHaveCount(0);
+  await expect(thread.getByTestId("issue-replies").getByTestId("issue-comment").last()).toContainText("Done now");
   expect(errors).toEqual([]);
 });
 

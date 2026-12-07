@@ -212,7 +212,7 @@ export async function setGmailTheme(theme: { appearance: "light" | "dark"; vars:
   if (isTauri()) await call("gmail_view_theme", { appearance: theme?.appearance ?? null, vars: theme?.vars ?? null });
 }
 
-export type GmailEvent = { kind: "shortcut"; id: string } | { kind: "download"; name: string; failed: boolean };
+export type GmailEvent = { kind: "shortcut"; id: string };
 
 export async function onGmailEvent(handler: (e: GmailEvent) => void): Promise<() => void> {
   if (!isTauri()) return () => {};

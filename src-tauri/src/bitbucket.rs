@@ -35,8 +35,9 @@ async fn get(email: &str, token: &str, path: &str) -> Result<serde_json::Value, 
     request(email, token, reqwest::Method::GET, path, None).await
 }
 
-async fn send(email: &str, token: &str, method: reqwest::Method, path: &str, body: Option<serde_json::Value>) -> Result<(u16, String), String> {
-    let mut req = client()?.request(method, format!("{API}{path}")).basic_auth(email, Some(token)).header("Accept", "application/json");
+/// `accept`: JSON for the API; text answers (a diff, a pipeline step's log) need `*/*`, or a log answers 406.
+async fn send(email: &str, token: &str, method: reqwest::Method, path: &str, body: Option<serde_json::Value>, accept: &str) -> Result<(u16, String), String> {
+    let mut req = client()?.request(method, format!("{API}{path}")).basic_auth(email, Some(token)).header("Accept", accept);
     if let Some(body) = body {
         req = req.json(&body);
     }
@@ -58,7 +59,7 @@ async fn send(email: &str, token: &str, method: reqwest::Method, path: &str, bod
         200..=299 => Ok((status, body)),
         400 => Err(format!("Bitbucket refused this: {}", message(&body).unwrap_or_else(|| body.chars().take(200).collect()))),
         401 => Err("Bitbucket didn't accept the email and API token (wrong, expired, revoked, or a token without Bitbucket scopes). Connect again in the Bitbucket plugin's settings.".into()),
-        403 => Err(format!("Bitbucket refused this: {}", message(&body).unwrap_or_else(|| "the token may be missing a scope (reading needs the account, workspaces, repositories and pull requests; changes need write access to pull requests).".into()))),
+        403 => Err(format!("Bitbucket refused this: {}", message(&body).unwrap_or_else(|| "the token may be missing a scope (reading needs the account, workspaces, repositories and pull requests; changes need write access to pull requests; pipelines need read access to pipelines, and write access to rerun or stop them).".into()))),
         // The path (without its query) says which request it was.
         404 => Err(format!("Not found in Bitbucket (deleted, or no access): {}", path.split('?').next().unwrap_or(path))),
         409 => Err(format!("Bitbucket couldn't do this right now: {}", message(&body).unwrap_or_else(|| "the pull request changed meanwhile".into()))),
@@ -68,7 +69,7 @@ async fn send(email: &str, token: &str, method: reqwest::Method, path: &str, bod
 }
 
 async fn request(email: &str, token: &str, method: reqwest::Method, path: &str, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
-    let (_, body) = send(email, token, method, path, body).await?;
+    let (_, body) = send(email, token, method, path, body, "application/json").await?;
     if body.trim().is_empty() {
         return Ok(serde_json::Value::Null);
     }
@@ -129,17 +130,26 @@ pub async fn bitbucket_text(email: String, path: String) -> Result<String, Strin
         return Err("Not a Bitbucket API path".into());
     }
     let token = token(&email)?;
-    Ok(send(&email, &token, reqwest::Method::GET, &path, None).await?.1)
+    Ok(send(&email, &token, reqwest::Method::GET, &path, None, "*/*").await?.1)
+}
+
+/// A workspace, repository slug or `{uuid}` in a path.
+fn name(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 100 && !s.contains("..") && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.%{}".contains(c))
 }
 
 /// The changes Forgor makes on a pull request, and nothing else: reviewing
 /// (approve, request changes), comments (add, edit, resolve), reviewers (the
-/// PR itself), merge and decline. Plugins share the webview, so a general
-/// "send anything" would let any of them change repositories with the token.
+/// PR itself), merge and decline; and stopping a pipeline (rerunning one is
+/// `bitbucket_pipeline_rerun`, which builds its own request). Plugins share the
+/// webview, so a general "send anything" would let any of them change
+/// repositories with the token.
 fn valid_change(method: &str, path: &str) -> bool {
-    let name = |s: &str| !s.is_empty() && s.len() <= 100 && !s.contains("..") && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.%{}".contains(c));
     let id = |s: &str| !s.is_empty() && s.len() <= 20 && s.chars().all(|c| c.is_ascii_digit());
     let parts: Vec<&str> = path.split('/').collect();
+    if let ["", "2.0", "repositories", ws, slug, "pipelines", pipeline, "stopPipeline"] = parts.as_slice() {
+        return method == "POST" && name(ws) && name(slug) && name(pipeline);
+    }
     let ["", "2.0", "repositories", ws, slug, "pullrequests", pr, rest @ ..] = parts.as_slice() else {
         return false;
     };
@@ -165,6 +175,49 @@ pub async fn bitbucket_send(email: String, method: String, path: String, body: O
     let token = token(&email)?;
     let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
     request(&email, &token, method, &path, body).await
+}
+
+/// Runs a pipeline again: the same target (branch or pull request, commit,
+/// pipeline from bitbucket-pipelines.yml) as the run it's given, read from
+/// Bitbucket here, so the page can't start a pipeline of its own choosing
+/// (a custom one could deploy).
+#[tauri::command]
+pub async fn bitbucket_pipeline_rerun(email: String, workspace: String, slug: String, pipeline: String) -> Result<serde_json::Value, String> {
+    if !name(&workspace) || !name(&slug) || !name(&pipeline) {
+        return Err("Not a Bitbucket pipeline".into());
+    }
+    let token = token(&email)?;
+    let base = format!("/2.0/repositories/{workspace}/{slug}/pipelines");
+    let run = get(&email, &token, &format!("{base}/{pipeline}")).await?;
+    let target = rerun_target(&run["target"]).ok_or("This pipeline can't be run again from Forgor (it has no branch or pull request)")?;
+    request(&email, &token, reqwest::Method::POST, &base, Some(serde_json::json!({ "target": target }))).await
+}
+
+/// The parts of a run's target that start it again (what Bitbucket's own "Rerun" sends).
+fn rerun_target(t: &serde_json::Value) -> Option<serde_json::Value> {
+    let kind = t["type"].as_str()?;
+    let mut out = serde_json::Map::new();
+    out.insert("type".into(), kind.into());
+    let keep = match kind {
+        "pipeline_ref_target" => &["ref_type", "ref_name", "commit", "selector"][..],
+        "pipeline_pullrequest_target" => &["source", "destination", "destination_commit", "commit", "pullrequest", "selector"][..],
+        _ => return None,
+    };
+    for k in keep {
+        let v = &t[*k];
+        if v.is_null() {
+            continue;
+        }
+        let v = match *k {
+            "commit" | "destination_commit" => serde_json::json!({ "type": "commit", "hash": v["hash"].as_str()? }),
+            "selector" => serde_json::json!({ "type": v["type"].as_str()?, "pattern": v["pattern"] }),
+            "pullrequest" => serde_json::json!({ "id": v["id"] }),
+            _ => v.clone(),
+        };
+        out.insert((*k).into(), v);
+    }
+    let named = out.contains_key("ref_name") || out.contains_key("source");
+    named.then_some(serde_json::Value::Object(out))
 }
 
 #[cfg(test)]
@@ -198,6 +251,30 @@ mod tests {
         assert!(!valid_change("DELETE", "/2.0/repositories/acme/web"));
         assert!(!valid_change("POST", "/2.0/repositories/acme/../pullrequests/1/merge"));
         assert!(!valid_change("POST", &format!("{pr}/merge?x=1")));
+        // Pipelines: only stopping one (a rerun is built in Rust)
+        assert!(valid_change("POST", "/2.0/repositories/acme/web/pipelines/%7Babc-1%7D/stopPipeline"));
+        assert!(!valid_change("POST", "/2.0/repositories/acme/web/pipelines"));
+        assert!(!valid_change("DELETE", "/2.0/repositories/acme/web/pipelines/%7Babc%7D/stopPipeline"));
+        assert!(!valid_change("POST", "/2.0/repositories/acme/web/pipelines/../stopPipeline"));
+    }
+
+    #[test]
+    fn rerun_keeps_the_target_only() {
+        let branch = serde_json::json!({
+            "type": "pipeline_ref_target", "ref_type": "branch", "ref_name": "main",
+            "commit": { "type": "commit", "hash": "abc", "links": {} },
+            "selector": { "type": "custom", "pattern": "deploy" }, "extra": 1
+        });
+        assert_eq!(
+            rerun_target(&branch).unwrap(),
+            serde_json::json!({ "type": "pipeline_ref_target", "ref_type": "branch", "ref_name": "main", "commit": { "type": "commit", "hash": "abc" }, "selector": { "type": "custom", "pattern": "deploy" } })
+        );
+        let pr = serde_json::json!({ "type": "pipeline_pullrequest_target", "source": "feature/x", "destination": "main", "commit": { "hash": "abc" }, "pullrequest": { "id": 4, "title": "x" }, "selector": { "type": "pull-requests", "pattern": "**" } });
+        let t = rerun_target(&pr).unwrap();
+        assert_eq!(t["pullrequest"], serde_json::json!({ "id": 4 }));
+        assert_eq!(t["source"], "feature/x");
+        assert!(rerun_target(&serde_json::json!({ "type": "pipeline_commit_target" })).is_none());
+        assert!(rerun_target(&serde_json::json!({ "type": "pipeline_ref_target" })).is_none());
     }
 
     #[test]

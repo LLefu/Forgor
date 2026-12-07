@@ -4,7 +4,6 @@ import { deleteNotifications, loadNotificationHistory, notify, updateNotificatio
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { queryClient } from "@/app/queries";
 import { useUI } from "@/app/store";
-import { showError, showNotice } from "@/components/Toasts";
 import { onSlackEvent, startSlackView, stopSlackView, type SlackUnread, type SlackWaiting } from "@/platform/slackView";
 import { pluginView } from "../host";
 import type { PluginItem } from "../types";
@@ -227,10 +226,6 @@ export function startSlack(): () => void {
     }
     // ⌘W and Forgor's other tab keys, pressed inside Slack's page.
     if (e.kind === "shortcut") void runShortcutById(e.id);
-    if (e.kind === "download") {
-      if (e.failed) showError(new Error(e.name ? `“${e.name}” didn't download.` : "A file didn't download."), "Slack");
-      else showNotice("Slack", e.name ? `Saving “${e.name}” to Downloads.` : "Saving the file to Downloads.");
-    }
     if (e.kind === "notify") {
       const at = Date.now();
       void notify(PLUGIN, "message", {

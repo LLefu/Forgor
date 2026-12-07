@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { tabClass, tabStripClass } from "@/components/ui/tabs";
 import { create } from "zustand";
 import { format } from "date-fns";
-import { Check, ChevronRight, ExternalLink, Loader2, Plus, RefreshCw, Search, SquareKanban, UserRound } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ExternalLink, Loader2, Plus, RefreshCw, Search, SquareKanban, UserRound } from "lucide-react";
 import { useUI } from "@/app/store";
 import { queryClient, useFolders } from "@/app/queries";
 import { FolderGlyph } from "@/features/folder/folderColors";
@@ -13,14 +13,47 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from "@/components/ui/menu";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/menu";
 import { openExternal } from "@/platform/os";
 import type { JiraAccount } from "@/platform/jira";
 import { basename } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 import { boardUrl, columnOf, issueUrl, type JiraBoardColumn, type JiraBoardSprint, type JiraIssue, type JiraUser, type StatusCategory } from "@/lib/jira";
 import { accountFor, assignIssue, issueView, meAsUser, openIssue, overviewView, useJiraAccounts } from "./state";
-import { blockedFrom, boardColumns, boardIssues, boardView, createIssue, issueTypesQuery, listOf, moveIssues, useBoard, useIssueTypes, type BoardData, type DropTarget } from "./board";
+import {
+  blockedFrom,
+  boardColumns,
+  boardIssues,
+  boardView,
+  createIssue,
+  issueTypesQuery,
+  listOf,
+  matchFilter,
+  moveIssues,
+  NO_FILTER,
+  shownSprints,
+  swimlanes,
+  useBoard,
+  useIssueTypes,
+  type BoardData,
+  type BoardFilter,
+  type DropTarget,
+
+} from "./board";
 import { PriorityMark, StatusBadge } from "./IssueRow";
 import { useStored } from "./JiraPages";
 import { AssignPopover } from "./AssignPopover";
@@ -73,11 +106,13 @@ export function JiraBoardPage({ folderId }: { folderId: string }) {
   const data = query.data;
   const account = board ? accountFor(board.site, accounts) : null;
   const view = boardView(folderId);
+  const [filter, setFilter] = useBoardFilter(folderId);
 
   const match = useMemo(() => {
     const q = text.trim().toLowerCase();
-    return (i: JiraIssue) => !q || i.key.toLowerCase().includes(q) || i.summary.toLowerCase().includes(q) || (i.assignee ?? "").toLowerCase().includes(q);
-  }, [text]);
+    return (i: JiraIssue) =>
+      matchFilter(filter, i) && (!q || i.key.toLowerCase().includes(q) || i.summary.toLowerCase().includes(q) || (i.assignee ?? "").toLowerCase().includes(q));
+  }, [text, filter]);
 
   // Esc clears the selection; so does another tab or board.
   useEffect(() => setSelected([]), [tab, board?.id]);
@@ -151,6 +186,7 @@ export function JiraBoardPage({ folderId }: { folderId: string }) {
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search key, title or person" className="pl-7" aria-label="Search the board" />
         </div>
+        {data && <BoardFilters data={data} tab={tab} filter={filter} onChange={setFilter} />}
         {selected.length > 1 && (
           <span className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="board-selection">
             {selected.length} selected
@@ -175,7 +211,7 @@ export function JiraBoardPage({ folderId }: { folderId: string }) {
         <p className="py-10 text-sm text-destructive">{String((query.error as Error)?.message ?? query.error ?? "Couldn't load the board")}</p>
       ) : (
         <BoardContext.Provider value={{ account, boardId: board.id, data, me: account.accountId || null, selected, setSelected, anchor }}>
-          {tab === "backlog" ? <Backlog data={data} match={match} /> : <Columns data={data} match={match} />}
+          {tab === "backlog" ? <Backlog data={data} match={match} /> : <Columns data={data} match={match} sprints={filter.sprints} />}
         </BoardContext.Provider>
       )}
     </div>
@@ -630,61 +666,273 @@ function BacklogRow({ issue, list }: { issue: JiraIssue; list: string[] }) {
 
 // ---------------------------------------------------------------- board
 
-function Columns({ data, match }: { data: BoardData; match: (i: JiraIssue) => boolean }) {
+function Columns({ data, match, sprints: picked }: { data: BoardData; match: (i: JiraIssue) => boolean; sprints: number[] }) {
   const columns = boardColumns(data);
-  const active = data.sprints.filter((s) => s.sprint.state === "active");
+  const shown = data.kind === "scrum" ? shownSprints(data, picked) : [];
   const blocked = useDrag((s) => s.blocked);
-  if (data.kind === "scrum" && !active.length) return <p className="py-10 text-sm text-muted-foreground">There's no active sprint on this board.</p>;
-  const issues = boardIssues(data).filter(match);
-  const byColumn = columns.map(() => [] as JiraIssue[]);
-  for (const i of issues) {
-    const c = columnOf(i, columns);
-    if (c >= 0) byColumn[c].push(i);
+  const [folded, setFolded] = useState<string[]>([]);
+  if (data.kind === "scrum" && !shown.length) return <p className="py-10 text-sm text-muted-foreground">There's no active sprint on this board.</p>;
+  const all = boardIssues(data, picked);
+  const lanes = swimlanes(all.filter(match), [...all, ...data.backlog]);
+  const byColumn = (issues: JiraIssue[]) => {
+    const out = columns.map(() => [] as JiraIssue[]);
+    for (const i of issues) {
+      const c = columnOf(i, columns);
+      if (c >= 0) out[c].push(i);
+    }
+    return out;
+  };
+  // New tickets on a scrum board go into the (first) shown sprint.
+  const sprintId = data.kind === "scrum" ? shown[0].sprint.id : null;
+  const isBlocked = (col: JiraBoardColumn) => blocked.has(String(data.columns.indexOf(col))) || !col.statusIds.length;
+  const createFoot = (col: JiraBoardColumn, n: number) =>
+    col.statusIds.length > 0 && (
+      <div className="shrink-0 px-2 pb-2">
+        <CreateRow sprintId={sprintId} column={n === 0 ? undefined : col} compact testId="column-create" />
+      </div>
+    );
+  const sprintLine = data.kind === "scrum" && (
+    <p className="-mt-2 mb-3 shrink-0 text-xs text-muted-foreground">
+      {shown.map((s) => [s.sprint.name, sprintDates(s.sprint)].filter(Boolean).join(" · ")).join(", ")}
+      {shown.some((s) => s.sprint.goal) && <span> · {shown.map((s) => s.sprint.goal).filter(Boolean).join(" · ")}</span>}
+    </p>
+  );
+
+  // No sub-tasks: each column scrolls on its own.
+  if (lanes.length === 1) {
+    const cells = byColumn(lanes[0].issues);
+    return (
+      <>
+        {sprintLine}
+        <div className="-mx-8 flex min-h-0 flex-1 gap-3 overflow-x-auto px-8" data-testid="board-columns">
+          {columns.map((col, n) => (
+            <section key={`${n} ${col.name}`} className="flex min-h-0 min-w-60 max-w-80 flex-1 shrink-0 basis-0 flex-col rounded-lg bg-muted/40" data-testid="board-column" data-name={col.name}>
+              {/* The whole column takes drops (its header and "+" too); only the cards scroll, each column on its own. */}
+              <DropList
+                className="flex min-h-0 flex-1 flex-col"
+                listClassName="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2 pt-1"
+                items={cells[n]}
+                blocked={isBlocked(col)}
+                target={(before, after) => ({ kind: "column", column: col, before, after })}
+                render={(i, keys) => <Card issue={i} list={keys} />}
+                testId="column-drop"
+                head={
+                  <h3 className="flex shrink-0 items-center gap-2 px-3 pb-1 pt-2.5 text-xs font-medium text-muted-foreground">
+                    <span className="truncate">{col.name}</span>
+                    <span className="tabular-nums">{cells[n].length}</span>
+                  </h3>
+                }
+                foot={createFoot(col, n)}
+              />
+            </section>
+          ))}
+        </div>
+      </>
+    );
   }
-  // New tickets on a scrum board go into the (first) active sprint.
-  const sprintId = data.kind === "scrum" ? active[0].sprint.id : null;
+
+  // Swimlanes (like Jira's "Subtasks"): a row per parent, its sub-tasks in their columns; then everything else. The board scrolls as a whole.
+  const totals = byColumn(lanes.flatMap((l) => l.issues)).map((c) => c.length);
+  const colClass = "min-w-60 max-w-80 flex-1 shrink-0 basis-0";
   return (
     <>
-      {data.kind === "scrum" && (
-        <p className="-mt-2 mb-3 shrink-0 text-xs text-muted-foreground">
-          {active.map((s) => [s.sprint.name, sprintDates(s.sprint)].filter(Boolean).join(" · ")).join(", ")}
-          {active.some((s) => s.sprint.goal) && <span> · {active.map((s) => s.sprint.goal).filter(Boolean).join(" · ")}</span>}
-        </p>
-      )}
-      <div className="-mx-8 flex min-h-0 flex-1 gap-3 overflow-x-auto px-8" data-testid="board-columns">
-        {columns.map((col, n) => (
-          <section key={`${n} ${col.name}`} className="flex min-h-0 min-w-60 max-w-80 flex-1 shrink-0 basis-0 flex-col rounded-lg bg-muted/40" data-testid="board-column" data-name={col.name}>
-            {/* The whole column takes drops (its header and "+" too); only the cards scroll, each column on its own. */}
-            <DropList
-              className="flex min-h-0 flex-1 flex-col"
-              listClassName="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2 pt-1"
-              items={byColumn[n]}
-              blocked={blocked.has(String(data.columns.indexOf(col))) || !col.statusIds.length}
-              target={(before, after) => ({ kind: "column", column: col, before, after })}
-              render={(i, keys) => <Card issue={i} list={keys} />}
-              testId="column-drop"
-              head={
-                <h3 className="flex shrink-0 items-center gap-2 px-3 pb-1 pt-2.5 text-xs font-medium text-muted-foreground">
-                  <span className="truncate">{col.name}</span>
-                  <span className="tabular-nums">{byColumn[n].length}</span>
-                </h3>
-              }
-              foot={
-                col.statusIds.length > 0 && (
-                  <div className="shrink-0 px-2 pb-2">
-                    <CreateRow sprintId={sprintId} column={n === 0 ? undefined : col} compact testId="column-create" />
-                  </div>
-                )
-              }
-            />
-          </section>
-        ))}
+      {sprintLine}
+      <div className="-mx-8 min-h-0 flex-1 overflow-auto px-8 pb-2" data-testid="board-columns" data-lanes={lanes.length}>
+        <div className="sticky top-0 z-20 flex gap-3 bg-background pb-2">
+          {columns.map((col, n) => (
+            <h3 key={`${n} ${col.name}`} className={cn(colClass, "flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground")} data-testid="board-column-head">
+              <span className="truncate">{col.name}</span>
+              <span className="tabular-nums">{totals[n]}</span>
+            </h3>
+          ))}
+        </div>
+        {lanes.map((lane) => {
+          const id = lane.parent?.key ?? "";
+          const open = !folded.includes(id);
+          const cells = byColumn(lane.issues);
+          const toggle = () => setFolded(open ? [...folded, id] : folded.filter((x) => x !== id));
+          return (
+            <section key={id || "rest"} className="mb-2" data-testid="board-lane" data-key={lane.parent?.key}>
+              <div className="flex items-center gap-2 py-1.5 text-sm">
+                <button className="flex items-center rounded outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={toggle} aria-expanded={open} aria-label={open ? "Fold" : "Unfold"} data-testid="board-lane-toggle">
+                  <ChevronRight className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-90")} />
+                </button>
+                {lane.parent ? (
+                  <button
+                    className="flex min-w-0 items-center gap-2 rounded text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => openHere(lane.issue ?? { ...lane.issues[0], key: lane.parent!.key })}
+                    data-testid="board-lane-parent"
+                  >
+                    <span className="font-mono text-xs text-muted-foreground">{lane.parent.key}</span>
+                    <span className="truncate font-medium">{lane.issue?.summary ?? lane.parent.summary}</span>
+                  </button>
+                ) : (
+                  <span className="font-medium">Other work items</span>
+                )}
+                {lane.issue && <StatusBadge issue={lane.issue} className="shrink-0" />}
+                <span className="text-xs text-muted-foreground">
+                  {lane.issues.length} {lane.parent ? (lane.issues.length === 1 ? "sub-task" : "sub-tasks") : lane.issues.length === 1 ? "work item" : "work items"}
+                </span>
+              </div>
+              {open && (
+                <div className="flex gap-3">
+                  {columns.map((col, n) => (
+                    <div key={`${n} ${col.name}`} className={cn(colClass, "flex flex-col rounded-lg bg-muted/40")} data-testid="board-column" data-name={col.name}>
+                      <DropList
+                        className="flex min-h-12 flex-1 flex-col"
+                        listClassName="flex flex-col gap-2 p-2"
+                        items={cells[n]}
+                        blocked={isBlocked(col)}
+                        target={(before, after) => ({ kind: "column", column: col, before, after })}
+                        render={(i, keys) => <Card issue={i} list={keys} inLane={!!lane.parent} />}
+                        testId="column-drop"
+                        foot={!lane.parent && createFoot(col, n)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })}
       </div>
     </>
   );
 }
 
-function Card({ issue, list }: { issue: JiraIssue; list: string[] }) {
+/** The board's filters, per folder (localStorage). */
+function useBoardFilter(folderId: string): [BoardFilter, (f: BoardFilter) => void] {
+  const key = `forgor.jira.board-filter.${folderId}`;
+  const read = (): BoardFilter => {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) ?? "null") as Partial<BoardFilter> | null;
+      return { ...NO_FILTER, ...(v ?? {}) };
+    } catch {
+      return NO_FILTER;
+    }
+  };
+  const [filter, setFilter] = useState<BoardFilter>(read);
+  useEffect(() => setFilter(read()), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [
+    filter,
+    (f) => {
+      setFilter(f);
+      try {
+        localStorage.setItem(key, JSON.stringify(f));
+      } catch {
+        // only a convenience
+      }
+    },
+  ];
+}
+
+const CATEGORY_ORDER: Record<StatusCategory, number> = { new: 0, indeterminate: 1, done: 2 };
+
+/** Person, Sprint (scrum, board tab) and Status: one-click menus that stay open while ticking. */
+function BoardFilters({ data, tab, filter, onChange }: { data: BoardData; tab: BoardTab; filter: BoardFilter; onChange: (f: BoardFilter) => void }) {
+  const issues = [...data.sprints.flatMap((s) => s.issues), ...data.backlog];
+  const people = new Map<string, { label: string; avatar: string | null }>();
+  for (const i of issues) if (i.assigneeId && !people.has(i.assigneeId)) people.set(i.assigneeId, { label: i.assignee ?? "Unknown", avatar: i.assigneeAvatar });
+  const personOptions = [
+    ...[...people].sort((a, b) => a[1].label.localeCompare(b[1].label)).map(([id, p]) => ({ value: id, label: p.label, icon: <Avatar name={p.label} src={p.avatar} size={18} /> })),
+    { value: "none", label: "Unassigned", icon: <UserRound className="size-4 text-muted-foreground" /> },
+  ];
+  const statuses = new Map<string, StatusCategory>();
+  for (const i of issues) if (i.status && !statuses.has(i.status)) statuses.set(i.status, i.statusCategory);
+  const statusOptions = [...statuses].sort((a, b) => CATEGORY_ORDER[a[1]] - CATEGORY_ORDER[b[1]] || a[0].localeCompare(b[0])).map(([name]) => ({ value: name, label: name }));
+  const sprintOptions = data.sprints.map(({ sprint }) => ({ value: String(sprint.id), label: sprint.name, hint: sprint.state === "active" ? "Active" : sprint.state === "future" ? "Future" : undefined }));
+  const any = filter.people.length || filter.statuses.length || (tab === "board" && filter.sprints.length);
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" data-testid="board-filters">
+      <FilterMenu label="Person" testId="board-filter-person" options={personOptions} value={filter.people} onChange={(people) => onChange({ ...filter, people })} />
+      {data.kind === "scrum" && tab === "board" && (
+        <FilterMenu
+          label="Sprint"
+          allLabel="Active sprints"
+          testId="board-filter-sprint"
+          options={sprintOptions}
+          value={filter.sprints.map(String).filter((id) => sprintOptions.some((o) => o.value === id))}
+          onChange={(v) => onChange({ ...filter, sprints: v.map(Number) })}
+        />
+      )}
+      <FilterMenu label="Status" testId="board-filter-status" options={statusOptions} value={filter.statuses} onChange={(statuses) => onChange({ ...filter, statuses })} />
+      {!!any && (
+        <button className="px-1 text-xs text-primary hover:underline" onClick={() => onChange({ ...NO_FILTER, sprints: tab === "board" ? [] : filter.sprints })} data-testid="board-filter-clear">
+          Clear filters
+        </button>
+      )}
+    </div>
+  );
+}
+
+function FilterMenu({
+  label,
+  allLabel,
+  options,
+  value,
+  onChange,
+  testId,
+}: {
+  label: string;
+  /** What "none ticked" means (default: every one). */
+  allLabel?: string;
+  options: { value: string; label: string; icon?: ReactNode; hint?: string }[];
+  value: string[];
+  onChange: (value: string[]) => void;
+  testId: string;
+}) {
+  const toggle = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
+  const one = value.length === 1 ? options.find((o) => o.value === value[0]) : null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          data-testid={testId}
+          data-count={value.length}
+          className={cn(
+            "flex h-8 max-w-52 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-sm hover:bg-muted",
+            value.length ? "border-primary/50 bg-primary/10 text-primary" : "text-foreground",
+          )}
+        >
+          <span className="truncate">{!value.length ? label : one ? one.label : `${label} · ${value.length}`}</span>
+          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-80 min-w-52 overflow-y-auto" data-testid={`${testId}-menu`}>
+        <DropdownMenuItem onSelect={() => onChange([])}>
+          <span className="flex-1">{allLabel ?? `Every ${label.toLowerCase()}`}</span>
+          <Check className={cn("!text-primary", value.length > 0 && "invisible")} />
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {options.map((o) => {
+          const on = value.includes(o.value);
+          return (
+            <DropdownMenuItem
+              key={o.value}
+              role="menuitemcheckbox"
+              aria-checked={on}
+              onSelect={(e) => {
+                e.preventDefault();
+                toggle(o.value);
+              }}
+              data-testid={`${testId}-option`}
+            >
+              <span className={cn("flex size-4 shrink-0 items-center justify-center rounded-sm border", on ? "border-primary bg-primary [&_svg]:!text-primary-foreground" : "border-input")}>
+                {on && <Check className="!size-3" />}
+              </span>
+              {o.icon}
+              <span className="flex-1 truncate">{o.label}</span>
+              {o.hint && <span className="text-xs text-muted-foreground">{o.hint}</span>}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function Card({ issue, list, inLane = false }: { issue: JiraIssue; list: string[]; inLane?: boolean }) {
   const mine = useMine(issue);
   const { props, isSelected, dragging } = useIssueProps(issue, list);
   return (
@@ -706,7 +954,11 @@ function Card({ issue, list }: { issue: JiraIssue; list: string[] }) {
         <div className="mb-2 line-clamp-3 text-[13.5px] leading-snug">{issue.summary}</div>
         <div className="flex items-center gap-2">
           <span className="font-mono text-xs text-muted-foreground">{issue.key}</span>
-          {issue.subtask && <span className="text-[10.5px] text-muted-foreground">Sub-task</span>}
+          {issue.subtask && !inLane && (
+            <span className="truncate text-[10.5px] text-muted-foreground" title={issue.parent ? `Sub-task of ${issue.parent.key}` : undefined}>
+              {issue.parent ? `Sub-task of ${issue.parent.key}` : "Sub-task"}
+            </span>
+          )}
           <span className="ml-auto flex items-center gap-2">
             <PriorityMark priority={issue.priority} />
             <Assignee issue={issue} mine={mine} />

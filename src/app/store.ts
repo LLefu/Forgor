@@ -106,6 +106,8 @@ interface UIState {
   moveTabToNewWindow: (tabId: string, opts?: { atCursor?: boolean }) => void;
   /** Moves a tab to the end of a window's active split view. */
   moveTabToWindow: (tabId: string, windowId: string) => void;
+  /** Opens a view (or finds its tab) and moves it to a window: `null` = a new one (a sidebar item's menu). */
+  openViewInWindow: (v: View, windowId: string | null) => void;
   /** Closes a window: its tabs go to the main window's active split view. */
   closeWindow: (id: string) => void;
   setWindowBounds: (id: string, bounds: Bounds) => void;
@@ -668,6 +670,16 @@ export const useUI = create<UIState>((set, get) => {
       const target = ids.includes(s.windowGroups[windowId]) ? s.windowGroups[windowId] : ids[0];
       const group = s.groups.find((g) => g.id === target);
       if (group && !group.tabs.some((t) => t.id === tabId)) get().moveTab(tabId, group.tabs.length, target);
+    },
+    openViewInWindow: (v, windowId) => {
+      get().setView(v);
+      const tab = get().groups.flatMap((g) => g.tabs).find((t) => sameView(t.view, v));
+      if (!tab) return;
+      if (windowId === null) return get().moveTabToNewWindow(tab.id);
+      const group = get().groups.find((g) => g.tabs.some((t) => t.id === tab.id));
+      if (group && windowOfGroup(get().windows, group.id) === windowId) return get().focusWindow(windowId);
+      get().moveTabToWindow(tab.id, windowId);
+      get().focusWindow(windowId);
     },
     closeWindow: (id) => {
       const s = snapshot();

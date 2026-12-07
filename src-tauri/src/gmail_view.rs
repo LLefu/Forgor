@@ -103,7 +103,6 @@ const PASSED_SHORTCUTS: &[&str] = &[
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum GmailEvent {
     Shortcut { id: String },
-    Download { name: String, failed: bool },
 }
 
 /// The inline plugin with the one command Gmail's page may call (build.rs,
@@ -193,7 +192,6 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
     let nav_app = app.clone();
     let page_app = app.clone();
     let popup_app = app.clone();
-    let download_app = app.clone();
     let mut builder = WebviewBuilder::new(LABEL, WebviewUrl::External(home))
         // Web Inspector: only the HubSpot tab has it in release builds (Cargo feature `devtools`).
         .devtools(cfg!(debug_assertions))
@@ -208,20 +206,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
             tauri::webview::PageLoadEvent::Finished => apply_theme(&view),
         })
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
-        .on_download(move |_, event| {
-            match event {
-                tauri::webview::DownloadEvent::Requested { destination, .. } => {
-                    let name = destination.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let _ = download_app.emit_to("main", "gmail://event", GmailEvent::Download { name, failed: false });
-                }
-                tauri::webview::DownloadEvent::Finished { success: false, path, .. } => {
-                    let name = path.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
-                    let _ = download_app.emit_to("main", "gmail://event", GmailEvent::Download { name, failed: true });
-                }
-                _ => {}
-            }
-            true
-        })
+        .on_download(crate::downloads::handler(app.clone(), "Gmail"))
         // Links in mail, Gmail's pop-outs, printing: the browser.
         .on_new_window(move |url, _| {
             open_outside(&popup_app, &url);

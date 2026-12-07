@@ -417,7 +417,7 @@ export async function searchUsers(issue: { key: string; site: string }, query: s
 }
 
 /** Makes a change, then refreshes everything Jira (lists, the ticket, comments): a status or assignee changes lists too. */
-async function change(issue: { site: string }, method: "POST" | "PUT", path: string, body: unknown) {
+async function change(issue: { site: string }, method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) {
   const result = await jira().send(accountOf(issue), method, path, body);
   await queryClient.invalidateQueries({ queryKey: ["jira"] });
   return result;
@@ -501,7 +501,11 @@ export const editIssueFields = (issue: JiraIssue, fields: Record<string, unknown
 export const moveToSprint = (issue: JiraIssue, sprintId: number | null) =>
   sprintId === null ? change(issue, "POST", paths.toBacklog(), { issues: [issue.key] }) : change(issue, "POST", paths.toSprint(sprintId), { issues: [issue.key] });
 
-export const addIssueComment = (issue: JiraIssue, body: AdfNode) => change(issue, "POST", paths.addComment(issue.key), { body });
+/** `parentId`: a reply in that comment's thread (Jira's own field for it, like its site sends). */
+export const addIssueComment = (issue: JiraIssue, body: AdfNode, parentId?: string) =>
+  change(issue, "POST", paths.addComment(issue.key), parentId ? { body, parentId: Number(parentId) || parentId } : { body });
+export const editIssueComment = (issue: JiraIssue, id: string, body: AdfNode) => change(issue, "PUT", paths.editComment(issue.key, id), { body });
+export const deleteIssueComment = (issue: JiraIssue, id: string) => change(issue, "DELETE", paths.editComment(issue.key, id));
 
 /** My account on the ticket's site (for "Assign to me"). */
 export function useMyAccount(issue: { site: string } | null): JiraAccount | null {

@@ -64,8 +64,8 @@ test("a tab in a window of its own: same app, its own panel and dialogs, back to
   await expect(page.getByTestId("todo-detail")).toHaveCount(0);
   // Menus open in the window too
   await second.getByTestId("tab").click({ button: "right" });
-  await expect(second.getByTestId("tab-main-window")).toBeVisible();
-  await second.getByTestId("tab-main-window").click();
+  await second.getByTestId("tab-move-window").click();
+  await second.getByTestId("tab-window-main").click();
   // Its last tab left: the window closes
   await expect.poll(() => second.isClosed()).toBe(true);
   await expect(page.getByTestId("tab").filter({ hasText: "Todos" })).toHaveCount(1);
@@ -122,4 +122,29 @@ test("a tab let go outside every window gets a window of its own", async ({ page
   });
   await page.waitForTimeout(300);
   await expect(page.getByTestId("tab")).toHaveCount(1);
+});
+
+test("a sidebar page opens in a new window from its menu, and moves between windows", async ({ page }) => {
+  await page.goto("/");
+  // Not open yet: "Open in new window"
+  await page.getByTestId("nav-all").click({ button: "right" });
+  await expect(page.getByTestId("nav-all-new-window")).toHaveText("Open in new window");
+  const opened = page.waitForEvent("popup");
+  await page.getByTestId("nav-all-new-window").click();
+  const second = await opened;
+  await expect(second.getByTestId("tab")).toHaveText(["Todos"]);
+  await expect(page.getByTestId("tab").filter({ hasText: "Todos" })).toHaveCount(0);
+
+  // Another page into that existing window, from the sidebar
+  await page.getByTestId("nav-overview").click({ button: "right" });
+  await page.getByTestId("nav-overview-move-window").click();
+  await page.getByTestId("nav-overview-window-2").click();
+  await expect(second.getByTestId("tab")).toHaveText(["Todos", "Overview"]);
+
+  // A tab's menu lists the other windows too
+  await second.getByTestId("tab").filter({ hasText: "Overview" }).click({ button: "right" });
+  await second.getByTestId("tab-move-window").click();
+  await second.getByTestId("tab-window-main").click();
+  await expect(page.getByTestId("tab").filter({ hasText: "Overview" })).toHaveCount(1);
+  await expect(second.getByTestId("tab")).toHaveText(["Todos"]);
 });

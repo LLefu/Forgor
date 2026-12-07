@@ -171,7 +171,19 @@ export function PullRequestRow({ pr, iconSlot = false, inTab = false }: { pr: Pu
  * A row of options with a highlight that slides to the chosen one (Pull
  * requests → All / Review requested / Mine).
  */
-export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; count?: number }[]; label: string }) {
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+  testId = "pr-filter",
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string; count?: number }[];
+  label: string;
+  testId?: string;
+}) {
   const refs = useRef(new Map<T, HTMLButtonElement>());
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
   useLayoutEffect(() => {
@@ -186,7 +198,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
     return () => ro.disconnect();
   }, [value, options]);
   return (
-    <div role="radiogroup" aria-label={label} className="relative inline-flex shrink-0 rounded-[7px] bg-muted p-0.5" data-testid="pr-filter">
+    <div role="radiogroup" aria-label={label} className="relative inline-flex shrink-0 rounded-[7px] bg-muted p-0.5" data-testid={testId}>
       {pill && (
         <span
           aria-hidden
@@ -208,7 +220,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
             "relative z-10 inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[13px] font-medium transition-colors duration-200",
             value === o.value ? "text-foreground" : "text-muted-foreground hover:text-foreground",
           )}
-          data-testid={`pr-filter-${o.value}`}
+          data-testid={`${testId}-${o.value}`}
         >
           {o.label}
           {o.count !== undefined && <span className="tabular-nums text-xs text-muted-foreground">{o.count}</span>}

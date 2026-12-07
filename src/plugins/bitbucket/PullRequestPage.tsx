@@ -55,6 +55,7 @@ import {
   useFolderForPullRequest,
   usePrActivity,
   usePrComments,
+  usePipelines,
   usePrCommits,
   usePrPeople,
   usePullRequest,
@@ -66,6 +67,7 @@ import { BuildIcon, DraftChip, buildSummary } from "./PullRequestRow";
 import { CommentText, CommentThread, NewComment, ago, run, when } from "./PrComments";
 import { PrFiles } from "./PrFiles";
 import { PrCommits } from "./PrCommits";
+import { PipelineTabIcon, PrPipelines } from "./PrPipelines";
 
 /** A pull request as a page (its own tab), laid out like Bitbucket's: overview (description, activity), files changed, commits; reviewers and details on the right. */
 export function PullRequestPage({ param }: { param: string }) {
@@ -128,12 +130,13 @@ export function usePullRequestTab(param: string | undefined) {
   return { label: pr ? pr.title : ref ? `${ref.slug} #${ref.id}` : "Pull request", icon: GitPullRequest };
 }
 
-type Tab = "overview" | "files" | "commits";
+type Tab = "overview" | "files" | "commits" | "pipelines";
 
 function PullRequestBody({ pr }: { pr: PullRequest }) {
   const [tab, setTab] = useState<Tab>("overview");
   const { data: diff } = useDiffStat(pr);
   const { data: commits } = usePrCommits(pr);
+  const { data: pipelines } = usePipelines(pr);
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
@@ -172,6 +175,10 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
         <TabButton active={tab === "commits"} onClick={() => setTab("commits")} count={commits?.length} testId="pr-tab-commits">
           Commits
         </TabButton>
+        <TabButton active={tab === "pipelines"} onClick={() => setTab("pipelines")} testId="pr-tab-pipelines">
+          Pipelines
+          {pipelines?.[0] && <PipelineTabIcon state={pipelines[0].state} />}
+        </TabButton>
       </div>
 
       <div className="mt-5">
@@ -189,8 +196,10 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
           </div>
         ) : tab === "files" ? (
           <PrFiles pr={pr} />
-        ) : (
+        ) : tab === "commits" ? (
           <PrCommits pr={pr} />
+        ) : (
+          <PrPipelines pr={pr} />
         )}
       </div>
     </>

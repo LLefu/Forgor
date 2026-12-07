@@ -17,7 +17,9 @@ const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="l
  * webview leaves it blank, which flickered while hovering the buttons above it.
  */
 const TOOLTIPS = '[data-radix-popper-content-wrapper]:has([role="tooltip"])';
-const coveringSelector = () => (isTauri() && isMac ? `${OVERLAYS}, ${TOOLTIPS}` : OVERLAYS);
+/** Toasts and notices (bottom right) too, on macOS only for the same reason: under a webview they were never seen (a download's notice). */
+const TOASTS = "[data-toasts]";
+const coveringSelector = () => (isTauri() && isMac ? `${OVERLAYS}, ${TOOLTIPS}, ${TOASTS}` : OVERLAYS);
 
 /** How long a picture may take to arrive and draw before the webview is hidden anyway. */
 const SNAPSHOT_WAIT = 400;

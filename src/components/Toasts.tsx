@@ -14,6 +14,9 @@ interface Toast {
   message: string;
   kind: "error" | "notice";
   title?: string;
+  /** A notice with the same key replaces the earlier one (a download's "Downloading…" → "Downloaded"). */
+  key?: string;
+  action?: { label: string; run: () => unknown };
 }
 
 const useToasts = create<{ toasts: Toast[] }>(() => ({ toasts: [] }));
@@ -28,11 +31,17 @@ export function showError(error: unknown, context?: string) {
   console.error(context ?? "Error", error);
 }
 
-/** A notification inside the app (title + one line). */
-export function showNotice(title: string, message: string) {
+/** A notification inside the app (title + one line), optionally with one button. */
+export function showNotice(title: string, message: string, opts?: { key?: string; action?: Toast["action"]; duration?: number }) {
   const id = nextId++;
-  useToasts.setState((s) => ({ toasts: [...s.toasts.slice(-3), { id, title, message, kind: "notice" }] }));
-  setTimeout(() => dismiss(id), 6000);
+  const toast: Toast = { id, title, message, kind: "notice", key: opts?.key, action: opts?.action };
+  useToasts.setState((s) => ({ toasts: [...s.toasts.filter((t) => !opts?.key || t.key !== opts.key).slice(-3), toast] }));
+  setTimeout(() => dismiss(id), opts?.duration ?? 6000);
+}
+
+/** Takes away the notice shown with this key. */
+export function dismissNotice(key: string) {
+  useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.key !== key) }));
 }
 
 function dismiss(id: number) {
@@ -54,7 +63,7 @@ export function ToastHost() {
 
   if (!toasts.length) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-[60] flex w-[360px] flex-col gap-2" data-testid="toasts">
+    <div className="fixed bottom-4 right-4 z-[60] flex w-[360px] flex-col gap-2" data-testid="toasts" data-toasts>
       {toasts.map((t) => (
         <div
           key={t.id}
@@ -66,6 +75,18 @@ export function ToastHost() {
           <div className="min-w-0 flex-1 break-words">
             {t.title && <p className="font-medium">{t.title}</p>}
             <p className={t.title ? "text-muted-foreground" : undefined}>{t.message}</p>
+            {t.action && (
+              <button
+                onClick={() => {
+                  dismiss(t.id);
+                  void Promise.resolve().then(t.action!.run).catch((e) => showError(e));
+                }}
+                className="mt-1.5 rounded-md border px-2 py-0.5 text-xs font-medium hover:bg-foreground/[0.04]"
+                data-testid="notice-action"
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
           <button onClick={() => dismiss(t.id)} className="rounded-sm p-0.5 text-muted-foreground hover:bg-muted" aria-label="Dismiss">
             <X className="size-3.5" />

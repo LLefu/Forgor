@@ -85,6 +85,8 @@ interface HubspotState {
   links: Record<string, string[]>;
   /** HubSpot places in the bar, in order (`APP_PLACES` ids). */
   places: string[];
+  /** Per account: the HubDB tables picked for the HubDB menu (none until picked). */
+  hubdb: Record<number, { id: string; label: string }[]>;
 }
 
 export const useHubspot = create<HubspotState>(() => ({
@@ -110,6 +112,7 @@ export const useHubspot = create<HubspotState>(() => ({
   find: { open: false, text: "", count: 0, index: 0, focus: 0 },
   links: {},
   places: DEFAULT_PLACES,
+  hubdb: {},
 }));
 
 const set = useHubspot.setState;
@@ -310,6 +313,13 @@ export async function setPlaces(places: string[]) {
   await setPluginValue(PLUGIN, "places", places);
 }
 
+/** The HubDB tables an account's HubDB menu lists, in this order. */
+export async function setHubdbTables(portal: number, tables: { id: string; label: string }[]) {
+  const hubdb = { ...get().hubdb, [portal]: tables };
+  set({ hubdb });
+  await setPluginValue(PLUGIN, "hubdb", hubdb);
+}
+
 /** The selected project's environment's account, so its site and app domain are there. */
 function lookUpSelected() {
   const p = get().projects.find((x) => x.path === get().selected);
@@ -486,22 +496,53 @@ function savePanel() {
   }
 }
 
-/** The tab's width: the whole area, or Bikkelhart's default mobile (375) and tablet (776, from the `sm` breakpoint) widths, in CSS px inside the page. */
-export type Device = "desktop" | "tablet" | "phone";
-export const DEVICE_WIDTH: Record<Device, number | null> = { desktop: null, tablet: 776, phone: 375 };
+/**
+ * The tab's width: the whole area, Bikkelhart's default mobile (375) and tablet (776, from the
+ * `sm` breakpoint) widths, or Responsive (any size, dragged at its edges), in CSS px inside the page.
+ */
+export type Device = "desktop" | "tablet" | "phone" | "responsive";
+export const DEVICE_WIDTH: Record<Device, number | null> = { desktop: null, tablet: 776, phone: 375, responsive: null };
 const DEVICE_KEY = "forgor.hubspot.device";
+const SIZE_KEY = "forgor.hubspot.responsive";
+/** Responsive's size: `height` null = the whole height. */
+export interface ResponsiveSize {
+  width: number;
+  height: number | null;
+}
+export const RESPONSIVE_MIN = { width: 280, height: 240 };
 
 function readDevice(): Device {
   try {
     const saved = localStorage.getItem(DEVICE_KEY);
-    if (saved === "tablet" || saved === "phone") return saved;
+    if (saved === "tablet" || saved === "phone" || saved === "responsive") return saved;
   } catch {
     /* no saved width */
   }
   return "desktop";
 }
 
-export const useDevice = create<{ device: Device }>(() => ({ device: readDevice() }));
+function readSize(): ResponsiveSize {
+  try {
+    const s = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null") as Partial<ResponsiveSize> | null;
+    if (s && typeof s.width === "number" && s.width >= RESPONSIVE_MIN.width) return { width: Math.round(s.width), height: typeof s.height === "number" && s.height >= RESPONSIVE_MIN.height ? Math.round(s.height) : null };
+  } catch {
+    /* the default size */
+  }
+  return { width: 1024, height: null };
+}
+
+export const useDevice = create<{ device: Device; size: ResponsiveSize }>(() => ({ device: readDevice(), size: readSize() }));
+
+/** Responsive's size (`save`: remember it, at the end of a drag). */
+export function setResponsiveSize(size: ResponsiveSize, save = true) {
+  useDevice.setState({ size });
+  if (!save) return;
+  try {
+    localStorage.setItem(SIZE_KEY, JSON.stringify(size));
+  } catch {
+    /* fine: it starts at the default size */
+  }
+}
 
 export function setDevice(device: Device) {
   useDevice.setState({ device });
@@ -735,16 +776,17 @@ export function startHubspot(): () => void {
   const unlisten: (() => void)[] = [];
   const keep = (p: Promise<() => void>) => void p.then((un) => (stopped ? un() : unlisten.push(un)));
   void (async () => {
-    const [settings, selected, sandbox, accounts, links, places] = await Promise.all([
+    const [settings, selected, sandbox, accounts, links, places, hubdb] = await Promise.all([
       getPluginValue<Record<string, ProjectSettings>>(PLUGIN, "projects", {}),
       getPluginValue<string | null>(PLUGIN, "selected", null),
       getPluginValue<number | null>(PLUGIN, "sandbox", null),
       getPluginValue<Record<number, AccountInfo>>(PLUGIN, "accounts", {}),
       getPluginValue<Record<string, string[]>>(PLUGIN, "links", {}),
       getPluginValue<string[]>(PLUGIN, "places", DEFAULT_PLACES),
+      getPluginValue<Record<number, { id: string; label: string }[]>>(PLUGIN, "hubdb", {}),
     ]);
     if (stopped) return;
-    set({ settings, selected, sandbox, accounts, links, places });
+    set({ settings, selected, sandbox, accounts, links, places, hubdb });
     await loadProjects();
     await refreshSessions();
   })().catch((e) => showError(e, "Hubspot"));

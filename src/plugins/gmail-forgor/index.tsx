@@ -2,7 +2,6 @@ import gmailFavicon from "./favicon.png";
 import { Mail } from "lucide-react";
 import { NavItem } from "@/components/NavItem";
 import { runShortcutById } from "@/app/shortcuts";
-import { showError, showNotice } from "@/components/Toasts";
 import type { Plugin } from "../types";
 import { pluginIcon, pluginView } from "../host";
 import { GmailPage } from "./GmailPage";
@@ -27,7 +26,7 @@ export const gmailForgorPlugin: Plugin = {
   id: PLUGIN,
   name: "Gmail Forgor",
   description: "Gmail itself in a tab, in Forgor's colors. New mail in your Primary inbox notifies you and becomes an item; archive or delete it and both are gone. Several Google accounts.",
-  version: "1.0.2",
+  version: "1.1.0",
   author: "Forgor",
   icon: Mail,
   favicon: gmailFavicon,
@@ -53,10 +52,6 @@ export const gmailForgorPlugin: Plugin = {
     void onGmailEvent((e) => {
       // ⌘W and Forgor's other tab keys, pressed inside Gmail's page.
       if (e.kind === "shortcut") void runShortcutById(e.id);
-      if (e.kind === "download") {
-        if (e.failed) showError(new Error(e.name ? `“${e.name}” didn't download.` : "A file didn't download."), "Gmail");
-        else showNotice("Gmail", e.name ? `Saving “${e.name}” to Downloads.` : "Saving the file to Downloads.");
-      }
     }).then((un) => (stopped ? un() : (unlisten = un)));
     void startGmailView().catch((err) => console.warn("Gmail Forgor: couldn't start Gmail", err));
     const stopSync = startGmailSync();

@@ -1,6 +1,7 @@
 mod access;
 mod code_view;
 mod disclaim;
+mod downloads;
 mod exact;
 mod favicon;
 #[cfg(test)]
@@ -195,6 +196,7 @@ pub fn run() {
             bitbucket::bitbucket_get,
             bitbucket::bitbucket_text,
             bitbucket::bitbucket_send,
+            bitbucket::bitbucket_pipeline_rerun,
             sound::play_sound,
             secrets::secret_get,
             secrets::secret_set,
@@ -248,6 +250,7 @@ pub fn run() {
             hubspot::hubspot_run,
             hubspot::hubspot_sessions,
             hubspot::hubspot_local_up,
+            downloads::download_reveal,
             hubspot::hubspot_output,
             hubspot::hubspot_write,
             hubspot::hubspot_resize,
@@ -257,6 +260,7 @@ pub fn run() {
             hubspot::hubspot_global_accounts,
             hubspot::hubspot_account_info,
             hubspot::hubspot_page_details,
+            hubspot::hubspot_hubdb_tables,
             hubspot::hubspot_use_account,
             hubspot_view::hubspot_view_start,
             hubspot_view::hubspot_view_stop,

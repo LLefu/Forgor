@@ -183,3 +183,77 @@ body.resizing * {
     box-shadow: inset 0 0 0 2px transparent;
   }
 }
+
+/* Code colors (Bitbucket's Files changed: @lezer/highlight's classHighlighter), close to GitHub's. */
+.code-colors {
+  --code-keyword: #cf222e;
+  --code-string: #0a3069;
+  --code-comment: #6e7781;
+  --code-number: #0550ae;
+  --code-name: #8250df;
+  --code-type: #953800;
+  --code-property: #0550ae;
+  --code-tag: #116329;
+}
+.dark .code-colors {
+  --code-keyword: #ff7b72;
+  --code-string: #a5d6ff;
+  --code-comment: #8b949e;
+  --code-number: #79c0ff;
+  --code-name: #d2a8ff;
+  --code-type: #ffa657;
+  --code-property: #79c0ff;
+  --code-tag: #7ee787;
+}
+.code-colors .tok-keyword,
+.code-colors .tok-operatorKeyword,
+.code-colors .tok-modifier,
+.code-colors .tok-controlKeyword,
+.code-colors .tok-definitionKeyword {
+  color: var(--code-keyword);
+}
+.code-colors .tok-string,
+.code-colors .tok-string2,
+.code-colors .tok-regexp,
+.code-colors .tok-url {
+  color: var(--code-string);
+}
+.code-colors .tok-comment,
+.code-colors .tok-meta {
+  color: var(--code-comment);
+  font-style: italic;
+}
+.code-colors .tok-meta {
+  font-style: normal;
+}
+.code-colors .tok-number,
+.code-colors .tok-bool,
+.code-colors .tok-atom,
+.code-colors .tok-literal {
+  color: var(--code-number);
+}
+.code-colors .tok-variableName.tok-definition,
+.code-colors .tok-function,
+.code-colors .tok-macroName {
+  color: var(--code-name);
+}
+.code-colors .tok-typeName,
+.code-colors .tok-className,
+.code-colors .tok-namespace {
+  color: var(--code-type);
+}
+.code-colors .tok-propertyName,
+.code-colors .tok-attributeName,
+.code-colors .tok-labelName {
+  color: var(--code-property);
+}
+.code-colors .tok-tagName,
+.code-colors .tok-heading {
+  color: var(--code-tag);
+}
+.code-colors .tok-heading {
+  font-weight: 600;
+}
+.code-colors .tok-invalid {
+  color: var(--code-keyword);
+}
