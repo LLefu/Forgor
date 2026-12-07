@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 2.1.0 (2026-12-07)
+
 ### Added
 - **Google Calendar** (new built-in plugin, off by default): Google Calendar in a sidebar tab, signed in like in a browser, where you can do everything you do there. A **meeting bar** above Settings shows your next meeting today and how long until it starts (red once a meeting has started and you're not in it yet, green while you're in the call, with **Join** right on the bar while it's red); click it for today's meetings, with **Join** for those with a Google Meet link. Calls open in a **Meet tab**, highlighted while you're in the call; clicking the meeting bar during a call brings you back to it, and closing the tab leaves the call, and leaving the call in Meet closes the tab. Calendar's background takes Forgor's color (switch in the plugin's settings). The meeting bar reads today's meetings through Google (read-only), with the same Google accounts as Gmail Forgor: one added or disconnected in either plugin is in both. (Google Calendar 1.0.0, Gmail Forgor 1.1.0)
 - The sidebar's Settings and Plugins are icons now, in one row with the notifications bell.
