@@ -571,10 +571,43 @@ pub(crate) fn open_outside(app: &AppHandle, url: &Url) {
 /// "a webview with label `slack` already exists".
 static CREATING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Slack's own pop-out windows (a huddle: `window.open("about:blank")`, then
-/// Slack draws into it); every other new window is a link for the browser.
-fn is_slack_popup(url: &Url) -> bool {
-    url.as_str() == "about:blank" || (url.scheme() == "https" && url.host_str().is_some_and(|h| h == "slack.com" || h.ends_with(".slack.com")))
+/// Where a new window from Slack's page goes.
+#[derive(Debug, PartialEq)]
+enum NewWindow {
+    /// Slack's own pop-out (a huddle: `window.open("about:blank")`, then Slack
+    /// draws into it; other app.slack.com windows).
+    PopOut,
+    /// Signing in / adding a workspace (slack.com, a workspace's own
+    /// `*.slack.com`) or a workspace's client: loaded in the Slack tab, so the
+    /// workspace shows up there instead of in a window of its own.
+    InTab,
+    /// Any other link: the browser.
+    Outside,
+}
+
+fn new_window_kind(url: &Url) -> NewWindow {
+    if url.as_str() == "about:blank" {
+        return NewWindow::PopOut;
+    }
+    let slack = url.scheme() == "https" && url.host_str().is_some_and(|h| h == "slack.com" || h.ends_with(".slack.com"));
+    if !slack {
+        return NewWindow::Outside;
+    }
+    if url.host_str() == Some("app.slack.com") && !url.path().starts_with("/client") {
+        NewWindow::PopOut
+    } else {
+        NewWindow::InTab
+    }
+}
+
+/// Loads `url` in the Slack tab (off the WebKit callback that asked for it).
+fn load_in_tab(app: &AppHandle, url: Url) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Some(view) = app.get_webview(LABEL) {
+            let _ = view.navigate(url);
+        }
+    });
 }
 
 /// A window of its own for a Slack pop-out, made with the settings WebKit
@@ -604,9 +637,24 @@ fn pop_out(app: &AppHandle, features: tauri::webview::NewWindowFeatures) -> Resu
                 });
                 return false;
             }
+            // A sign-in that went through a pop-out ends in Slack's client: show it in the tab.
+            if url.scheme() == "https" && url.host_str() == Some("app.slack.com") && url.path().starts_with("/client") {
+                load_in_tab(&nav_app, url.clone());
+                let (app, own) = (nav_app.clone(), own.clone());
+                std::thread::spawn(move || {
+                    if let Some(window) = app.get_webview_window(&own) {
+                        let _ = window.close();
+                    }
+                });
+                return false;
+            }
             navigation_allowed(&nav_app, url)
         })
         .on_new_window(move |url, _| {
+            if new_window_kind(&url) == NewWindow::InTab {
+                load_in_tab(&link_app, url);
+                return tauri::webview::NewWindowResponse::Deny;
+            }
             open_outside(&link_app, &url);
             tauri::webview::NewWindowResponse::Deny
         })
@@ -677,11 +725,16 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
             true
         })
         .on_new_window(move |url, features| {
-            if is_slack_popup(&url) {
-                match pop_out(&popup_app, features) {
+            match new_window_kind(&url) {
+                NewWindow::PopOut => match pop_out(&popup_app, features) {
                     Ok(window) => return tauri::webview::NewWindowResponse::Create { window },
                     Err(e) => eprintln!("Slack Forgor: couldn't open Slack's window: {e}"),
+                },
+                NewWindow::InTab => {
+                    load_in_tab(&popup_app, url);
+                    return tauri::webview::NewWindowResponse::Deny;
                 }
+                NewWindow::Outside => {}
             }
             open_outside(&popup_app, &url);
             tauri::webview::NewWindowResponse::Deny
@@ -941,6 +994,19 @@ pub async fn slack_view_theme(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_windows() {
+        let kind = |u: &str| new_window_kind(&u.parse().unwrap());
+        assert_eq!(kind("about:blank"), NewWindow::PopOut);
+        assert_eq!(kind("https://app.slack.com/huddle/T1/C1"), NewWindow::PopOut);
+        assert_eq!(kind("https://slack.com/signin"), NewWindow::InTab);
+        assert_eq!(kind("https://slack.com/workspace-signin"), NewWindow::InTab);
+        assert_eq!(kind("https://acme.slack.com/"), NewWindow::InTab);
+        assert_eq!(kind("https://app.slack.com/client/T2"), NewWindow::InTab);
+        assert_eq!(kind("https://example.com/"), NewWindow::Outside);
+        assert_eq!(kind("https://slack.com.evil.example/"), NewWindow::Outside);
+    }
 
     #[test]
     fn chrome_version_follows_the_date() {

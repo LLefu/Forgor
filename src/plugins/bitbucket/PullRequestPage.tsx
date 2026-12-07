@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Search,
   Ticket,
+  TriangleAlert,
   UserPlus,
   Users,
   X,
@@ -156,8 +157,10 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
             #{pr.id} · {pr.author.name} · Created <span title={when(pr.created)}>{ago(pr.created)}</span> · Last updated <span title={when(pr.updated)}>{ago(pr.updated)}</span>
           </p>
         </div>
-        <ReviewActions pr={pr} />
+        <ReviewActions pr={pr} conflicts={diff?.conflicts ?? NO_CONFLICTS} />
       </div>
+
+      {pr.state === "OPEN" && !!diff?.conflicts.length && <ConflictsNotice pr={pr} files={diff.conflicts} />}
 
       <div className={cn(tabStripClass, "mt-5")} role="tablist">
         <TabButton active={tab === "overview"} onClick={() => setTab("overview")} testId="pr-tab-overview">
@@ -272,7 +275,35 @@ function Title({ pr }: { pr: PullRequest }) {
 
 // ---------------------------------------------------------------- review, merge, decline
 
-function ReviewActions({ pr }: { pr: PullRequest }) {
+const NO_CONFLICTS: string[] = [];
+
+/** Like Bitbucket's own: the merge waits until the conflicts are resolved (in the branch, not here). */
+function ConflictsNotice({ pr, files }: { pr: PullRequest; files: string[] }) {
+  return (
+    <div className="mt-4 flex items-start gap-2.5 rounded-md border border-warning/40 bg-warning/10 px-3 py-2.5 text-sm" role="alert" data-testid="pr-conflicts">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+      <div className="min-w-0">
+        <p className="font-medium">This pull request can't be merged</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Resolve the conflicts in {files.length === 1 ? "this file" : `these ${files.length} files`} first, by merging <span className="font-mono">{pr.destination}</span> into <span className="font-mono">{pr.source}</span>:
+        </p>
+        <ul className="mt-1 space-y-0.5 font-mono text-xs">
+          {files.slice(0, 8).map((f) => (
+            <li key={f} className="truncate" title={f}>
+              {f}
+            </li>
+          ))}
+          {files.length > 8 && <li className="text-muted-foreground">and {files.length - 8} more</li>}
+        </ul>
+        <button className="mt-1.5 inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline" onClick={() => void openExternal(pr.url)}>
+          Open in Bitbucket <ExternalLink className="size-3" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ReviewActions({ pr, conflicts }: { pr: PullRequest; conflicts: string[] }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [merging, setMerging] = useState(false);
   if (pr.state !== "OPEN") return null;
@@ -317,7 +348,13 @@ function ReviewActions({ pr }: { pr: PullRequest }) {
           </Button>
         </>
       )}
-      <Button size="sm" disabled={!!busy || pr.draft} onClick={() => setMerging(true)} title={pr.draft ? "A draft can't be merged" : undefined} data-testid="pr-merge">
+      <Button
+        size="sm"
+        disabled={!!busy || pr.draft || conflicts.length > 0}
+        onClick={() => setMerging(true)}
+        title={pr.draft ? "A draft can't be merged" : conflicts.length ? "Resolve the merge conflicts first" : undefined}
+        data-testid="pr-merge"
+      >
         <GitMerge /> Merge
       </Button>
       <DropdownMenu>

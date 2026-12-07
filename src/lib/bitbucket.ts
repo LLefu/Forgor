@@ -115,6 +115,8 @@ export interface DiffStat {
   files: number;
   added: number;
   removed: number;
+  /** Files that can't be merged as they are (Bitbucket's diffstat status "merge conflict", "remote deleted"…). */
+  conflicts: string[];
 }
 
 /** The panel's param and a PR's identity: "workspace/repo/123". */
@@ -367,9 +369,25 @@ export function mergePullRequests(lists: PullRequest[][]): PullRequest[] {
   return [...byRef.values()].sort((a, b) => b.updated.localeCompare(a.updated));
 }
 
-export function sumDiffstat(values: { lines_added?: number; lines_removed?: number }[]): DiffStat {
-  return values.reduce<DiffStat>((s, v) => ({ files: s.files + 1, added: s.added + (v.lines_added ?? 0), removed: s.removed + (v.lines_removed ?? 0) }), { files: 0, added: 0, removed: 0 });
+export function sumDiffstat(values: unknown[]): DiffStat {
+  return values.reduce<DiffStat>(
+    (s, raw) => {
+      const v = obj(raw);
+      const conflict = isConflict(str(v.status));
+      const path = str(obj(v.new).path) || str(obj(v.old).path);
+      return {
+        files: s.files + 1,
+        added: s.added + (typeof v.lines_added === "number" ? v.lines_added : 0),
+        removed: s.removed + (typeof v.lines_removed === "number" ? v.lines_removed : 0),
+        conflicts: conflict ? [...s.conflicts, path || "(unnamed file)"] : s.conflicts,
+      };
+    },
+    { files: 0, added: 0, removed: 0, conflicts: [] },
+  );
 }
+
+/** Diffstat statuses that mean the file can't be merged as it is ("added"/"removed"/"modified"/"renamed" can). */
+const isConflict = (status: string) => /conflict/i.test(status) || /^(local|remote|local and remote) deleted$/i.test(status);
 
 /** Bitbucket's commit statuses → the builds, the latest run per build (key) only (older commits report too). */
 export function toBuilds(values: unknown[]): Build[] {

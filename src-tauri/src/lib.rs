@@ -247,6 +247,7 @@ pub fn run() {
             hubspot::hubspot_projects,
             hubspot::hubspot_run,
             hubspot::hubspot_sessions,
+            hubspot::hubspot_local_up,
             hubspot::hubspot_output,
             hubspot::hubspot_write,
             hubspot::hubspot_resize,

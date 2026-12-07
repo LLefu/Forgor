@@ -275,6 +275,20 @@ test("reviewing a PR: approve, request changes, comment with a mention, reply, r
   expect(errors).toEqual([]);
 });
 
+test("a PR with merge conflicts says so and can't be merged", async ({ page }) => {
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
+  await linkRepo(page, "Mobile app");
+  await page.evaluate(() => (window as unknown as { __wn: { fakeBitbucket: { conflict(ref: string, path: string): void } } }).__wn.fakeBitbucket.conflict("acme/mobile-app/17", "src/onboarding/Skip.tsx"));
+  await page.getByTestId("nav-pull-requests").click();
+  await page.locator('[data-ref="acme/mobile-app/17"]').first().click();
+  const panel = page.getByTestId("pr-detail");
+  await expect(panel.getByTestId("pr-conflicts")).toContainText("This pull request can't be merged");
+  await expect(panel.getByTestId("pr-conflicts")).toContainText("src/onboarding/Skip.tsx");
+  await expect(panel.getByTestId("pr-merge")).toBeDisabled();
+});
+
 test("a second account (another email) adds its own workspaces; each repository is read with the account that linked it", async ({ page }) => {
   await page.goto("/");
   await connect(page);

@@ -45,6 +45,11 @@ async fn send(email: &str, token: &str, method: reqwest::Method, path: &str, bod
         .await
         .map_err(|e| if e.is_timeout() { "Bitbucket didn't answer in time".to_string() } else { format!("Couldn't reach Bitbucket: {e}") })?;
     let status = response.status().as_u16();
+    // A merge that takes long is finished in the background: 202 + where to ask how it went.
+    if status == 202 {
+        let location = response.headers().get("location").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        return Ok((status, serde_json::json!({ "forgorTask": location }).to_string()));
+    }
     if response.content_length().is_some_and(|n| n > MAX_TEXT) {
         return Err("Bitbucket's answer is too large to show here".into());
     }

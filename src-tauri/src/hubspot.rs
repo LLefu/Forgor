@@ -485,6 +485,17 @@ pub async fn hubspot_run(app: AppHandle, webview: Webview, path: String, script:
     Ok(result)
 }
 
+/// Whether something answers on the CMS dev server's port (hslocal.net:3000 is
+/// this computer): a dev server Forgor didn't start (a terminal, another app).
+#[tauri::command]
+pub async fn hubspot_local_up(webview: Webview) -> Result<bool, String> {
+    only_main(&webview)?;
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 3000));
+    Ok(tauri::async_runtime::spawn_blocking(move || std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(400)).is_ok())
+        .await
+        .unwrap_or(false))
+}
+
 #[tauri::command]
 pub fn hubspot_sessions(webview: Webview) -> Result<Vec<SessionInfo>, String> {
     only_main(&webview)?;

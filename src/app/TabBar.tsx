@@ -60,7 +60,10 @@ export function useTabDragCleanup() {
   useEffect(() => {
     if (!dragging) return;
     // Every window: a tab can be dragged between them.
-    const stops = [onAllWindows("dragend", endDrag, true), onAllWindows("drop", endDrag)];
+    // A mouse press can't happen during a drag: a drag whose end got lost (its tab moved
+    // to a window of its own, or its window closed) would otherwise leave every split
+    // view's drop overlay up, and no window could be clicked until the next tab drag.
+    const stops = [onAllWindows("dragend", endDrag, true), onAllWindows("drop", endDrag), onAllWindows("mousedown", endDrag, true)];
     return () => stops.forEach((stop) => stop());
   }, [dragging]);
 }
@@ -83,11 +86,15 @@ export function TabBar({ groupId }: { groupId: string }) {
   const owner = useOwnerWindow().id;
   const underButtons = useUI((s) => overlayTitleBar && owner !== MAIN_WINDOW && groupIds(layoutOfWindow(s, owner))[0] === groupId);
 
-  const drop = () => {
-    if (dragging && dropAt !== null) {
+  const drop = (e: React.DragEvent<HTMLElement>) => {
+    // The place comes from where it was let go, not from the last dragover: WebKit's
+    // dragleave between windows has no relatedTarget, which cleared it, so a tab from
+    // another window only landed when dropped right on a tab.
+    const at = dropIndex(e.currentTarget, e.clientX);
+    if (dragging) {
       const from = tabs.findIndex((t) => t.id === dragging);
       // Within this bar, the tab's own old place doesn't count.
-      moveTab(dragging, from >= 0 && dropAt > from ? dropAt - 1 : dropAt, groupId);
+      moveTab(dragging, from >= 0 && at > from ? at - 1 : at, groupId);
     }
     endDrag();
     setDropAt(null);
@@ -102,6 +109,7 @@ export function TabBar({ groupId }: { groupId: string }) {
       onDragOver={(e) => {
         if (!dragging) return;
         e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
         // Tabs handle their own dragover; anywhere else in the bar means "move to the end".
         setDropAt(tabs.length);
       }}
@@ -110,7 +118,7 @@ export function TabBar({ groupId }: { groupId: string }) {
       }}
       onDrop={(e) => {
         e.preventDefault();
-        drop();
+        drop(e);
       }}
     >
       {tabs.map((tab, i) => {
@@ -123,7 +131,7 @@ export function TabBar({ groupId }: { groupId: string }) {
           dropAfter: dropAt === tabs.length && i === tabs.length - 1 && !!dragging,
           onDragStart: () => {
             useTabDrag.setState({ tabId: tab.id });
-            watchTabDrag(tab.id);
+            watchTabDrag(tab.id, endDrag);
           },
           onDragEnd: (e: React.DragEvent) => {
             endDrag();
@@ -136,6 +144,7 @@ export function TabBar({ groupId }: { groupId: string }) {
               if (!outside || !useUI.getState().tabs.some((t) => t.id === tab.id)) return;
               setDropPoint({ screenX, screenY });
               useUI.getState().moveTabToNewWindow(tab.id, { atCursor: true });
+              endDrag();
             });
           },
           onDragOverTab: (before: boolean) => setDropAt(before ? i : i + 1),
@@ -153,6 +162,16 @@ export function TabBar({ groupId }: { groupId: string }) {
 }
 
 const NO_TABS: Tab[] = [];
+
+/** Where a tab let go at `x` goes in a bar: before the first tab whose middle is right of it, else at the end. */
+function dropIndex(bar: HTMLElement, x: number): number {
+  const tabs = [...bar.querySelectorAll<HTMLElement>('[data-testid="tab"]')];
+  const i = tabs.findIndex((t) => {
+    const r = t.getBoundingClientRect();
+    return x < r.left + r.width / 2;
+  });
+  return i < 0 ? tabs.length : i;
+}
 
 function TabButton({
   tab,
@@ -226,6 +245,7 @@ function TabButton({
             if (!useTabDrag.getState().tabId) return;
             e.preventDefault();
             e.stopPropagation();
+            e.dataTransfer.dropEffect = "move";
             const r = e.currentTarget.getBoundingClientRect();
             onDragOverTab(e.clientX < r.left + r.width / 2);
           }}

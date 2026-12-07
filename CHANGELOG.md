@@ -5,6 +5,16 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Fixed
+- Pull requests with merge conflicts now say so, like in Bitbucket: "This pull request can't be merged" with the files to resolve, and Merge is off until they are. A merge that Bitbucket finishes in the background is followed until it's done, so a failure shows instead of nothing happening. (Bitbucket 1.6.1)
+- Jira board: several quick drags each stay where you dropped them. They're sent one after another, a refresh no longer shows a move undone while the next one is on its way, and one that fails no longer undoes the others. (Jira 1.7.1)
+- Slack: adding a workspace (or signing in to another one) opened Slack in a separate window, and the workspace never showed up in the Slack tab. It now loads in the tab. (Slack Forgor 1.1.2)
+- Hubspot: **Local** opens the dev server when it's already running, also when you started it yourself in a terminal, instead of starting a second one. When another project's dev server is on hslocal.net:3000, it asks to stop that one first. (Hubspot 1.1.1)
+- A window sometimes couldn't be clicked at all after a tab was dragged out into a window of its own, until another tab was moved.
+- A tab dragged to another window only landed when dropped right between two tabs; dropping it anywhere in the tab bar works now.
+- In a window of its own, a tooltip could stay open after the pointer left its button, and on macOS a HubSpot, Slack, Gmail or T3 tab under it then stayed a frozen picture that couldn't be clicked.
+- Clicking **Update to …** in the sidebar opens Settings on the General tab, where the update is.
+
 ## 2.0.1 (2026-12-07)
 
 ### Fixed

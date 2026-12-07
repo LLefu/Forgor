@@ -116,6 +116,13 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await expect.poll(() => fake<number>(page, "(h) => h.sessions.filter((s) => s.script === 'start').length")).toBe(0);
   await page.waitForTimeout(400);
   await expect(page.locator('[data-testid="hubspot-session"][data-script="start"]')).toHaveCount(0);
+  // A dev server Forgor didn't start (a terminal) already answers on port 3000: Local only opens it.
+  await fake(page, "(h) => { h.localUp = true; }");
+  await page.getByTestId("hubspot-site-home").click();
+  await page.getByTestId("hubspot-local").click();
+  await expect(page.getByTestId("hubspot-address")).toHaveValue("https://hslocal.net:3000/");
+  expect(await fake<number>(page, "(h) => h.sessions.filter((s) => s.script === 'start' && s.running).length")).toBe(0);
+  await fake(page, "(h) => { h.localUp = false; }");
 
   // ⌘F in the tab: Forgor's find bar searches the page.
   await fake(page, "(h) => h.pressFind()");

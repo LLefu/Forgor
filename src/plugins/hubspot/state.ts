@@ -12,6 +12,7 @@ import {
   focusHubspotView,
   hubspotViewFind,
   hubspotViewUrl,
+  localServerUp,
   onHubspotViewEvent,
   onTermEvent,
   openInHubspotView,
@@ -530,9 +531,40 @@ export async function goSite(p: HubProject) {
   openUrl(`https://${pickDomain(info.domains ?? [], p.folder, id, info.uiDomain)}/`);
 }
 
-/** Local: the CMS dev server's start page (React projects), starting it first when needed. */
+/**
+ * Local: the CMS dev server's start page (React projects). Opens it when it's
+ * already up: this project's dev server in Forgor, or one Forgor didn't start
+ * (port 3000 answers). Another project's dev server in Forgor holds the port:
+ * asks to stop it first. Otherwise starts this one and opens it once ready.
+ */
 export async function goLocal(p: HubProject, devServer: Action | null) {
-  if (devServer && !runningIn(p.path).some((s) => s.script === devServer.script)) {
+  const running = devServer ? runningIn(p.path).find((s) => s.script === devServer.script) : undefined;
+  if (running || get().devReady[p.path]) {
+    if (running && !get().devReady[p.path] && !(await waitForDevServer(p.path, running.id))) return showError(new Error("The dev server didn't say it was ready. Check its terminal."), "Hubspot");
+    return openUrl(LOCAL);
+  }
+  const other = get().sessions.find((s) => s.running && s.path !== p.path && get().devReady[s.path]);
+  if (other) {
+    const owner = get().projects.find((x) => x.path === other.path);
+    const name = owner ? projectName(owner) : other.path.split("/").pop();
+    if (!devServer) return showNotice("Hubspot", `${name}'s dev server is on hslocal.net:3000; ${projectName(p)} has no dev server script.`);
+    const ok = await confirmDialog({
+      title: `Stop ${name}'s dev server?`,
+      message: `It's using hslocal.net:3000. ${projectName(p)}'s dev server starts once it has stopped.`,
+      confirmLabel: "Stop and start",
+    });
+    if (!ok) return;
+    await termStop(other.id);
+    for (let i = 0; i < 40 && get().sessions.find((s) => s.id === other.id)?.running; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      await refreshSessions();
+    }
+    if (get().sessions.find((s) => s.id === other.id)?.running) return showError(new Error(`${name}'s dev server didn't stop. Check its terminal.`), "Hubspot");
+  } else if (await localServerUp().catch(() => false)) {
+    // Running outside Forgor (a terminal): use it.
+    return openUrl(LOCAL);
+  }
+  if (devServer) {
     const started = await runAction(p, devServer);
     if (!started) return;
     showNotice("Hubspot", "Starting the dev server… it opens when it's ready.");

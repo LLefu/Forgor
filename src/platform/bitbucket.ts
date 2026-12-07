@@ -97,7 +97,7 @@ type FakePr = {
   updated: string;
   description: string;
   reviewers: { user: typeof ME; state: "approved" | "changes_requested" | null }[];
-  files: { lines_added: number; lines_removed: number }[];
+  files: { lines_added: number; lines_removed: number; status?: string; new?: { path: string } }[];
   builds?: { key: string; name: string; state: string; updated_on: string }[];
 };
 
@@ -158,6 +158,11 @@ export const fakeBitbucket = {
   requestReview(repo: string, id: number, title: string) {
     const r = REPOS.find((x) => `${x.workspace}/${x.slug}` === repo)!;
     PRS.push({ id, repo: r, title, author: LISA, source: `feature/new-${id}`, destination: "main", comments: 0, updated: new Date().toISOString(), description: "", reviewers: [{ user: ME, state: null }], files: [] });
+  },
+  /** The PR's branch now conflicts with its destination in `path` (Bitbucket's diffstat status "merge conflict"). */
+  conflict(ref: string, path: string) {
+    const pr = PRS.find((p) => keyOf(p) === ref)!;
+    pr.files.push({ lines_added: 3, lines_removed: 1, status: "merge conflict", new: { path } });
   },
   /** Someone else comments on a PR ("acme/mobile-app/17"); the PR's own `updated` stays, the worst case for a refresh. */
   comment(ref: string, text: string) {
@@ -367,7 +372,7 @@ function fakeBackend(): BitbucketBackend {
       if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pullrequests\/(\d+)(\/diffstat|\/statuses|\/comments|\/activity|\/commits)?$/.exec(p))) {
         const pr = findPr(m);
         if (m[4] === "/statuses") return { values: (pr.builds ?? []).map((b) => ({ ...b, url: `https://bitbucket.org/${pr.repo.workspace}/${pr.repo.slug}/pipelines` })) } as T;
-        if (m[4] === "/diffstat") return { values: pr.files.map((f) => ({ ...f, status: "modified" })) } as T;
+        if (m[4] === "/diffstat") return { values: pr.files.map((f) => ({ status: "modified", ...f })) } as T;
         if (m[4] === "/comments") return { values: commentsOf(pr) } as T;
         if (m[4] === "/activity") return { values: activityOf(pr) } as T;
         if (m[4] === "/commits") return { values: commitsOf(pr) } as T;

@@ -92,7 +92,15 @@ describe("helpers", () => {
   });
 
   it("sums the diffstat and turns markdown into plain text", () => {
-    expect(sumDiffstat([{ lines_added: 3, lines_removed: 1 }, { lines_added: 2 }])).toEqual({ files: 2, added: 5, removed: 1 });
+    expect(sumDiffstat([{ lines_added: 3, lines_removed: 1 }, { lines_added: 2 }])).toEqual({ files: 2, added: 5, removed: 1, conflicts: [] });
+    expect(
+      sumDiffstat([
+        { status: "modified", new: { path: "a.ts" } },
+        { status: "merge conflict", new: { path: "b.ts" }, lines_added: 1 },
+        { status: "remote deleted", old: { path: "c.ts" } },
+        { status: "removed", old: { path: "d.ts" } },
+      ]).conflicts,
+    ).toEqual(["b.ts", "c.ts"]);
     expect(plainDescription("## What\n**Bold** and [a link](https://x) with `code`\n![img](y.png)")).toBe("What\nBold and a link with code");
   });
 });

@@ -98,6 +98,8 @@ const termListeners = new Set<(e: TermEvent) => void>();
 
 /** The browser build's projects and terminals (and e2e's: `__wn.fakeHubspot`). */
 export const fakeHubspot = {
+  /** Something outside Forgor serves hslocal.net:3000. */
+  localUp: false,
   roots: ["/Users/you/Projects"] as string[],
   /** The folder the next "Add folder" picks. */
   nextRoot: "/Users/you/Clients" as string | null,
@@ -264,6 +266,12 @@ export async function termSessions(): Promise<TermSession[]> {
 }
 
 /** What the session printed so far (base64). */
+/** Whether something answers on hslocal.net:3000 (a dev server Forgor may not have started). */
+export async function localServerUp(): Promise<boolean> {
+  if (isTauri()) return call("hubspot_local_up");
+  return fakeHubspot.localUp;
+}
+
 export async function termOutput(id: number): Promise<string> {
   if (isTauri()) return call("hubspot_output", { id });
   return encode(fakeHubspot.sessions.find((s) => s.id === id)?.output ?? "");

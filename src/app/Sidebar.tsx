@@ -377,14 +377,14 @@ function SortableNav({ items }: { items: { key: string; node: React.ReactNode }[
 /** Shown only when a newer version exists; clicking opens Settings where you install it. */
 function UpdateNotice() {
   const status = useUpdates((s) => s.status);
-  const setView = useUI((s) => s.setView);
+  const openSettings = useUI((s) => s.openSettings);
   const compact = useNavCompact();
   if (status.kind !== "available" && status.kind !== "installing" && status.kind !== "ready") return null;
   const label = status.kind === "ready" ? "Restart to update" : status.kind === "installing" ? "Updating…" : `Update to ${status.update.version}`;
   if (compact) {
     return (
       <Tooltip content={label} side="right">
-        <button onClick={() => setView({ kind: "settings" })} className="flex size-9 items-center justify-center rounded-md bg-accent text-accent-foreground hover:bg-accent/80" aria-label={label} data-testid="update-notice">
+        <button onClick={() => openSettings("general")} className="flex size-9 items-center justify-center rounded-md bg-accent text-accent-foreground hover:bg-accent/80" aria-label={label} data-testid="update-notice">
           <Download className="size-[18px]" />
         </button>
       </Tooltip>
@@ -392,7 +392,7 @@ function UpdateNotice() {
   }
   return (
     <button
-      onClick={() => setView({ kind: "settings" })}
+      onClick={() => openSettings("general")}
       className="mb-1 flex h-7 w-full items-center gap-2 rounded bg-accent px-2 text-[13px] font-medium text-accent-foreground hover:bg-accent/80"
       data-testid="update-notice"
     >

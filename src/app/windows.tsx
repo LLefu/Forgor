@@ -301,7 +301,7 @@ export function useHostWindow(): string {
 let tabDrag: { tabId: string; moved: boolean; stop: (() => void) | null } | null = null;
 
 /** Starts watching a tab drag for its release outside every window (see `watchDragRelease`). */
-export function watchTabDrag(tabId: string) {
+export function watchTabDrag(tabId: string, onMoved?: () => void) {
   tabDrag?.stop?.();
   const drag = { tabId, moved: false, stop: null as (() => void) | null };
   tabDrag = drag;
@@ -309,6 +309,8 @@ export function watchTabDrag(tabId: string) {
     if (tabDrag !== drag || !outside || !useUI.getState().tabs.some((t) => t.id === tabId)) return;
     drag.moved = true;
     useUI.getState().moveTabToNewWindow(tabId, { atCursor: true });
+    // The dragged tab left its bar, so its dragend never reaches a window listener.
+    onMoved?.();
   })
     .then((stop) => {
       if (tabDrag === drag) drag.stop = stop;

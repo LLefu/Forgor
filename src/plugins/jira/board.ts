@@ -79,7 +79,8 @@ export function useBoard(board: JiraBoardRef | null) {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     refetchInterval: 5 * 60_000,
-    queryFn: () => loadBoard(account!, board!.id),
+    // While moves are on their way, a refresh (focus, timer, another change) would show them undone: keep what's shown, the last move refreshes it.
+    queryFn: async () => (boardBusy(account!, board!.id) && queryClient.getQueryData<BoardData>(boardKey(account, board!.id))) || loadBoard(account!, board!.id),
   });
 }
 
@@ -155,21 +156,43 @@ export function rankBody(keys: string[], before: string | null, after: string | 
   return null;
 }
 
-/** Shows `next` at once, then makes the changes in Jira; puts the board back (and says why) when one fails. Jira's answer replaces it either way. */
+/** Per board: the changes still being sent, one after another, and how many. */
+const queues = new Map<string, { tail: Promise<void>; pending: number }>();
+
+/**
+ * Shows `next` at once, then makes the changes in Jira after the board's
+ * earlier ones (several quick drags each stay where they were dropped, and
+ * none is undone by another's refresh). Jira's answer replaces the board
+ * once nothing is waiting any more, also after a failure (which shows the
+ * board as Jira has it, without undoing the other moves).
+ */
 async function optimistically(account: JiraAccount, boardId: number, next: (d: BoardData) => BoardData, work: () => Promise<void>) {
   const key = boardKey(account, boardId);
+  const id = JSON.stringify(key);
+  // A refresh still on its way would put the old board back over this move.
   await queryClient.cancelQueries({ queryKey: key });
-  const before = queryClient.getQueryData<BoardData>(key);
-  if (before) queryClient.setQueryData(key, next(before));
+  const now = queryClient.getQueryData<BoardData>(key);
+  if (now) queryClient.setQueryData(key, next(now));
+  const queue = queues.get(id) ?? { tail: Promise.resolve(), pending: 0 };
+  queues.set(id, queue);
+  queue.pending++;
+  const run = queue.tail.then(work);
+  queue.tail = run.catch(() => {});
   try {
-    await work();
-  } catch (e) {
-    if (before) queryClient.setQueryData(key, before);
-    throw e;
+    await run;
   } finally {
-    await queryClient.invalidateQueries({ queryKey: ["jira"] });
+    if (--queue.pending === 0) {
+      queues.delete(id);
+      await queryClient.invalidateQueries({ queryKey: ["jira"] });
+    } else {
+      // Keep the moves still waiting on screen: no refresh until they're sent.
+      await queryClient.cancelQueries({ queryKey: key });
+    }
   }
 }
+
+/** Whether the board still has changes on their way to Jira (its refreshes would show them undone). */
+const boardBusy = (account: JiraAccount, boardId: number) => (queues.get(JSON.stringify(boardKey(account, boardId)))?.pending ?? 0) > 0;
 
 /** Why a ticket can't go into a column (its workflow has no way there), or null. */
 export async function blockedFrom(account: JiraAccount, issue: JiraIssue, column: JiraBoardColumn): Promise<string | null> {
@@ -184,7 +207,8 @@ export async function moveIssues(account: JiraAccount, boardId: number, data: Bo
   const all = [...data.sprints.flatMap((s) => s.issues), ...data.backlog];
   const issues = keys.map((k) => all.find((i) => i.key === k)).filter((i): i is JiraIssue => !!i);
   if (!issues.length) return;
-  // A status change can be refused by the workflow: find that out before anything changes.
+  // A status change can be refused by the workflow: find that out before anything changes
+  // (the drag already knew, so this is normally the cached answer, no wait).
   if (target.kind === "column") {
     const reasons = (await Promise.all(issues.map((i) => blockedFrom(account, i, target.column)))).filter(Boolean);
     if (reasons.length) throw new Error(reasons.join(" "));
@@ -205,7 +229,8 @@ export async function moveIssues(account: JiraAccount, boardId: number, data: Bo
     }
     for (const i of issues) {
       if (columnOf(i, [target.column]) === 0) continue;
-      const t = transitionInto(await queryClient.fetchQuery(transitionsQuery(account, i)), target.column);
+      // Asked now, not from the cache: an earlier move in the queue may have changed its status.
+      const t = transitionInto(await queryClient.fetchQuery({ ...transitionsQuery(account, i), staleTime: 0 }), target.column);
       if (t) await send("POST", paths.transitions(i.key), { transition: { id: t.id } });
     }
     if (rank) await send("PUT", paths.rank(), rank);

@@ -6,7 +6,14 @@ import { usePortalContainer } from "./popover";
 /** Always dark (also in dark mode, where a light tooltip glared), with a faint ring to lift it off dark pages. */
 const TOOLTIP = "z-50 max-w-xs rounded-md bg-[#1f2023] px-2 py-1 text-xs text-[#e6e6e9] shadow-[0_0_0_1px_rgb(255_255_255/0.06),0_4px_12px_rgb(0_0_0/0.25)]";
 
-export const TooltipProvider = T.Provider;
+/**
+ * Tooltips close when the pointer leaves their trigger. Radix's "hoverable content" tracks the pointer
+ * with a listener on the global `document`, which is the main window's: in a window of its own the
+ * tooltip then never closed, and a tooltip over a child webview (macOS) kept it a frozen picture.
+ */
+export function TooltipProvider(props: React.ComponentProps<typeof T.Provider>) {
+  return <T.Provider disableHoverableContent {...props} />;
+}
 
 export function Tooltip({ content, children, side }: { content: React.ReactNode; children: React.ReactNode; side?: "top" | "right" | "bottom" | "left" }) {
   return (

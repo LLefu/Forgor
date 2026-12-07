@@ -289,7 +289,7 @@ export function useDiffStat(pr: PullRequest | null | undefined) {
     queryKey: ["bitbucket", account?.uuid, "diffstat", ref?.workspace, ref?.slug, ref?.id],
     enabled: !!account && !!ref,
     ...REMOTE,
-    queryFn: async (): Promise<DiffStat> => sumDiffstat((await all(account!, paths.diffstat(ref!.workspace, ref!.slug, ref!.id))) as { lines_added?: number; lines_removed?: number }[]),
+    queryFn: async (): Promise<DiffStat> => sumDiffstat(await all(account!, paths.diffstat(ref!.workspace, ref!.slug, ref!.id))),
   });
 }
 
@@ -407,13 +407,31 @@ export const updatePr = (pr: PullRequest, patch: { title?: string; description?:
     reviewers: (patch.reviewers ?? pr.reviewers.map((r) => r.person.uuid)).map((uuid) => ({ uuid })),
   });
 
-export const mergePr = (pr: PullRequest, opts: { strategy: string | null; closeSourceBranch: boolean; message?: string }) =>
-  change(pr, "POST", paths.merge(refOf(pr)), {
+export async function mergePr(pr: PullRequest, opts: { strategy: string | null; closeSourceBranch: boolean; message?: string }) {
+  const answer = await bitbucket().send<{ forgorTask?: string } | null>(accountOf(pr), "POST", paths.merge(refOf(pr)), {
     type: "pullrequest_merge_parameters",
     close_source_branch: opts.closeSourceBranch,
     ...(opts.strategy ? { merge_strategy: opts.strategy } : {}),
     ...(opts.message?.trim() ? { message: opts.message.trim() } : {}),
   });
+  try {
+    // Bitbucket finishes a slow merge in the background (202): wait for its answer, or a failure looked like nothing happened.
+    if (answer && typeof answer === "object" && "forgorTask" in answer) await waitForMerge(accountOf(pr), answer.forgorTask ?? "");
+  } finally {
+    await queryClient.invalidateQueries({ queryKey: ["bitbucket"] });
+  }
+}
+
+async function waitForMerge(account: BitbucketAccount, location: string) {
+  const path = nextPath(location);
+  if (!path) throw new Error("Bitbucket is merging it in the background but didn't say where to follow it. Check the pull request in Bitbucket.");
+  for (let i = 0; i < 120; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const task = await get<{ task_status?: string }>(account, path);
+    if (task?.task_status !== "PENDING") return;
+  }
+  throw new Error("Bitbucket is still merging after two minutes. Check the pull request in Bitbucket.");
+}
 
 export const declinePr = (pr: PullRequest) => change(pr, "POST", paths.decline(refOf(pr)));
 
