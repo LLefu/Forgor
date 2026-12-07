@@ -64,16 +64,16 @@ export interface Todo {
   sourceNoteId: string | null;
   noteCount: number;
   subtaskCount: number;
-  /** How many of its subtasks are done. Since 2.0.2 (was there before, untyped). */
+  /** How many of its subtasks are done. Since 2.1.0 (was there before, untyped). */
   subtaskDone: number;
-  /** Where the todo came from, when a plugin made it (a Slack message, a mail, a ticket…). Since 2.0.2. */
+  /** Where the todo came from, when a plugin made it (a Slack message, a mail, a ticket…). Since 2.1.0. */
   source: TodoSource | null;
 }
 
 /**
  * Where a todo came from. Forgor shows it as a tag (the plugin's icon and `label`) on the todo's row and in
  * its panel, with an Open button for `url`. `plugin` is always the id of the plugin that set it: Forgor
- * fills it in, so a plugin can only mark todos as its own. Since 2.0.2.
+ * fills it in, so a plugin can only mark todos as its own. Since 2.1.0.
  */
 export interface TodoSource {
   plugin: string;
@@ -88,7 +88,7 @@ export interface TodoSource {
 export type TodoInput = Partial<
   Pick<Todo, "title" | "description" | "status" | "priority" | "dueDate" | "dueTime" | "startDate" | "estimateMin" | "rrule" | "recurFromCompletion" | "parentId" | "folderId">
 > & {
-  /** Since 2.0.2: mark the todo as made from something of yours (`plugin` is set by Forgor); null removes the mark. */
+  /** Since 2.1.0: mark the todo as made from something of yours (`plugin` is set by Forgor); null removes the mark. */
   source?: { id: string; url?: string | null; label?: string | null } | null;
 };
 
@@ -160,7 +160,7 @@ export interface TodosApi {
   deleteTodo(id: string): Promise<void>;
   /**
    * The todo this plugin made from `sourceId` (its `source.id`), not in the Trash; the newest when there are
-   * several; null when there's none. Use it before creating one, so a sync doesn't make doubles. Since 2.0.2.
+   * several; null when there's none. Use it before creating one, so a sync doesn't make doubles. Since 2.1.0.
    */
   findBySource(sourceId: string): Promise<Todo | null>;
   linkNote(todoId: string, noteId: string): Promise<void>;
@@ -205,16 +205,16 @@ export interface AppEvents {
   /**
    * A todo was ticked off (also by recurring todos moving on), from anywhere: the list, a note's checkbox,
    * a plugin. `by` is the id of the plugin that did it through `api.data.todos`, null for the user/Forgor,
-   * so a two-way sync can skip its own changes. Since 2.0.2.
+   * so a two-way sync can skip its own changes. Since 2.1.0.
    */
   "todo-completed": TodoEvent;
-  /** A done todo was unticked. Since 2.0.2. */
+  /** A done todo was unticked. Since 2.1.0. */
   "todo-reopened": TodoEvent;
-  /** A todo went to the Trash. Since 2.0.2. */
+  /** A todo went to the Trash. Since 2.1.0. */
   "todo-deleted": TodoEvent;
 }
 
-/** Since 2.0.2. */
+/** Since 2.1.0. */
 export interface TodoEvent {
   todo: Todo;
   /** The plugin that made the change through `api.data.todos`, or null. */
@@ -286,7 +286,7 @@ export interface UiApi {
    * window's: in a second window, a listener on `window` (dragging, a
    * click outside a popup, keys) never hears anything. Use this one instead:
    * `const { window: win } = api.ui.useWindow(); useEffect(() => { win.addEventListener(…) }, [win])`.
-   * `id` is "main" or the window's id. Since 2.0.2.
+   * `id` is "main" or the window's id. Since 2.1.0.
    */
   useWindow(): { id: string; isMain: boolean; window: Window; document: Document };
   /**
@@ -467,7 +467,7 @@ export interface WorkHandle {
 }
 
 /** What the tab in front is about, as your page tells the work log (`PluginPage.useWorkSubject`). Since 2.0.0. */
-/** A row of the Overview as `overviewPriority.useRanks` sees it. Since 2.0.2. */
+/** A row of the Overview as `overviewPriority.useRanks` sees it. Since 2.1.0. */
 export interface OverviewRow {
   /** "todos:<todo id>" or "<plugin id>:<item id>": the key for your ranks. */
   uid: string;
@@ -486,7 +486,7 @@ export interface OverviewRow {
   folderId: string | null;
 }
 
-/** Your priority for one Overview row: lower `rank` = more important. Since 2.0.2. */
+/** Your priority for one Overview row: lower `rank` = more important. Since 2.1.0. */
 export interface OverviewRank {
   rank: number;
   /** Shown on the row ("Now", "#2"), ≤ 20 characters. */
@@ -719,7 +719,7 @@ export interface PluginDefinition {
   folderSection?: React.ComponentType<{ folder: Folder }>;
   /**
    * A section in a todo's panel (under its details, above the subtasks), for every todo: draw nothing
-   * (return null) for todos that aren't yours to add to, e.g. check `todo.source?.plugin`. Since 2.0.2.
+   * (return null) for todos that aren't yours to add to, e.g. check `todo.source?.plugin`. Since 2.1.0.
    */
   todoSection?: React.ComponentType<{ todo: Todo }>;
   /**
@@ -732,7 +732,7 @@ export interface PluginDefinition {
   /**
    * A section at the top of the Overview's list (All work / Waiting on you, not the work log), above its switch.
    * `client` is the picked client (a top-level folder; null = All), `folderIds` it and every folder below it.
-   * Nothing is drawn for users without such a plugin; keep it small. Since 2.0.2.
+   * Nothing is drawn for users without such a plugin; keep it small. Since 2.1.0.
    */
   overviewTop?: React.ComponentType<{ client: Folder | null; folderIds: string[] | null }>;
   /**
@@ -740,7 +740,7 @@ export interface PluginDefinition {
    * `label` next to "Due" (ranked rows first, lowest `rank` first, unranked after in the usual order, done
    * last) and shows each ranked row's `label` (with `tooltip` on hover). `useRanks` is a hook, run in a
    * component of its own with the rows (top-level todos and items, not subtasks); return row uid → rank, or
-   * null. Wrongly shaped entries are skipped; labels are cut at 20 characters. Since 2.0.2.
+   * null. Wrongly shaped entries are skipped; labels are cut at 20 characters. Since 2.1.0.
    */
   overviewPriority?: { label: string; useRanks(rows: OverviewRow[]): Record<string, OverviewRank> | null | undefined };
   /**
@@ -903,7 +903,7 @@ export interface PluginItem {
   /** Priority on Forgor's scale (1 urgent, 2 high, 3 medium, 4 none), with the source's own name in `priorityLabel` ("Highest"). Since 2.0.0. */
   priority?: 1 | 2 | 3 | 4 | null;
   priorityLabel?: string | null;
-  /** The branch it's about (a pull request's source branch), so it can be tied to a ticket without the key in its title. Since 2.0.2. */
+  /** The branch it's about (a pull request's source branch), so it can be tied to a ticket without the key in its title. Since 2.1.0. */
   branch?: string | null;
   /** The folder it belongs to (a client or project): its top-level folder is the client. */
   folderId?: string | null;

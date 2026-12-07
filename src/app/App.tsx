@@ -19,6 +19,7 @@ import { zipPlugin } from "@/plugins/zip";
 import { fakeJira } from "@/platform/jira";
 import { fakeExact } from "@/platform/exact";
 import { fakeGmail } from "@/platform/gmail";
+import { fakeCalendar } from "@/platform/calendar";
 import { fakeSlack, fakeSlackLinks } from "@/platform/slackView";
 import { fakeOpenedWindows } from "@/platform/os";
 import { fakeHubspot } from "@/platform/hubspot";
@@ -57,6 +58,7 @@ export default function App() {
             fakeBitbucket,
             fakeExact,
             fakeGmail,
+            fakeCalendar,
             fakeSlackLinks,
             fakeSlack,
             fakeOpenedWindows,

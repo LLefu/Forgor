@@ -20,6 +20,7 @@ export function NavItem({
   badge,
   target,
   testId,
+  iconOnly,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
@@ -30,6 +31,8 @@ export function NavItem({
   target: View;
   /** Defaults to nav-<kind> (nav-<plugin>-<page> for a plugin page). */
   testId?: string;
+  /** A small icon button with its label in a tooltip (the sidebar's bottom row: Settings, Plugins). */
+  iconOnly?: boolean;
 }) {
   const setView = useUI((s) => s.setView);
   const targetKey = JSON.stringify(target);
@@ -39,6 +42,26 @@ export function NavItem({
   const active = useUI((s) => !!s.view && (s.view.kind === "plugin" && target.kind === "plugin" ? s.view.plugin === target.plugin && s.view.page === target.page : s.view.kind === target.kind));
   const compact = useNavCompact();
   const testid = testId ?? (target.kind === "plugin" ? `nav-${target.plugin}-${target.page}` : `nav-${target.kind}`);
+  if (iconOnly && !compact) {
+    return (
+      <WithWindowMenu target={target} testId={testid}>
+        <Tooltip content={label}>
+          <button
+            onClick={() => setView(target)}
+            aria-current={active ? "page" : undefined}
+            aria-label={label}
+            className={cn(
+              "relative flex size-7 shrink-0 items-center justify-center rounded-md",
+              active ? "bg-foreground/[0.07] text-foreground" : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
+            )}
+            data-testid={testid}
+          >
+            <Icon className="size-4" />
+          </button>
+        </Tooltip>
+      </WithWindowMenu>
+    );
+  }
   if (compact) {
     return (
       <WithWindowMenu target={target} testId={testid}>

@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   codeMatchTheme: true,
   slackMatchTheme: true,
   gmailMatchTheme: true,
+  calendarMatchTheme: true,
   explorerOrder: {},
   writingEnabled: false,
   jiraEnabled: false,

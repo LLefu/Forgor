@@ -21,6 +21,8 @@ mod slack_view;
 mod snapshot;
 mod gmail;
 mod gmail_view;
+mod gcal;
+mod calendar_view;
 mod hubspot;
 mod hubspot_view;
 mod sound;
@@ -138,6 +140,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(slack_view::plugin())
         .plugin(gmail_view::plugin())
+        .plugin(calendar_view::plugin())
         .plugin(hubspot_view::plugin())
         // The main page loaded (again): windows it drew into before are left empty.
         .on_page_load(|webview, payload| {
@@ -239,7 +242,19 @@ pub fn run() {
             gmail::gmail_labels,
             gmail::gmail_labelled,
             gmail::gmail_thread,
-            gmail::gmail_can_modify,
+            gmail::google_scopes,
+            gcal::gcal_events,
+            calendar_view::calendar_view_start,
+            calendar_view::calendar_view_stop,
+            calendar_view::calendar_view_place,
+            calendar_view::calendar_view_hide,
+            calendar_view::calendar_view_reload,
+            calendar_view::calendar_view_theme,
+            calendar_view::calendar_view_open,
+            calendar_view::meet_view_open,
+            calendar_view::meet_view_place,
+            calendar_view::meet_view_hide,
+            calendar_view::meet_view_close,
             gmail::gmail_thread_label,
             gmail_view::gmail_view_start,
             gmail_view::gmail_view_stop,

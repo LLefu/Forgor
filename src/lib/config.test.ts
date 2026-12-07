@@ -5,12 +5,14 @@ import devConf from "../../src-tauri/tauri.dev.conf.json";
 import capabilities from "../../src-tauri/capabilities/default.json";
 import slackCapability from "../../src-tauri/capabilities/slack.json";
 import gmailCapability from "../../src-tauri/capabilities/gmail.json";
+import calendarCapability from "../../src-tauri/capabilities/calendar.json";
 import hubspotCapability from "../../src-tauri/capabilities/hubspot.json";
 import access from "../../src-tauri/src/access.rs?raw";
 import cargo from "../../src-tauri/Cargo.toml?raw";
 import windowsRs from "../../src-tauri/src/windows.rs?raw";
 import slackRs from "../../src-tauri/src/slack_view.rs?raw";
 import gmailRs from "../../src-tauri/src/gmail_view.rs?raw";
+import calendarRs from "../../src-tauri/src/calendar_view.rs?raw";
 import codeRs from "../../src-tauri/src/code_view.rs?raw";
 import hubspotRs from "../../src-tauri/src/hubspot_view.rs?raw";
 import { MEETINGS_DIR, TRASH_DIR } from "./paths";
@@ -106,6 +108,15 @@ describe("capabilities/gmail.json (Gmail's own page)", () => {
   });
 });
 
+describe("capabilities/calendar.json (Google Calendar's and Meet's own pages)", () => {
+  it("gives those pages one command, only in their two webviews and only on their own sites", () => {
+    expect(calendarCapability.permissions).toEqual(["calendar-page:allow-signal"]);
+    expect(calendarCapability.webviews).toEqual(["calendar", "meet"]);
+    expect(calendarCapability.remote.urls).toEqual(["https://calendar.google.com/*", "https://meet.google.com/*"]);
+    expect((calendarCapability as { windows?: string[] }).windows).toBeUndefined();
+  });
+});
+
 describe("capabilities/hubspot.json (HubSpot's own app)", () => {
   it("gives HubSpot's app one command, only in the Hubspot webview, never the other sites shown there", () => {
     expect(hubspotCapability.permissions).toEqual(["hubspot-page:allow-signal"]);
@@ -118,7 +129,7 @@ describe("capabilities/hubspot.json (HubSpot's own app)", () => {
     expect(cargo).toMatch(/^tauri = .*"devtools"/m);
     const builders = (rs: string) => rs.match(/WebviewWindowBuilder::(new|from_config)\(|WebviewBuilder::new\(/g)?.length ?? 0;
     const off = (rs: string) => rs.split(".devtools(cfg!(debug_assertions))").length - 1;
-    for (const rs of [windowsRs, slackRs, gmailRs, codeRs]) expect(off(rs)).toBe(builders(rs));
+    for (const rs of [windowsRs, slackRs, gmailRs, codeRs, calendarRs]) expect(off(rs)).toBe(builders(rs));
     expect(hubspotRs).toContain(".devtools(true)");
     expect(builders(hubspotRs)).toBe(1);
   });

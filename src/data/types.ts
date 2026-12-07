@@ -171,6 +171,8 @@ export interface Settings {
   slackMatchTheme: boolean;
   /** Gmail Forgor plugin: Gmail's page takes Forgor's colors and light/dark, in Forgor only (plugins/gmail-forgor/theme.ts). */
   gmailMatchTheme: boolean;
+  /** Google Calendar plugin: Calendar's background is Forgor's, in Forgor only (plugins/google-calendar/theme.ts). */
+  calendarMatchTheme: boolean;
   /** @deprecated Up to 0.5.1: the writing plugin's on/off (see `plugins`). */
   writingEnabled: boolean;
   /** @deprecated Up to 0.5.1: the Jira plugin's on/off (see `plugins`). */

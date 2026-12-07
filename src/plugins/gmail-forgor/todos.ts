@@ -4,7 +4,8 @@ import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { createTodo, listTodos, setDone, updateTodo } from "@/data/todos";
 import type { Todo } from "@/data/types";
 import { showError } from "@/components/Toasts";
-import { NEEDS_MODIFY, gmailCanModify, gmailLabelled, gmailLabels, gmailThread, setGmailThreadLabel, type GmailLabel } from "@/platform/gmail";
+import { refreshGranted } from "@/app/google";
+import { NEEDS_MODIFY, gmailLabelled, gmailLabels, gmailThread, setGmailThreadLabel, type GmailLabel } from "@/platform/gmail";
 
 /**
  * Gmail threads as Forgor todos (Gmail Forgor 1.1.0), only when the user turns it on (`mode`, off by default):
@@ -220,7 +221,7 @@ let recheck: () => void = () => {};
 /** Which accounts still need to allow ticking off in Gmail. */
 async function refreshNeedsModify() {
   const needs: string[] = [];
-  for (const email of accountsNow()) if (!(await gmailCanModify(email).catch(() => true))) needs.push(email);
+  for (const email of accountsNow()) if (!(await refreshGranted(email)).includes("modify")) needs.push(email);
   useGmailTodos.setState({ needsModify: needs });
 }
 

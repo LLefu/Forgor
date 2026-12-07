@@ -149,7 +149,7 @@ export const MIGRATIONS: string[][] = [
     )`,
     `CREATE INDEX IF NOT EXISTS work_log_start ON work_log(started_at)`,
   ],
-  // v13 (2.0.2): where a todo came from when a plugin made it (Slack, Gmail…): the plugin, its own id for the thing
+  // v13 (2.1.0): where a todo came from when a plugin made it (Slack, Gmail…): the plugin, its own id for the thing
   // (one todo per thing: a new star reopens the same one), a link and a label for the tag.
   [
     `ALTER TABLE todos ADD COLUMN source_plugin TEXT`,

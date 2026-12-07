@@ -36,8 +36,8 @@ type TabButtonProps = Parameters<typeof TabButton>[0];
  * it moves between a plugin's pages.
  */
 function PluginTabLabel(props: TabButtonProps & { tab: { view: PluginView } }) {
-  const { label } = usePluginTab(props.tab.view);
-  return <TabButton {...props} label={{ label, icon: pluginIcon(props.tab.view.plugin) }} />;
+  const { label, live } = usePluginTab(props.tab.view);
+  return <TabButton {...props} label={{ label, icon: pluginIcon(props.tab.view.plugin), live }} />;
 }
 
 /** The label comes from the plugin: if its code throws, the tab stands in with the plugin's name and the plugin is switched off. */
@@ -196,7 +196,7 @@ function TabButton({
   onDragEnd: (e: React.DragEvent) => void;
   onDragOverTab: (before: boolean) => void;
   /** Set for a plugin page (see PluginTabButton). */
-  label?: { label: string; icon: React.ComponentType<{ className?: string }> };
+  label?: { label: string; icon: React.ComponentType<{ className?: string }>; live?: boolean };
 }) {
   const active = useUI((s) => s.groups.find((g) => g.id === groupId)?.activeTab === tab.id);
   // Split views: the focused one's shown tab is filled, the others' only outlined.
@@ -258,8 +258,11 @@ function TabButton({
                 : "text-foreground ring-1 ring-inset ring-border"
               : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
             dragging && "opacity-40",
+            // Highlighted while something's live there (the Meet tab during a call).
+            label?.live && "bg-emerald-500/12 text-foreground ring-1 ring-inset ring-emerald-500/35",
           )}
           data-testid="tab"
+          data-live={label?.live || undefined}
           data-title={title}
           data-index={index}
           data-preview={tab.preview || undefined}
@@ -267,6 +270,7 @@ function TabButton({
           {dropBefore && <span className="absolute inset-y-0.5 -left-[2px] w-0.5 rounded bg-ring" />}
           {dropAfter && <span className="absolute inset-y-0.5 -right-[2px] w-0.5 rounded bg-ring" />}
           <Icon className="size-3.5 shrink-0" />
+          {label?.live && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />}
           <span className={cn("truncate", tab.preview && "italic")}>{title}</span>
           <button
             type="button"

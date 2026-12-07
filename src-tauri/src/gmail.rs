@@ -1,6 +1,7 @@
 //! Gmail Forgor's reading side: the Gmail API, read-only, for Forgor's own
 //! notifications and items (and, when the user turns on todos from starred or
-//! labelled threads, one narrow write: a star or own label on/off). (The mail itself is Gmail's web app in a child
+//! labelled threads, one narrow write: a star or own label on/off), plus the shared Google
+//! sign-in that Google Calendar's meeting bar uses too (gcal.rs). (The mail itself is Gmail's web app in a child
 //! webview: gmail_view.rs.)
 //!
 //! - Google accounts sign in through the system browser (oauth.rs: PKCE, a
@@ -42,9 +43,16 @@ const SCOPE: &str = "https://www.googleapis.com/auth/gmail.readonly";
 /// takes the star or a chosen label off a thread whose todo is ticked off. `gmail_thread_label`
 /// is the only command that uses it, and it can do nothing else.
 const MODIFY: &str = "https://www.googleapis.com/auth/gmail.modify";
+/// Google Calendar's meetings for the meeting bar (Google Calendar plugin, gcal.rs): read-only.
+const CALENDAR: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
+/// Which account was picked (the address), whatever else is asked for.
+const EMAIL: &str = "https://www.googleapis.com/auth/userinfo.email";
 const API: &str = "https://gmail.googleapis.com/gmail/v1/users/me";
 
-fn provider(login_hint: Option<&str>, modify: bool) -> Result<oauth::Provider, String> {
+/// The Google plugins share one sign-in per account (Gmail Forgor, Google Calendar): a sign-in
+/// asks for what every Google plugin that's on needs (`want`: "mail", "modify", "calendar"), and
+/// `include_granted_scopes` keeps what was granted before.
+fn provider(login_hint: Option<&str>, want: &[String]) -> Result<oauth::Provider, String> {
     if CLIENT_ID.is_empty() {
         return Err("Gmail Forgor can't sign in to Google in this build.".into());
     }
@@ -58,10 +66,16 @@ fn provider(login_hint: Option<&str>, modify: bool) -> Result<oauth::Provider, S
     }
     // Signing in again for more keeps what was granted before.
     auth_params.insert("include_granted_scopes".into(), "true".into());
-    let mut scopes = vec![SCOPE.to_string()];
-    if modify {
-        scopes.push(MODIFY.into());
+    let mut scopes = vec![EMAIL.to_string()];
+    for w in want {
+        match w.as_str() {
+            "mail" => scopes.push(SCOPE.into()),
+            "modify" => scopes.push(MODIFY.into()),
+            "calendar" => scopes.push(CALENDAR.into()),
+            _ => {}
+        }
     }
+    scopes.dedup();
     Ok(oauth::Provider {
         client_id: CLIENT_ID.into(),
         client_secret: Some(CLIENT_SECRET.to_string()).filter(|s| !s.is_empty()),
@@ -101,14 +115,30 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// Per account: whether its sign-in includes `gmail.modify` (from Google's token answers).
-fn modify_granted() -> &'static Mutex<HashMap<String, bool>> {
-    static GRANTED: std::sync::OnceLock<Mutex<HashMap<String, bool>>> = std::sync::OnceLock::new();
+/// Per account: what its sign-in allows ("mail", "modify", "calendar"), from Google's token answers.
+fn granted() -> &'static Mutex<HashMap<String, Vec<String>>> {
+    static GRANTED: std::sync::OnceLock<Mutex<HashMap<String, Vec<String>>>> = std::sync::OnceLock::new();
     GRANTED.get_or_init(Default::default)
 }
 
-fn has_modify(scope: &str) -> bool {
-    scope.split_whitespace().any(|s| s == MODIFY || s == "https://mail.google.com/")
+/// Google's `scope` answer as the names the plugins use.
+fn granted_names(scope: &str) -> Vec<String> {
+    let has = |s: &[&str]| scope.split_whitespace().any(|x| s.contains(&x));
+    let mut out = vec![];
+    if has(&[SCOPE, MODIFY, "https://mail.google.com/"]) {
+        out.push("mail".to_string());
+    }
+    if has(&[MODIFY, "https://mail.google.com/"]) {
+        out.push("modify".into());
+    }
+    if has(&[CALENDAR, "https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events"]) {
+        out.push("calendar".into());
+    }
+    out
+}
+
+pub(crate) fn has_granted(email: &str, what: &str) -> Option<bool> {
+    granted().lock().unwrap_or_else(|e| e.into_inner()).get(&email.to_ascii_lowercase()).map(|g| g.iter().any(|x| x == what))
 }
 
 fn keep(email: &str, body: &oauth::TokenResponse) -> Result<String, String> {
@@ -116,7 +146,7 @@ fn keep(email: &str, body: &oauth::TokenResponse) -> Result<String, String> {
         secrets::write(secret(email), refresh.clone())?;
     }
     if let Some(scope) = &body.scope {
-        modify_granted().lock().unwrap_or_else(|e| e.into_inner()).insert(email.to_ascii_lowercase(), has_modify(scope));
+        granted().lock().unwrap_or_else(|e| e.into_inner()).insert(email.to_ascii_lowercase(), granted_names(scope));
     }
     let token = body.access_token.clone().ok_or("Google gave no access token.")?;
     let expires = now_ms() + body.expires_in.unwrap_or(3600) * 1000;
@@ -128,7 +158,7 @@ fn keep(email: &str, body: &oauth::TokenResponse) -> Result<String, String> {
 const SIGNED_OUT: &str = "signed-out:";
 
 /// A valid access token for a connected account (refreshed when it runs out).
-async fn token(email: &str, fresh: bool) -> Result<String, String> {
+pub(crate) async fn token(email: &str, fresh: bool) -> Result<String, String> {
     let key = email.to_ascii_lowercase();
     if !fresh {
         if let Some((t, exp)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
@@ -139,7 +169,7 @@ async fn token(email: &str, fresh: bool) -> Result<String, String> {
     }
     let _one = oauth::sign_ins().lock().await;
     let refresh = secrets::read(secret(email))?.ok_or_else(|| format!("{SIGNED_OUT} {email} isn't signed in to Gmail Forgor."))?;
-    let p = provider(None, false)?;
+    let p = provider(None, &[])?;
     match oauth::token_request(&p, vec![("grant_type", "refresh_token"), ("refresh_token", &refresh)]).await {
         Ok(body) => keep(email, &body),
         Err(oauth::Failure::InvalidGrant) => {
@@ -150,7 +180,7 @@ async fn token(email: &str, fresh: bool) -> Result<String, String> {
     }
 }
 
-enum Got {
+pub(crate) enum Got {
     Json(serde_json::Value),
     NotFound,
 }
@@ -159,16 +189,20 @@ fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())
 }
 
-fn google_error(status: u16, body: &serde_json::Value) -> String {
+pub(crate) fn google_error(status: u16, body: &serde_json::Value) -> String {
     let why = body.pointer("/error/message").and_then(|v| v.as_str()).unwrap_or("");
     format!("Gmail answered {status}{}", if why.is_empty() { String::new() } else { format!(": {why}") })
 }
 
 async fn get(email: &str, path_and_query: &str) -> Result<Got, String> {
-    let url = format!("{API}{path_and_query}");
+    get_url(email, &format!("{API}{path_and_query}")).await
+}
+
+/// A GET on one of Google's APIs with the account's token (refreshed once on a 401).
+pub(crate) async fn get_url(email: &str, url: &str) -> Result<Got, String> {
     for fresh in [false, true] {
         let res = client()?
-            .get(&url)
+            .get(url)
             .bearer_auth(token(email, fresh).await?)
             .send()
             .await
@@ -200,14 +234,15 @@ async fn get_json(email: &str, path: &str) -> Result<serde_json::Value, String> 
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
     email: String,
-    /// Where the mailbox's history is now (new mail is asked for from here).
-    history_id: String,
+    /// Where the mailbox's history is now (new mail is asked for from here). None: this
+    /// sign-in doesn't allow reading mail (only another Google plugin asked for it).
+    history_id: Option<String>,
 }
 
 fn profile_of(v: &serde_json::Value) -> Result<Profile, String> {
     let email = v.get("emailAddress").and_then(|v| v.as_str()).filter(|e| valid_email(e)).ok_or("Gmail gave no address.")?;
     let history_id = v.get("historyId").and_then(|v| v.as_str()).filter(|h| valid_history(h)).ok_or("Gmail gave no history id.")?;
-    Ok(Profile { email: email.to_ascii_lowercase(), history_id: history_id.into() })
+    Ok(Profile { email: email.to_ascii_lowercase(), history_id: Some(history_id.into()) })
 }
 
 fn only_main(caller: &tauri::Webview) -> Result<(), String> {
@@ -216,23 +251,34 @@ fn only_main(caller: &tauri::Webview) -> Result<(), String> {
 
 /// Signs a Google account in (the browser's account picker) and answers which one it was.
 #[tauri::command]
-pub async fn gmail_connect(webview: tauri::Webview, hint: Option<String>, modify: Option<bool>) -> Result<Profile, String> {
+pub async fn gmail_connect(webview: tauri::Webview, hint: Option<String>, want: Vec<String>) -> Result<Profile, String> {
     only_main(&webview)?;
     let hint = hint.filter(|h| valid_email(h));
-    let p = provider(hint.as_deref(), modify.unwrap_or(false))?;
+    let p = provider(hint.as_deref(), &want)?;
     let body = {
         let _one = oauth::sign_ins().lock().await;
         oauth::sign_in(&p).await?
     };
     let access = body.access_token.clone().ok_or("Google gave no access token.")?;
-    // Which account was picked: its profile, asked with the new token.
-    let res = client()?.get(format!("{API}/profile")).bearer_auth(&access).send().await.map_err(|e| format!("Couldn't reach Gmail: {e}"))?;
+    // Which account was picked: Google's user info, asked with the new token.
+    let res = client()?.get("https://www.googleapis.com/oauth2/v3/userinfo").bearer_auth(&access).send().await.map_err(|e| format!("Couldn't reach Google: {e}"))?;
     let status = res.status().as_u16();
     let v: serde_json::Value = res.json().await.unwrap_or(serde_json::Value::Null);
     if !(200..300).contains(&status) {
         return Err(google_error(status, &v));
     }
-    let profile = profile_of(&v)?;
+    let email = v.get("email").and_then(|v| v.as_str()).filter(|e| valid_email(e)).ok_or("Google gave no address.")?.to_ascii_lowercase();
+    // Where its mail history is now, when this sign-in may read mail.
+    let mut profile = Profile { email, history_id: None };
+    if body.scope.as_deref().map(granted_names).unwrap_or_default().iter().any(|g| g == "mail") {
+        let res = client()?.get(format!("{API}/profile")).bearer_auth(&access).send().await.map_err(|e| format!("Couldn't reach Gmail: {e}"))?;
+        let status = res.status().as_u16();
+        let v: serde_json::Value = res.json().await.unwrap_or(serde_json::Value::Null);
+        if !(200..300).contains(&status) {
+            return Err(google_error(status, &v));
+        }
+        profile.history_id = profile_of(&v)?.history_id;
+    }
     if body.refresh_token.is_none() && secrets::read(secret(&profile.email))?.is_none() {
         return Err("Google gave no lasting sign-in: try again.".into());
     }
@@ -248,7 +294,7 @@ pub fn gmail_disconnect(webview: tauri::Webview, email: String) -> Result<(), St
         return Err("Not an email address.".into());
     }
     cache().lock().unwrap_or_else(|e| e.into_inner()).remove(&email.to_ascii_lowercase());
-    modify_granted().lock().unwrap_or_else(|e| e.into_inner()).remove(&email.to_ascii_lowercase());
+    granted().lock().unwrap_or_else(|e| e.into_inner()).remove(&email.to_ascii_lowercase());
     secrets::remove(secret(&email))
 }
 
@@ -345,7 +391,7 @@ pub async fn gmail_history(webview: tauri::Webview, email: String, start: String
             Got::Json(v) => v,
             Got::NotFound => {
                 let p = profile_of(&get_json(&email, "/profile").await?)?;
-                return Ok(History { history_id: p.history_id, added: vec![], touched: vec![], expired: true });
+                return Ok(History { history_id: p.history_id.unwrap_or(start), added: vec![], touched: vec![], expired: true });
             }
         };
         if let Some(h) = page.get("historyId").and_then(|v| v.as_str()).filter(|h| valid_history(h)) {
@@ -551,20 +597,21 @@ pub async fn gmail_thread(webview: tauri::Webview, email: String, id: String) ->
     }
 }
 
-/// Whether the account's sign-in lets Forgor take a star or label off (`gmail.modify`).
+/// What the account's sign-in allows ("mail", "modify", "calendar"): the plugins ask the user to
+/// allow what they need ("Allow in Google").
 #[tauri::command]
-pub async fn gmail_can_modify(webview: tauri::Webview, email: String) -> Result<bool, String> {
+pub async fn google_scopes(webview: tauri::Webview, email: String) -> Result<Vec<String>, String> {
     only_main(&webview)?;
     if !valid_email(&email) {
         return Err("Not an email address.".into());
     }
     let key = email.to_ascii_lowercase();
-    if let Some(v) = modify_granted().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
-        return Ok(*v);
+    if let Some(v) = granted().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Ok(v.clone());
     }
     // Not known this run: a fresh token's answer says.
     token(&email, true).await?;
-    Ok(modify_granted().lock().unwrap_or_else(|e| e.into_inner()).get(&key).copied().unwrap_or(false))
+    Ok(granted().lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned().unwrap_or_default())
 }
 
 /// Errors starting with this: the account must sign in again to allow changes.
@@ -598,7 +645,9 @@ pub async fn gmail_thread_label(webview: tauri::Webview, email: String, thread: 
         }
         let v: serde_json::Value = res.json().await.unwrap_or(serde_json::Value::Null);
         if status == 403 {
-            modify_granted().lock().unwrap_or_else(|e| e.into_inner()).insert(email.to_ascii_lowercase(), false);
+            if let Some(g) = granted().lock().unwrap_or_else(|e| e.into_inner()).get_mut(&email.to_ascii_lowercase()) {
+                g.retain(|x| x != "modify");
+            }
             return Err(format!("{NEEDS_MODIFY} Forgor may only read {email}: click Allow in Google in Gmail Forgor's settings to let it take stars and labels off."));
         }
         if !(200..300).contains(&status) {
@@ -670,8 +719,9 @@ mod tests {
         for bad in ["INBOX", "TRASH", "SPAM", "UNREAD", "Label_", "Label_x", "Label_1/../x", "CATEGORY_PERSONAL", ""] {
             assert!(!todo_label(bad), "{bad}");
         }
-        assert!(has_modify("https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.modify"));
-        assert!(!has_modify("https://www.googleapis.com/auth/gmail.readonly"));
+        assert_eq!(granted_names("https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.modify"), vec!["mail", "modify"]);
+        assert_eq!(granted_names("https://www.googleapis.com/auth/gmail.readonly"), vec!["mail"]);
+        assert_eq!(granted_names("openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/calendar.events.readonly"), vec!["calendar"]);
         let labels = labels_of(&serde_json::json!({ "labels": [
             { "id": "INBOX", "name": "INBOX", "type": "system" },
             { "id": "Label_2", "name": "Opvolgen", "type": "user" },

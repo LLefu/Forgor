@@ -27,7 +27,7 @@ import { NavCompactContext, NavItem, useNavCompact } from "@/components/NavItem"
 import { NotificationsButton } from "@/features/notifications/NotificationsPanel";
 import { AIActivity } from "@/features/ai/AIActivity";
 import { useWaitingCount } from "@/features/overview/useWork";
-import { usePluginSidebarItems } from "@/plugins/views";
+import { PluginSidebarBottom, usePluginSidebarItems } from "@/plugins/views";
 import { moveKey, orderKeys } from "@/lib/sidebarOrder";
 
 export function Sidebar() {
@@ -148,12 +148,12 @@ export function Sidebar() {
 
       <div className="space-y-px border-t px-2 py-2">
         <UpdateNotice />
-        <NavItem icon={Puzzle} label="Plugins" target={{ kind: "plugins" }} />
         <AIActivity />
-        <div className="flex items-center gap-1">
-          <div className="min-w-0 flex-1">
-            <NavItem icon={Settings} label="Settings" target={{ kind: "settings" }} />
-          </div>
+        {/* Plugins' rows (the meeting bar), then the buttons as icons in one row. */}
+        <PluginSidebarBottom />
+        <div className="flex items-center gap-1.5 pt-1" data-testid="sidebar-buttons">
+          <NavItem icon={Settings} label="Settings" target={{ kind: "settings" }} iconOnly />
+          <NavItem icon={Puzzle} label="Plugins" target={{ kind: "plugins" }} iconOnly />
           <NotificationsButton />
         </div>
       </div>
@@ -214,9 +214,10 @@ export function SidebarRail() {
         </nav>
         <div className="mt-auto flex shrink-0 flex-col items-center gap-0.5 pt-2">
           <UpdateNotice />
-          <NavItem icon={Puzzle} label="Plugins" target={{ kind: "plugins" }} />
           <AIActivity />
+          <PluginSidebarBottom />
           <NavItem icon={Settings} label="Settings" target={{ kind: "settings" }} />
+          <NavItem icon={Puzzle} label="Plugins" target={{ kind: "plugins" }} />
           <NotificationsButton />
         </div>
       </NavCompactContext.Provider>

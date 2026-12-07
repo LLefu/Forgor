@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use tauri::http::{Request, Response};
 use tauri::{AppHandle, Manager, Webview};
 
-const LABELS: [&str; 4] = ["code", "slack", "gmail", "hubspot"];
+const LABELS: [&str; 6] = ["code", "slack", "gmail", "hubspot", "calendar", "meet"];
 pub const SCHEME: &str = "forgorsnap";
 
 /// The latest picture per webview label (with its token, so an old address shows nothing).

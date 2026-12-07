@@ -1,0 +1,117 @@
+import { expect, test, type Page } from "@playwright/test";
+import { enablePlugin } from "./plugins";
+
+// Google Calendar: the meeting bar (today's next meeting and the countdown, highlighted while one
+// is going on), today's list with Join, the Meet tab (highlighted during a call, closing it ends
+// the call), Calendar's own Meet links, and the Google accounts shared with Gmail Forgor.
+// Google is a fake here (`__wn.fakeCalendar`, `__wn.fakeGmail`).
+
+type Ev = { id: string; title: string; start: number; end: number; meet: string | null; link: string | null; declined: boolean };
+type W = {
+  __wn: {
+    fakeCalendar: { theme: { bg: string; dark: boolean } | null; events: Record<string, Ev[]>; meets: string[]; meetOpen: boolean; call(on: boolean, left?: boolean): void; join(url: string): void; check: null | (() => Promise<void>) };
+  };
+};
+const ME = "you@example.com";
+const MEET = "https://meet.google.com/abc-defg-hij";
+
+const setDay = (page: Page, events: Ev[]) =>
+  page.evaluate(
+    async ([me, list]) => {
+      const f = (window as unknown as W).__wn.fakeCalendar;
+      f.events[me] = list;
+      await f.check?.();
+    },
+    [ME, events] as const,
+  );
+
+test("Google Calendar: the meeting bar, today's meetings, Join and the Meet tab", async ({ page }) => {
+  await page.goto("/");
+  await enablePlugin(page, "google-calendar");
+  await page.getByTestId("calendar-add-account").click();
+  await expect(page.getByTestId("calendar-account-row")).toContainText(ME);
+  // Calendar's background is Forgor's, until switched off.
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.theme?.bg)).toMatch(/^#[0-9a-f]{6}$/);
+  await page.getByTestId("calendar-match-theme").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.theme)).toBeNull();
+
+  const now = await page.evaluate(() => Date.now());
+  const min = 60_000;
+  await setDay(page, [
+    { id: "past", title: "Breakfast sync", start: now - 120 * min, end: now - 90 * min, meet: null, link: null, declined: false },
+    { id: "standup", title: "Standup", start: now + 20 * min, end: now + 35 * min, meet: MEET, link: "https://www.google.com/calendar/event?eid=x", declined: false },
+    { id: "no", title: "Declined thing", start: now + 40 * min, end: now + 50 * min, meet: null, link: null, declined: true },
+  ]);
+
+  // The next meeting and how long until it starts.
+  const bar = page.getByTestId("meeting-bar");
+  await expect(bar).toContainText("Standup");
+  await expect(page.getByTestId("meeting-bar-when")).toHaveText(/in (20|21) min/);
+  await expect(bar).not.toHaveAttribute("data-live");
+  // Settings, Plugins and the bell are icons in one row under it.
+  await expect(page.getByTestId("sidebar-buttons").getByTestId("nav-settings")).toBeVisible();
+  await expect(page.getByTestId("sidebar-buttons").getByTestId("nav-plugins")).toBeVisible();
+
+  // A click: today's meetings (not the declined one), Join on the coming one with a Meet link.
+  await bar.click();
+  const list = page.getByTestId("meeting-list");
+  await expect(list.getByTestId("meeting-row")).toHaveCount(2);
+  await expect(list.getByTestId("meeting-row").filter({ hasText: "Breakfast sync" }).getByTestId("meeting-join")).toHaveCount(0);
+  await list.getByTestId("meeting-row").filter({ hasText: "Standup" }).getByTestId("meeting-join").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.meets)).toEqual([MEET]);
+  const meetTab = page.getByTestId("tab").filter({ hasText: "Standup" });
+  await expect(meetTab).toHaveAttribute("aria-selected", "true");
+
+  // In the call: the tab and the bar light up, and the bar leads back to the call.
+  await page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.call(true));
+  await expect(meetTab).toHaveAttribute("data-live", "true");
+  await expect(bar).toHaveAttribute("data-live", "call");
+  await page.getByTestId("nav-overview").click();
+  await expect(meetTab).toHaveAttribute("aria-selected", "false");
+  await bar.click();
+  await expect(meetTab).toHaveAttribute("aria-selected", "true");
+
+  // Leaving the call in Meet closes its tab (after a moment).
+  await page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.call(false, true));
+  await expect(meetTab).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.meetOpen)).toBe(false);
+
+  // Closing the Meet tab ends the call.
+  await page.evaluate((url) => (window as unknown as W).__wn.fakeCalendar.join(url), MEET);
+  await page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.call(true));
+  await expect(meetTab).toHaveAttribute("data-live", "true");
+  // A call that drops for a moment (not left) keeps its tab.
+  await page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.call(false));
+  await page.waitForTimeout(2_500);
+  await expect(meetTab).toHaveCount(1);
+  await meetTab.getByTestId("tab-close").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.meetOpen)).toBe(false);
+  await expect(bar).not.toHaveAttribute("data-live");
+
+  // "Join with Google Meet" in Calendar's own page opens the Meet tab too.
+  await page.evaluate((url) => (window as unknown as W).__wn.fakeCalendar.join(url), MEET);
+  await expect(page.getByTestId("tab").filter({ hasText: "Standup" })).toHaveAttribute("aria-selected", "true");
+
+  // A meeting going on: the bar is highlighted and says until when.
+  await setDay(page, [{ id: "now", title: "Planning", start: now - 5 * min, end: now + 25 * min, meet: MEET, link: null, declined: false }]);
+  await expect(bar).toContainText("Planning");
+  await expect(page.getByTestId("meeting-bar-when")).toContainText("now · until");
+  // Started and you're not in it: red; in the call: green.
+  await expect(bar).toHaveAttribute("data-live", "started");
+  // Join right on the bar while it's going on; in the call the bar turns green and Join goes.
+  await page.getByTestId("nav-overview").click();
+  await page.getByTestId("meeting-bar-join").click();
+  await expect(page.getByTestId("tab").filter({ hasText: "Planning" })).toHaveAttribute("aria-selected", "true");
+  await page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.call(true));
+  await expect(bar).toHaveAttribute("data-live", "call");
+  await expect(page.getByTestId("meeting-bar-join")).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.call(false));
+
+  // Nothing left today: no bar.
+  await setDay(page, []);
+  await expect(bar).toHaveCount(0);
+
+  // The account is Gmail Forgor's too.
+  await enablePlugin(page, "gmail-forgor");
+  await expect(page.getByTestId("gmail-account-row")).toContainText(ME);
+});

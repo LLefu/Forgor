@@ -48,13 +48,19 @@ export interface Plugin {
   settings?: ComponentType;
   /** Items in the sidebar, below Todos (use `NavItem`). */
   sidebar?: ComponentType;
+  /**
+   * Built-in plugins only (sanitizeDefinition drops it; not in the public API): a row at the
+   * bottom of the sidebar, above its buttons (Google Calendar's meeting bar). Also drawn in the
+   * collapsed sidebar, inside `NavCompactContext`: draw an icon there.
+   */
+  sidebarBottom?: ComponentType;
   /** Its pages, by name; opened with `{ kind: "plugin", plugin: id, page, param }`. */
   pages?: Record<string, PluginPage>;
   /** Its right-hand panels, by name; opened with `openPluginPanel({ plugin: id, panel, param })`. */
   panels?: Record<string, ComponentType<{ param: string; fromFolder: string | null }>>;
   /** A section in a folder's panel. */
   folderSection?: ComponentType<{ folder: Folder }>;
-  /** A section in a todo's panel, below its description (e.g. the thread a todo was made from: check `todo.source`). Since 2.0.2. */
+  /** A section in a todo's panel, below its description (e.g. the thread a todo was made from: check `todo.source`). Since 2.1.0. */
   todoSection?: ComponentType<{ todo: Todo }>;
   /**
    * Buttons on the Overview page while a client (a top-level folder) is picked, next to the
@@ -65,13 +71,13 @@ export interface Plugin {
   /**
    * A section at the top of the Overview's list (All work / Waiting on you), above the switch. Drawn only
    * for plugins that have it. `client` is the picked client (null = All), `folderIds` it and its subfolders.
-   * Since 2.0.2.
+   * Since 2.1.0.
    */
   overviewTop?: ComponentType<{ client: Folder | null; folderIds: string[] | null }>;
   /**
    * The plugin's own priority for the Overview's rows: a small label on the rows it ranks (with a tooltip)
    * and a sort choice named `label` next to the default one. Neither shows without such a plugin.
-   * `useRanks` is a hook (runs in a component of its own) given the rows; it returns uid → rank. Since 2.0.2.
+   * `useRanks` is a hook (runs in a component of its own) given the rows; it returns uid → rank. Since 2.1.0.
    */
   overviewPriority?: { label: string; useRanks: (rows: OverviewRow[]) => Record<string, OverviewRank> | null | undefined };
   /** Folder notes (`Acme/Acme.md`, lib/folderNote.ts) are the folders' own text while this plugin is on: hidden from the explorer and folder lists, renamed with their folder, opening the folder's page. */
@@ -201,7 +207,7 @@ export interface PluginItem {
   /** Priority on Forgor's scale (1 urgent, 2 high, 3 medium, 4 none), with the source's own name in `priorityLabel` ("Highest"). Since 2.0.0. */
   priority?: 1 | 2 | 3 | 4 | null;
   priorityLabel?: string | null;
-  /** The branch it's about (a pull request's source branch), so it can be tied to a ticket without the key in its title. Since 2.0.2. */
+  /** The branch it's about (a pull request's source branch), so it can be tied to a ticket without the key in its title. Since 2.1.0. */
   branch?: string | null;
   /** The folder it belongs to (a client/project). */
   folderId?: string | null;
@@ -267,7 +273,8 @@ export interface PluginNotificationKind {
 
 export interface PluginPage {
   /** The tab's label and icon (may depend on `param`). */
-  useTab: (param: string | undefined) => { label: string; icon: ComponentType<{ className?: string }> };
+  /** `live` (built-in plugins only, not in the public API): the tab is highlighted, e.g. the Meet tab during a call. */
+  useTab: (param: string | undefined) => { label: string; icon: ComponentType<{ className?: string }>; live?: boolean };
   component: ComponentType<{ param: string | undefined }>;
   /**
    * What the page is about while it's the tab in front, for the work log
@@ -287,7 +294,7 @@ export interface PluginPage {
   tabMenu?: { label: string; run: () => void | Promise<void> }[];
 }
 
-/** A row of the Overview as `overviewPriority.useRanks` sees it. Since 2.0.2. */
+/** A row of the Overview as `overviewPriority.useRanks` sees it. Since 2.1.0. */
 export interface OverviewRow {
   /** "todos:<todo id>" or "<plugin id>:<item id>": the key of the returned ranks. */
   uid: string;
@@ -306,7 +313,7 @@ export interface OverviewRow {
   folderId: string | null;
 }
 
-/** A plugin's priority for one row: lower `rank` = more important (sorted first); `label` shows on the row, `tooltip` on hover. Since 2.0.2. */
+/** A plugin's priority for one row: lower `rank` = more important (sorted first); `label` shows on the row, `tooltip` on hover. Since 2.1.0. */
 export interface OverviewRank {
   rank: number;
   label?: string | null;

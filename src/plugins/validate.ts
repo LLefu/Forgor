@@ -24,8 +24,9 @@ export function sanitizeDefinition(input: unknown): { definition: PluginDefiniti
     return { definition: {}, warnings: ["It returned nothing Forgor can use: the function must return an object with what the plugin adds."] };
   }
   const out: Record<string, unknown> = { ...input };
-  // Built-in plugins only (it runs a check in the app's own UI).
+  // Built-in plugins only (it runs a check in the app's own UI; a row in the sidebar's bottom).
   delete out.apps;
+  delete out.sidebarBottom;
   const drop = (key: string, why: string) => {
     delete out[key];
     warnings.push(`“${key}” was ignored: ${why}.`);

@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "calendar-page",
+  "description": "Google Calendar's and Google Meet's own pages in the Google Calendar plugin's webviews (src-tauri/src/calendar_view.rs): only the one command that passes Forgor's shortcuts pressed there and Meet's call state. Nothing else, and nowhere else.",
+  "webviews": ["calendar", "meet"],
+  "remote": {
+    "urls": ["https://calendar.google.com/*", "https://meet.google.com/*"]
+  },
+  "permissions": ["calendar-page:allow-signal"]
+}

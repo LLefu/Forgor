@@ -1,0 +1,173 @@
+import { useEffect, useState } from "react";
+import { CalendarDays, ExternalLink, Video } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tooltip } from "@/components/ui/tooltip";
+import { Button } from "@/components/ui/button";
+import { useNavCompact } from "@/components/NavItem";
+import { showError } from "@/components/Toasts";
+import { useUI } from "@/app/store";
+import { openInCalendar } from "@/platform/calendar";
+import { cn } from "@/lib/utils";
+import { barMeeting, timeText, untilText, type Meeting } from "./meetings";
+import { PLUGIN, openMeet, showMeetTab, useCalendar } from "./state";
+
+/** The time now, again every 15 s (the countdown). */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+/**
+ * Above the sidebar's buttons: the meeting going on now (highlighted) or the next one today, and
+ * how long until it starts. A click shows today's meetings with Join buttons; during a call in
+ * the Meet tab, a click goes to that tab. Nothing when no meeting is left today.
+ */
+export function MeetingBar() {
+  const now = useNow();
+  const meetings = useCalendar((s) => s.meetings);
+  const inCall = useCalendar((s) => s.inCall);
+  const callTitle = useCalendar((s) => s.meet?.title);
+  const compact = useNavCompact();
+  const [open, setOpen] = useState(false);
+  const shown = barMeeting(meetings, now);
+  if (!shown && !inCall) return null;
+
+  const title = inCall ? (callTitle ?? shown?.meeting.title ?? "Google Meet") : shown!.meeting.title;
+  const when = inCall ? "in the call" : shown!.now ? `now · until ${timeText(shown!.meeting.end)}` : untilText(shown!.meeting.start - now);
+  // Green: you're in the call. Red: a meeting has started and you're not in it (yet).
+  const live = inCall ? "call" : shown?.now ? "started" : null;
+  const label = `${title} · ${when}`;
+  // Started, with a Meet link, and you're not in it: Join right on the bar.
+  const joinUrl = !compact && live === "started" ? shown?.meeting.meet : null;
+  const join = () => void openMeet(joinUrl!, shown!.meeting.title).catch((e) => showError(e, "Couldn't open the call"));
+
+  const button = (
+    <button
+      type="button"
+      onClick={inCall ? showMeetTab : undefined}
+      className={cn(
+        // Like the AI activity row above it: no box, the state only in the icon's dot and the time.
+        "flex items-center rounded-md text-[13px] font-medium text-foreground/80 hover:bg-foreground/[0.04]",
+        compact ? "relative size-9 justify-center" : "w-full gap-2 px-2",
+        // With Join on it, the title gets its own row (the time goes under it).
+        !compact && (joinUrl ? "items-start py-1 pr-12" : "h-7"),
+      )}
+      aria-label={compact ? label : undefined}
+      data-testid="meeting-bar"
+      data-live={live ?? undefined}
+    >
+      <span className={cn("relative flex shrink-0", !compact && "size-4 items-center justify-center", joinUrl && "mt-0.5")}>
+        <Video className={cn(compact ? "size-[18px]" : "size-4", "text-muted-foreground")} />
+        {live && (
+          <span
+            className={cn(
+              "absolute -right-0.5 -top-0.5 size-[7px] rounded-full ring-2 ring-sidebar",
+              live === "call" ? "bg-emerald-500" : "animate-pulse bg-red-500",
+            )}
+          />
+        )}
+      </span>
+      {!compact && (
+        <span className={cn("flex min-w-0 flex-1", joinUrl ? "flex-col items-start" : "items-center gap-2")}>
+          <span className={cn("min-w-0 truncate text-left", joinUrl ? "max-w-full leading-5" : "flex-1")}>{title}</span>
+          <span
+            className={cn(
+              "shrink-0 text-xs font-normal tabular-nums",
+              joinUrl && "leading-4",
+              live === "call" ? "text-emerald-600 dark:text-emerald-400" : live === "started" ? "text-red-600 dark:text-red-400" : "text-muted-foreground",
+            )}
+            data-testid="meeting-bar-when"
+          >
+            {when}
+          </span>
+        </span>
+      )}
+    </button>
+  );
+
+  // In a call: the bar is a way back to it.
+  if (inCall) return compact ? <Tooltip content={label} side="right">{button}</Tooltip> : button;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      {compact ? (
+        <Tooltip content={label} side="right">
+          <PopoverTrigger asChild>{button}</PopoverTrigger>
+        </Tooltip>
+      ) : (
+        <div className="relative">
+          <PopoverTrigger asChild>{button}</PopoverTrigger>
+          {joinUrl && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="absolute right-1 top-1/2 h-5 -translate-y-1/2 rounded bg-red-500/12 px-1.5 text-[11.5px] font-medium text-red-600 hover:bg-red-500/20 hover:text-red-600 dark:text-red-400 dark:hover:text-red-400"
+              onClick={join}
+              data-testid="meeting-bar-join"
+            >
+              Join
+            </Button>
+          )}
+        </div>
+      )}
+      <PopoverContent side={compact ? "right" : "top"} align="start" className="w-80 p-1" data-testid="meeting-list">
+        <TodayList now={now} close={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** Today's meetings, with Join for the ones with a Meet link; a click on one shows it in Calendar. */
+function TodayList({ now, close }: { now: number; close: () => void }) {
+  const meetings = useCalendar((s) => s.meetings);
+  const several = new Set(meetings.map((m) => m.email)).size > 1;
+  const join = (m: Meeting) => {
+    close();
+    void openMeet(m.meet!, m.title).catch((e) => showError(e, "Couldn't open the call"));
+  };
+  const show = (m: Meeting) => {
+    close();
+    useUI.getState().setView({ kind: "plugin", plugin: PLUGIN, page: "main" });
+    if (m.link) void openInCalendar(m.link).catch(showError);
+  };
+  return (
+    <div>
+      <div className="flex items-center gap-1.5 px-2 pb-1 pt-1.5 text-xs font-medium text-muted-foreground">
+        <CalendarDays className="size-3.5" /> Today
+      </div>
+      <div className="max-h-80 overflow-y-auto">
+        {meetings.map((m) => {
+          const done = m.end <= now;
+          const going = m.start <= now && now < m.end;
+          return (
+            <div
+              key={`${m.email}:${m.id}`}
+              className={cn("group flex items-center gap-2 rounded-sm px-2 py-1.5", going && "bg-red-500/10", done && "opacity-50")}
+              data-testid="meeting-row"
+              data-now={going || undefined}
+            >
+              <button type="button" onClick={() => show(m)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                <span className="w-[86px] shrink-0 text-[11.5px] tabular-nums text-muted-foreground">
+                  {timeText(m.start)}–{timeText(m.end)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px]">{m.title}</span>
+                  {several && <span className="block truncate text-[11px] text-muted-foreground">{m.email}</span>}
+                </span>
+                {m.link && <ExternalLink className="size-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />}
+              </button>
+              {m.meet && !done && (
+                <Button size="sm" variant={going ? "default" : "outline"} className="h-6 px-2 text-xs" onClick={() => join(m)} data-testid="meeting-join">
+                  Join
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

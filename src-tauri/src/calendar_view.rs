@@ -1,0 +1,579 @@
+//! Google Calendar plugin: Google Calendar's own web app (calendar.google.com)
+//! and Google Meet (meet.google.com) as two child webviews, like Gmail Forgor's
+//! (gmail_view.rs; slack_view.rs explains the safety model: remote pages with no
+//! capabilities, commands that only answer the main webview).
+//!
+//! - `calendar`: made hidden when the plugin starts (opening the tab is instant).
+//!   A Meet link it opens (Join with Google Meet, a link in an event) goes to the
+//!   Meet tab instead of a browser window: `calendar://event` kind `meet`.
+//! - `meet`: made when a call is opened (the meeting bar's Join, Calendar's
+//!   link), closed when its tab closes. Camera and microphone are granted (wry
+//!   grants capture requests; the Permissions API is told so, like Slack's
+//!   huddles). Its page tells Forgor when a call is connected (an
+//!   RTCPeerConnection in state "connected", so it doesn't depend on Meet's
+//!   language or markup): kind `call`, for the tab's and the meeting bar's
+//!   highlight.
+//!
+//! Both pages talk to Forgor through one command, `plugin:calendar-page|signal`
+//! (capabilities/calendar.json): Forgor's shortcuts pressed inside them, and the
+//! call state from Meet.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
+
+use crate::gcal::meet_link;
+use crate::slack_view::{open_outside, user_agent};
+
+const CALENDAR: &str = "calendar";
+const MEET: &str = "meet";
+const CALENDAR_HOME: &str = "https://calendar.google.com/calendar/u/0/r";
+const MEET_HOME: &str = "https://meet.google.com/";
+
+fn only_main(caller: &Webview) -> Result<(), String> {
+    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
+}
+
+/// Before the pages' own scripts: their desktop notifications stay off (Forgor's meeting bar
+/// is the reminder; Tauri's notification plugin would otherwise put in one that asks Forgor's
+/// IPC and is refused). Microphone and camera read as granted (wry grants every capture
+/// request, but WebKit answers "prompt" forever, and Meet then says it has no access).
+const PAGE_SCRIPT: &str = r#"
+(() => {
+  if (window.top !== window) return;
+  class ForgorNotification extends EventTarget {
+    static get permission() { return "denied"; }
+    static requestPermission(cb) {
+      if (typeof cb === "function") cb("denied");
+      return Promise.resolve("denied");
+    }
+    constructor() { super(); throw new TypeError("Notifications are Forgor's"); }
+  }
+  Object.freeze(ForgorNotification);
+  Object.defineProperty(window, "Notification", { get: () => ForgorNotification, set() {}, configurable: false, enumerable: true });
+  const ALWAYS = ["microphone", "camera"];
+  if (navigator.permissions && navigator.permissions.query) {
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = (d) =>
+      d && ALWAYS.includes(d.name)
+        ? Promise.resolve({ name: d.name, state: "granted", status: "granted", onchange: null, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; } })
+        : query(d);
+  }
+})();
+"#;
+
+/// Meet only: whether a call is connected, sent when it changes (and every 5 s while the page
+/// runs, so a Forgor reload hears it again). A connected RTCPeerConnection is a call; the
+/// lobby (camera preview) has none.
+const CALL_SCRIPT: &str = r#"
+(() => {
+  if (window.top !== window || location.origin !== "https://meet.google.com") return;
+  const Native = window.RTCPeerConnection;
+  if (!Native) return;
+  const live = new Set();
+  // Connections that were connected: one of those closing (and none connected after) = you left
+  // the call (Meet closes its connections on Leave; a network hiccup only "disconnects" them).
+  const wasConnected = new WeakSet();
+  let hungUp = false;
+  window.RTCPeerConnection = new Proxy(Native, {
+    construct(target, args) {
+      const pc = Reflect.construct(target, args);
+      live.add(pc);
+      return pc;
+    },
+  });
+  let last = null;
+  const tell = (force) => {
+    for (const pc of [...live]) {
+      if (pc.connectionState === "connected") wasConnected.add(pc);
+      if (pc.connectionState === "closed") {
+        if (wasConnected.has(pc)) hungUp = true;
+        live.delete(pc);
+      }
+    }
+    const on = [...live].some((pc) => pc.connectionState === "connected");
+    if (on) hungUp = false;
+    const left = !on && hungUp;
+    const now = on ? "on" : left ? "left" : "off";
+    if (!force && now === last) return;
+    last = now;
+    try {
+      const ipc = window.__TAURI_INTERNALS__;
+      if (ipc && ipc.invoke) ipc.invoke("plugin:calendar-page|signal", { what: "call", data: { on, left } }).catch(() => {});
+    } catch (_) {}
+  };
+  setInterval(() => tell(false), 1000);
+  setInterval(() => tell(true), 5000);
+  window.addEventListener("pagehide", () => {
+    last = null;
+    try { window.__TAURI_INTERNALS__.invoke("plugin:calendar-page|signal", { what: "call", data: { on: false } }); } catch (_) {}
+  });
+})();
+"#;
+
+/// Forgor shortcuts the pages don't use themselves (⌘W closes the tab…), sent to Forgor.
+/// Calendar's and Meet's own keys (single letters, ⌘D/⌘E in a call) stay theirs.
+const SHORTCUT_SCRIPT: &str = r#"
+(() => {
+  if (window.top !== window) return;
+  if (location.origin !== "https://calendar.google.com" && location.origin !== "https://meet.google.com") return;
+  const mac = /Mac/.test(navigator.platform);
+  window.addEventListener("keydown", (e) => {
+    const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    const plainMod = mod && !e.altKey && !e.shiftKey;
+    const moveMods = mac ? e.metaKey && e.ctrlKey && !e.altKey && !e.shiftKey : e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey;
+    const tabMods = mac && e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey;
+    const digitMods = mac ? e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey : e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+    let id = null;
+    if (plainMod && e.code === "KeyW") id = "close-tab";
+    else if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") id = e.shiftKey ? "previous-tab" : "next-tab";
+    else if (!mac && e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && (e.key === "PageDown" || e.key === "PageUp")) id = e.key === "PageDown" ? "next-tab" : "previous-tab";
+    else if (tabMods && (e.key === "ArrowRight" || e.key === "ArrowLeft")) id = e.key === "ArrowRight" ? "next-tab" : "previous-tab";
+    else if (moveMods && (e.key === "ArrowRight" || e.key === "ArrowLeft")) id = e.key === "ArrowRight" ? "move-tab-next-split" : "move-tab-previous-split";
+    else if (digitMods && /^Digit[0-9]$/.test(e.code)) id = "tab-" + e.code.slice(5);
+    else if (plainMod && e.code === "Backslash") id = "split-right";
+    else if (mod && e.shiftKey && !e.altKey && e.code === "KeyF") id = "search";
+    if (!id) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    try {
+      const ipc = window.__TAURI_INTERNALS__;
+      if (ipc && ipc.invoke) ipc.invoke("plugin:calendar-page|signal", { what: "shortcut", data: { id } }).catch(() => {});
+    } catch (_) {}
+  }, true);
+})();
+"#;
+
+/// Shortcut ids the pages may send (anything else is ignored).
+const PASSED_SHORTCUTS: &[&str] = &[
+    "search",
+    "close-tab",
+    "next-tab",
+    "previous-tab",
+    "move-tab-next-split",
+    "move-tab-previous-split",
+    "split-right",
+    "tab-0",
+    "tab-1",
+    "tab-2",
+    "tab-3",
+    "tab-4",
+    "tab-5",
+    "tab-6",
+    "tab-7",
+    "tab-8",
+    "tab-9",
+];
+
+#[derive(Serialize, Clone)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum CalendarEvent {
+    Shortcut { id: String },
+    /// A Meet link opened from Calendar's page: the Meet tab opens it.
+    Meet { url: String },
+    /// Meet's page: a call is connected (or not any more; `left`: its connections were closed,
+    /// i.e. you left the call, rather than lost for a moment).
+    Call { on: bool, left: bool },
+}
+
+/// The inline plugin with the one command the pages may call (build.rs,
+/// capabilities/calendar.json: these two webviews, on their own sites only).
+pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("calendar-page").invoke_handler(tauri::generate_handler![signal]).build()
+}
+
+fn on_site(view: &Webview, label: &str, host: &str) -> bool {
+    view.label() == label && view.url().is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some(host))
+}
+
+#[tauri::command]
+fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Value) -> Result<(), String> {
+    let calendar = on_site(&webview, CALENDAR, "calendar.google.com");
+    let meet = on_site(&webview, MEET, "meet.google.com");
+    if !calendar && !meet {
+        return Err("Not allowed from this page.".into());
+    }
+    let event = match what.as_str() {
+        "shortcut" => match data.get("id").and_then(|v| v.as_str()) {
+            Some(id) if PASSED_SHORTCUTS.contains(&id) => CalendarEvent::Shortcut { id: id.into() },
+            _ => return Ok(()),
+        },
+        // Debug builds: a dev script (`$TMPDIR/forgor-dev-calendar.js`) reports what it found.
+        "probe" if cfg!(debug_assertions) => {
+            let path = std::env::temp_dir().join(if meet { "forgor-meet-probe.json" } else { "forgor-calendar-probe.json" });
+            std::fs::write(&path, serde_json::to_string_pretty(&data).unwrap_or_default()).map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        "call" if meet => {
+            let on = data.get("on").and_then(|v| v.as_bool()).unwrap_or(false);
+            let left = !on && data.get("left").and_then(|v| v.as_bool()).unwrap_or(false);
+            IN_CALL.store(on, Ordering::Relaxed);
+            CalendarEvent::Call { on, left }
+        }
+        _ => return Ok(()),
+    };
+    app.emit_to("main", "calendar://event", event).map_err(|e| e.to_string())
+}
+
+static IN_CALL: AtomicBool = AtomicBool::new(false);
+static CALENDAR_SIGN_IN: AtomicBool = AtomicBool::new(false);
+static MEET_SIGN_IN: AtomicBool = AtomicBool::new(false);
+
+/// What a tab may show as its page: its own site, and Google's sign-in (with a company's SSO
+/// right after it). Like Gmail's `page_allowed`.
+fn page_allowed(url: &Url, site: &str, after_sign_in: bool) -> (bool, bool) {
+    let host = url.host_str().unwrap_or("");
+    let sign_in = matches!(host, "accounts.google.com" | "accounts.youtube.com" | "gds.google.com")
+        || (host == "www.google.com" && (url.path().starts_with("/accounts") || url.path().starts_with("/a/")));
+    match url.scheme() {
+        "about" | "blob" | "data" => (true, after_sign_in),
+        "https" if host == site => (true, false),
+        "https" if sign_in => (true, true),
+        "https" if after_sign_in && !host.ends_with(".google.com") => (true, true),
+        _ => (false, after_sign_in),
+    }
+}
+
+fn go_back(view: &Webview, home: &str) {
+    let _ = view.eval(format!("history.length > 1 ? history.back() : location.replace({})", serde_json::to_string(home).unwrap_or_default()));
+}
+
+/// The Calendar tab's page: a Meet link goes to the Meet tab, any other site to the browser.
+fn keep_calendar(app: &AppHandle, view: &Webview, url: &Url) {
+    if let Some(meet) = meet_link(url.as_str()) {
+        let _ = app.emit_to("main", "calendar://event", CalendarEvent::Meet { url: meet });
+        go_back(view, CALENDAR_HOME);
+        return;
+    }
+    let (allowed, sign_in) = page_allowed(url, "calendar.google.com", CALENDAR_SIGN_IN.load(Ordering::Relaxed));
+    CALENDAR_SIGN_IN.store(sign_in, Ordering::Relaxed);
+    if !allowed {
+        open_outside(app, url);
+        go_back(view, CALENDAR_HOME);
+    }
+}
+
+fn keep_meet(app: &AppHandle, view: &Webview, url: &Url) {
+    let (allowed, sign_in) = page_allowed(url, "meet.google.com", MEET_SIGN_IN.load(Ordering::Relaxed));
+    MEET_SIGN_IN.store(sign_in, Ordering::Relaxed);
+    if !allowed {
+        open_outside(app, url);
+        go_back(view, MEET_HOME);
+    }
+}
+
+fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
+    match url.scheme() {
+        "https" | "about" | "blob" | "data" => true,
+        _ => {
+            open_outside(app, url);
+            false
+        }
+    }
+}
+
+static CREATING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn window_size(app: &AppHandle) -> Result<(tauri::Window, LogicalSize<f64>), String> {
+    let window = app.get_window("main").ok_or("No main window.")?;
+    let size = window
+        .inner_size()
+        .ok()
+        .zip(window.scale_factor().ok())
+        .map(|(s, f)| LogicalSize::new(s.width as f64 / f, s.height as f64 / f))
+        .unwrap_or(LogicalSize::new(1200.0, 800.0));
+    Ok((window, size))
+}
+
+/// Makes the Calendar webview (hidden) when it doesn't exist yet.
+fn ensure_calendar(app: &AppHandle) -> Result<Webview, String> {
+    let _creating = CREATING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(view) = app.get_webview(CALENDAR) {
+        return Ok(view);
+    }
+    let (window, size) = window_size(app)?;
+    let nav_app = app.clone();
+    let page_app = app.clone();
+    let popup_app = app.clone();
+    let mut builder = WebviewBuilder::new(CALENDAR, WebviewUrl::External(CALENDAR_HOME.parse().map_err(|e: url::ParseError| e.to_string())?))
+        .devtools(cfg!(debug_assertions))
+        .disable_drag_drop_handler()
+        .initialization_script(PAGE_SCRIPT)
+        .initialization_script(SHORTCUT_SCRIPT)
+        .initialization_script(THEME_SCRIPT)
+        .initialization_script(&crate::swipe::page_history())
+        .on_page_load(move |view, payload| match payload.event() {
+            tauri::webview::PageLoadEvent::Started => keep_calendar(&page_app, &view, payload.url()),
+            tauri::webview::PageLoadEvent::Finished => apply_theme(&view),
+        })
+        .on_navigation(move |url| navigation_allowed(&nav_app, url))
+        .on_download(crate::downloads::handler(app.clone(), "Google Calendar"))
+        // "Join with Google Meet" opens a new window: the Meet tab instead. Anything else: the browser.
+        .on_new_window(move |url, _| {
+            match meet_link(url.as_str()) {
+                Some(meet) => {
+                    let _ = popup_app.emit_to("main", "calendar://event", CalendarEvent::Meet { url: meet });
+                }
+                None => open_outside(&popup_app, &url),
+            }
+            tauri::webview::NewWindowResponse::Deny
+        });
+    // Chrome's on macOS: Google's sign-in refuses browsers it doesn't know.
+    if let Some(ua) = user_agent() {
+        builder = builder.user_agent(&ua);
+    }
+    let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
+    crate::code_view::park(&view)?;
+    Ok(view)
+}
+
+/// Meet's page as Safari's: Meet supports Safari, and with Chrome's name it would count on
+/// Chrome-only features WebKit doesn't have.
+#[cfg(target_os = "macos")]
+fn meet_user_agent() -> Option<String> {
+    Some("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15".into())
+}
+#[cfg(not(target_os = "macos"))]
+fn meet_user_agent() -> Option<String> {
+    None
+}
+
+/// Makes the Meet webview (hidden) at `url` when it doesn't exist yet.
+fn ensure_meet(app: &AppHandle, url: &str) -> Result<(Webview, bool), String> {
+    let _creating = CREATING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(view) = app.get_webview(MEET) {
+        return Ok((view, false));
+    }
+    let (window, size) = window_size(app)?;
+    let nav_app = app.clone();
+    let page_app = app.clone();
+    let popup_app = app.clone();
+    let mut builder = WebviewBuilder::new(MEET, WebviewUrl::External(url.parse().map_err(|e: url::ParseError| e.to_string())?))
+        .devtools(cfg!(debug_assertions))
+        .disable_drag_drop_handler()
+        .initialization_script(PAGE_SCRIPT)
+        .initialization_script(CALL_SCRIPT)
+        .initialization_script(SHORTCUT_SCRIPT)
+        .on_page_load(move |view, payload| {
+            if let tauri::webview::PageLoadEvent::Started = payload.event() {
+                keep_meet(&page_app, &view, payload.url());
+            }
+        })
+        .on_navigation(move |url| navigation_allowed(&nav_app, url))
+        .on_download(crate::downloads::handler(app.clone(), "Google Meet"))
+        .on_new_window(move |url, _| {
+            open_outside(&popup_app, &url);
+            tauri::webview::NewWindowResponse::Deny
+        });
+    if let Some(ua) = meet_user_agent() {
+        builder = builder.user_agent(&ua);
+    }
+    let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
+    crate::code_view::park(&view)?;
+    Ok((view, true))
+}
+
+fn place(app: &AppHandle, view: &Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64, window: Option<String>) -> Result<(), String> {
+    let window = crate::windows::host(app, window.as_deref())?;
+    crate::windows::place(view, &window, x, y, width, height, viewport)
+}
+
+fn hide(app: &AppHandle, label: &str) -> Result<(), String> {
+    if let Some(view) = app.get_webview(label) {
+        crate::code_view::park(&view)?;
+        crate::windows::focus_page(app, &view);
+    }
+    Ok(())
+}
+
+/// Loads Google Calendar in the background (the plugin's `start`), so opening it is instant.
+#[tauri::command]
+pub async fn calendar_view_start(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    ensure_calendar(&app).map(|_| ())
+}
+
+/// The plugin was switched off: both pages close (a call ends).
+#[tauri::command]
+pub async fn calendar_view_stop(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    for label in [CALENDAR, MEET] {
+        if let Some(view) = app.get_webview(label) {
+            view.close().map_err(|e| e.to_string())?;
+        }
+    }
+    IN_CALL.store(false, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn calendar_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64, window: Option<String>) -> Result<(), String> {
+    only_main(&webview)?;
+    let view = ensure_calendar(&app)?;
+    place(&app, &view, x, y, width, height, viewport, window)
+}
+
+#[tauri::command]
+pub async fn calendar_view_hide(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    hide(&app, CALENDAR)
+}
+
+// ------------------------------------------------------------------ theme
+
+/// Calendar's background in Forgor's (`settings.calendarMatchTheme`, nothing more on purpose:
+/// the user asked for the background only). Calendar draws it with Google's Material 3 surface
+/// variables on `body.DO879e` (`.CcsDpe` = Calendar's dark theme; read from its stylesheets,
+/// Dec 2026), so those are set, only in the mode Forgor is in: Calendar in the other mode keeps
+/// its own colors rather than light text on a light background. Empty = off.
+static THEME_CSS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+const SURFACES: [&str; 3] = ["surface", "surface-dim", "surface-container-low"];
+
+fn theme_css(bg: &str, dark: bool) -> Option<String> {
+    let hex = bg.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    let rgb: Vec<String> = (0..3).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap_or(0).to_string()).collect();
+    let rgb = rgb.join(",");
+    let vars: String = SURFACES
+        .iter()
+        .map(|name| format!("--gm3-sys-color-{name}:#{hex}!important;--gm3-sys-color-{name}-rgb:{rgb}!important;"))
+        .collect();
+    let mode = if dark { ".CcsDpe" } else { ":not(.CcsDpe)" };
+    Some(format!("body.DO879e{mode}{{{vars}}}"))
+}
+
+/// Puts the stylesheet in (or takes it out), and keeps it in Calendar's localStorage for the next
+/// load (THEME_SCRIPT applies it before Calendar draws). The CSS is built here from a checked color.
+const THEME_SCRIPT: &str = r#"
+(() => {
+  if (window.top !== window || location.origin !== "https://calendar.google.com") return;
+  const put = (css) => {
+    let el = document.getElementById("forgor-theme");
+    if (!css) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement("style"); el.id = "forgor-theme"; }
+    el.textContent = css;
+    (document.head || document.documentElement).append(el);
+  };
+  window.__forgorTheme = (css) => {
+    try { css ? localStorage.setItem("forgor:theme", css) : localStorage.removeItem("forgor:theme"); } catch (_) {}
+    put(css);
+  };
+  try { put(localStorage.getItem("forgor:theme")); } catch (_) {}
+  document.addEventListener("DOMContentLoaded", () => { try { put(localStorage.getItem("forgor:theme")); } catch (_) {} });
+})();
+"#;
+
+fn apply_theme(view: &Webview) {
+    let css = THEME_CSS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let arg = serde_json::to_string(&css).unwrap_or_else(|_| "\"\"".into());
+    let _ = view.eval(format!("window.__forgorTheme && window.__forgorTheme({arg})"));
+}
+
+/// Forgor's background (`#rrggbb`) and mode, or None (matching off).
+#[tauri::command]
+pub async fn calendar_view_theme(app: AppHandle, webview: Webview, bg: Option<String>, dark: bool) -> Result<(), String> {
+    only_main(&webview)?;
+    let css = match bg {
+        Some(bg) => theme_css(&bg, dark).ok_or("Not a color.")?,
+        None => String::new(),
+    };
+    *THEME_CSS.lock().unwrap_or_else(|e| e.into_inner()) = css;
+    if let Some(view) = app.get_webview(CALENDAR) {
+        apply_theme(&view);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn calendar_view_reload(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    if let Some(view) = app.get_webview(CALENDAR) {
+        view.reload().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Shows an event (its Calendar link, checked) in the Calendar tab.
+#[tauri::command]
+pub async fn calendar_view_open(app: AppHandle, webview: Webview, url: String) -> Result<(), String> {
+    only_main(&webview)?;
+    let url: Url = url.parse().map_err(|_| "Not a Calendar link.")?;
+    let host = url.host_str().unwrap_or("");
+    if url.scheme() != "https" || !(host == "calendar.google.com" || (host == "www.google.com" && url.path().starts_with("/calendar"))) {
+        return Err("Not a Calendar link.".into());
+    }
+    let view = ensure_calendar(&app)?;
+    view.navigate(url).map_err(|e| e.to_string())
+}
+
+/// Opens a call (a Meet link, checked) in the Meet tab's webview; the page then shows that tab.
+/// The call already open is kept when it's the same one.
+#[tauri::command]
+pub async fn meet_view_open(app: AppHandle, webview: Webview, url: String) -> Result<(), String> {
+    only_main(&webview)?;
+    let url = meet_link(&url).ok_or("Not a Google Meet link.")?;
+    let (view, made) = ensure_meet(&app, &url)?;
+    if made {
+        return Ok(());
+    }
+    let same = view.url().is_ok_and(|u| meet_link(u.as_str()).as_deref() == Some(url.as_str()));
+    if !same {
+        view.navigate(url.parse().map_err(|e: url::ParseError| e.to_string())?).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn meet_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64, window: Option<String>) -> Result<(), String> {
+    only_main(&webview)?;
+    let (view, _) = ensure_meet(&app, MEET_HOME)?;
+    place(&app, &view, x, y, width, height, viewport, window)
+}
+
+#[tauri::command]
+pub async fn meet_view_hide(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    hide(&app, MEET)
+}
+
+/// The Meet tab was closed: the call ends with its page.
+#[tauri::command]
+pub async fn meet_view_close(app: AppHandle, webview: Webview) -> Result<(), String> {
+    only_main(&webview)?;
+    if let Some(view) = app.get_webview(MEET) {
+        view.close().map_err(|e| e.to_string())?;
+    }
+    if IN_CALL.swap(false, Ordering::Relaxed) {
+        let _ = app.emit_to("main", "calendar://event", CalendarEvent::Call { on: false, left: false });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_theme_is_a_checked_background_only() {
+        let css = theme_css("#1a2B3c", true).unwrap();
+        assert!(css.starts_with("body.DO879e.CcsDpe{"));
+        assert!(css.contains("--gm3-sys-color-surface:#1a2B3c!important;--gm3-sys-color-surface-rgb:26,43,60!important;"));
+        assert!(theme_css("#ffffff", false).unwrap().starts_with("body.DO879e:not(.CcsDpe){"));
+        for bad in ["red", "#fff", "#12345g", "#123456;}body{x:y", "123456", "#1234567"] {
+            assert!(theme_css(bad, true).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn each_tab_keeps_to_its_site() {
+        let u = |s: &str| s.parse::<Url>().unwrap();
+        assert_eq!(page_allowed(&u("https://calendar.google.com/calendar/u/0/r"), "calendar.google.com", false), (true, false));
+        assert_eq!(page_allowed(&u("https://accounts.google.com/signin"), "calendar.google.com", false), (true, true));
+        assert_eq!(page_allowed(&u("https://sso.bikkelhart.example/saml"), "meet.google.com", true), (true, true));
+        assert_eq!(page_allowed(&u("https://sso.bikkelhart.example/saml"), "meet.google.com", false), (false, false));
+        assert_eq!(page_allowed(&u("https://drive.google.com/x"), "calendar.google.com", false), (false, false));
+        assert_eq!(page_allowed(&u("https://meet.google.com/abc-defg-hij"), "calendar.google.com", false), (false, false));
+        assert!(PASSED_SHORTCUTS.contains(&"close-tab"));
+    }
+}

@@ -1,7 +1,7 @@
 import { isTauri } from "./env";
 
 /**
- * Gmail Forgor: the Gmail API, read-only (src-tauri/src/gmail.rs: sign-in per
+ * Gmail Forgor: the Gmail API, read-only except a star/label for todos (src-tauri/src/gmail.rs: sign-in per
  * Google account, history, a message's headers and snippet, a thread's
  * labels; tokens stay in Rust) and Gmail's own web app in a child webview
  * (src-tauri/src/gmail_view.rs). The browser build has a fake mailbox
@@ -11,6 +11,15 @@ import { isTauri } from "./env";
 export interface GmailProfile {
   email: string;
   historyId: string;
+}
+
+/** What a Google sign-in allows (shared by the Google plugins: Gmail Forgor, Google Calendar). */
+export type GoogleNeed = "mail" | "modify" | "calendar";
+
+/** A sign-in's answer: the account, and where its mail history is when it may read mail. */
+export interface GoogleProfile {
+  email: string;
+  historyId: string | null;
 }
 
 export interface GmailAdded {
@@ -82,7 +91,7 @@ export const fakeGmail = {
   refuse: null as string | null,
   boxes: new Map<
     string,
-    { history: number; messages: FakeMessage[]; changes: { at: number; thread: string }[]; signedOut: boolean; modify: boolean; labels: GmailLabel[] }
+    { history: number; messages: FakeMessage[]; changes: { at: number; thread: string }[]; signedOut: boolean; granted: GoogleNeed[]; labels: GmailLabel[] }
   >(),
   /** Stars/labels Forgor put on or took off (`gmail_thread_label`). */
   marks: [] as { email: string; thread: string; label: string; on: boolean }[],
@@ -93,7 +102,7 @@ export const fakeGmail = {
   check: null as null | (() => Promise<void>),
   box(email: string) {
     let b = this.boxes.get(email);
-    if (!b) this.boxes.set(email, (b = { history: 100, messages: [], changes: [], signedOut: false, modify: false, labels: [{ id: "Label_1", name: "Follow up" }] }));
+    if (!b) this.boxes.set(email, (b = { history: 100, messages: [], changes: [], signedOut: false, granted: [], labels: [{ id: "Label_1", name: "Follow up" }] }));
     return b;
   },
   /** A mail arrives (Primary inbox unless `labels` says otherwise). Returns its thread id. */
@@ -133,7 +142,7 @@ export const fakeGmail = {
 };
 
 const fakeBackend = {
-  connect(modify: boolean): GmailProfile {
+  connect(want: GoogleNeed[]): GoogleProfile {
     if (fakeGmail.refuse) {
       const e = fakeGmail.refuse;
       fakeGmail.refuse = null;
@@ -141,8 +150,8 @@ const fakeBackend = {
     }
     const b = fakeGmail.box(fakeGmail.nextAccount);
     b.signedOut = false;
-    b.modify = b.modify || modify;
-    return { email: fakeGmail.nextAccount, historyId: String(b.history) };
+    b.granted = [...new Set([...b.granted, ...want])];
+    return { email: fakeGmail.nextAccount, historyId: b.granted.includes("mail") ? String(b.history) : null };
   },
   box(email: string) {
     const b = fakeGmail.box(email);
@@ -179,7 +188,7 @@ const fakeBackend = {
   },
   setLabel(email: string, thread: string, label: string, on: boolean) {
     const b = this.box(email);
-    if (!b.modify) throw new Error(`${NEEDS_MODIFY} Forgor may only read ${email}: click Allow in Google in Gmail Forgor's settings to let it take stars and labels off.`);
+    if (!b.granted.includes("modify")) throw new Error(`${NEEDS_MODIFY} Forgor may only read ${email}: click Allow in Google in Gmail Forgor's settings to let it take stars and labels off.`);
     fakeGmail.marks.push({ email, thread, label, on });
     fakeGmail.label(email, thread, label, on);
   },
@@ -188,12 +197,16 @@ const fakeBackend = {
 // ------------------------------------------------------------------ API
 
 /** Signs a Google account in (the browser's account picker); answers which one. */
-export async function connectGmail(hint?: string, modify = false): Promise<GmailProfile> {
-  if (!isTauri()) return fakeBackend.connect(modify);
-  return call<GmailProfile>("gmail_connect", { hint: hint ?? null, modify });
+/**
+ * Signs a Google account in (the browser's account picker), asking for what `want` lists
+ * (what every Google plugin that's on needs; app/google.ts); answers which account it was.
+ */
+export async function connectGoogle(hint: string | undefined, want: GoogleNeed[]): Promise<GoogleProfile> {
+  if (!isTauri()) return fakeBackend.connect(want);
+  return call<GoogleProfile>("gmail_connect", { hint: hint ?? null, want });
 }
 
-export async function disconnectGmail(email: string): Promise<void> {
+export async function disconnectGoogle(email: string): Promise<void> {
   if (!isTauri()) {
     fakeGmail.box(email).signedOut = true;
     return;
@@ -240,10 +253,10 @@ export async function gmailThread(email: string, id: string): Promise<GmailThrea
   return call<GmailThreadInfo | null>("gmail_thread", { email, id });
 }
 
-/** Whether the account's sign-in lets Forgor take a star or label off. */
-export async function gmailCanModify(email: string): Promise<boolean> {
-  if (!isTauri()) return fakeBackend.box(email).modify;
-  return call<boolean>("gmail_can_modify", { email });
+/** What the account's sign-in allows. */
+export async function googleScopes(email: string): Promise<GoogleNeed[]> {
+  if (!isTauri()) return [...fakeGmail.box(email).granted];
+  return call<GoogleNeed[]>("google_scopes", { email });
 }
 
 /** Puts the star or one of the user's labels on a thread, or takes it off. */

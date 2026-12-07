@@ -3,11 +3,11 @@ import { deleteNotifications, notifyMany } from "@/app/notifications";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { queryClient } from "@/app/queries";
 import { onRefresh } from "@/app/refresh";
+import { connectGoogle, disconnectGoogle, loadGoogleAccounts, registerGoogleNeeds, useGoogle } from "@/app/google";
 import { useUI } from "@/app/store";
 import {
   SIGNED_OUT,
-  connectGmail,
-  disconnectGmail,
+  gmailProfile,
   fakeGmail,
   gmailHistory,
   gmailMessage,
@@ -267,13 +267,14 @@ async function lookAtAccount(account: Account) {
 export function checkGmail(): Promise<void> {
   return inTurn(async () => {
     await load();
+    await followGoogleAccounts();
     for (const account of useGmail.getState().accounts) {
       try {
-        await lookAtAccount(account);
+        if (!account.historyId) await startHistory(account.email);
+        else await lookAtAccount(account);
         setProblem(account.email, null);
       } catch (e) {
-        const message = String((e as Error)?.message ?? e);
-        setProblem(account.email, { message: message.replace(SIGNED_OUT, "").trim(), signedOut: message.startsWith(SIGNED_OUT) });
+        setProblem(account.email, problemOf(e));
         console.warn(`Gmail Forgor: couldn't look at ${account.email}`, e);
       }
     }
@@ -283,19 +284,58 @@ export function checkGmail(): Promise<void> {
   });
 }
 
-/** Signs a Google account in (another one is added; one already there signs in again). */
+/** Why a look failed, for the settings and the page's bar. A 403: this sign-in doesn't allow reading mail yet. */
+function problemOf(e: unknown): { message: string; signedOut: boolean } {
+  const message = String((e as Error)?.message ?? e);
+  if (message.startsWith(SIGNED_OUT)) return { message: message.replace(SIGNED_OUT, "").trim(), signedOut: true };
+  if (/answered 403/.test(message)) return { message: "Forgor may not read this account's mail yet: allow it in Google.", signedOut: true };
+  return { message, signedOut: false };
+}
+
+/** An account that came from the shared list (or a sign-in that didn't allow mail then): starts its history now. */
+async function startHistory(email: string) {
+  const p = await gmailProfile(email);
+  useGmail.setState({ accounts: useGmail.getState().accounts.map((a) => (a.email === email ? { ...a, historyId: p.historyId } : a)) });
+  await save();
+}
+
+/** Drops an account's items and notifications. */
+async function dropAccount(email: string) {
+  const { accounts, threads } = useGmail.getState();
+  const entries = threads.filter((t) => t.email === email).flatMap((t) => t.entries);
+  useGmail.setState({ accounts: accounts.filter((a) => a.email !== email), threads: threads.filter((t) => t.email !== email) });
+  setProblem(email, null);
+  if (entries.length) await deleteNotifications(entries);
+  await save();
+}
+
+/**
+ * The Google accounts are shared with the other Google plugins (app/google.ts): one added there
+ * is read here too (from now on: its old mail doesn't notify), one disconnected there leaves.
+ */
+async function followGoogleAccounts() {
+  await loadGoogleAccounts();
+  const shared = useGoogle.getState().accounts;
+  const mine = useGmail.getState().accounts;
+  for (const a of mine) if (!shared.includes(a.email)) await dropAccount(a.email);
+  const added = shared.filter((e) => !mine.some((a) => a.email === e));
+  if (added.length) {
+    useGmail.setState({ accounts: [...useGmail.getState().accounts, ...added.map((email) => ({ email, historyId: "" }))] });
+    await save();
+  }
+}
+
+/** Signs a Google account in (another one is added; one already there signs in again, allowing what's asked now). */
 export function connectAccount(hint?: string): Promise<Account> {
   return inTurn(async () => {
     await load();
-    // Making todos asks for the right to take a star or label off too.
-    const modify = useGmailTodos.getState().mode !== "off";
-    const p = await connectGmail(hint, modify);
-    if (modify) allowedModify(p.email);
+    const p = await connectGoogle(hint);
+    if (useGoogle.getState().granted[p.email]?.includes("modify")) allowedModify(p.email);
     const { accounts } = useGmail.getState();
     const known = accounts.find((a) => a.email === p.email);
     // New: starts from now (mail already there doesn't notify). Signed in again: carries on where it was.
-    const account = known ?? { email: p.email, historyId: p.historyId };
-    useGmail.setState({ accounts: known ? accounts : [...accounts, account] });
+    const account = known?.historyId ? known : { email: p.email, historyId: p.historyId ?? "" };
+    useGmail.setState({ accounts: known ? accounts.map((a) => (a.email === p.email ? account : a)) : [...accounts, account] });
     setProblem(p.email, null);
     await save();
     return account;
@@ -305,17 +345,12 @@ export function connectAccount(hint?: string): Promise<Account> {
   });
 }
 
-/** Forgets an account: its sign-in, items and notifications. */
+/** Forgets an account: its sign-in (for every Google plugin), items and notifications. */
 export function disconnectAccount(email: string): Promise<void> {
   return inTurn(async () => {
     await load();
-    await disconnectGmail(email);
-    const { accounts, threads } = useGmail.getState();
-    const entries = threads.filter((t) => t.email === email).flatMap((t) => t.entries);
-    useGmail.setState({ accounts: accounts.filter((a) => a.email !== email), threads: threads.filter((t) => t.email !== email) });
-    setProblem(email, null);
-    if (entries.length) await deleteNotifications(entries);
-    await save();
+    await disconnectGoogle(email);
+    await dropAccount(email);
   });
 }
 
@@ -337,10 +372,18 @@ export function startGmailSync(): () => void {
   window.addEventListener("focus", onFocus);
   fakeGmail.check = checkGmail;
   const stopRefresh = onRefresh(PLUGIN, checkGmail);
+  // Reading mail, and taking stars off while todos are on: asked for at every Google sign-in.
+  const stopNeeds = registerGoogleNeeds(PLUGIN, () => (useGmailTodos.getState().mode !== "off" ? ["mail", "modify"] : ["mail"]));
+  // An account added or removed in another Google plugin.
+  const stopFollow = useGoogle.subscribe((s, before) => {
+    if (s.accounts !== before.accounts) void checkGmail();
+  });
   const stopTodos = startGmailTodos({ accounts: () => useGmail.getState().accounts.map((a) => a.email), check: () => void checkGmail() });
   return () => {
     stopTodos();
     stopRefresh();
+    stopNeeds();
+    stopFollow();
     fakeGmail.check = null;
     clearTimeout(first);
     clearInterval(timer);

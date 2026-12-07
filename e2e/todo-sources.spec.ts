@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enablePlugin } from "./plugins";
 
-// Plugin API 2.0.2: todos a plugin made from its own things (source tag, its section in the todo's panel, the
+// Plugin API 2.1.0: todos a plugin made from its own things (source tag, its section in the todo's panel, the
 // todo-* events with who did it), the Overview's plugin slot and plugin priority, and "Open N links".
 
 type Todo = { id: string; title: string; source: { plugin: string; id: string; url: string | null; label: string | null } | null };

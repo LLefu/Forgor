@@ -52,7 +52,7 @@ function Unavailable({ title, message, children }: { title: string; message: str
   );
 }
 
-const missingTab = () => ({ label: "Missing page", icon: Puzzle });
+const missingTab = (): { label: string; icon: typeof Puzzle; live?: boolean } => ({ label: "Missing page", icon: Puzzle });
 
 /** A plugin page's tab label and icon. Mount once per plugin page (the hook comes from the page). */
 export function usePluginTab(view: PluginView) {
@@ -93,6 +93,25 @@ export function usePluginSidebarItems() {
         ),
       };
     });
+}
+
+/** Built-in plugins' rows at the bottom of the sidebar, above its buttons (`sidebarBottom`: the meeting bar). */
+export function PluginSidebarBottom() {
+  const plugins = useEnabledPlugins();
+  return (
+    <>
+      {plugins
+        .filter((p) => p.sidebarBottom)
+        .map((p) => {
+          const Row = p.sidebarBottom!;
+          return (
+            <PluginBoundary key={p.id} id={p.id} plugin={p.name} quiet>
+              <Row />
+            </PluginBoundary>
+          );
+        })}
+    </>
+  );
 }
 
 /** The tag of a todo a plugin made ("Slack", "Gmail"): its own label, else the plugin's name; the plugin's icon with it. */
