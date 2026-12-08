@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 2.1.1 (2026-12-08)
+
 ### Added
 - **Overview:**
   - A label row above the list (Key, Title, Status, Due…), always visible while scrolling. Click a label to sort by it (within the groups), again to reverse, a third time for the default order.
