@@ -83,7 +83,7 @@ function LoadedNote({ id, initialBody }: { id: string; initialBody: string }) {
       />
       <FindBar editor={editor} noteId={id} />
       {/* Typing in it (title or text) keeps a preview tab open. */}
-      <div className="min-h-0 flex-1 overflow-y-auto" id="note-scroll" onInput={() => useUI.getState().pinView({ kind: "note", id })}>
+      <div className="min-h-0 flex-1 overflow-y-auto" id="note-scroll" data-remember-scroll="note" onInput={() => useUI.getState().pinView({ kind: "note", id })}>
         <NoteCover noteId={id} notePath={meta.path} />
         <PluginNoteHeader slot="top" note={meta} editor={editorParts} />
         <div className="mx-auto max-w-[760px] px-10 pb-24">

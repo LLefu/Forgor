@@ -36,8 +36,8 @@ test("Slack's saved messages and to-dos become todos, both ways, only once turne
   await expect(page.getByTestId("overview-row").filter({ hasText: "Old saved thing" })).toHaveCount(0);
   await expect(row.getByTestId("todo-source-tag")).toHaveAttribute("aria-label", "From Slack");
 
-  // Its panel: link the channel to a folder; the todo moves along.
-  await row.click();
+  // Its panel: link the channel to a folder; the todo moves along. (The title: "+ Client" sits after it on hover.)
+  await row.getByText("Check the banner on staging").click();
   const detail = page.getByTestId("todo-detail");
   await expect(detail).toContainText("Ha in #techniek:");
   await detail.getByTestId("slack-link-channel").click();
@@ -59,4 +59,45 @@ test("Slack's saved messages and to-dos become todos, both ways, only once turne
   await expect(otherRow).toHaveCount(0);
   // That tick came from Slack: nothing is sent back.
   expect(await marks(page)).toHaveLength(1);
+});
+
+test("a folder without Slack or mail links opens without a plugin error", async ({ page }) => {
+  // 2.1.0: both folder sections read `links[folder] ?? []`, a new list on every read, so React re-rendered
+  // until it gave up (#185) on nearly every folder.
+  await page.goto("/");
+  await enablePlugin(page, "slack-forgor");
+  await enablePlugin(page, "gmail-forgor");
+  await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
+  const panel = page.getByTestId("folder-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId("folder-slack")).toHaveCount(0);
+  await expect(panel.getByTestId("folder-gmail")).toHaveCount(0);
+  await expect(panel).not.toContainText("ran into an error");
+});
+
+test("the opt-in emoji: off by default, then the chosen one on new todos' messages only", async ({ page }) => {
+  const reactions = () => page.evaluate(() => (window as unknown as { __wn: { fakeSlack: { reactions: { ts: string; emoji: string }[] } } }).__wn.fakeSlack.reactions);
+  await page.goto("/");
+  await enablePlugin(page, "slack-forgor");
+  await page.getByTestId("slack-todos-mode").getByRole("radio", { name: "To-dos" }).click();
+  const old = item("1796655457.000001", "Old one");
+  await slack(page, [old]);
+  // Off by default.
+  await expect(page.getByTestId("slack-emoji-on")).toHaveAttribute("data-state", "unchecked");
+  const first = item("1796655457.000002", "First new one");
+  await slack(page, [old, first]);
+  await expect.poll(() => page.evaluate(() => document.body.innerText.length)).toBeGreaterThan(0);
+  expect(await reactions()).toEqual([]);
+
+  await page.getByTestId("slack-emoji-on").click();
+  await page.getByTestId("slack-emoji-name").fill(":White_Check_Mark:");
+  await page.getByTestId("slack-emoji-name").press("Enter");
+  await expect(page.getByTestId("slack-emoji-name")).toHaveValue(":white_check_mark:");
+  const second = item("1796655457.000003", "Second new one");
+  await slack(page, [old, first, second]);
+  await expect.poll(reactions).toEqual([{ channel: "C1", ts: second.ts, emoji: "white_check_mark" }]);
+  // "From before" makes a todo but no emoji.
+  await page.getByTestId("slack-todos-before").click();
+  await page.waitForTimeout(300);
+  expect((await reactions()).length).toBe(1);
 });

@@ -3,9 +3,10 @@ import { isDarkTheme, readThemeColors, watchTheme } from "@/app/themeColors";
 import { setCalendarTheme } from "@/platform/calendar";
 
 /**
- * Calendar's background in Forgor's (`settings.calendarMatchTheme`, on by default): only the
- * background, on purpose (the user asked for nothing more). Rust sets Google's surface
- * variables, only while Calendar is in the same light/dark mode as Forgor (calendar_view.rs).
+ * Calendar in Forgor's look (`settings.calendarMatchTheme`, on by default): Forgor's light/dark
+ * mode (since Google Calendar 1.1.0, inside Forgor only: the Google account's own setting is left
+ * alone) and its background, nothing more on purpose. Rust and the page script put Calendar's own
+ * dark class on or off and set Google's surface variables (calendar_view.rs).
  */
 export function startCalendarThemeSync(): () => void {
   let last = "";

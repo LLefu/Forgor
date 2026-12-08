@@ -60,7 +60,7 @@ import type { Folder } from "@/data/types";
 import { useWebviewPlacement } from "@/components/useWebviewPlacement";
 import { isTauri } from "@/platform/env";
 import { openExternal } from "@/platform/os";
-import { hideHubspotView, hubspotViewDevtools, hubspotViewGo, placeHubspotView, type HubProject, type TermSession } from "@/platform/hubspot";
+import { hideHubspotView, hubspotScrollbarWidth, hubspotViewDevtools, hubspotViewGo, placeHubspotView, type HubProject, type TermSession } from "@/platform/hubspot";
 import { cn } from "@/lib/utils";
 import { showError } from "@/components/Toasts";
 import { isMac } from "@/lib/keys";
@@ -730,13 +730,38 @@ function ViewArea({ className, style }: { className?: string; style?: React.CSSP
   return <div ref={ref} className={className} style={style} />;
 }
 
+/**
+ * The system scrollbar's width, re-read on focus (the setting can change).
+ * With always-visible scrollbars WebKit leaves it out of the page's media
+ * queries: a 776 px webview showed a site's mobile layout (761 px).
+ */
+function useScrollbarWidth(): number {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      void hubspotScrollbarWidth()
+        .then((w) => live && setWidth(w))
+        .catch(() => {});
+    read();
+    window.addEventListener("focus", read);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", read);
+    };
+  }, []);
+  return width;
+}
+
 function Browser() {
   const device = useDevice((s) => s.device);
   const zoom = useUI((s) => s.settings.zoom);
+  const scrollbar = useScrollbarWidth();
   if (device === "responsive") return <ResponsiveBrowser zoom={zoom} />;
   // The webview isn't zoomed with Forgor's page: a phone's 390 px there is 390 / zoom px here.
+  // The scrollbar comes on top, so the page itself gets the device's width.
   const width = DEVICE_WIDTH[device];
-  const style = width ? { width: width / zoom } : undefined;
+  const style = width ? { width: (width + scrollbar) / zoom } : undefined;
   return (
     <div className={cn("flex min-h-0 flex-1 justify-center", width && "bg-muted")} data-testid="hubspot-browser" data-device={device}>
       {isTauri() ? (

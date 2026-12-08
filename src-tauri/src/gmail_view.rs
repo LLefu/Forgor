@@ -241,7 +241,7 @@ pub(crate) fn dev_scripts(app: &AppHandle) {
     STARTED.call_once(move || {
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_millis(400));
-            for (file, label) in [("forgor-dev-gmail.js", LABEL), ("forgor-dev-slack.js", "slack"), ("forgor-dev-main.js", "main"), ("forgor-dev-calendar.js", "calendar"), ("forgor-dev-meet.js", "meet")] {
+            for (file, label) in [("forgor-dev-gmail.js", LABEL), ("forgor-dev-slack.js", "slack"), ("forgor-dev-main.js", "main"), ("forgor-dev-calendar.js", "calendar"), ("forgor-dev-meet.js", "meet"), ("forgor-dev-code.js", "code"), ("forgor-dev-hubspot.js", "hubspot")] {
                 let path = std::env::temp_dir().join(file);
                 let Ok(script) = std::fs::read_to_string(&path) else { continue };
                 let _ = std::fs::remove_file(&path);

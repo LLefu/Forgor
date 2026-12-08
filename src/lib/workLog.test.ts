@@ -116,6 +116,10 @@ describe("folderForName", () => {
     expect(folderForName("abc", folders)).toBeNull();
     expect(folderForName("", folders)).toBeNull();
   });
+  it("finds the folder named in a meeting's title (the Meet tab, 2.1.1)", () => {
+    expect(folderForName("Lucanet - Weekly check-in", folders)?.id).toBe("1");
+    expect(folderForName("Daily Techniek", folders)).toBeNull();
+  });
 });
 
 describe("folderForPath", () => {

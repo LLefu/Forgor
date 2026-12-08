@@ -111,6 +111,7 @@ export const fakeSlack = {
   on: false,
   items: [] as SlackSavedItem[],
   marks: [] as { channel: string; ts: string; done: boolean }[],
+  reactions: [] as { channel: string; ts: string; emoji: string }[],
   handlers: new Set<(e: SlackEvent) => void>(),
   check() {
     if (!this.on) return;
@@ -134,6 +135,15 @@ export async function markSlackSaved(item: { team: string; channel: string; ts: 
     return;
   }
   await call("slack_view_saved_mark", { team: item.team, channel: item.channel, ts: item.ts, done, kind: item.kind });
+}
+
+/** An emoji reaction on the message a todo was made from (the opt-in switch); never on the user's own. */
+export async function reactSlack(item: { team: string; channel: string; ts: string; user: string }, emoji: string) {
+  if (!isTauri()) {
+    fakeSlack.reactions.push({ channel: item.channel, ts: item.ts, emoji });
+    return;
+  }
+  await call("slack_view_react", { team: item.team, channel: item.channel, ts: item.ts, user: item.user, emoji });
 }
 
 export async function onSlackEvent(handler: (e: SlackEvent) => void): Promise<() => void> {

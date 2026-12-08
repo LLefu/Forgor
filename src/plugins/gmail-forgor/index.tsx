@@ -12,6 +12,7 @@ import { onGmailEvent, openGmailLink, reloadGmailView, startGmailView, stopGmail
 import { registerLinkOpener } from "@/app/links";
 import { useUI } from "@/app/store";
 import { PLUGIN, gmailItems, parseThreadParam, startGmailSync, useGmail, useGmailNav } from "./state";
+import { gmailAssign } from "./assign";
 
 /**
  * Gmail Forgor (plugin id `gmail-forgor`): Gmail's own web app in a child
@@ -29,7 +30,7 @@ export const gmailForgorPlugin: Plugin = {
   id: PLUGIN,
   name: "Gmail Forgor",
   description: "Gmail itself in a tab, in Forgor's colors. New mail in your Primary inbox notifies you and becomes an item; archive or delete it and both are gone. Several Google accounts. Optionally, starred or labelled threads become todos.",
-  version: "1.1.0",
+  version: "1.2.0",
   author: "Forgor",
   icon: Mail,
   favicon: gmailFavicon,
@@ -79,4 +80,5 @@ export const gmailForgorPlugin: Plugin = {
     };
   },
   items: { kind: "Email", items: gmailItems },
+  overviewAssign: gmailAssign,
 };

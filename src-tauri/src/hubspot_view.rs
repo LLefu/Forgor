@@ -367,6 +367,41 @@ pub async fn hubspot_view_focus(app: AppHandle, webview: Webview) -> Result<(), 
     Ok(())
 }
 
+/// The width of the system's scrollbar in points, 0 when macOS shows overlay
+/// scrollbars (a trackpad, "Show scroll bars: automatically"). With always
+/// visible ones the page's media queries leave it out, so Tablet / Phone add it
+/// to the webview to give the page its full 776 / 375 px.
+#[tauri::command]
+pub async fn hubspot_scrollbar_width(app: AppHandle, webview: Webview) -> Result<f64, String> {
+    only_main(&webview)?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(scrollbar_width());
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv_timeout(std::time::Duration::from_secs(2)).map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn scrollbar_width() -> f64 {
+    use objc2::runtime::AnyClass;
+    let Some(scroller) = AnyClass::get(c"NSScroller") else { return 0.0 };
+    // SAFETY: public AppKit class methods, called on the main thread.
+    unsafe {
+        let style: isize = objc2::msg_send![scroller, preferredScrollerStyle];
+        if style != 0 {
+            return 0.0; // NSScrollerStyleOverlay: drawn over the page, takes no width
+        }
+        let width: f64 = objc2::msg_send![scroller, scrollerWidthForControlSize: 0usize, scrollerStyle: 0isize];
+        if width.is_finite() && (0.0..=40.0).contains(&width) { width } else { 0.0 }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn scrollbar_width() -> f64 {
+    0.0
+}
+
 /// Opens or closes the Web Inspector for the page in the tab (the inspector button).
 #[tauri::command]
 pub async fn hubspot_view_devtools(app: AppHandle, webview: Webview) -> Result<(), String> {

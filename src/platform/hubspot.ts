@@ -182,6 +182,8 @@ export const fakeHubspot = {
   findIndex: 0,
   /** The inspector button (the desktop app opens the Web Inspector). */
   devtools: false,
+  /** The system scrollbar width the browser build reports. */
+  scrollbar: 0,
   /** Where the fake tab is. */
   url: "https://app.hubspot.com/",
   opened: [] as string[],
@@ -359,6 +361,12 @@ export async function hubspotViewUrl(): Promise<string | null> {
 }
 
 /** Opens or closes the Web Inspector for the HubSpot tab (desktop app only). */
+/** The system scrollbar's width in px (0 with overlay scrollbars, and in the browser build). */
+export async function hubspotScrollbarWidth(): Promise<number> {
+  if (!isTauri()) return fakeHubspot.scrollbar;
+  return call<number>("hubspot_scrollbar_width");
+}
+
 export async function hubspotViewDevtools(): Promise<void> {
   if (isTauri()) return call("hubspot_view_devtools");
   fakeHubspot.devtools = !fakeHubspot.devtools;

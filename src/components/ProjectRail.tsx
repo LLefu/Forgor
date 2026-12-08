@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { Fragment, useRef, type ReactNode } from "react";
 import { LayoutGrid } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/menu";
@@ -15,6 +15,10 @@ export interface RailItem {
   count?: number;
   /** A pulsing green dot in the corner (something running there). */
   live?: boolean;
+  /** Drawn instead of the icon or letters (the Overview's "No client"). */
+  glyph?: ReactNode;
+  /** A line above it (an entry that isn't a project, at the end). */
+  separated?: boolean;
 }
 
 /** An entry in a project's right-click menu (after "Show only this project"). */
@@ -96,7 +100,9 @@ export function ProjectRail({
         )}
         {items.map((item) => (
           // Right-click: Forgor's menu, not the webview's image menu (the icon is an <img>).
-          <ContextMenu key={item.id}>
+          <Fragment key={item.id}>
+          {item.separated && <div className="my-0.5 h-px w-6 shrink-0 bg-border" />}
+          <ContextMenu>
             <Tooltip
               side="right"
               content={
@@ -119,7 +125,9 @@ export function ProjectRail({
                   data-testid="rail-item"
                   data-id={item.id}
                 >
-                  {item.icon ? (
+                  {item.glyph ? (
+                    item.glyph
+                  ) : item.icon ? (
                     <img src={item.icon} alt="" draggable={false} className="size-8 rounded object-contain" />
                   ) : (
                     <span
@@ -164,6 +172,7 @@ export function ProjectRail({
               })()}
             </ContextMenuContent>
           </ContextMenu>
+          </Fragment>
         ))}
       </div>
     </nav>

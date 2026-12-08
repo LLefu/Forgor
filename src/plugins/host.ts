@@ -59,6 +59,9 @@ export function setPluginLookup(fn: (id: string) => Plugin | undefined) {
   findPlugin = fn;
 }
 
+/** A plugin's name (any plugin, on or off), null when there's none with that id. */
+export const pluginName = (id: string): string | null => findPlugin(id)?.name ?? null;
+
 const iconComponents = new Map<string, ComponentType<{ className?: string }>>();
 
 /**

@@ -16,12 +16,12 @@ function MatchTheme() {
   return (
     <div className="flex items-start justify-between gap-4">
       <div>
-        <div className="text-[13px] font-medium">Match Forgor&apos;s background</div>
+        <div className="text-[13px] font-medium">Match Forgor&apos;s theme</div>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Calendar&apos;s background takes Forgor&apos;s color while both are in the same light or dark mode (Calendar&apos;s mode is its own setting, under Settings → Appearance in Calendar). Only inside Forgor.
+          Calendar follows Forgor&apos;s light or dark mode and takes its background color. Only inside Forgor: Calendar on other devices keeps its own setting.
         </p>
       </div>
-      <Switch checked={on} onCheckedChange={(v) => void update("calendarMatchTheme", v)} aria-label="Match Forgor's background" data-testid="calendar-match-theme" />
+      <Switch checked={on} onCheckedChange={(v) => void update("calendarMatchTheme", v)} aria-label="Match Forgor's theme" data-testid="calendar-match-theme" />
     </div>
   );
 }

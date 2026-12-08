@@ -586,6 +586,13 @@ export interface PluginApi {
     useItems(): ItemsResult & { isLoading: boolean; refresh(): Promise<unknown> };
     /** The same once, outside React. Since 1.3.0. */
     listItems(): Promise<ItemsResult>;
+    /**
+     * Opens web links the way a todo's "Open N links" does: Slack and Gmail links in Forgor's own tabs (when the user
+     * has those plugins on and "Open links in Forgor" set), all the others together in **one new window** of the default
+     * browser. Duplicates are opened once; anything that isn't http(s) is skipped; above 10 links the user is asked
+     * first (resolves without opening when they cancel). One link opens like any link. Since 2.1.1.
+     */
+    openLinks(urls: string[]): Promise<void>;
   };
   data: { notes: NotesApi; todos: TodosApi };
   /** This plugin's own small data, on this computer (not in the notes folder). JSON values. */

@@ -4,6 +4,7 @@ import { deleteNotifications, loadNotificationHistory, notify, updateNotificatio
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { queryClient } from "@/app/queries";
 import { useUI } from "@/app/store";
+import { folderFor, useSlackTodos, type Links } from "./todos";
 import { onSlackEvent, startSlackView, stopSlackView, type SlackUnread, type SlackWaiting } from "@/platform/slackView";
 import { pluginView } from "../host";
 import type { PluginItem } from "../types";
@@ -50,7 +51,7 @@ export const conversationPath = (w: Pick<SlackWaiting, "team" | "channel">) => `
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** The waiting conversations as items (All work, other plugins' lists). */
-export function toItems(waiting: SlackWaiting[], several: boolean): PluginItem[] {
+export function toItems(waiting: SlackWaiting[], several: boolean, links: Links = {}): PluginItem[] {
   return waiting.map((w) => {
     const path = conversationPath(w);
     return {
@@ -62,6 +63,8 @@ export function toItems(waiting: SlackWaiting[], several: boolean): PluginItem[]
       needsMe: true,
       updatedAt: w.latest ? new Date(w.latest).toISOString() : null,
       url: `https://app.slack.com${path}`,
+      // A conversation linked to a folder (the todo links, 2.1.1) is that folder's.
+      folderId: w.kind === "threads" ? null : folderFor(links, { channel: w.channel, user: "" }),
       // The one Slack tab opens it (the page's routeParam, as for notifications).
       open: () => useUI.getState().setView(pluginView(PLUGIN, "main", notificationParam("0", path))),
     };
@@ -70,7 +73,7 @@ export function toItems(waiting: SlackWaiting[], several: boolean): PluginItem[]
 
 export function slackItems(): Promise<PluginItem[]> {
   const { waiting } = useSlackState.getState();
-  return Promise.resolve(toItems(waiting, new Set(waiting.map((w) => w.team)).size > 1));
+  return Promise.resolve(toItems(waiting, new Set(waiting.map((w) => w.team)).size > 1, useSlackTodos.getState().links));
 }
 
 /**

@@ -422,12 +422,14 @@ pub async fn calendar_view_hide(app: AppHandle, webview: Webview) -> Result<(), 
 
 // ------------------------------------------------------------------ theme
 
-/// Calendar's background in Forgor's (`settings.calendarMatchTheme`, nothing more on purpose:
-/// the user asked for the background only). Calendar draws it with Google's Material 3 surface
-/// variables on `body.DO879e` (`.CcsDpe` = Calendar's dark theme; read from its stylesheets,
-/// Dec 2026), so those are set, only in the mode Forgor is in: Calendar in the other mode keeps
-/// its own colors rather than light text on a light background. Empty = off.
-static THEME_CSS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// Calendar in Forgor's look (`settings.calendarMatchTheme`): Forgor's light/dark mode and its
+/// background, nothing more on purpose (the user asked for "nothing crazy"). Calendar's dark theme
+/// is one class, `.CcsDpe` on `body.DO879e`, with Google's Material 3 variables under it (read
+/// from its stylesheets, Dec 2026; toggling the class in the page switches every color, checked
+/// in the real app). So the page script puts that class on or off to match Forgor (2.1.1) without
+/// touching the Google account's own setting (other devices keep theirs), and the surface variables
+/// get Forgor's background. Empty / None = off: Calendar's own mode comes back.
+static THEME: std::sync::Mutex<(String, Option<&'static str>)> = std::sync::Mutex::new((String::new(), None));
 
 const SURFACES: [&str; 3] = ["surface", "surface-dim", "surface-container-low"];
 
@@ -443,8 +445,11 @@ fn theme_css(bg: &str, dark: bool) -> Option<String> {
     Some(format!("body.DO879e{mode}{{{vars}}}"))
 }
 
-/// Puts the stylesheet in (or takes it out), and keeps it in Calendar's localStorage for the next
-/// load (THEME_SCRIPT applies it before Calendar draws). The CSS is built here from a checked color.
+/// Puts the stylesheet in (or takes it out) and Calendar's dark class on or off, and keeps both in
+/// Calendar's localStorage for the next load (applied before Calendar draws). Calendar setting its
+/// own class again (its setting, a re-render) is put back, at most 20 times in 10 s rather than
+/// fight; switched off, the class Calendar itself last chose comes back. The CSS is built here from
+/// a checked color; the mode is "dark", "light" or null.
 const THEME_SCRIPT: &str = r#"
 (() => {
   if (window.top !== window || location.origin !== "https://calendar.google.com") return;
@@ -455,30 +460,68 @@ const THEME_SCRIPT: &str = r#"
     el.textContent = css;
     (document.head || document.documentElement).append(el);
   };
-  window.__forgorTheme = (css) => {
-    try { css ? localStorage.setItem("forgor:theme", css) : localStorage.removeItem("forgor:theme"); } catch (_) {}
-    put(css);
+  let mode = null, own = null, swaps = [], watching = false;
+  const force = () => {
+    const b = document.body;
+    if (!b) return;
+    if (own === null) own = b.classList.contains("CcsDpe");
+    if (!mode) { if (b.classList.contains("CcsDpe") !== own) b.classList.toggle("CcsDpe", own); return; }
+    const want = mode === "dark";
+    if (b.classList.contains("CcsDpe") === want) return;
+    const now = Date.now();
+    swaps = swaps.filter((t) => now - t < 10000);
+    if (swaps.length >= 20) return;
+    swaps.push(now);
+    b.classList.toggle("CcsDpe", want);
   };
-  try { put(localStorage.getItem("forgor:theme")); } catch (_) {}
-  document.addEventListener("DOMContentLoaded", () => { try { put(localStorage.getItem("forgor:theme")); } catch (_) {} });
+  const watch = () => {
+    if (watching || !document.body) return;
+    watching = true;
+    // Calendar changing the class itself (ours only ever matches the mode): that's its own choice now.
+    new MutationObserver(() => {
+      const has = document.body.classList.contains("CcsDpe");
+      if (mode && has !== (mode === "dark")) own = has;
+      force();
+    }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    force();
+  };
+  window.__forgorTheme = (css, m) => {
+    mode = m === "dark" || m === "light" ? m : null;
+    try {
+      css ? localStorage.setItem("forgor:theme", css) : localStorage.removeItem("forgor:theme");
+      mode ? localStorage.setItem("forgor:mode", mode) : localStorage.removeItem("forgor:mode");
+    } catch (_) {}
+    put(css);
+    force();
+    watch();
+  };
+  try {
+    put(localStorage.getItem("forgor:theme"));
+    mode = localStorage.getItem("forgor:mode");
+  } catch (_) {}
+  document.addEventListener("DOMContentLoaded", () => {
+    try { put(localStorage.getItem("forgor:theme")); } catch (_) {}
+    watch();
+  });
 })();
 "#;
 
 fn apply_theme(view: &Webview) {
-    let css = THEME_CSS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let arg = serde_json::to_string(&css).unwrap_or_else(|_| "\"\"".into());
-    let _ = view.eval(format!("window.__forgorTheme && window.__forgorTheme({arg})"));
+    let (css, mode) = THEME.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let css = serde_json::to_string(&css).unwrap_or_else(|_| "\"\"".into());
+    let mode = mode.map_or("null".to_string(), |m| format!("{m:?}"));
+    let _ = view.eval(format!("window.__forgorTheme && window.__forgorTheme({css}, {mode})"));
 }
 
 /// Forgor's background (`#rrggbb`) and mode, or None (matching off).
 #[tauri::command]
 pub async fn calendar_view_theme(app: AppHandle, webview: Webview, bg: Option<String>, dark: bool) -> Result<(), String> {
     only_main(&webview)?;
-    let css = match bg {
-        Some(bg) => theme_css(&bg, dark).ok_or("Not a color.")?,
-        None => String::new(),
+    let theme = match bg {
+        Some(bg) => (theme_css(&bg, dark).ok_or("Not a color.")?, Some(if dark { "dark" } else { "light" })),
+        None => (String::new(), None),
     };
-    *THEME_CSS.lock().unwrap_or_else(|e| e.into_inner()) = css;
+    *THEME.lock().unwrap_or_else(|e| e.into_inner()) = theme;
     if let Some(view) = app.get_webview(CALENDAR) {
         apply_theme(&view);
     }

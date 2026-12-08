@@ -518,7 +518,7 @@ pub(crate) fn place(view: &Webview, window: &tauri::Window, x: f64, y: f64, widt
 const CARD_RADIUS: f64 = 10.0;
 
 #[cfg(target_os = "macos")]
-fn round_bottom_corners(view: &Webview) {
+pub(crate) fn round_bottom_corners(view: &Webview) {
     let _ = view.with_webview(|wv| {
         use objc2::runtime::{AnyObject, Bool};
         // SAFETY: on macOS `inner()` is the WKWebView (an NSView), and this runs on the main thread.
@@ -526,15 +526,16 @@ fn round_bottom_corners(view: &Webview) {
             let web = &*(wv.inner() as *const AnyObject);
             let () = objc2::msg_send![web, setWantsLayer: Bool::YES];
             let layer: *mut AnyObject = objc2::msg_send![web, layer];
-            let superview: *mut AnyObject = objc2::msg_send![web, superview];
-            if layer.is_null() || superview.is_null() {
+            if layer.is_null() {
                 return;
             }
-            // CACornerMask: Min/MaxX + MinY are the bottom corners in AppKit's usual y-up
-            // coordinates, Min/MaxX + MaxY when the superview is flipped (y down).
-            let flipped: Bool = objc2::msg_send![&*superview, isFlipped];
-            let bottom: usize = if flipped.as_bool() { 4 | 8 } else { 1 | 2 };
             let layer = &*layer;
+            // CACornerMask: Min/MaxX + MinY are the bottom corners in a y-up layer, Min/MaxX + MaxY
+            // when the layer ends up drawn flipped. That depends on every layer above it, not on
+            // the superview alone: guessing from `superview.isFlipped` rounded the top corners
+            // once the webview was moved into a window of its own (its bottom corners stuck out).
+            let flipped: Bool = objc2::msg_send![layer, contentsAreFlipped];
+            let bottom: usize = if flipped.as_bool() { 4 | 8 } else { 1 | 2 };
             let () = objc2::msg_send![layer, setCornerRadius: CARD_RADIUS];
             let () = objc2::msg_send![layer, setMaskedCorners: bottom];
             let () = objc2::msg_send![layer, setMasksToBounds: Bool::YES];
@@ -543,7 +544,7 @@ fn round_bottom_corners(view: &Webview) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn round_bottom_corners(_view: &Webview) {
+pub(crate) fn round_bottom_corners(_view: &Webview) {
     let _ = CARD_RADIUS;
 }
 

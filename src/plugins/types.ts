@@ -54,6 +54,12 @@ export interface Plugin {
    * collapsed sidebar, inside `NavCompactContext`: draw an icon there.
    */
   sidebarBottom?: ComponentType;
+  /**
+   * Built-in plugins only (sanitizeDefinition drops it; not in the public API, 2.1.1): how an Overview row
+   * without a client (one of this plugin's items, or a todo it made) gets one. Linking is for everything
+   * from the same place (a sender, a channel, a repository), so later ones go there too.
+   */
+  overviewAssign?: (row: OverviewRow) => OverviewAssign | null;
   /** Its pages, by name; opened with `{ kind: "plugin", plugin: id, page, param }`. */
   pages?: Record<string, PluginPage>;
   /** Its right-hand panels, by name; opened with `openPluginPanel({ plugin: id, panel, param })`. */
@@ -292,6 +298,16 @@ export interface PluginPage {
   routeParam?: (param: string) => void;
   /** Built-in plugins only (sanitizeDefinition drops it): extra items in the tab's right-click menu (Slack's Reload). */
   tabMenu?: { label: string; run: () => void | Promise<void> }[];
+}
+
+/** What `overviewAssign` offers for a row: built-in plugins only. */
+export interface OverviewAssign {
+  /** What gets linked, for the button and notice: "mail from acme.nl", "#techniek". */
+  what: string;
+  /** More text naming a client (a sender's address, a channel), for the suggestion. */
+  hints?: string[];
+  /** Links it to the folder; resolves with how to undo that. */
+  assign(folderId: string): Promise<() => Promise<void>>;
 }
 
 /** A row of the Overview as `overviewPriority.useRanks` sees it. Since 2.1.0. */

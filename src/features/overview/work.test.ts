@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Folder, Todo } from "@/data/types";
 import type { WorkEntry } from "@/lib/workLog";
 import type { Item } from "@/plugins/items";
-import { clientOf, filterRows, groupRows, inClient, itemRows, minutesPerClient, runningNow, sortRows, todoRows, topSubjects, withSubtasks, type WorkRow } from "./work";
+import { clientOf, filterRows, groupRows, inClient, itemRows, minutesPerClient, nextColumnSort, NO_CLIENT, runningNow, sortByColumn, sortRows, suggestClient, todoRows, topSubjects, withSubtasks, type WorkRow } from "./work";
 
 const folders: Folder[] = [
   { id: "acme", path: "Acme" },
@@ -105,6 +105,8 @@ const row = (p: Partial<WorkRow>): WorkRow => ({
   uid: p.title ?? "x",
   source: "todos",
   sourceName: "Todos",
+  id: p.title ?? "x",
+  todoId: null,
   title: "x",
   key: null,
   status: null,
@@ -233,5 +235,51 @@ describe("todos from plugins, subtasks and plugin ranks", () => {
     const ranks = { c: { rank: 1, label: "Now", tooltip: null }, b: { rank: 2, label: null, tooltip: null }, d: { rank: 0, label: null, tooltip: null } };
     expect(sortRows(rows, "due", ranks).map((r) => r.uid)).toEqual(["c", "b", "a", "d"]);
   });
-});
 
+  it("folds subtasks unless opened, and a search opens the parent of a matching subtask (2.1.1)", () => {
+    const todos = [todo({ id: "p", title: "Launch" }), todo({ id: "s1", title: "Check banner", parentId: "p" }), todo({ id: "q", title: "Other" })];
+    const rows = todoRows(todos, [], today, actions);
+    const shown = filterRows(rows, { client: null, sources: [], showDone: false, text: "" });
+    expect(withSubtasks(shown, rows, () => false).map(({ row, subs }) => `${row.title}:${subs}`)).toEqual(["Launch:1", "Other:0"]);
+    const found = filterRows(rows, { client: null, sources: [], showDone: false, text: "banner" });
+    expect(found.map((r) => r.title)).toEqual(["Launch"]);
+  });
+
+  it("puts todos a plugin made under that plugin's source, own todos under Todos (2.1.1)", () => {
+    const todos = [todo({ id: "a", title: "Mine" }), todo({ id: "b", title: "From Slack", source: { plugin: "slack-forgor", id: "T/C/1", url: null, label: "Slack" } })];
+    const rows = todoRows(todos, [], today, actions, (id) => (id === "slack-forgor" ? "Slack Forgor" : null));
+    expect(rows.map((r) => [r.uid, r.source, r.sourceName, r.todoId])).toEqual([
+      ["todos:a", "todos", "Todos", "a"],
+      ["todos:b", "slack-forgor", "Slack Forgor", "b"],
+    ]);
+    expect(filterRows(rows, { client: null, sources: ["todos"], showDone: false, text: "" }).map((r) => r.title)).toEqual(["Mine"]);
+  });
+
+  it("No client shows only rows without one", () => {
+    const rows = [row({ title: "a", clientId: "acme" }), row({ title: "b" })];
+    expect(filterRows(rows, { client: NO_CLIENT, sources: [], showDone: false, text: "" }).map((r) => r.title)).toEqual(["b"]);
+  });
+
+  it("sorts by a column, reversed on the second click, default on the third; empty values last, done last", () => {
+    expect(nextColumnSort(null, "due")).toEqual({ by: "due", desc: false });
+    expect(nextColumnSort({ by: "due", desc: false }, "due")).toEqual({ by: "due", desc: true });
+    expect(nextColumnSort({ by: "due", desc: true }, "due")).toBeNull();
+    expect(nextColumnSort({ by: "due", desc: true }, "title")).toEqual({ by: "title", desc: false });
+    const rows = [row({ title: "b", dueDate: "2026-12-09" }), row({ title: "a" }), row({ title: "c", dueDate: "2026-12-08", done: true }), row({ title: "d", dueDate: "2026-12-07", needsMe: true })];
+    const ctx = { clientName: (id: string) => id, status: () => "" };
+    expect(sortByColumn(rows, { by: "due", desc: false }, ctx).map((r) => r.title)).toEqual(["d", "b", "a", "c"]);
+    expect(sortByColumn(rows, { by: "due", desc: true }, ctx).map((r) => r.title)).toEqual(["b", "d", "a", "c"]);
+    expect(sortByColumn(rows, { by: "title", desc: false }, ctx).map((r) => r.title)).toEqual(["a", "b", "d", "c"]);
+  });
+
+  it("suggests a client named as a whole word; none when two match, the longer when one contains the other", () => {
+    const clients = [{ id: "1", path: "Lucanet" }, { id: "2", path: "Acme" }, { id: "3", path: "Acme Shop" }, { id: "4", path: "AB" }, { id: "5", path: "Beta" }];
+    expect(suggestClient(["Lucanet - Weekly check-in"], clients)?.id).toBe("1");
+    expect(suggestClient(["Mail", "anna@lucanet.com"], clients)?.id).toBe("1");
+    expect(suggestClient(["Lucanetwork"], clients)).toBeNull();
+    expect(suggestClient(["New Acme Shop banner"], clients)?.id).toBe("3");
+    expect(suggestClient(["Acme and Beta call"], clients)).toBeNull();
+    expect(suggestClient(["AB test"], clients)).toBeNull();
+    expect(suggestClient([null, ""], clients)).toBeNull();
+  });
+});

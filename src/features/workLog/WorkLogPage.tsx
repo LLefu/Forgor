@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { useFold } from "@/app/folds";
 import { format } from "date-fns";
 import { useQuery } from "@tanstack/react-query";
 import { AppWindow, ChevronDown, ChevronLeft, ChevronRight, FileText, Mic } from "lucide-react";
@@ -23,7 +24,7 @@ import { cn } from "@/lib/utils";
  * itself (agents, scripts). `folderIds`: only these folders (a client picked
  * on the Overview); null = everything. Read-only.
  */
-export function WorkLogDay({ folderIds, running, after }: { folderIds: Set<string> | null; /** What runs right now (shown under the Now line). */ running?: ReactNode; /** Below the day (the week). */ after?: ReactNode }) {
+export function WorkLogDay({ folderIds, running, after }: { folderIds: Set<string> | "none" | null; /** What runs right now (shown under the Now line). */ running?: ReactNode; /** Below the day (the week). */ after?: ReactNode }) {
   const [day, setDay] = useState(todayStr());
   const isToday = day === todayStr();
   const { data: all = [], isLoading } = useQuery({
@@ -31,7 +32,7 @@ export function WorkLogDay({ folderIds, running, after }: { folderIds: Set<strin
     queryFn: () => listWorkLog(day),
     refetchInterval: isToday ? 60_000 : false,
   });
-  const entries = useMemo(() => (folderIds ? all.filter((e) => e.folderId && folderIds.has(e.folderId)) : all), [all, folderIds]);
+  const entries = useMemo(() => (folderIds === "none" ? all.filter((e) => !e.folderId) : folderIds ? all.filter((e) => e.folderId && folderIds.has(e.folderId)) : all), [all, folderIds]);
   const perFolder = useMemo(() => minutesPerFolder(entries), [entries]);
   const worked = useMemo(() => totalsBySubject(entries, true), [entries]);
   const ran = useMemo(() => totalsBySubject(entries, false), [entries]);
@@ -106,6 +107,7 @@ export function WorkCard({
   right,
   note,
   collapsible,
+  foldId,
   children,
 }: {
   title: ReactNode;
@@ -115,9 +117,13 @@ export function WorkCard({
   /** A line under the heading. */
   note?: string;
   collapsible?: boolean;
+  /** Where its folding is kept (2.1.1, app/folds.ts); defaults to the title when that's text. */
+  foldId?: string;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(true);
+  const [folded, setFolded] = useFold("work-card", foldId ?? (typeof title === "string" ? title : ""));
+  const open = !collapsible || !folded;
+  const setOpen = (o: boolean) => setFolded(!o);
   return (
     <section className="mb-4 overflow-hidden rounded-lg border bg-muted/20">
       <button

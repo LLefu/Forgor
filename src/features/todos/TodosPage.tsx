@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useFold } from "@/app/folds";
 import { Plus, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +25,7 @@ export function Section({
   children,
   collapsible,
   heading,
+  foldId,
 }: {
   title: string;
   /** Custom heading content (e.g. a colored folder label); replaces `title` visually. */
@@ -32,8 +34,13 @@ export function Section({
   tone?: "danger";
   children: React.ReactNode;
   collapsible?: boolean;
+  /** Keeps its folding across tabs and restarts (2.1.1, app/folds.ts) under this id; without one it's only for now. */
+  foldId?: string;
 }) {
-  const [open, setOpen] = useState(true);
+  const [here, setHere] = useState(true);
+  const [folded, setFolded] = useFold("section", foldId ?? "");
+  const open = foldId ? !folded : here;
+  const setOpen = (o: boolean) => (foldId ? setFolded(!o) : setHere(o));
   return (
     <section className="mb-5">
       <button

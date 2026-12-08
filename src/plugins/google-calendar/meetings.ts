@@ -56,3 +56,41 @@ export function untilText(ms: number): string {
 export function timeText(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
+
+/** A Meet call you were in: its link and when. */
+export interface Joined {
+  url: string;
+  at: number;
+}
+
+/** How early before a meeting joining its call still counts as being in that meeting. */
+const EARLY_JOIN_MS = 10 * 60_000;
+
+/**
+ * Whether you were in this meeting's Meet call: on its link, during the meeting (or just before). By
+ * time too, so a fixed personal Meet room (one link for every meeting) doesn't count for later ones.
+ */
+export function wasIn(m: Pick<Meeting, "meet" | "start" | "end">, joined: readonly Joined[]): boolean {
+  return !!m.meet && joined.some((j) => j.url === m.meet && j.at >= m.start - EARLY_JOIN_MS && j.at < m.end);
+}
+
+/** How long a started Teams or Zoom meeting stays red: Forgor can't see whether you're in that call. */
+export const OTHER_CALL_RED_MS = 10 * 60_000;
+
+/**
+ * The bar's state. Green (`call`): you're in a Meet call. Red (`started`, with Join): a call has started
+ * and you're not in it: a Meet call you haven't joined yet, or a Teams/Zoom call in its first 10 minutes.
+ * Anything else going on (no call, a Meet call you were in and left, Teams/Zoom after 10 minutes) is
+ * plain: a calendar entry without a call isn't something you're missing.
+ */
+export function barState(
+  shown: { meeting: Meeting; now: boolean } | null,
+  o: { inCall: boolean; joined: readonly Joined[]; now: number },
+): { live: "call" | "started" | null; join: { url: string; meet: boolean } | null } {
+  if (o.inCall) return { live: "call", join: null };
+  if (!shown?.now) return { live: null, join: null };
+  const m = shown.meeting;
+  if (m.meet) return wasIn(m, o.joined) ? { live: null, join: null } : { live: "started", join: { url: m.meet, meet: true } };
+  if (m.call && o.now - m.start < OTHER_CALL_RED_MS) return { live: "started", join: { url: m.call, meet: false } };
+  return { live: null, join: null };
+}

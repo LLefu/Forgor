@@ -395,7 +395,7 @@ function fakeBackend(): JiraBackend {
       let m: RegExpExecArray | null;
       if (p === "/rest/api/3/myself") return { ...ME, emailAddress: "demo@example.com" } as T;
       if (p === "/rest/agile/1.0/board" && q.get("projectKeyOrId")) {
-        return { values: BOARDS.filter((b) => b.type === "scrum" && b.location.projectKey === q.get("projectKeyOrId")) } as T;
+        return { values: BOARDS.filter((b) => (!q.get("type") || b.type === q.get("type")) && b.location.projectKey === q.get("projectKeyOrId")) } as T;
       }
       if (p === "/rest/agile/1.0/board") {
         const start = Number(q.get("startAt") ?? 0);

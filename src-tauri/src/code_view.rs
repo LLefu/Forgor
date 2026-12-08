@@ -539,6 +539,7 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
             tauri::webview::NewWindowResponse::Deny
         });
     let view = window.add_child(builder, position, size).map_err(|e| e.to_string())?;
+    crate::windows::round_bottom_corners(&view);
     *LOADED_FROM.lock().unwrap() = server_identity(&app);
     load(&app, &view).await
 }

@@ -4,7 +4,7 @@ import { NavItem } from "@/components/NavItem";
 import type { Plugin } from "../types";
 import { pluginIcon, pluginView } from "../host";
 import { reloadCalendarView } from "@/platform/calendar";
-import { CalendarPage, MeetPage } from "./pages";
+import { CalendarPage, MeetPage, useMeetWorkSubject } from "./pages";
 import { CalendarSettings } from "./CalendarSettings";
 import { MeetingBar } from "./MeetingBar";
 import { PLUGIN, startCalendar, useCalendar } from "./state";
@@ -23,7 +23,7 @@ export const googleCalendarPlugin: Plugin = {
   id: PLUGIN,
   name: "Google Calendar",
   description: "Google Calendar itself in a tab, and Google Meet calls in a tab of their own. The meeting bar above the sidebar's buttons shows your next meeting today and how long until it starts; click it for today's meetings with Join buttons.",
-  version: "1.0.0",
+  version: "1.1.0",
   author: "Forgor",
   icon: CalendarDays,
   favicon: calendarFavicon,
@@ -43,6 +43,7 @@ export const googleCalendarPlugin: Plugin = {
         return { label: title ?? "Google Meet", icon: Video, live };
       },
       component: () => <MeetPage />,
+      useWorkSubject: useMeetWorkSubject,
     },
   },
   settings: CalendarSettings,

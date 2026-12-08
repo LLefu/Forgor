@@ -431,6 +431,24 @@ const NOTIFY_SCRIPT: &str = r#"
     try { await fetch("/api/saved.update", { method: "POST", body, credentials: "include" }); } catch (_) {}
     setTimeout(savedPass, 1500);
   };
+  // A todo was made from a message (the plugin's opt-in emoji): an emoji reaction on it, never on the
+  // user's own messages; a name this workspace doesn't have falls back to 👀.
+  window.__forgorReact = async (team, channel, ts, user, name) => {
+    const t = teams().find((x) => x.id === team);
+    if (!t || (user && t.user_id === user)) return;
+    const react = async (n) => {
+      const body = new FormData();
+      body.append("token", t.token);
+      body.append("channel", channel);
+      body.append("timestamp", ts);
+      body.append("name", n);
+      return (await fetch("/api/reactions.add", { method: "POST", body, credentials: "include" })).json();
+    };
+    try {
+      const r = await react(name);
+      if (r && !r.ok && r.error === "invalid_name" && name !== "eyes") await react("eyes");
+    } catch (_) {}
+  };
 })();
 "#;
 
@@ -709,6 +727,15 @@ fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Valu
 /// the webview; the page's signals go to the app; other schemes (mailto…)
 /// open outside, except `slack://` (it would start Slack's own app).
 fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
+    // A message link (`<workspace>.slack.com/archives/…`) loaded as a page shows Slack's "opening in the
+    // Slack app" stopover, which tries `slack://` (refused below) and then just sits there: open it in
+    // the client that's already running instead.
+    if let Some(link) = Permalink::parse(url) {
+        if let Some(view) = app.get_webview(LABEL) {
+            let _ = view.eval(link.script());
+        }
+        return false;
+    }
     match url.scheme() {
         "https" | "about" | "blob" | "data" => true,
         "slack" => false,
@@ -975,7 +1002,81 @@ pub async fn slack_view_link(app: AppHandle, webview: Webview, url: String) -> R
         return Err("Not a Slack link.".into());
     }
     let view = ensure(&app)?;
+    // A message or channel link: Slack's own router in the running client (loading it as a page got
+    // stuck on Slack's "opening in the app" stopover, and reloaded all of Slack besides).
+    if let Some(link) = Permalink::parse(&url) {
+        return view.eval(link.script()).map_err(|e| e.to_string());
+    }
     view.navigate(url).map_err(|e| e.to_string())
+}
+
+/// A Slack message or channel link: `https://<workspace>.slack.com/archives/<channel>[/p<ts>][?thread_ts=…]`.
+#[derive(Debug, PartialEq)]
+struct Permalink {
+    /// The workspace's host (`bikkelhart.slack.com`), matched against the teams the page is signed in to.
+    host: String,
+    channel: String,
+    /// The thread the message is in (a reply's link carries `thread_ts`).
+    thread: Option<String>,
+}
+
+impl Permalink {
+    fn parse(url: &Url) -> Option<Permalink> {
+        let host = url.host_str()?;
+        if url.scheme() != "https" || host == "app.slack.com" || !is_slack_link(url) || host == "slack.com" {
+            return None;
+        }
+        let mut parts = url.path_segments()?.filter(|p| !p.is_empty());
+        if parts.next()? != "archives" {
+            return None;
+        }
+        let channel = parts.next()?;
+        if channel.is_empty() || channel.len() > 20 || !channel.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()) {
+            return None;
+        }
+        let message = parts.next();
+        if parts.next().is_some() {
+            return None;
+        }
+        let ts = |s: &str| s.len() >= 7 && s.len() <= 20 && s.chars().all(|c| c.is_ascii_digit() || c == '.') && s.matches('.').count() == 1;
+        let thread = url.query_pairs().find(|(k, _)| k == "thread_ts").map(|(_, v)| v.into_owned()).filter(|v| ts(v));
+        if let Some(m) = message {
+            // p + seconds and microseconds without the dot: only checked, the channel or thread is what opens.
+            if !(m.len() > 7 && m.starts_with('p') && m[1..].chars().all(|c| c.is_ascii_digit())) {
+                return None;
+            }
+        }
+        Some(Permalink { host: host.to_string(), channel: channel.to_string(), thread })
+    }
+
+    /// Opens it in Slack's client: the team from the page's own sign-in list (`localConfig_v2`, by the
+    /// workspace's address), then Slack's router (`/client/<team>/<channel>[/thread/<channel>-<ts>]`).
+    /// Not signed in to that workspace (or not on Slack's client page): the client's start.
+    fn script(&self) -> String {
+        let q = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into());
+        let thread = self.thread.as_deref().map(|t| format!("/thread/{}-{}", self.channel, t)).unwrap_or_default();
+        format!(
+            r#"(() => {{
+  const host = {host}, rest = {rest};
+  let team = "";
+  try {{
+    const cfg = JSON.parse(localStorage.getItem("localConfig_v2") || "{{}}");
+    for (const t of Object.values(cfg.teams || {{}})) {{
+      if (!t || typeof t.id !== "string") continue;
+      let h = "";
+      try {{ h = new URL(t.url || "").host; }} catch (_) {{}}
+      if (h === host || (t.domain && t.domain + ".slack.com" === host)) {{ team = t.id; break; }}
+    }}
+  }} catch (_) {{}}
+  const path = team ? "/client/" + team + rest : "/client";
+  if (location.host === "app.slack.com" && location.pathname.startsWith("/client")) {{
+    if (location.pathname !== path) {{ history.pushState(null, "", path); dispatchEvent(new PopStateEvent("popstate")); }}
+  }} else location.href = "https://app.slack.com" + path;
+}})();"#,
+            host = q(&self.host),
+            rest = q(&format!("/{}{}", self.channel, thread)),
+        )
+    }
 }
 
 fn is_slack_link(url: &Url) -> bool {
@@ -1002,6 +1103,26 @@ pub async fn slack_view_saved_mark(app: AppHandle, webview: Webview, team: Strin
     let kind = if kind == "saved" { "saved" } else { "todo" };
     let view = ensure(&app)?;
     view.eval(format!("window.__forgorSavedMark && window.__forgorSavedMark({team:?}, {channel:?}, {ts:?}, {done}, {kind:?})")).map_err(|e| e.to_string())
+}
+
+/// An emoji name as Slack writes it (`eyes`, `white_check_mark`, `+1`, a custom one).
+fn emoji_name(name: &str) -> Option<String> {
+    let n = name.trim().trim_matches(':').to_lowercase();
+    (!n.is_empty() && n.len() <= 64 && n.chars().all(|c| c.is_ascii_alphanumeric() || "_+-'".contains(c))).then_some(n)
+}
+
+/// Reacts with an emoji on a message a todo was made from (Slack Forgor's opt-in switch): only
+/// `reactions.add` on ids checked here, and the page skips the user's own messages. Nothing else
+/// is ever posted.
+#[tauri::command]
+pub async fn slack_view_react(app: AppHandle, webview: Webview, team: String, channel: String, ts: String, user: String, emoji: String) -> Result<(), String> {
+    only_main(&webview)?;
+    let (Some(team), Some(channel), Some(ts), Some(emoji)) = (slack_id(Some(&team.into())), slack_id(Some(&channel.into())), message_ts(Some(&ts.into())), emoji_name(&emoji)) else {
+        return Err("Not a Slack message or emoji.".into());
+    };
+    let user = slack_id(Some(&user.into())).unwrap_or_default();
+    let view = ensure(&app)?;
+    view.eval(format!("window.__forgorReact && window.__forgorReact({team:?}, {channel:?}, {ts:?}, {user:?}, {emoji:?})")).map_err(|e| e.to_string())
 }
 
 // ------------------------------------------------------------------ theme
@@ -1177,6 +1298,48 @@ pub async fn slack_view_theme(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn emoji_names_are_checked() {
+        use super::emoji_name;
+        assert_eq!(emoji_name(":White_Check_Mark:").as_deref(), Some("white_check_mark"));
+        assert_eq!(emoji_name("+1").as_deref(), Some("+1"));
+        assert_eq!(emoji_name("eyes").as_deref(), Some("eyes"));
+        assert_eq!(emoji_name(""), None);
+        assert_eq!(emoji_name("x\"); alert(1); //"), None);
+        assert_eq!(emoji_name(&"a".repeat(65)), None);
+    }
+
+    #[test]
+    fn message_links_open_in_the_client() {
+        use super::Permalink;
+        let parse = |u: &str| Permalink::parse(&url::Url::parse(u).unwrap());
+        let link = parse("https://bikkelhart.slack.com/archives/C062WJ43PS6/p1796655457822869").unwrap();
+        assert_eq!(link, Permalink { host: "bikkelhart.slack.com".into(), channel: "C062WJ43PS6".into(), thread: None });
+        assert!(link.script().contains(r#""/C062WJ43PS6""#));
+        // A reply: its thread opens.
+        let reply = parse("https://bikkelhart.slack.com/archives/C1/p1796655457822869?thread_ts=1796655400.000100&cid=C1").unwrap();
+        assert_eq!(reply.thread.as_deref(), Some("1796655400.000100"));
+        assert!(reply.script().contains(r#""/C1/thread/C1-1796655400.000100""#));
+        // A DM and a plain channel link.
+        assert!(parse("https://bikkelhart.slack.com/archives/D0123ABC/p1796655457822869").is_some());
+        assert!(parse("https://bikkelhart.slack.com/archives/C1").is_some());
+        // Not message links: they load as before.
+        for u in [
+            "https://app.slack.com/client/T1/C1",
+            "https://slack.com/signin",
+            "https://bikkelhart.slack.com/signin",
+            "https://bikkelhart.slack.com/archives/c1/p1796655457822869",
+            "https://bikkelhart.slack.com/archives/C1/x123",
+            "https://bikkelhart.slack.com/archives/C1/p1796655457822869/more",
+            "http://bikkelhart.slack.com/archives/C1",
+            "https://evil.example/archives/C1",
+        ] {
+            assert!(parse(u).is_none(), "{u}");
+        }
+        // A thread_ts that isn't one is left out, not passed on.
+        assert_eq!(parse("https://bikkelhart.slack.com/archives/C1?thread_ts=1;alert(1)").unwrap().thread, None);
+    }
+
     #[test]
     fn saved_items_are_checked() {
         let v = serde_json::json!([

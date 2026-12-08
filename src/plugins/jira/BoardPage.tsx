@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { format } from "date-fns";
 import { Check, ChevronDown, ChevronRight, ExternalLink, Loader2, Plus, RefreshCw, Search, SquareKanban, UserRound } from "lucide-react";
 import { useUI } from "@/app/store";
+import { useFold, useFolds } from "@/app/folds";
 import { queryClient, useFolders } from "@/app/queries";
 import { FolderGlyph } from "@/features/folder/folderColors";
 import { Avatar } from "@/components/Compose";
@@ -580,7 +581,7 @@ function Backlog({ data, match }: { data: BoardData; match: (i: JiraIssue) => bo
   if (data.kind === "kanban") {
     return (
       <div>
-        <IssueGroup id="kanban-all" title="All work items" sprintId={null} issues={rows(data.backlog)} total={data.backlog.filter((i) => !i.subtask).length} />
+        <IssueGroup id="kanban-all" project={data.projectKey} title="All work items" sprintId={null} issues={rows(data.backlog)} total={data.backlog.filter((i) => !i.subtask).length} />
       </div>
     );
   }
@@ -590,6 +591,7 @@ function Backlog({ data, match }: { data: BoardData; match: (i: JiraIssue) => bo
         <IssueGroup
           key={sprint.id}
           id={`sprint-${sprint.id}`}
+          project={data.projectKey}
           title={sprint.name}
           sprintId={sprint.id}
           meta={[sprintDates(sprint), sprint.state === "active" ? "Active" : null].filter(Boolean).join(" · ")}
@@ -598,13 +600,16 @@ function Backlog({ data, match }: { data: BoardData; match: (i: JiraIssue) => bo
           empty="No work items in this sprint. Drag some here."
         />
       ))}
-      <IssueGroup id="backlog" title="Backlog" sprintId={null} issues={rows(data.backlog)} total={data.backlog.filter((i) => !i.subtask).length} empty="The backlog is empty." />
+      <IssueGroup id="backlog" project={data.projectKey} title="Backlog" sprintId={null} issues={rows(data.backlog)} total={data.backlog.filter((i) => !i.subtask).length} empty="The backlog is empty." />
     </div>
   );
 }
 
-function IssueGroup({ id, title, meta, sprintId, issues, total, empty = "No work items." }: { id: string; title: string; meta?: string; sprintId: number | null; issues: JiraIssue[]; total: number; empty?: string }) {
-  const [open, setOpen] = useState(true);
+function IssueGroup({ id, title, meta, sprintId, issues, total, empty = "No work items.", project }: { id: string; title: string; meta?: string; sprintId: number | null; issues: JiraIssue[]; total: number; empty?: string; project: string | null }) {
+  // Stays folded when the tab comes back (2.1.1); sprint ids are unique per site, the backlog is per project.
+  const [folded, setFolded] = useFold("jira-sprint", sprintId === null ? `${project ?? ""}:${id}` : id);
+  const open = !folded;
+  const setOpen = (o: boolean) => setFolded(!o);
   const counts = (["new", "indeterminate", "done"] as StatusCategory[]).map((c) => [c, issues.filter((i) => i.statusCategory === c).length] as const);
   return (
     <section className="mb-4 rounded-lg border bg-muted/20" data-testid="board-group" data-id={id}>
@@ -670,7 +675,8 @@ function Columns({ data, match, sprints: picked }: { data: BoardData; match: (i:
   const columns = boardColumns(data);
   const shown = data.kind === "scrum" ? shownSprints(data, picked) : [];
   const blocked = useDrag((s) => s.blocked);
-  const [folded, setFolded] = useState<string[]>([]);
+  // Folded lanes stay folded (2.1.1, app/folds.ts), keyed by the parent's key (unique per site), "<project>:rest" for the rest.
+  const laneFolds = useFolds((s) => s.folds["jira-lane"]);
   if (data.kind === "scrum" && !shown.length) return <p className="py-10 text-sm text-muted-foreground">There's no active sprint on this board.</p>;
   const all = boardIssues(data, picked);
   const lanes = swimlanes(all.filter(match), [...all, ...data.backlog]);
@@ -737,7 +743,7 @@ function Columns({ data, match, sprints: picked }: { data: BoardData; match: (i:
   return (
     <>
       {sprintLine}
-      <div className="-mx-8 min-h-0 flex-1 overflow-auto px-8 pb-2" data-testid="board-columns" data-lanes={lanes.length}>
+      <div className="-mx-8 min-h-0 flex-1 overflow-auto px-8 pb-2" data-testid="board-columns" data-remember-scroll="board" data-lanes={lanes.length}>
         <div className="sticky top-0 z-20 flex gap-3 bg-background pb-2">
           {columns.map((col, n) => (
             <h3 key={`${n} ${col.name}`} className={cn(colClass, "flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground")} data-testid="board-column-head">
@@ -748,9 +754,10 @@ function Columns({ data, match, sprints: picked }: { data: BoardData; match: (i:
         </div>
         {lanes.map((lane) => {
           const id = lane.parent?.key ?? "";
-          const open = !folded.includes(id);
+          const foldKey = id || `${data.projectKey ?? ""}:rest`;
+          const open = !laneFolds?.[foldKey];
           const cells = byColumn(lane.issues);
-          const toggle = () => setFolded(open ? [...folded, id] : folded.filter((x) => x !== id));
+          const toggle = () => useFolds.getState().set("jira-lane", foldKey, open, false);
           return (
             <section key={id || "rest"} className="mb-2" data-testid="board-lane" data-key={lane.parent?.key}>
               <div className="flex items-center gap-2 py-1.5 text-sm">

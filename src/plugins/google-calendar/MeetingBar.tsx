@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { useNavCompact } from "@/components/NavItem";
 import { showError } from "@/components/Toasts";
 import { useUI } from "@/app/store";
+import { openLink } from "@/app/links";
 import { openInCalendar } from "@/platform/calendar";
 import { cn } from "@/lib/utils";
-import { barMeeting, timeText, untilText, type Meeting } from "./meetings";
+import { barMeeting, barState, timeText, untilText, wasIn, type Meeting } from "./meetings";
 import { PLUGIN, openMeet, showMeetTab, useCalendar } from "./state";
 
 /** The time now, again every 15 s (the countdown). */
@@ -30,6 +31,7 @@ export function MeetingBar() {
   const now = useNow();
   const meetings = useCalendar((s) => s.meetings);
   const inCall = useCalendar((s) => s.inCall);
+  const joined = useCalendar((s) => s.joined);
   const callTitle = useCalendar((s) => s.meet?.title);
   const compact = useNavCompact();
   const [open, setOpen] = useState(false);
@@ -38,12 +40,13 @@ export function MeetingBar() {
 
   const title = inCall ? (callTitle ?? shown?.meeting.title ?? "Google Meet") : shown!.meeting.title;
   const when = inCall ? "in the call" : shown!.now ? `now · until ${timeText(shown!.meeting.end)}` : untilText(shown!.meeting.start - now);
-  // Green: you're in the call. Red: a meeting has started and you're not in it (yet).
-  const live = inCall ? "call" : shown?.now ? "started" : null;
+  // Green: you're in the call. Red: a call has started and you're not in it (yet). Else plain (barState).
+  const state = barState(shown, { inCall, joined, now });
+  const live = state.live;
   const label = `${title} · ${when}`;
-  // Started, with a Meet link, and you're not in it: Join right on the bar.
-  const joinUrl = !compact && live === "started" ? shown?.meeting.meet : null;
-  const join = () => void openMeet(joinUrl!, shown!.meeting.title).catch((e) => showError(e, "Couldn't open the call"));
+  // A call you're missing: Join right on the bar (Meet in its tab, Teams/Zoom the usual way).
+  const joinUrl = !compact ? (state.join?.url ?? null) : null;
+  const join = () => void joinCall(state.join!, shown!.meeting.title);
 
   const button = (
     <button
@@ -124,9 +127,11 @@ export function MeetingBar() {
 function TodayList({ now, close }: { now: number; close: () => void }) {
   const meetings = useCalendar((s) => s.meetings);
   const several = new Set(meetings.map((m) => m.email)).size > 1;
+  const joined = useCalendar((s) => s.joined);
+  const inCall = useCalendar((s) => s.inCall);
   const join = (m: Meeting) => {
     close();
-    void openMeet(m.meet!, m.title).catch((e) => showError(e, "Couldn't open the call"));
+    void joinCall(m.meet ? { url: m.meet, meet: true } : { url: m.call!, meet: false }, m.title);
   };
   const show = (m: Meeting) => {
     close();
@@ -142,10 +147,13 @@ function TodayList({ now, close }: { now: number; close: () => void }) {
         {meetings.map((m) => {
           const done = m.end <= now;
           const going = m.start <= now && now < m.end;
+          // Red only for a call you're missing (barState), like the bar.
+          const missing = going && barState({ meeting: m, now: true }, { inCall, joined, now }).live === "started";
+          const callUrl = m.meet ?? m.call ?? null;
           return (
             <div
               key={`${m.email}:${m.id}`}
-              className={cn("group flex items-center gap-2 rounded-sm px-2 py-1.5", going && "bg-red-500/10", done && "opacity-50")}
+              className={cn("group flex items-center gap-2 rounded-sm px-2 py-1.5", missing ? "bg-red-500/10" : going && "bg-foreground/[0.04]", done && "opacity-50")}
               data-testid="meeting-row"
               data-now={going || undefined}
             >
@@ -159,9 +167,9 @@ function TodayList({ now, close }: { now: number; close: () => void }) {
                 </span>
                 {m.link && <ExternalLink className="size-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />}
               </button>
-              {m.meet && !done && (
-                <Button size="sm" variant={going ? "default" : "outline"} className="h-6 px-2 text-xs" onClick={() => join(m)} data-testid="meeting-join">
-                  Join
+              {callUrl && !done && (
+                <Button size="sm" variant={missing ? "default" : "outline"} className="h-6 px-2 text-xs" onClick={() => join(m)} data-testid="meeting-join">
+                  {wasIn(m, joined) ? "Rejoin" : "Join"}
                 </Button>
               )}
             </div>
@@ -170,4 +178,10 @@ function TodayList({ now, close }: { now: number; close: () => void }) {
       </div>
     </div>
   );
+}
+
+/** Joins a call: Meet in Forgor's Meet tab, Teams or Zoom the usual way (the browser, or their app). */
+function joinCall(call: { url: string; meet: boolean }, title: string) {
+  const opened = call.meet ? openMeet(call.url, title) : openLink(call.url);
+  return opened.catch((e) => showError(e, "Couldn't open the call"));
 }

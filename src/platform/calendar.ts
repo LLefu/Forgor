@@ -16,6 +16,8 @@ export interface CalEvent {
   end: number;
   /** Its Google Meet link. */
   meet: string | null;
+  /** A Microsoft Teams or Zoom link (none when it has a Meet link): opens in the browser or their app. Since 2.1.1. */
+  call?: string | null;
   /** The event in Google Calendar. */
   link: string | null;
   /** You said no. */

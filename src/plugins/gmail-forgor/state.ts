@@ -16,7 +16,7 @@ import {
   type GmailMessage,
 } from "@/platform/gmail";
 import { pluginView } from "../host";
-import { allowedModify, gmailTodoPass, startGmailTodos, useGmailTodos } from "./todos";
+import { allowedModify, folderForSender, gmailTodoPass, startGmailTodos, useGmailTodos, type Links } from "./todos";
 import type { PluginItem } from "../types";
 
 export const PLUGIN = "gmail-forgor";
@@ -179,7 +179,7 @@ export function takeGmailOpen() {
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-export function toItems(threads: MailThread[], several: boolean): PluginItem[] {
+export function toItems(threads: MailThread[], several: boolean, links: Links = {}): PluginItem[] {
   return [...threads]
     .sort((a, b) => b.at - a.at)
     .map((t) => ({
@@ -191,13 +191,15 @@ export function toItems(threads: MailThread[], several: boolean): PluginItem[] {
       createdAt: new Date(t.at).toISOString(),
       updatedAt: new Date(t.at).toISOString(),
       url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(t.email)}#inbox/${t.threadId}`,
+      // The sender's domain (or address) linked to a folder (the todo links): that folder's (2.1.1).
+      folderId: folderForSender(links, t.from),
       open: () => useUI.getState().setView(pluginView(PLUGIN, "main", threadParam(t.email, t.threadId))),
     }));
 }
 
 export function gmailItems(): Promise<PluginItem[]> {
   const { threads, accounts } = useGmail.getState();
-  return Promise.resolve(toItems(threads, accounts.length > 1));
+  return Promise.resolve(toItems(threads, accounts.length > 1, useGmailTodos.getState().links));
 }
 
 // ------------------------------------------------------------------ running

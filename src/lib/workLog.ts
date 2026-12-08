@@ -203,8 +203,8 @@ export function formatMinutes(min: number): string {
  * The folder a project name (a repository, "lucanet-website") most likely
  * belongs to: the folder whose own name is in it, the longest such name
  * winning (so "Acme Shop" beats "Acme"). Names under 3 letters never match.
- * Only for T3 Code projects (the user's choice: those are named after the
- * client); everything else gets a folder only when it's certain.
+ * Only for T3 Code projects and Meet calls (the user's choice: those are
+ * named after the client); everything else gets a folder only when it's certain.
  */
 export function folderForName<F extends { id: string; path: string }>(name: string, folders: F[]): F | null {
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");

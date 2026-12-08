@@ -13,6 +13,7 @@ import { openSlackLink, reloadSlackView } from "@/platform/slackView";
 import { registerLinkOpener } from "@/app/links";
 import { useUI } from "@/app/store";
 import { PLUGIN, parseNotificationParam, slackItems, startSlack, useSlackNav, useSlackState } from "./state";
+import { slackAssign } from "./assign";
 
 /**
  * Slack Forgor (plugin id `slack-forgor`): Slack's own web client inside
@@ -48,7 +49,7 @@ export const slackForgorPlugin: Plugin = {
   id: PLUGIN,
   name: "Slack Forgor",
   description: "Slack itself in a tab: its notifications, an unread count in the sidebar, and huddles, in Forgor's colors. Conversations waiting for you are items other plugins can list. Optionally, saved messages and to-dos become todos. Sign in like in a browser.",
-  version: "1.2.0",
+  version: "1.3.0",
   author: "Forgor",
   icon: Hash,
   favicon: slackFavicon,
@@ -93,4 +94,5 @@ export const slackForgorPlugin: Plugin = {
   },
   // Unread DMs and group DMs, channels that mention me, mentions in threads.
   items: { kind: "Slack conversation", items: slackItems },
+  overviewAssign: slackAssign,
 };

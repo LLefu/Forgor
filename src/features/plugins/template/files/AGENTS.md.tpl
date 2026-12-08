@@ -117,9 +117,10 @@ Keep it in a module variable (`let api: PluginApi;` assigned in the factory), so
   - Since 2.1.0: `on("todo-completed" | "todo-reopened" | "todo-deleted", ({ todo, by }) => …)`, from anywhere (the list, a note's checkbox, a recurring todo moving on, another plugin). `by` is the id of the plugin that made the change through `api.data.todos`, null for the user: a two-way sync skips events with its own id, or it would echo its own changes back. Look at `todo.source` to see whether it's one of yours.
   - `useEnabled()`.
   - `useFolders()`, `useNotes()`, `useTodos()`: React hooks returning `{ data, isLoading, … }`. They're always fresh: any change refreshes them.
-  - `useItems()` (since 1.3.0): every enabled plugin's `items` as one list, `{ items, errors, isLoading, refresh }`. Each item has `source` / `sourceName` (the plugin), `kind` ("Jira ticket", "Pull request"), `id`, `title`, and where the source has them `key`, `status`, `done`, `doneAt`, `role` (`assignee` / `reviewer` / `author`), `needsMe`, `createdAt`, `updatedAt`, `dueDate`, `estimateMin`, `priority` / `priorityLabel` (since 2.0.0), `folderId`, `url`, `branch` (since 2.1.0: Bitbucket gives the source branch), plus `open()`. Jira gives my open tickets (`assignee`, `needsMe`, their priority) and the ones resolved in the last 7 days (`done`, `doneAt`); Bitbucket my open pull requests (`author`; `needsMe` when changes were asked) and review requests (`reviewer`; `needsMe` until I've reviewed), from repositories linked to a folder, and the ones merged or declined in the last 7 days; Slack Forgor (since 1.6.0, kind "Slack conversation") the conversations waiting for the user: unread DMs and group DMs, channels that mention them and one item for mentions in threads (all `needsMe`; `status` like "2 mentions", `updatedAt` = the latest message, `key` = the workspace when there are several; no message text), gone once read; Gmail Forgor (since 1.8.0, kind "Email") one item per thread with new mail in the user's Primary inbox since they connected the account (`title` = the subject, `key` = the sender, `status` like "2 new emails", `needsMe`, `url` = the thread in Gmail; no mail text), gone once archived, deleted or moved out of Primary. An item that disappears without being `done` was reassigned or deleted. It refreshes every minute, on focus and when folders change; a failing source is left out and named in `errors`. `listItems()` is the same once, outside React. This is how to build an overview: plugins can't reach Jira or Bitbucket themselves (the tokens are in the keychain).
+  - `useItems()` (since 1.3.0): every enabled plugin's `items` as one list, `{ items, errors, isLoading, refresh }`. Each item has `source` / `sourceName` (the plugin), `kind` ("Jira ticket", "Pull request"), `id`, `title`, and where the source has them `key`, `status`, `done`, `doneAt`, `role` (`assignee` / `reviewer` / `author`), `needsMe`, `createdAt`, `updatedAt`, `dueDate`, `estimateMin`, `priority` / `priorityLabel` (since 2.0.0), `folderId`, `url`, `branch` (since 2.1.0: Bitbucket gives the source branch), plus `open()`. Jira gives my open tickets (`assignee`, `needsMe`, their priority) and the ones resolved in the last 7 days (`done`, `doneAt`); Bitbucket my open pull requests (`author`; `needsMe` when changes were asked) and review requests (`reviewer`; `needsMe` until I've reviewed), from repositories linked to a folder, and the ones merged or declined in the last 7 days; Slack Forgor (since 1.6.0, kind "Slack conversation") the conversations waiting for the user: unread DMs and group DMs, channels that mention them and one item for mentions in threads (all `needsMe`; `status` like "2 mentions", `updatedAt` = the latest message, `key` = the workspace when there are several; no message text), gone once read; Gmail Forgor (since 1.8.0, kind "Email") one item per thread with new mail in the user's Primary inbox since they connected the account (`title` = the subject, `key` = the sender, `status` like "2 new emails", `needsMe`, `url` = the thread in Gmail; no mail text), gone once archived, deleted or moved out of Primary. Since 2.1.1 Slack and Gmail items have a `folderId` when the user linked that conversation or sender to a folder. An item that disappears without being `done` was reassigned or deleted. It refreshes every minute, on focus and when folders change; a failing source is left out and named in `errors`. `listItems()` is the same once, outside React. This is how to build an overview: plugins can't reach Jira or Bitbucket themselves (the tokens are in the keychain).
   - `useQuery({ queryKey, queryFn, staleTime?, refetchInterval?, refetchOnWindowFocus?, enabled? })`: a query on the app's own TanStack client, returning `{ data, isLoading, isFetching, error, refetch }`. Everything using the same key shares one cache and one request. Start keys with your plugin id; for data from the internet, list that id in `remoteQueries` (else every local change refetches it).
   - `queryClient.invalidateQueries({ queryKey })` (refetch) and `queryClient.fetchQuery(options)` (the data, from the cache while fresh: for checks outside React, like notifications).
+  - `openLinks(urls)` (since 2.1.1): opens web links the way a todo's "Open N links" button does: Slack and Gmail links in Forgor's own tabs (when those plugins are on and the user lets links open in Forgor), every other link together in **one new window** of the user's default browser. Duplicates open once, anything that isn't http(s) is skipped, above 10 links the user is asked first (cancelling opens nothing), one link opens like any link. Returns a promise. See "Recipe: a set of links to open at once".
 - **`api.data.notes`:** `listFolders`, `listNotes`, `getNoteMeta`, `readNote(id)` (`{ meta, data, body }`, where `body` is the markdown), `createNote(folderPath, title?, body?)`, `writeNoteBody(id, markdown)`, `renameNote`, `moveNote(id, folderPath)`, `trashNote`, `createFolder(parentPath, name)`, `relocateFolder(id, newPath)`, `trashFolder`, `setFolderColor`, `setFolderIcon(folderId, image)`, `backlinks(noteId)`.
   - `writeNoteData(id, patch)` changes the front matter (the YAML at the top) and leaves the body alone: keys in `patch` are set, `null` removes one, the rest stay (`{ cover: "_attachments/cover.jpg" }`). `id` and `created` belong to Forgor and are refused. Use it for per-note settings that should travel with the note. Since 1.3.0.
   - Covers: a note's cover is `cover:` in its front matter, a path relative to the note (`_attachments/cover.jpg`). Forgor shows it across the top of the note and offers "Add cover"; let the user pick one with `api.app.chooseCover(noteId)`, or write `cover:` yourself. Your own keys about it go next to it as `cover_…` (`cover_url`, `cover_credit`): when the cover is removed or replaced in Forgor, every `cover_…` key goes too (the image file stays), so write them again whenever you set a cover. Since 1.3.2.
@@ -302,6 +303,38 @@ export default (pluginApi: PluginApi): PluginDefinition => {
 - **Ask for little.** Services limit requests per hour. Share one query between the page, the count and the check (as above), refresh every few minutes, not seconds.
 - **Secrets:** `api.storage` is plain JSON in Forgor's database, not a keychain. If the service needs a token, say so in your settings and keep its rights as small as possible (read-only).
 - **Errors** from `queryFn` arrive as `error` in `useQuery`: show them on your page with what to do. A failing notification check is only logged (it would otherwise toast every 5 minutes).
+
+## Recipe: a set of links to open at once
+
+For "open everything I need for project X in one go": a code block of links in a note, with a button under it. The links stay plain markdown (readable without the plugin); `openLinks` does the opening.
+
+```tsx
+// In the plugin definition:
+editor: {
+  codeBlockRenderers: {
+    links: ({ code }) => {
+      const urls = code.split(/\s+/).filter((u) => /^https?:\/\//i.test(u));
+      return (
+        <api.ui.Button size="sm" disabled={!urls.length} onClick={() => void api.app.openLinks(urls)}>
+          Open {urls.length} {urls.length === 1 ? "link" : "links"}
+        </api.ui.Button>
+      );
+    },
+  },
+},
+```
+
+In a note:
+
+````md
+```links
+https://app.hubspot.com/…
+https://bitbucket.org/…
+https://www.figma.com/…
+```
+````
+
+Set `minAppVersion` to 2.1.1 or later (older Forgor has no `openLinks`).
 
 ## Rules (things that break in Forgor)
 

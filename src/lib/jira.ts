@@ -208,6 +208,8 @@ export const paths = {
   /** People who can see the ticket (for mentions). */
   mentionable: (key: string, query: string) => `/rest/api/3/user/viewissue/search?issueKey=${enc(key)}&query=${enc(query)}&maxResults=10`,
   projectBoards: (projectKey: string) => `/rest/agile/1.0/board?projectKeyOrId=${enc(projectKey)}&type=scrum&maxResults=10`,
+  /** Every board (scrum or kanban) on a project: the Overview's "→ client" links the first. */
+  projectAllBoards: (projectKey: string) => `/rest/agile/1.0/board?projectKeyOrId=${enc(projectKey)}&maxResults=10`,
   board: (boardId: number) => `/rest/agile/1.0/board/${boardId}`,
   boardConfig: (boardId: number) => `/rest/agile/1.0/board/${boardId}/configuration`,
   /** Everything on a board (a kanban board's list): done tickets only from the last two weeks, like Jira's own board. */

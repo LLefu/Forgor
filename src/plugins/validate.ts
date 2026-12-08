@@ -27,6 +27,7 @@ export function sanitizeDefinition(input: unknown): { definition: PluginDefiniti
   // Built-in plugins only (it runs a check in the app's own UI; a row in the sidebar's bottom).
   delete out.apps;
   delete out.sidebarBottom;
+  delete out.overviewAssign;
   const drop = (key: string, why: string) => {
     delete out[key];
     warnings.push(`“${key}” was ignored: ${why}.`);

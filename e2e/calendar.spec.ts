@@ -93,7 +93,9 @@ test("Google Calendar: the meeting bar, today's meetings, Join and the Meet tab"
   await expect(page.getByTestId("tab").filter({ hasText: "Standup" })).toHaveAttribute("aria-selected", "true");
 
   // A meeting going on: the bar is highlighted and says until when.
-  await setDay(page, [{ id: "now", title: "Planning", start: now - 5 * min, end: now + 25 * min, meet: MEET, link: null, declined: false }]);
+  // (Its own call: the Standup call above was on MEET just now, so a meeting on that link counts as joined.)
+  const PLANNING = "https://meet.google.com/pln-ning-now";
+  await setDay(page, [{ id: "now", title: "Planning", start: now - 5 * min, end: now + 25 * min, meet: PLANNING, link: null, declined: false }]);
   await expect(bar).toContainText("Planning");
   await expect(page.getByTestId("meeting-bar-when")).toContainText("now · until");
   // Started and you're not in it: red; in the call: green.
@@ -106,6 +108,12 @@ test("Google Calendar: the meeting bar, today's meetings, Join and the Meet tab"
   await expect(bar).toHaveAttribute("data-live", "call");
   await expect(page.getByTestId("meeting-bar-join")).toHaveCount(0);
   await page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.call(false));
+
+  // A calendar entry without a call (a focus block): going on, but not red and no Join.
+  await setDay(page, [{ id: "focus", title: "Work on Lucanet", start: now - 5 * min, end: now + 25 * min, meet: null, link: null, declined: false }]);
+  await expect(bar).toContainText("Work on Lucanet");
+  await expect(bar).not.toHaveAttribute("data-live");
+  await expect(page.getByTestId("meeting-bar-join")).toHaveCount(0);
 
   // Nothing left today: no bar.
   await setDay(page, []);

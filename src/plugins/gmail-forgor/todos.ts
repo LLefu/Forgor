@@ -4,6 +4,7 @@ import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { createTodo, listTodos, setDone, updateTodo } from "@/data/todos";
 import type { Todo } from "@/data/types";
 import { showError } from "@/components/Toasts";
+import { queryClient } from "@/app/queries";
 import { refreshGranted } from "@/app/google";
 import { NEEDS_MODIFY, gmailLabelled, gmailLabels, gmailThread, setGmailThreadLabel, type GmailLabel } from "@/platform/gmail";
 
@@ -53,7 +54,7 @@ export interface SyncState {
   meta: Record<string, ThreadMeta>;
 }
 
-/** A folder's links: mail from these domains goes in that folder. */
+/** A folder's links: mail from these domains, or (since 2.1.1) these addresses, goes in that folder. */
 export type Links = Record<string, string[]>;
 
 const KEY = { mode: "todos.mode", labels: "todos.labels", state: "todos.state", links: "todos.links" };
@@ -97,6 +98,23 @@ const FREE_MAIL = new Set([
 export function linkable(domain: string, accounts: string[]): boolean {
   if (!domain || FREE_MAIL.has(domain)) return false;
   return !accounts.some((a) => domainOf(a) === domain);
+}
+
+/** "Anna <anna@Acme.nl>" → "anna@acme.nl". */
+export function addressOf(from: string): string {
+  const m = /<([^>]+)>/.exec(from);
+  return (m ? m[1] : from).trim().toLowerCase().replace(/[<>\s]/g, "");
+}
+
+/** The folder mail from this sender goes in: its address linked, else its domain. */
+export function folderForSender(links: Links, from: string): string | null {
+  return folderFor(links, addressOf(from)) ?? folderFor(links, domainOf(from));
+}
+
+/** What a sender is linked by: the domain, or the address for free mail and the user's own domains. */
+export function senderLink(from: string, accounts: string[]): string {
+  const domain = domainOf(from);
+  return linkable(domain, accounts) ? domain : addressOf(from);
 }
 
 export function folderFor(links: Links, domain: string): string | null {
@@ -207,7 +225,7 @@ async function newTodo(w: Wanted, links: Links): Promise<ThreadMeta | null> {
   await createTodo({
     title: decode(t.subject).trim() || "(no subject)",
     description: [t.from && `From ${t.from}`, decode(t.snippet)].filter(Boolean).join("\n\n"),
-    folderId: folderFor(links, domain),
+    folderId: folderForSender(links, t.from),
     source: { plugin: PLUGIN, id: sourceId(w), url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(w.email)}#all/${w.thread}`, label: "Gmail" },
   });
   return { labels: w.labels, from: t.from, domain };
@@ -266,7 +284,7 @@ export async function makeTodosFromBefore() {
   useGmailTodos.setState({ before: [], meta: state.meta });
 }
 
-/** Links a sender's domain to a folder (or `folder` null: unlinks it); the open todos from it move along. */
+/** Links a sender's domain (or address) to a folder (or `folder` null: unlinks it); the open todos from it move along. */
 export async function setLink(domain: string, folder: string | null) {
   const links: Links = {};
   for (const [f, list] of Object.entries(useGmailTodos.getState().links)) {
@@ -276,11 +294,13 @@ export async function setLink(domain: string, folder: string | null) {
   if (folder) links[folder] = [...(links[folder] ?? []), domain];
   useGmailTodos.setState({ links });
   await setPluginValue(PLUGIN, KEY.links, links);
+  // The Overview's mail items follow the links too.
+  void queryClient.invalidateQueries({ queryKey: ["plugin-items"] });
   const meta = useGmailTodos.getState().meta;
   for (const t of gmailTodos(await listTodos())) {
     const m = meta[t.source!.id];
-    if (!m || t.completedAt || m.domain !== domain) continue;
-    const to = folderFor(links, domain);
+    if (!m || t.completedAt || (m.domain !== domain && addressOf(m.from) !== domain)) continue;
+    const to = folderForSender(links, m.from);
     if (to !== t.folderId) await updateTodo(t.id, { folderId: to });
   }
 }

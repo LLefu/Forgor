@@ -1,4 +1,7 @@
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
+import { useFolders } from "@/app/queries";
+import { folderForName } from "@/lib/workLog";
+import type { WorkSubjectInfo } from "@/plugins/types";
 import { useWebviewPlacement } from "@/components/useWebviewPlacement";
 import { isTauri } from "@/platform/env";
 import { hideCalendarView, hideMeetView, placeCalendarView, placeMeetView } from "@/platform/calendar";
@@ -30,4 +33,19 @@ export function MeetPage() {
       {meet ? `${meet.title}: Google Meet shows in the desktop app.` : "Google Meet shows in the desktop app."}
     </div>
   );
+}
+
+/**
+ * What the Meet tab is about, for the work log: the call, under the folder named in its title
+ * ("Lucanet - Weekly check-in" → Lucanet; Tommy's choice, 2.1.1: like T3 projects, meetings carry the
+ * client's name). No folder named: no folder.
+ */
+export function useMeetWorkSubject(): WorkSubjectInfo | null {
+  const meet = useCalendar((s) => s.meet);
+  const { data: folders = [] } = useFolders();
+  return useMemo(() => {
+    if (!meet) return null;
+    const code = meet.url.replace(/^https:\/\/meet\.google\.com\//, "");
+    return { kind: "call", ref: `meet:${code}`, title: meet.title, folderId: folderForName(meet.title, folders)?.id ?? null };
+  }, [meet, folders]);
 }

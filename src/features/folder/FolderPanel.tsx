@@ -177,7 +177,7 @@ function FolderBody({ folder }: { folder: FolderRow }) {
           <Attachments folderPath={folder.path} />
 
           {data.done.length > 0 && (
-            <Section title="Completed" count={data.done.length} collapsible>
+            <Section title="Completed" count={data.done.length} collapsible foldId="folder-completed">
               {data.done.map((t) => (
                 <TodoRow key={t.id} todo={t} showFolder={false} />
               ))}

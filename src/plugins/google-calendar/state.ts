@@ -15,7 +15,7 @@ import {
   stopCalendarView,
   type CalEvent,
 } from "@/platform/calendar";
-import { dayBounds, mergeMeetings, type Meeting } from "./meetings";
+import { dayBounds, mergeMeetings, type Meeting, type Joined } from "./meetings";
 import { startCalendarThemeSync } from "./theme";
 
 export const PLUGIN = "google-calendar";
@@ -38,7 +38,9 @@ export const useCalendar = create<{
   /** The Meet tab: the call it shows (its link and the meeting's title), and whether it's connected. */
   meet: { url: string; title: string } | null;
   inCall: boolean;
-}>(() => ({ meetings: [], day: 0, needsAllow: [], problems: {}, loaded: false, meet: null, inCall: false }));
+  /** Meet calls you were in today (left early: the bar doesn't turn red again). */
+  joined: Joined[];
+}>(() => ({ meetings: [], day: 0, needsAllow: [], problems: {}, loaded: false, meet: null, inCall: false, joined: [] }));
 
 let reading: Promise<void> | null = null;
 
@@ -65,7 +67,8 @@ export function readToday(): Promise<void> {
           }
         }
       }
-      useCalendar.setState({ meetings: mergeMeetings(byAccount), day: from, needsAllow, problems, loaded: true });
+      const newDay = useCalendar.getState().day !== from;
+      useCalendar.setState({ meetings: mergeMeetings(byAccount), day: from, needsAllow, problems, loaded: true, ...(newDay ? { joined: [] } : {}) });
     } finally {
       reading = null;
     }
@@ -142,7 +145,8 @@ export function startCalendar(): () => void {
     if (e.kind === "shortcut") void runShortcutById(e.id);
     else if (e.kind === "meet") void openMeet(e.url).catch((err) => showError(err, "Couldn't open the call"));
     else if (e.kind === "call") {
-      useCalendar.setState({ inCall: e.on });
+      const { meet, joined } = useCalendar.getState();
+      useCalendar.setState({ inCall: e.on, ...(e.on && meet ? { joined: [...joined, { url: meet.url, at: Date.now() }].slice(-50) } : {}) });
       // You left the call in Meet: its tab closes, unless it connects again right away.
       clearTimeout(leaving);
       if (e.left) leaving = setTimeout(closeMeetTab, LEAVE_WAIT);

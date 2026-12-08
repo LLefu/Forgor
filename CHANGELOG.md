@@ -5,6 +5,31 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Added
+- **Overview:**
+  - A label row above the list (Key, Title, Status, Due…), always visible while scrolling. Click a label to sort by it (within the groups), again to reverse, a third time for the default order.
+  - Subtasks are folded under their parent behind a small arrow with how many there are; open ones stay open. Searching for a subtask opens its parent.
+  - Todos a plugin made from a Slack message or an email count under Slack Forgor / Gmail Forgor in the source filter and groups; "Todos" is only your own.
+  - Work without a client gets a suggestion when its title, key, sender or channel names one of your clients (**→ Acme**), and **+ Client** on hover to pick any. For mail, Slack, pull requests and Jira tickets that links everything from the same sender's domain (or address), channel, repository or Jira board to that client from then on; your own todo just moves. **Undo** is in the notice; links can be removed in the folder's panel. (Gmail Forgor 1.2.0, Slack Forgor 1.3.0, Bitbucket 1.7.1, Jira 1.8.1)
+  - **No client** at the bottom of the client rail: everything without a client, also in the work log.
+- Folded sections stay folded when you come back to a tab or restart: the Overview's groups and subtasks, the work log's cards, Jira's sprints, backlog and swimlanes (Jira 1.8.1). Tabs also remember where you had scrolled (until Forgor restarts).
+- Slack Forgor: an opt-in emoji reaction on the message a todo was made from (off by default, your choice of emoji, 👀 when the workspace doesn't have it). Never on your own messages or older saves, and never a reply. (Slack Forgor 1.3.0)
+- Google Calendar follows Forgor's light or dark mode, inside Forgor only (your Google setting stays as it is). (Google Calendar 1.1.0)
+- Plugins: `api.app.openLinks(urls)` opens a set of links the way a todo's "Open N links" does (Slack and Gmail links in Forgor, the rest together in one new browser window). The plugin guide has a recipe for a block of links with an "Open all" button.
+- Google Calendar: Teams and Zoom links are recognised too; Join opens them in the browser. (Google Calendar 1.1.0)
+- Work log: time in a Meet call goes to the folder named in the meeting's title ("Lucanet - Weekly check-in" → Lucanet). Only from now on.
+
+### Changed
+- Google Calendar's meeting bar turns red with Join only while you're missing a call that started: meetings without a call stay their normal color, and so does a call you left early (Rejoin is in the list). A Teams or Zoom call is red only for its first 10 minutes, since Forgor can't see whether you're in it.
+- Mail and Slack conversations in the Overview go to the folder their sender or channel is linked to, like the todos made from them already did. A sender on free mail (or your own domain) can be linked by address. (Gmail Forgor 1.2.0, Slack Forgor 1.3.0)
+- Slack Forgor: a done todo whose saved message comes back on Slack's list reopens instead of staying done; saving a message again after its todo was deleted makes a new todo. A todo from a DM says "Marc:", one from a group message "Marc in a group message:".
+
+### Fixed
+- T3 Code's page had its bottom-left corner cut off (rounded on the wrong side). (T3 Code 1.4.1)
+- "Open in Slack" on a todo hung on Slack's "open in the app" page: Slack links now open inside the Slack tab directly.
+- Opening a folder showed "The plugin "Slack Forgor" / "Gmail Forgor" ran into an error here" (with an error notice) for every folder without Slack or mail links. (Slack Forgor 1.3.0, Gmail Forgor 1.2.0)
+- Hubspot's Tablet view showed sites' mobile layout when macOS shows scroll bars always: the scroll bar took 17 px of the 776. Tablet and Phone now give the page the full 776 / 375 px. (Hubspot 1.2.1)
+
 ## 2.1.0 (2026-12-07)
 
 ### Added

@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
+import { useScrollMemory } from "./scrollMemory";
 import { MAIN_WINDOW, layoutOfWindow, useUI, type View } from "./store";
 import { useNotes } from "./queries";
 import { dropSide, type DropSide, type Layout } from "./layout";
@@ -128,6 +129,9 @@ function Group({ id, platform }: { id: string; platform: Platform }) {
     const g = s.groups.find((x) => x.id === id);
     return g?.tabs.find((t) => t.id === g.activeTab)?.view ?? null;
   });
+  const tabId = useUI((s) => s.groups.find((x) => x.id === id)?.activeTab ?? null);
+  const main = useRef<HTMLElement>(null);
+  useScrollMemory(main, view ? tabId : null);
   const focused = useUI((s) => s.activeGroup === id);
   const dragging = useTabDrag((s) => !!s.tabId);
   // A click or focus anywhere in it makes it the split view new tabs open in.
@@ -142,7 +146,7 @@ function Group({ id, platform }: { id: string; platform: Platform }) {
     >
       <TabBar groupId={id} />
       <div className="relative min-h-0 flex-1">
-        <main className="h-full overflow-y-auto" data-testid="main">
+        <main ref={main} className="h-full overflow-y-auto" data-testid="main">
           <MainView view={view} platform={platform} />
         </main>
         {dragging && <DropZones groupId={id} />}

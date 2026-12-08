@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barMeeting, dayBounds, mergeMeetings, untilText } from "./meetings";
+import { barMeeting, barState, dayBounds, mergeMeetings, untilText, wasIn } from "./meetings";
 import type { CalEvent } from "@/platform/calendar";
 
 const at = (h: number, m = 0) => new Date(2026, 11, 8, h, m).getTime();
@@ -35,5 +35,28 @@ describe("meeting bar", () => {
     expect(untilText(12 * 60_000)).toBe("in 12 min");
     expect(untilText(60 * 60_000)).toBe("in 1 h");
     expect(untilText(85 * 60_000 - 1)).toBe("in 1 h 25 min");
+  });
+
+  it("red only for a call you're missing; plain for entries without a call and after leaving early", () => {
+    const meet = "https://meet.google.com/abc";
+    const teams = "https://teams.microsoft.com/l/meetup-join/x";
+    const going = (more: Partial<CalEvent>) => ({ meeting: { ...ev("m", at(10), at(11), more), email: "a" }, now: true });
+    const o = { inCall: false, joined: [] as { url: string; at: number }[], now: at(10, 5) };
+    // In a call: green.
+    expect(barState(going({ meet }), { ...o, inCall: true }).live).toBe("call");
+    // A Meet call you're not in: red with Join in Forgor's Meet tab.
+    expect(barState(going({ meet }), o)).toEqual({ live: "started", join: { url: meet, meet: true } });
+    // You were in it and left before the end: plain (Rejoin stays in the list).
+    expect(barState(going({ meet }), { ...o, joined: [{ url: meet, at: at(10, 2) }] })).toEqual({ live: null, join: null });
+    // The same link earlier in the day (a fixed personal Meet room) doesn't count for this meeting.
+    expect(barState(going({ meet }), { ...o, joined: [{ url: meet, at: at(8) }] }).live).toBe("started");
+    expect(wasIn({ meet, start: at(10), end: at(11) }, [{ url: meet, at: at(9, 55) }])).toBe(true);
+    // No call at all (a focus block, an in-person meeting): plain.
+    expect(barState(going({}), o)).toEqual({ live: null, join: null });
+    // Teams/Zoom: red with Join (the browser) for the first 10 minutes, then plain.
+    expect(barState(going({ call: teams }), o)).toEqual({ live: "started", join: { url: teams, meet: false } });
+    expect(barState(going({ call: teams }), { ...o, now: at(10, 10) }).live).toBeNull();
+    // Not started yet: plain.
+    expect(barState({ ...going({ meet }), now: false }, o).live).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Group } from "./work";
+import type { Column, ColumnSort, Group } from "./work";
 
 /** What the Overview shows: kept in localStorage, shared so a shortcut can open it on the work log. */
 export interface OverviewView {
@@ -12,10 +12,13 @@ export interface OverviewView {
   mode: "all" | "waiting" | "worklog";
   /** "due" (the default order) or "plugin:<id>": a plugin's own priority (`overviewPriority`), offered only while one is on. */
   sort: string;
+  /** A column picked in the label row (2.1.1): sorts within the groups, over `sort`; null = the default order. */
+  column: ColumnSort | null;
 }
 
 const STORE = "forgor.overview.v2";
-const DEFAULT_VIEW: OverviewView = { client: null, group: "client", sources: [], showDone: false, mode: "all", sort: "due" };
+const DEFAULT_VIEW: OverviewView = { client: null, group: "client", sources: [], showDone: false, mode: "all", sort: "due", column: null };
+const COLUMNS: Column[] = ["key", "title", "rank", "client", "status", "estimate", "due"];
 const MODES = ["all", "waiting", "worklog"];
 
 function loadView(): OverviewView {
@@ -26,6 +29,7 @@ function loadView(): OverviewView {
       ...view,
       mode: MODES.includes(view.mode) ? view.mode : "all",
       sort: typeof view.sort === "string" ? view.sort : "due",
+      column: view.column && COLUMNS.includes(view.column.by) ? { by: view.column.by, desc: view.column.desc === true } : null,
       sources: Array.isArray(view.sources) ? view.sources.filter((x) => typeof x === "string") : [],
     };
   } catch {

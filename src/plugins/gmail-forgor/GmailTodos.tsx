@@ -7,7 +7,7 @@ import type { Folder, Todo } from "@/data/types";
 import { showError } from "@/components/Toasts";
 import { cn } from "@/lib/utils";
 import { connectAccount, useGmail } from "./state";
-import { folderFor, linkable, makeTodosFromBefore, PLUGIN, setChosenLabels, setLink, setTodoMode, TODO_MODES, useGmailTodos, type TodoMode } from "./todos";
+import { folderFor, makeTodosFromBefore, senderLink, PLUGIN, setChosenLabels, setLink, setTodoMode, TODO_MODES, useGmailTodos, type TodoMode } from "./todos";
 
 /** Settings: which threads become todos (off by default), the labels, and the ones from before. */
 export function GmailTodoSettings() {
@@ -69,30 +69,35 @@ export function GmailTodoSettings() {
   );
 }
 
-/** In a todo made from a Gmail thread: which folder mail from that sender's domain goes in. Nothing for other todos. */
+/** In a todo made from a Gmail thread: which folder mail from that sender (its domain, or its address for free mail) goes in. Nothing for other todos. */
 export function GmailTodoSection({ todo }: { todo: Todo }) {
   const meta = useGmailTodos((s) => (todo.source?.plugin === PLUGIN ? s.meta[todo.source.id] : undefined));
   const links = useGmailTodos((s) => s.links);
   const accounts = useGmail((s) => s.accounts);
-  if (!meta || !linkable(meta.domain, accounts.map((a) => a.email))) return null;
+  if (!meta) return null;
+  const link = senderLink(meta.from, accounts.map((a) => a.email));
+  if (!link) return null;
   return (
     <div className="mb-3 space-y-1.5" data-testid="gmail-todo-section">
       <div className="text-xs font-medium text-muted-foreground">Folder for Gmail todos</div>
       <div className="flex items-center gap-2 text-xs">
-        <span className="min-w-0 flex-1 truncate">From @{meta.domain}</span>
-        <FolderSelect value={folderFor(links, meta.domain)} onChange={(f) => void setLink(meta.domain, f).catch(showError)} noneLabel="No folder" testId="gmail-link-domain" className="w-44" />
+        <span className="min-w-0 flex-1 truncate">From {link.includes("@") ? link : `@${link}`}</span>
+        <FolderSelect value={folderFor(links, link)} onChange={(f) => void setLink(link, f).catch(showError)} noneLabel="No folder" testId="gmail-link-domain" className="w-44" />
       </div>
     </div>
   );
 }
 
+/** One empty list for every folder without links: a new `[]` per read made the store look changed on every render (React #185). */
+const NO_LINKS: never[] = [];
+
 /** In a folder's panel: the mail domains linked to it (only when there are some). */
 export function FolderGmail({ folder }: { folder: Folder }) {
-  const linked = useGmailTodos((s) => s.links[folder.id] ?? []);
+  const linked = useGmailTodos((s) => s.links[folder.id] ?? NO_LINKS);
   if (!linked.length) return null;
   return (
     <div data-testid="folder-gmail">
-      <Section title="Gmail todos from">
+      <Section title="Mail from">
         <div className="flex flex-wrap items-center gap-1.5 px-2 pb-1.5 pt-0.5">
           {linked.map((d) => (
             <span key={d} className="inline-flex items-center gap-1 rounded border py-0.5 pl-1.5 pr-0.5 text-xs" data-testid="gmail-link-chip">

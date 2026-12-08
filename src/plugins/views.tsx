@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Puzzle } from "lucide-react";
 import { create } from "zustand";
 import { useUI, type PluginView } from "@/app/store";
@@ -184,6 +184,12 @@ export function PluginOverviewTop({ client, folderIds }: { client: Folder | null
       })}
     </div>
   );
+}
+
+/** Built-in plugins' `overviewAssign`, by plugin id (only enabled ones). */
+export function useOverviewAssigners(): Map<string, NonNullable<Plugin["overviewAssign"]>> {
+  const plugins = useEnabledPlugins();
+  return useMemo(() => new Map(plugins.filter((p) => p.overviewAssign).map((p) => [p.id, p.overviewAssign!])), [plugins]);
 }
 
 /** Plugins that rank the Overview's rows (`overviewPriority`): their id and the sort choice's name. */

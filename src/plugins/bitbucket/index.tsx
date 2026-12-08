@@ -14,6 +14,7 @@ import { useLinkedRepos, usePullRequests } from "./state";
 import { BITBUCKET_NOTIFICATIONS, startBitbucketNotifications } from "./notify";
 import { bitbucketChat } from "./chat";
 import { bitbucketItems } from "./items";
+import { bitbucketAssign } from "./assign";
 
 /** Sidebar: Pull requests, with how many open ones the overview lists (mine and review requests), like Jira's count. Same queries as the overview. */
 function PullRequestsNav() {
@@ -28,7 +29,7 @@ export const bitbucketPlugin: Plugin = {
   name: "Bitbucket",
   description:
     "See your open pull requests and the ones waiting for your review: per folder (link repositories in the folder's panel) and all together. On a pull request's page: read the diff, approve or request changes, comment (also on a line), manage reviewers, merge or decline.",
-  version: "1.7.0",
+  version: "1.7.1",
   author: "Forgor",
   icon: GitPullRequest,
   favicon: bitbucketFavicon,
@@ -55,4 +56,5 @@ export const bitbucketPlugin: Plugin = {
   start: startBitbucketNotifications,
   chat: bitbucketChat,
   items: bitbucketItems,
+  overviewAssign: bitbucketAssign,
 };

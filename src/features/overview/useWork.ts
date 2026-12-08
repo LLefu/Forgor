@@ -4,6 +4,7 @@ import { useUI } from "@/app/store";
 import { todayStr } from "@/lib/dates";
 import { setDone } from "@/data/todos";
 import { useItems } from "@/plugins/items";
+import { pluginName } from "@/plugins/host";
 import { itemRows, todoRows } from "./work";
 
 /** Every row of the Overview (todos + enabled plugins' items), for the page and the sidebar's count. */
@@ -14,7 +15,7 @@ export function useWorkRows() {
   const today = todayStr();
   const rows = useMemo(() => {
     const actions = { open: (id: string) => useUI.getState().openTodo(id), complete: (id: string, done: boolean) => void setDone(id, done) };
-    return [...todoRows(todos, folders, today, actions), ...itemRows(items.items, folders, today, todos)];
+    return [...todoRows(todos, folders, today, actions, pluginName), ...itemRows(items.items, folders, today, todos)];
   }, [todos, folders, items.items, today]);
   return { rows, folders, today, items, loading: todosLoading || items.isLoading };
 }

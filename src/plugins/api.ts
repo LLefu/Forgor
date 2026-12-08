@@ -1,4 +1,5 @@
 import * as React from "react";
+import { openLinks } from "@/app/links";
 import { useOwnerWindow } from "@/app/windowContext";
 import type { TodoSource } from "@/data/types";
 import { useQuery } from "@tanstack/react-query";
@@ -136,6 +137,8 @@ export function createPluginApi(id: string) {
       useItems,
       /** The same once, outside React. */
       listItems: () => listItems(),
+      /** Opens web links like a todo's "Open N links" (Slack/Gmail ones in Forgor, the rest in one new browser window; asks above 10). Since 2.1.1. */
+      openLinks: (urls: string[]) => openLinks(urls.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u))),
     },
     /** The app's data layer: notes and folders (create, rename, move…), todos. Changes refresh the app by themselves. */
     data: {

@@ -233,6 +233,7 @@ pub fn run() {
             slack_view::slack_view_link,
             slack_view::slack_view_saved,
             slack_view::slack_view_saved_mark,
+            slack_view::slack_view_react,
             gmail::gmail_connect,
             gmail::gmail_disconnect,
             gmail::gmail_profile,
@@ -298,6 +299,7 @@ pub fn run() {
             hubspot_view::hubspot_view_find,
             hubspot_view::hubspot_view_focus,
             hubspot_view::hubspot_view_devtools,
+            hubspot_view::hubspot_scrollbar_width,
         ])
         .setup(|app| {
             windows::main_window(app)?;
