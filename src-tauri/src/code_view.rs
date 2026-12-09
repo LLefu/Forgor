@@ -93,6 +93,35 @@ fn t3_command(app: &AppHandle) -> Result<Command, String> {
     let path = updated_runtime(app, launcher.as_deref())
         .or(launcher)
         .ok_or("T3 Code isn't installed (or hasn't been opened once yet).")?;
+    Ok(command_at(app, &path))
+}
+
+/// The `t3` matching the running server's version (`serverVersion` in its runtime
+/// file), for commands that use its data (`pair`, `auth`): another version's CLI
+/// refuses ("would change its database schema"), e.g. Forgor's updated runtime while
+/// T3's own app runs its older bundled server. Falls back to `t3_command`.
+fn server_t3_command(app: &AppHandle) -> Result<Command, String> {
+    let running = (|| {
+        let text = std::fs::read_to_string(t3_home(app)?.join("userdata").join("server-runtime.json")).ok()?;
+        let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+        json.get("serverVersion")?.as_str().map(str::to_string)
+    })();
+    let Some(version) = running else { return t3_command(app) };
+    let name = if cfg!(windows) { "t3.exe" } else { "t3" };
+    if let Some(dir) = t3_home(app).map(|h| h.join("runtime").join("versions").join(&version)) {
+        if dir.join(".install-complete").is_file() && dir.join(name).is_file() {
+            return Ok(command_at(app, &dir.join(name)));
+        }
+    }
+    if let Some(launcher) = launcher(app) {
+        if launcher_app_version(&launcher).is_some_and(|v| version_key(&v) == version_key(&version)) {
+            return Ok(command_at(app, &launcher));
+        }
+    }
+    t3_command(app)
+}
+
+fn command_at(app: &AppHandle, path: &std::path::Path) -> Command {
     #[cfg(windows)]
     let mut cmd = {
         use std::os::windows::process::CommandExt;
@@ -108,12 +137,12 @@ fn t3_command(app: &AppHandle) -> Result<Command, String> {
         cmd
     };
     #[cfg(not(windows))]
-    let mut cmd = Command::new(&path);
+    let mut cmd = Command::new(path);
     if let Some(home) = app.path().home_dir().ok() {
         cmd.current_dir(home);
     }
     cmd.stdin(Stdio::null());
-    Ok(cmd)
+    cmd
 }
 
 /// Where the running server listens, from its runtime file. Only loopback
@@ -332,7 +361,7 @@ pub fn stop(app: &AppHandle) {
 
 /// A one-time pairing URL from `t3 pair` (the token never leaves Rust).
 fn pairing_url(app: &AppHandle, origin: &Url) -> Result<Url, String> {
-    let out = disclaim::output(t3_command(app)?.args(["pair", "--label", "Forgor", "--ttl", "2m"]))
+    let out = disclaim::output(server_t3_command(app)?.args(["pair", "--label", "Forgor", "--ttl", "2m"]))
         .map_err(|e| format!("Couldn't pair with T3 Code: {e}"))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let token = text
@@ -460,6 +489,9 @@ const PASSED_SHORTCUTS: &[&str] = &[
 /// The Code webview may only show T3's own (loopback) pages: a shortcut is
 /// forwarded to the main page, and other web addresses open in the browser.
 fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
+    if crate::middle_click::handle(app, LABEL, url) {
+        return false;
+    }
     match url.scheme() {
         "forgor-shortcut" => {
             let id = url.host_str().unwrap_or_default();
@@ -522,6 +554,7 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
         // Same as the main window: let the page handle HTML5 drag and drop itself.
         .disable_drag_drop_handler()
         .initialization_script(SHORTCUT_SCRIPT)
+        .initialization_script_for_all_frames(&crate::middle_click::script(true))
         // Trackpad swipes: back / forward in Forgor (swipe.rs).
         .initialization_script(&crate::swipe::to_forgor(r#"location.href = "forgor-shortcut://" + id;"#))
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
@@ -691,7 +724,7 @@ const SESSION_SECRET: &str = "t3:session";
 /// A read-only bearer session (`orchestration:read`): Forgor can see what the
 /// agents do, nothing more. Issued once by `t3 auth session issue`, kept in the keychain.
 fn issue_session(app: &AppHandle) -> Result<String, String> {
-    let out = disclaim::output(t3_command(app)?.args(["auth", "session", "issue", "--scope", "orchestration:read", "--ttl", "365d", "--label", "Forgor", "--json"]))
+    let out = disclaim::output(server_t3_command(app)?.args(["auth", "session", "issue", "--scope", "orchestration:read", "--ttl", "365d", "--label", "Forgor", "--json"]))
         .map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout);
     let json = text.find('{').zip(text.rfind('}')).map(|(a, b)| &text[a..=b]).ok_or("T3 Code didn't issue a session.")?;
@@ -849,7 +882,7 @@ fn thread_of(url: &url::Url, env: &str) -> Option<String> {
 pub async fn code_view_thread(app: AppHandle, webview: Webview) -> Result<Option<String>, String> {
     only_main(&webview)?;
     let Some(env) = environment_id(&app) else { return Ok(None) };
-    Ok(app.get_webview(LABEL).and_then(|v| v.url().ok()).and_then(|u| thread_of(&u, &env)))
+    Ok(app.get_webview(LABEL).and_then(|v| crate::windows::url_of(&v)).and_then(|u| thread_of(&u, &env)))
 }
 
 #[cfg(test)]

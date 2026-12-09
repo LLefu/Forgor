@@ -269,7 +269,7 @@ export function OverviewPage() {
             </Button>
           )}
           <Tooltip content="Refresh tickets, pull requests, mail and messages, and sync todos from Slack and Gmail">
-            <Button size="icon" variant="ghost" onClick={refresh} aria-label="Refresh" data-testid="overview-refresh">
+            <Button size="icon" variant="ghost" onClick={refresh} aria-label="Refresh" data-testid="overview-refresh" data-page-refresh>
               <RefreshCw className={items.isLoading || refreshing ? "animate-spin" : undefined} />
             </Button>
           </Tooltip>

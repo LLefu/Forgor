@@ -1,4 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { refreshAll } from "@/app/refresh";
+import { queryClient } from "@/app/queries";
 import { segmentedItem, segmentedTrack } from "@/features/themes/Segmented";
 import { useFolders, useTodos } from "@/app/queries";
 import { useUI } from "@/app/store";
@@ -22,6 +26,14 @@ export function AllTasks() {
   const visible = useMemo(() => todos.filter((t) => isOpen(t) || (showDone && t.status === "done")), [todos, showDone]);
   const groups = useMemo(() => groupTasks(visible, sort, folders, today), [visible, sort, folders, today]);
   const count = visible.filter((t) => !t.parentId).length;
+  const [refreshing, setRefreshing] = useState(false);
+  // Plugins that make todos (Slack's saved messages, Gmail's starred mail) check now instead of on their timer.
+  const refresh = () => {
+    setRefreshing(true);
+    void refreshAll()
+      .then(() => queryClient.invalidateQueries({ queryKey: ["todos"] }))
+      .finally(() => setRefreshing(false));
+  };
 
   return (
     <div className="mx-auto max-w-3xl pb-16">
@@ -44,6 +56,9 @@ export function AllTasks() {
               </button>
             ))}
           </div>
+          <Button size="icon" variant="ghost" onClick={refresh} disabled={refreshing} aria-label="Refresh" data-testid="todos-refresh" data-page-refresh>
+            <RefreshCw className={refreshing ? "animate-spin" : undefined} />
+          </Button>
         </div>
       </PageHeader>
       <div className="px-6">

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { MAIN_WINDOW, useUI } from "./store";
 import { AppWindows, useHostWindow } from "./windows";
 import { onAllWindows } from "./allWindows";
+import { useMiddleClickLinks } from "./middleClick";
 import { Sidebar, SidebarRail } from "./Sidebar";
 import { installPluginErrorListeners } from "@/plugins/listeners";
 import { useShortcuts } from "@/features/shortcuts/all";
@@ -44,6 +45,8 @@ export function Shell({ platform }: { platform: Platform }) {
   useWindowDragging();
   // Two-finger swipes on a Mac trackpad: back / forward, like Chrome.
   useSwipeNavigation();
+  // Middle click on a web link: a new tab (Forgor's pages and the sites' tabs).
+  useMiddleClickLinks();
 
   // Mouse side buttons (button 3 = back, 4 = forward), like in a browser.
   useEffect(() => {

@@ -3,6 +3,7 @@ import codeRust from "../../src-tauri/src/code_view.rs?raw";
 import slackRust from "../../src-tauri/src/slack_view.rs?raw";
 import gmailRust from "../../src-tauri/src/gmail_view.rs?raw";
 import hubspotRust from "../../src-tauri/src/hubspot_view.rs?raw";
+import browserRust from "../../src-tauri/src/browser_view.rs?raw";
 import { APP_SHORTCUTS } from "./shortcuts";
 
 describe.each([
@@ -31,4 +32,13 @@ it.each([
 ])("⌘W inside %s closes the tab, not Forgor's window", (_, rust) => {
   const script = rust.slice(rust.indexOf("const SHORTCUT_SCRIPT"), rust.indexOf("const PASSED_SHORTCUTS"));
   expect(script).toMatch(/KeyW"\) id = "close-tab"/);
+});
+
+it("every Forgor shortcut a page in a browser tab may ask for is one the app runs", () => {
+  const list = /const PASSED_SHORTCUTS: &\[&str\] = &\[([^\]]*)\]/.exec(browserRust)?.[1] ?? "";
+  const ids = [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  expect(ids).toContain("close-tab");
+  for (const id of ids) expect(/^tab-[0-9]$/.test(id) || APP_SHORTCUTS.some((s) => s.id === id), id).toBe(true);
+  // ⌘W closes the tab, not Forgor's window.
+  expect(browserRust).toMatch(/KeyW"\) s\("close-tab"\)/);
 });

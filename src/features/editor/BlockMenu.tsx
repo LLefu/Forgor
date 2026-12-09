@@ -76,7 +76,7 @@ export function BlockMenu({
         onClose();
         onClick();
       }}
-      className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground"
+      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground"
       data-testid={testId}
     >
       {icon}
@@ -90,7 +90,7 @@ export function BlockMenu({
   return createPortal(
     <div
       ref={ref}
-      className="fixed z-50 max-h-[70vh] min-w-52 overflow-y-auto rounded border bg-popover p-1 text-[13px] shadow-lg"
+      className="fixed z-50 max-h-[70vh] min-w-52 overflow-y-auto popup p-1 text-[13px]"
       style={{ left, top }}
       data-testid="block-menu"
       role="menu"

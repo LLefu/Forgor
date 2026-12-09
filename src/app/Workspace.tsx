@@ -2,8 +2,9 @@ import { memo, useEffect, useRef, useState } from "react";
 import { useScrollMemory } from "./scrollMemory";
 import { MAIN_WINDOW, layoutOfWindow, useUI, type View } from "./store";
 import { useNotes } from "./queries";
+import { heldOffBar } from "./dragFloat";
 import { dropSide, type DropSide, type Layout } from "./layout";
-import { TabBar, useTabDrag, useTabDragCleanup } from "./TabBar";
+import { TabBar, endTabDragState, useTabDrag, useTabDragCleanup } from "./TabBar";
 import { OverviewPage } from "@/features/overview/OverviewPage";
 import { NothingOpen } from "./NothingOpen";
 import { cn } from "@/lib/utils";
@@ -142,6 +143,7 @@ function Group({ id, platform }: { id: string; platform: Platform }) {
       onPointerDownCapture={focus}
       onFocusCapture={focus}
       data-testid="group"
+      data-group-id={id}
       data-active={focused}
     >
       <TabBar groupId={id} />
@@ -178,7 +180,8 @@ function DropZones({ groupId }: { groupId: string }) {
       onDragOver={(e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
-        const next = dropSide(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
+        // Just under the tab bar the tab is still held by it: no zone yet.
+        const next = heldOffBar() ? null : dropSide(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
         if (next !== side) setSide(next);
       }}
       onDragLeave={(e) => {
@@ -186,14 +189,14 @@ function DropZones({ groupId }: { groupId: string }) {
       }}
       onDrop={(e) => {
         e.preventDefault();
-        const tabId = useTabDrag.getState().tabId;
-        useTabDrag.setState({ tabId: null });
-        if (!tabId || !side) return;
+        const { tabIds, collapsed } = useTabDrag.getState();
+        endTabDragState();
+        if (!tabIds.length || !side) return;
         const ui = useUI.getState();
         if (side === "center") {
           const group = ui.groups.find((g) => g.id === groupId);
-          if (group && !group.tabs.some((t) => t.id === tabId)) ui.moveTab(tabId, group.tabs.length, groupId);
-        } else ui.splitTab(tabId, groupId, side);
+          if (group && !group.tabs.some((t) => tabIds.includes(t.id))) ui.moveTabs(tabIds, group.tabs.length, groupId, { collapsed });
+        } else ui.splitTabs(tabIds, groupId, side);
       }}
       data-testid="drop-zones"
     >

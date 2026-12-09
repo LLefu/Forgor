@@ -95,7 +95,7 @@ export const MentionSuggest = forwardRef<
   const below = state.coords.bottom + 320 < win.innerHeight;
   return createPortal(
     <div
-      className="fixed z-50 max-h-80 w-80 overflow-y-auto rounded border bg-popover p-1 text-[13px] shadow-lg"
+      className="fixed z-50 max-h-80 w-80 overflow-y-auto popup p-1 text-[13px]"
       style={below ? { left: state.coords.left, top: state.coords.bottom + 4 } : { left: state.coords.left, bottom: win.innerHeight - state.coords.bottom + 24 }}
       data-testid="mention-suggest"
     >
@@ -110,7 +110,7 @@ export const MentionSuggest = forwardRef<
               onPick(it.pick);
             }}
             onMouseEnter={() => setIndex(i)}
-            className={cn("flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left", i === index && "bg-muted")}
+            className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left", i === index && "bg-muted")}
             data-testid="mention-option"
           >
             {it.pick.kind === "create-note" ? (

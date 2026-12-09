@@ -5,6 +5,30 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Added
+- **Tab groups**: tabs of the same kind sit together (all browser tabs, all notes, Forgor's own pages, each plugin's) on a soft background of their own. A tab opened from another one of the same kind joins its group (a Jira ticket next to the Jira page).
+  - Fold a group with the small arrow at its left (or right-click → Collapse group): it becomes one chip with an icon of each kind of tab in it and a count; click it to open it again. Drag the arrow or the chip to move the whole group, to another split view or out of the window, and a folded group stays folded.
+  - Drag a tab out of its group: it stays inside the group and catches on its edge (which lights up) until pulled far enough, sideways or up and down, then lets go. Drop it in another group to join it, or in the middle between two groups to make a group of its own. Right-click → Remove from group / Close group.
+  - The dragged tab itself follows the pointer (no second copy) and slides into place when dropped.
+  - Middle-click a group (its background, its arrow or the folded chip) to close all its tabs: a small "Close N tabs?" asks right where you clicked (Enter confirms).
+  - Groups and folds are remembered.
+- The browser's **+** now sits right after the browser tab you're on, or after the last browser tab of a group you're not in; the new tab opens there, ready to type in.
+- Menus, popovers, suggestion lists, the find bar, notices and the search popup share one look (rounded like the tab groups, a soft shadow, a short fade as they open).
+- **Browser** (new built-in plugin, off by default; Browser 1.0.0): web pages in Forgor's tabs. Every browser tab is a normal Forgor tab, so it works in split views and windows of their own, comes back after a restart and reopens with ⌘⇧T.
+  - An address bar that also searches (Google, DuckDuckGo, Bing, Ecosia, Startpage or Brave Search: the plugin's settings), back, forward, reload and stop, a loading line, and the page's own title and icon on its tab.
+  - ⌘T opens a new tab (changeable in Settings → Shortcuts), ⌘L goes to the address bar, ⌘R reloads, ⌘F / ⌘G find on the page, ⌘[ and ⌘] or a two-finger swipe go back and forward.
+  - Links that want a new tab open as a new Forgor tab; ⌘-click or middle-click opens one behind the current tab. A site's sign-in pop-up opens as a small window and closes by itself.
+  - ⌘+ / ⌘− / ⌘0 zoom a site, remembered per site. Tablet and phone widths, and the Web Inspector.
+  - Downloads go to your Downloads folder with the usual notice.
+  - **Open web links in Forgor** (the plugin's settings, off by default): links clicked in notes, todos and elsewhere open in a browser tab instead of your default browser. Slack and Gmail links keep going to their own tabs.
+  - It runs on the system's web engine (Safari's on macOS, Edge's on Windows) with its own logins: not your other browser's, and no extensions. Websites get no camera, microphone or screen yet (asking per site comes later).
+- **Middle-click a link** anywhere (Forgor's own pages, and Slack, Gmail, Calendar, HubSpot, T3 Code and browser tabs) to open it in a new tab: Slack and Gmail links in their own tabs, other links in a new browser tab right after the tab you clicked in, in its group, behind it (with the Browser plugin on; otherwise your default browser).
+- ⌘R (Ctrl+R on Windows) reloads or refreshes the page you're on: it presses the page's refresh button (Overview, Todos, Jira, Bitbucket, Plugins, HubSpot, T3 Code) and reloads the Slack, Gmail and Calendar tabs, also while typing in them. Changeable in Settings → Shortcuts.
+- The Todos page has a refresh button: Slack and Gmail todos are checked right away.
+
+### Fixed
+- macOS: a tab dragged onto a window of its own on another screen (with a different scale, like a laptop's Retina screen and a monitor) opened yet another window instead of going in.
+
 ## 2.1.1 (2026-12-08)
 
 ### Added

@@ -90,7 +90,7 @@ export function PullRequestPage({ param }: { param: string }) {
         </span>
         <div className="flex shrink-0 items-center">
           <Tooltip content="Refresh">
-            <Button size="icon" variant="ghost" onClick={() => void refreshPullRequest(ref).catch(showError)} aria-label="Refresh" disabled={refreshing} data-testid="pr-refresh">
+            <Button size="icon" variant="ghost" onClick={() => void refreshPullRequest(ref).catch(showError)} aria-label="Refresh" disabled={refreshing} data-testid="pr-refresh" data-page-refresh>
               <RefreshCw className={refreshing ? "animate-spin" : undefined} />
             </Button>
           </Tooltip>

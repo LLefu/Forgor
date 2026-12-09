@@ -210,7 +210,7 @@ export function MediaPlayer({
             {muted || volume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
           </IconButton>
           <div className="invisible absolute bottom-full left-1/2 z-20 -translate-x-1/2 pb-1.5 opacity-0 transition-opacity group-hover/vol:visible group-hover/vol:opacity-100 group-has-[:focus-visible]/vol:visible group-has-[:focus-visible]/vol:opacity-100">
-            <div className="rounded border bg-popover px-2 py-2.5 shadow-lg" data-testid="volume-popup">
+            <div className="popup px-2 py-2.5" data-testid="volume-popup">
               <VerticalSlider
                 value={muted ? 0 : volume}
                 onChange={(v) => {

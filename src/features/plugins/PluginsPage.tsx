@@ -98,7 +98,7 @@ function InstallButtons() {
         </Tooltip>
       )}
       <Tooltip content="Load the plugins again (after changing one)">
-        <Button size="icon" variant="ghost" onClick={() => void loadCommunityPlugins()} aria-label="Reload plugins" data-testid="reload-plugins">
+        <Button size="icon" variant="ghost" onClick={() => void loadCommunityPlugins()} aria-label="Reload plugins" data-testid="reload-plugins" data-page-refresh>
           <RotateCw />
         </Button>
       </Tooltip>

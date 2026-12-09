@@ -34,7 +34,7 @@ export const googleCalendarPlugin: Plugin = {
     main: {
       useTab: () => ({ label: "Calendar", icon: CalendarDays }),
       component: () => <CalendarPage />,
-      tabMenu: [{ label: "Reload Calendar", run: reloadCalendarView }],
+      tabMenu: [{ label: "Reload Calendar", run: reloadCalendarView, reload: true }],
     },
     meet: {
       useTab: () => {

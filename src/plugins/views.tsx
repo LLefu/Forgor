@@ -52,7 +52,7 @@ function Unavailable({ title, message, children }: { title: string; message: str
   );
 }
 
-const missingTab = (): { label: string; icon: typeof Puzzle; live?: boolean } => ({ label: "Missing page", icon: Puzzle });
+const missingTab = (): { label: string; icon: typeof Puzzle; live?: boolean; image?: string } => ({ label: "Missing page", icon: Puzzle });
 
 /** A plugin page's tab label and icon. Mount once per plugin page (the hook comes from the page). */
 export function usePluginTab(view: PluginView) {

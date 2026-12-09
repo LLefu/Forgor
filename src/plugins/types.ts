@@ -280,7 +280,8 @@ export interface PluginNotificationKind {
 export interface PluginPage {
   /** The tab's label and icon (may depend on `param`). */
   /** `live` (built-in plugins only, not in the public API): the tab is highlighted, e.g. the Meet tab during a call. */
-  useTab: (param: string | undefined) => { label: string; icon: ComponentType<{ className?: string }>; live?: boolean };
+  /** `image` (built-in plugins only, not in the public API): a picture drawn instead of the plugin's icon (a browser tab's site icon). */
+  useTab: (param: string | undefined) => { label: string; icon: ComponentType<{ className?: string }>; live?: boolean; image?: string };
   component: ComponentType<{ param: string | undefined }>;
   /**
    * What the page is about while it's the tab in front, for the work log
@@ -296,8 +297,18 @@ export interface PluginPage {
    * instead of a second tab steering the same webview).
    */
   routeParam?: (param: string) => void;
+  /**
+   * Built-in plugins only (sanitizeDefinition drops it): the param the page gets when it's
+   * opened without one (the sidebar's Browser → the browser tab used last, or a new one).
+   */
+  defaultParam?: () => string;
+  /**
+   * Built-in plugins only (sanitizeDefinition drops it): while this page's tab is the one
+   * shown in its split view, a + right after it opens another of these (a new browser tab).
+   */
+  newTab?: { label: string; run: () => void };
   /** Built-in plugins only (sanitizeDefinition drops it): extra items in the tab's right-click menu (Slack's Reload). */
-  tabMenu?: { label: string; run: () => void | Promise<void> }[];
+  tabMenu?: { label: string; run: () => void | Promise<void>; /** What ⌘R runs on this page (it has no refresh button of its own). */ reload?: boolean }[];
 }
 
 /** What `overviewAssign` offers for a row: built-in plugins only. */

@@ -80,7 +80,8 @@ describe("tabs in split views", () => {
     expect(titles(right)).toEqual(["b", "c"]);
     ui().focusGroup("g1");
     ui().setView({ kind: "all" });
-    expect(titles("g1")).toEqual(["overview", "a", "all"]);
+    // Forgor's own pages are one tab group: Todos joins the Overview, before the notes.
+    expect(titles("g1")).toEqual(["overview", "all", "a"]);
 
     // "c" is open on the right: opening it from the left split shows it there
     ui().setView({ kind: "note", id: "c" });
@@ -138,7 +139,8 @@ describe("preview tabs", () => {
     ui().setView({ kind: "all" });
     ui().focusGroup("g1");
     ui().setView(note("b"), { preview: true });
-    expect(titles("g1")).toEqual(["overview", "b", "all"]);
+    // In place: "a" was the preview tab (the notes group comes after Forgor's own pages).
+    expect(titles("g1")).toEqual(["overview", "all", "b"]);
     expect(previews()).toEqual(["b"]);
     expect(ui().view).toEqual(note("b"));
     // going back shows "a" again: as the preview now

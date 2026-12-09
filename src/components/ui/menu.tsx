@@ -3,9 +3,9 @@ import { DropdownMenu as DM, ContextMenu as CM } from "radix-ui";
 import { cn } from "@/lib/utils";
 import { usePortalContainer } from "./popover";
 
-const contentCls = "z-50 min-w-[180px] rounded-lg bg-popover p-1 text-[13px] shadow-float";
+const contentCls = "popup z-50 min-w-[180px] p-1 text-[13px]";
 const itemCls =
-  "flex cursor-pointer select-none items-center gap-2 rounded-[5px] px-2 py-1.5 outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:text-muted-foreground";
+  "flex cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1.5 outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:text-muted-foreground";
 
 export const DropdownMenu = DM.Root;
 export const DropdownMenuTrigger = DM.Trigger;

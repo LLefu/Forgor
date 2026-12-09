@@ -226,7 +226,7 @@ function CodeView({ onReconnect }: { onReconnect: () => Promise<void> }) {
           </button>
         </Tooltip>
         <Tooltip content="Reload">
-          <button className="rounded p-1 hover:bg-accent hover:text-foreground" onClick={() => void reload()} aria-label="Reload">
+          <button className="rounded p-1 hover:bg-accent hover:text-foreground" onClick={() => void reload()} aria-label="Reload" data-page-refresh>
             <RotateCw className="size-3.5" />
           </button>
         </Tooltip>

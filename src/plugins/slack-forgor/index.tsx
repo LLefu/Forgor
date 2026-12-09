@@ -61,7 +61,7 @@ export const slackForgorPlugin: Plugin = {
       useTab: () => ({ label: "Slack", icon: Hash }),
       component: () => <SlackPage />,
       // Opened from a notification ("<id> <path>"): the one Slack tab opens it.
-      tabMenu: [{ label: "Reload Slack", run: reloadSlackView }],
+      tabMenu: [{ label: "Reload Slack", run: reloadSlackView, reload: true }],
       routeParam: (param) => {
         const click = parseNotificationParam(param);
         if (click) useSlackNav.setState({ click });

@@ -38,7 +38,7 @@ export const hubspotPlugin: Plugin = {
       useTab: () => ({ label: "Hubspot", icon: Boxes }),
       component: () => <HubspotPage />,
       useWorkSubject: useHubspotWorkSubject,
-      tabMenu: [{ label: "Reload page", run: () => hubspotViewGo("reload") }],
+      tabMenu: [{ label: "Reload page", run: () => hubspotViewGo("reload"), reload: true }],
     },
   },
   settings: HubspotSettings,

@@ -197,6 +197,9 @@ fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Valu
 
 /// Web pages load here; other schemes (mailto…) open outside.
 fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
+    if crate::middle_click::handle(app, LABEL, url) {
+        return false;
+    }
     match url.scheme() {
         "https" | "http" | "about" | "blob" | "data" => true,
         "forgor-hubspot" => {
@@ -239,6 +242,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         // Trackpad swipes: this tab's own pages, on every site it shows (swipe.rs).
         .initialization_script(&crate::swipe::page_history())
         .initialization_script_for_all_frames(FIND_SCRIPT)
+        .initialization_script_for_all_frames(&crate::middle_click::script(false))
+        .initialization_script_for_all_frames(crate::reload_key::SCRIPT)
         .on_page_load(move |_, payload| {
             let loading = matches!(payload.event(), tauri::webview::PageLoadEvent::Started);
             let _ = page_app.emit_to("main", "hubspot://event", HubspotEvent::Page { url: payload.url().to_string(), loading });
@@ -341,7 +346,7 @@ pub async fn hubspot_view_open(app: AppHandle, webview: Webview, url: String) ->
 #[tauri::command]
 pub async fn hubspot_view_url(app: AppHandle, webview: Webview) -> Result<Option<String>, String> {
     only_main(&webview)?;
-    Ok(app.get_webview(LABEL).and_then(|v| v.url().ok()).map(|u| u.to_string()))
+    Ok(app.get_webview(LABEL).and_then(|v| crate::windows::url_of(&v)).map(|u| u.to_string()))
 }
 
 /// Back, forward or reload.
@@ -442,7 +447,7 @@ pub async fn hubspot_view_devtools(app: AppHandle, webview: Webview) -> Result<(
 /// it: once the inspector is visible, move it to a window of its own. Sets
 /// `done` once it's visible (detached or not).
 #[cfg(target_os = "macos")]
-fn detach_inspector(view: &Webview, done: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<(), String> {
+pub(crate) fn detach_inspector(view: &Webview, done: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<(), String> {
     view.with_webview(move |wv| {
         use objc2::rc::Retained;
         use objc2::runtime::AnyObject;
@@ -477,7 +482,7 @@ fn detach_inspector(view: &Webview, done: std::sync::Arc<std::sync::atomic::Atom
 }
 
 #[cfg(not(target_os = "macos"))]
-fn detach_inspector(_view: &Webview, done: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<(), String> {
+pub(crate) fn detach_inspector(_view: &Webview, done: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<(), String> {
     done.store(true, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }

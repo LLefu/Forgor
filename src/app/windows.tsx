@@ -296,19 +296,18 @@ export function useHostWindow(): string {
   return host;
 }
 
-/** Whether the pointer at (screenX, screenY) is outside every Forgor window (the desktop app asks Rust where the pointer is). */
 /** The tab drag whose release is watched (desktop macOS): moved to a new window at the release, before `dragend`. */
-let tabDrag: { tabId: string; moved: boolean; stop: (() => void) | null } | null = null;
+let tabDrag: { tabIds: string[]; moved: boolean; stop: (() => void) | null } | null = null;
 
-/** Starts watching a tab drag for its release outside every window (see `watchDragRelease`). */
-export function watchTabDrag(tabId: string, onMoved?: () => void) {
+/** Starts watching a drag of tabs (one, or a whole tab group) for its release outside every window (see `watchDragRelease`). */
+export function watchTabDrag(tabIds: string[], onMoved?: () => void) {
   tabDrag?.stop?.();
-  const drag = { tabId, moved: false, stop: null as (() => void) | null };
+  const drag = { tabIds, moved: false, stop: null as (() => void) | null };
   tabDrag = drag;
   void watchDragRelease((outside) => {
-    if (tabDrag !== drag || !outside || !useUI.getState().tabs.some((t) => t.id === tabId)) return;
+    if (tabDrag !== drag || !outside || !useUI.getState().tabs.some((t) => tabIds.includes(t.id))) return;
     drag.moved = true;
-    useUI.getState().moveTabToNewWindow(tabId, { atCursor: true });
+    useUI.getState().moveTabsToNewWindow(tabIds, { atCursor: true });
     // The dragged tab left its bar, so its dragend never reaches a window listener.
     onMoved?.();
   })
@@ -319,16 +318,17 @@ export function watchTabDrag(tabId: string, onMoved?: () => void) {
     .catch(showError);
 }
 
-/** The drag ended (`dragend`): whether its release already moved the tab. */
-export function endTabDrag(tabId: string): boolean {
+/** The drag ended (`dragend`): whether its release already moved the tabs. */
+export function endTabDrag(tabIds: string[]): boolean {
   const drag = tabDrag;
-  if (drag?.tabId !== tabId) return false;
+  if (!drag || drag.tabIds[0] !== tabIds[0]) return false;
   tabDrag = null;
   // The release event may still be on its way when something took the drop: stop listening.
   if (!drag.moved) drag.stop?.();
   return drag.moved;
 }
 
+/** Whether the pointer at (screenX, screenY) is outside every Forgor window (the desktop app asks Rust where the pointer is). */
 export async function outsideEveryWindow(screenX: number, screenY: number): Promise<boolean> {
   if (isTauri()) return pointerOutsideWindows();
   return allDocuments().every((d) => {

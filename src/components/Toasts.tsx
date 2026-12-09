@@ -68,7 +68,7 @@ export function ToastHost() {
         <div
           key={t.id}
           role={t.kind === "error" ? "alert" : "status"}
-          className={`flex items-start gap-2 rounded border bg-popover p-3 text-sm shadow-lg ${t.kind === "error" ? "border-destructive/40" : "border-primary/30"}`}
+          className={`popup flex items-start gap-2 p-3 text-sm ${t.kind === "error" ? "ring-1 ring-inset ring-destructive/40" : ""}`}
           data-testid={t.kind === "notice" ? "notice" : undefined}
         >
           {t.kind === "error" ? <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" /> : <Bell className="mt-0.5 size-4 shrink-0 text-primary" />}

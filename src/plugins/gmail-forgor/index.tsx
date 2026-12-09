@@ -41,7 +41,7 @@ export const gmailForgorPlugin: Plugin = {
     main: {
       useTab: () => ({ label: "Gmail", icon: Mail }),
       component: () => <GmailPage />,
-      tabMenu: [{ label: "Reload Gmail", run: reloadGmailView }],
+      tabMenu: [{ label: "Reload Gmail", run: reloadGmailView, reload: true }],
       // Opened from a notification or item ("<email> <thread>"): the one Gmail tab shows it.
       routeParam: (param) => {
         const open = parseThreadParam(param);

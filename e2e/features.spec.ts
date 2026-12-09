@@ -57,31 +57,31 @@ test("tabs: notes open in tabs, reorder, middle-click and × close, right-click 
   await expect(tabs).toHaveCount(3);
   await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
 
-  // Every page gets its own tab (after the shown one); clicking it again shows that tab
+  // Every page gets its own tab, in the group of Forgor's pages (before the notes); clicking it again shows that tab
   await page.getByTestId("nav-all").click();
   await expect(tabs).toHaveCount(4);
-  await expect(tabs.nth(2)).toHaveAttribute("data-title", "Todos");
+  await expect(tabs.nth(1)).toHaveAttribute("data-title", "Todos");
   await page.getByTestId("nav-overview").click();
   await page.getByTestId("nav-all").click();
   await expect(tabs).toHaveCount(4);
-  await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
+  await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
 
   // Drag "1-on-1 notes" before "Project plan"
-  await tabs.nth(3).dragTo(tabs.nth(1), { targetPosition: { x: 5, y: 10 } });
-  await expect(tabs.nth(1)).toHaveAttribute("data-title", "1-on-1 notes");
-  await expect(tabs.nth(2)).toHaveAttribute("data-title", "Project plan");
+  await tabs.nth(3).dragTo(tabs.nth(2), { targetPosition: { x: 5, y: 10 } });
+  await expect(tabs.nth(2)).toHaveAttribute("data-title", "1-on-1 notes");
+  await expect(tabs.nth(3)).toHaveAttribute("data-title", "Project plan");
 
   // Right-click shows the explorer menu too
-  await tabs.nth(1).click({ button: "right" });
+  await tabs.nth(2).click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Reveal in explorer" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Move to trash" })).toBeVisible();
   await page.keyboard.press("Escape");
 
   // Middle click closes, × closes
-  await tabs.nth(1).click({ button: "middle" });
+  await tabs.nth(2).click({ button: "middle" });
   await expect(tabs).toHaveCount(3);
-  await tabs.nth(1).hover();
-  await tabs.nth(1).getByTestId("tab-close").click();
+  await tabs.nth(2).hover();
+  await tabs.nth(2).getByTestId("tab-close").click();
   await expect(tabs).toHaveCount(2);
 
   // Middle click on a note in the explorer opens it in a tab

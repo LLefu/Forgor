@@ -357,11 +357,11 @@ export const JiraEditor = forwardRef<
           <div ref={mount} data-testid="jira-editor" />
         </div>
         {shown.length > 0 && listPos && (
-          <ul className="absolute z-20 w-72 rounded border bg-popover p-1 text-sm shadow-lg" style={{ left: Math.max(0, listPos.left), top: listPos.top }} role="listbox" data-testid="mention-list">
+          <ul className="absolute z-20 w-72 popup p-1 text-sm" style={{ left: Math.max(0, listPos.left), top: listPos.top }} role="listbox" data-testid="mention-list">
             {shown.map((p, i) => (
               <li key={p.accountId}>
                 <button
-                  className={cn("flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left", i === active && "bg-muted")}
+                  className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left", i === active && "bg-muted")}
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => pick(p)}

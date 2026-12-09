@@ -3,29 +3,42 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import { linkify } from "@/components/LinkText";
 import type { Todo } from "@/data/types";
 import { useUI } from "./store";
+import { placeTabAfter, tabOpenedBy } from "./tabPlace";
 
 /**
  * Opening a web link. Built-in plugins with a tab for a site (Slack Forgor,
  * Gmail Forgor) register an opener in their `start` (so only while on): its
  * links open in that tab instead of the browser, unless
- * `settings.linksInForgor` is off. Everything else goes to the browser.
+ * `settings.linksInForgor` is off. The Browser plugin takes every other web
+ * link when its own setting is on. Everything else goes to the default browser.
  */
 export interface LinkOpener {
-  matches(url: URL): boolean;
-  open(url: string): Promise<void>;
+  matches(url: URL, how?: LinkHow): boolean;
+  open(url: string, how?: LinkHow): Promise<void>;
+}
+
+export interface LinkHow {
+  /** Asked for a new tab (a middle click): the Browser plugin takes it even with its own setting off. */
+  newTab?: boolean;
 }
 
 const openers = new Map<string, LinkOpener>();
+/** Openers asked after all others (the Browser plugin takes any web link, so Slack's and Gmail's tabs go first). */
+const lastOpeners = new Set<string>();
 
-export function registerLinkOpener(id: string, opener: LinkOpener): () => void {
+export function registerLinkOpener(id: string, opener: LinkOpener, opts?: { last?: boolean }): () => void {
   openers.set(id, opener);
+  if (opts?.last) lastOpeners.add(id);
+  else lastOpeners.delete(id);
   return () => {
-    if (openers.get(id) === opener) openers.delete(id);
+    if (openers.get(id) !== opener) return;
+    openers.delete(id);
+    lastOpeners.delete(id);
   };
 }
 
 /** The opener that would take `url` (null: the browser). */
-export function linkOpenerFor(href: string): LinkOpener | null {
+export function linkOpenerFor(href: string, how?: LinkHow): LinkOpener | null {
   if (!useUI.getState().settings.linksInForgor) return null;
   let url: URL;
   try {
@@ -33,8 +46,9 @@ export function linkOpenerFor(href: string): LinkOpener | null {
   } catch {
     return null;
   }
-  if (url.protocol !== "https:") return null;
-  for (const o of openers.values()) if (o.matches(url)) return o;
+  if (url.protocol === "https:") for (const [id, o] of openers) if (!lastOpeners.has(id) && o.matches(url, how)) return o;
+  // A browser tab also takes plain http (a local dev server).
+  if (url.protocol === "https:" || url.protocol === "http:") for (const [id, o] of openers) if (lastOpeners.has(id) && o.matches(url, how)) return o;
   return null;
 }
 
@@ -42,6 +56,26 @@ export async function openLink(href: string): Promise<void> {
   const opener = linkOpenerFor(href);
   if (opener) return opener.open(href);
   return openExternal(href);
+}
+
+/**
+ * A link middle-clicked in a page (Forgor's own or a site in a tab): Slack's
+ * and Gmail's links in their tabs, anything else in a new browser tab when the
+ * Browser plugin is on (else the default browser), right after the tab it was
+ * clicked in (`near`, default the tab in front), in its group, opened behind it
+ * unless `background` is false (a page's own new window: shown, like a browser).
+ */
+export async function openLinkInNewTab(href: string, opts?: { near?: string | null; background?: boolean }): Promise<void> {
+  const how = { newTab: true };
+  const opener = linkOpenerFor(href, how);
+  if (!opener) return openExternal(href);
+  const anchor = opts?.near ?? useUI.getState().activeTab;
+  let opening: Promise<void> = Promise.resolve();
+  const made = tabOpenedBy(() => {
+    opening = opener.open(href, how);
+  });
+  if (made && anchor) placeTabAfter(made, anchor, { background: opts?.background ?? true });
+  await opening;
 }
 
 /** Every web link in a todo (title, description, where it came from), each once. */

@@ -75,7 +75,7 @@ export function IssuePage({ param: ref }: { param: string }) {
         </span>
         <div className="flex shrink-0 items-center">
           <Tooltip content="Refresh">
-            <Button size="icon" variant="ghost" onClick={() => void refreshIssue(ref).catch(showError)} aria-label="Refresh" disabled={refreshing} data-testid="issue-refresh">
+            <Button size="icon" variant="ghost" onClick={() => void refreshIssue(ref).catch(showError)} aria-label="Refresh" disabled={refreshing} data-testid="issue-refresh" data-page-refresh>
               <RefreshCw className={refreshing ? "animate-spin" : undefined} />
             </Button>
           </Tooltip>

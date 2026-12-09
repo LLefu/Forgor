@@ -12,6 +12,8 @@ mod jira;
 mod language;
 mod links;
 mod meetings;
+mod middle_click;
+mod reload_key;
 mod models;
 mod oauth;
 mod plugin_model;
@@ -22,6 +24,7 @@ mod snapshot;
 mod gmail;
 mod gmail_view;
 mod gcal;
+mod browser_view;
 mod calendar_view;
 mod hubspot;
 mod hubspot_view;
@@ -300,6 +303,16 @@ pub fn run() {
             hubspot_view::hubspot_view_focus,
             hubspot_view::hubspot_view_devtools,
             hubspot_view::hubspot_scrollbar_width,
+            browser_view::browser_view_place,
+            browser_view::browser_view_hide,
+            browser_view::browser_view_close,
+            browser_view::browser_view_close_others,
+            browser_view::browser_view_open,
+            browser_view::browser_view_go,
+            browser_view::browser_view_focus,
+            browser_view::browser_view_zoom,
+            browser_view::browser_view_find,
+            browser_view::browser_view_devtools,
         ])
         .setup(|app| {
             windows::main_window(app)?;

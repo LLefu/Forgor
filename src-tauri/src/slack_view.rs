@@ -727,6 +727,9 @@ fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Valu
 /// the webview; the page's signals go to the app; other schemes (mailto…)
 /// open outside, except `slack://` (it would start Slack's own app).
 fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
+    if crate::middle_click::handle(app, LABEL, url) {
+        return false;
+    }
     // A message link (`<workspace>.slack.com/archives/…`) loaded as a page shows Slack's "opening in the
     // Slack app" stopover, which tries `slack://` (refused below) and then just sits there: open it in
     // the client that's already running instead.
@@ -882,6 +885,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .disable_drag_drop_handler()
         .initialization_script(NOTIFY_SCRIPT)
         .initialization_script(SHORTCUT_SCRIPT)
+        .initialization_script_for_all_frames(&crate::middle_click::script(false))
+        .initialization_script_for_all_frames(crate::reload_key::SCRIPT)
         // Trackpad swipes: back / forward in Forgor (swipe.rs).
         .initialization_script(&crate::swipe::to_forgor(r#"const ipc = window.__TAURI_INTERNALS__; if (ipc && ipc.invoke) ipc.invoke("plugin:slack-page|signal", { what: "shortcut", data: { id } }).catch(() => {});"#))
         // Forgor's theme from the page's last visit, before Slack draws.

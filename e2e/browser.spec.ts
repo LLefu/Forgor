@@ -1,0 +1,169 @@
+import { test, expect, type Page } from "@playwright/test";
+import { enablePlugin } from "./plugins";
+
+// The browser build has no web pages in tabs: `__wn.fakeBrowser` (src/platform/browser.ts) plays their part.
+
+type Fake = {
+  pages: Record<string, { url: string; zoom: number; shown: boolean }>;
+  opened: string[];
+  closed: string[];
+  devtools: string[];
+  titles: Record<string, string>;
+  navigate(tab: string, url: string): void;
+  press(tab: string, id: string): void;
+  link(tab: string, url: string, background?: boolean): void;
+};
+const fake = <T,>(page: Page, src: string) => page.evaluate((s) => new Function("b", `return (${s})(b)`)((window as unknown as { __wn: { fakeBrowser: Fake } }).__wn.fakeBrowser) as T, src);
+const tabs = (page: Page) => page.getByTestId("tab");
+const tabId = async (page: Page) => (await page.getByTestId("browser-page").getAttribute("data-tab"))!;
+
+test("Browser: tabs with an address bar that searches, back and forward, links in new tabs, reopening", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!(window as unknown as { __wn?: { fakeBrowser?: unknown } }).__wn?.fakeBrowser);
+  await enablePlugin(page, "browser");
+  await page.getByTestId("nav-browser").click();
+
+  // A new tab: one box, focused, that takes an address or a search.
+  await expect(tabs(page).filter({ hasText: "New tab" })).toHaveAttribute("aria-selected", "true");
+  const box = page.getByTestId("browser-new-tab-input");
+  await expect(box).toBeFocused();
+  await expect(page.getByTestId("browser-back")).toBeDisabled();
+  await box.fill("example.com");
+  await box.press("Enter");
+  await expect(page.getByTestId("browser-address")).toHaveValue("example.com");
+  await expect(tabs(page).filter({ hasText: "example.com" })).toHaveAttribute("aria-selected", "true");
+  expect(await fake<string[]>(page, "(b) => b.opened")).toEqual(["https://example.com/"]);
+  const first = await tabId(page);
+  expect(await fake<boolean>(page, `(b) => b.pages["${first}"].shown`)).toBe(true);
+
+  // Words are searched (Google unless another engine is picked); the whole address shows while editing.
+  const address = page.getByTestId("browser-address");
+  await address.click();
+  await expect(address).toHaveValue("https://example.com/");
+  await address.fill("forgor notes");
+  await address.press("Enter");
+  await expect(address).toHaveValue("www.google.com/search?q=forgor%20notes");
+  await page.getByTestId("browser-back").click();
+  await expect(address).toHaveValue("example.com");
+  await expect(page.getByTestId("browser-back")).toBeDisabled();
+  await page.getByTestId("browser-forward").click();
+  await expect(address).toHaveValue("www.google.com/search?q=forgor%20notes");
+
+  // The page moves by itself (a link clicked in it): the bar and the tab follow, with the page's title.
+  await fake(page, `(b) => { b.titles["https://forgor.app/docs"] = "Forgor docs"; b.navigate("${first}", "https://forgor.app/docs"); }`);
+  await expect(address).toHaveValue("forgor.app/docs");
+  await expect(tabs(page).filter({ hasText: "Forgor docs" })).toHaveCount(1);
+
+  // A page's own new window (target=_blank) gets a tab of its own, shown.
+  await fake(page, `(b) => b.link("${first}", "https://news.example.org/story")`);
+  await expect(tabs(page).filter({ hasText: "news.example.org" })).toHaveAttribute("aria-selected", "true");
+  await expect(address).toHaveValue("news.example.org/story");
+  const second = await tabId(page);
+  expect(second).not.toBe(first);
+  await expect.poll(() => fake<boolean>(page, `(b) => b.pages["${first}"].shown`)).toBe(false);
+
+  // The sidebar's Browser goes to the tab used last, it doesn't make another.
+  await page.getByTestId("nav-overview").click();
+  await page.getByTestId("nav-browser").click();
+  await expect(tabs(page).filter({ hasText: "news.example.org" })).toHaveAttribute("aria-selected", "true");
+  await expect(tabs(page).filter({ hasText: /Forgor docs|news\.example\.org/ })).toHaveCount(2);
+
+  // Closing the tab closes its page; reopening it (⌘⇧T) loads the address again.
+  await tabs(page).filter({ hasText: "news.example.org" }).getByTestId("tab-close").click();
+  await expect.poll(() => fake<string[]>(page, "(b) => b.closed")).toEqual([second]);
+  await page.evaluate(() => (window as unknown as { __wn: { ui: { getState(): { reopenClosedTab(): void } } } }).__wn.ui.getState().reopenClosedTab());
+  await expect(tabs(page).filter({ hasText: "news.example.org" })).toHaveAttribute("aria-selected", "true");
+  await expect(address).toHaveValue("news.example.org/story");
+  await expect.poll(() => fake<string | undefined>(page, `(b) => b.pages["${second}"] && b.pages["${second}"].url`)).toBe("https://news.example.org/story");
+
+  // ⌘T in a page: a new tab.
+  await fake(page, `(b) => b.press("${second}", "new-tab")`);
+  await expect(page.getByTestId("browser-new-tab-input")).toBeFocused();
+  await expect(tabs(page)).toHaveCount(5); // Plugins, Overview, two pages, the new tab
+});
+
+test("Browser: find on the page, zoom per site, device widths, the inspector", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!(window as unknown as { __wn?: { fakeBrowser?: unknown } }).__wn?.fakeBrowser);
+  await enablePlugin(page, "browser");
+  await page.getByTestId("nav-browser").click();
+  await page.getByTestId("browser-new-tab-input").fill("https://forgor.app/");
+  await page.getByTestId("browser-new-tab-input").press("Enter");
+  await expect(page.getByTestId("browser-address")).toHaveValue("forgor.app");
+  const id = await tabId(page);
+
+  // ⌘F pressed in the page opens Forgor's find bar.
+  await fake(page, `(b) => b.press("${id}", "find")`);
+  const find = page.getByTestId("browser-find");
+  await expect(find.getByLabel("Find on this page")).toBeFocused();
+  await find.getByLabel("Find on this page").fill("forgor");
+  await expect(page.getByTestId("browser-find-count")).toHaveText("1 of 3");
+  await find.getByLabel("Find on this page").press("Enter");
+  await expect(page.getByTestId("browser-find-count")).toHaveText("2 of 3");
+  await find.getByLabel("Find on this page").press("Escape");
+  await expect(find).toHaveCount(0);
+
+  // ⌘+ in the page zooms that site, for every tab on it; the chip puts it back.
+  await fake(page, `(b) => b.press("${id}", "zoom-in")`);
+  await expect(page.getByTestId("browser-zoom")).toHaveText("110%");
+  await expect.poll(() => fake<number>(page, `(b) => b.pages["${id}"].zoom`)).toBe(1.1);
+  await fake(page, `(b) => b.navigate("${id}", "https://example.com/")`);
+  await expect(page.getByTestId("browser-zoom")).toHaveCount(0);
+  await expect.poll(() => fake<number>(page, `(b) => b.pages["${id}"].zoom`)).toBe(1);
+  await page.getByTestId("browser-back").click();
+  await expect(page.getByTestId("browser-zoom")).toHaveText("110%");
+  await page.getByTestId("browser-zoom").click();
+  await expect(page.getByTestId("browser-zoom")).toHaveCount(0);
+
+  // Phone width: the page's area is 375 px wide, centred.
+  await page.getByTestId("browser-device-phone").click();
+  await expect(page.getByTestId("browser-area")).toHaveAttribute("data-device", "phone");
+  expect((await page.getByTestId("browser-view").boundingBox())!.width).toBeCloseTo(375, 0);
+  await page.getByTestId("browser-device-desktop").click();
+
+  await page.getByTestId("browser-inspect").click();
+  expect(await fake<string[]>(page, "(b) => b.devtools")).toEqual([id]);
+});
+
+test("Middle click on a link: a new browser tab right after the tab it was clicked in, behind it", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!(window as unknown as { __wn?: { fakeBrowser?: unknown } }).__wn?.fakeBrowser);
+  await enablePlugin(page, "browser");
+  await page.getByTestId("nav-browser").click();
+  const box = page.getByTestId("browser-new-tab-input");
+  await box.fill("example.com");
+  await box.press("Enter");
+  const first = await tabId(page);
+  await page.getByTestId("nav-overview").click();
+  await expect(tabs(page).filter({ hasText: "Overview" })).toHaveAttribute("aria-selected", "true");
+  const labels = () => tabs(page).evaluateAll((els) => els.map((el) => el.textContent?.trim() ?? ""));
+
+  // In a browser tab's page (the browser plugin is on, its "open links" setting off).
+  await tabs(page).filter({ hasText: "example.com" }).click();
+  await fake(page, `(b) => b.link("${first}", "https://middle.example.org/a", true)`);
+  await expect(tabs(page).filter({ hasText: "middle.example.org" })).toHaveCount(1);
+  await expect(tabs(page).filter({ hasText: "example.com" })).toHaveAttribute("aria-selected", "true");
+  let order = await labels();
+  expect(order.findIndex((l) => l.includes("middle.example.org"))).toBe(order.findIndex((l) => l.includes("example.com")) + 1);
+
+  // In one of Forgor's own pages: it joins that tab's group, right after it.
+  await tabs(page).filter({ hasText: "Overview" }).click();
+  await page.evaluate(() => {
+    const a = document.createElement("a");
+    a.href = "https://forgor-page.example.net/";
+    a.textContent = "A web link";
+    a.dataset.testid = "test-link";
+    document.querySelector("main")!.prepend(a);
+  });
+  await page.getByTestId("test-link").click({ button: "middle" });
+  await expect(tabs(page).filter({ hasText: "forgor-page.example.net" })).toHaveCount(1);
+  await expect(tabs(page).filter({ hasText: "Overview" })).toHaveAttribute("aria-selected", "true");
+  order = await labels();
+  expect(order.findIndex((l) => l.includes("forgor-page.example.net"))).toBe(order.findIndex((l) => l.includes("Overview")) + 1);
+  const bundle = (text: string) => tabs(page).filter({ hasText: text }).getAttribute("data-bundle");
+  expect(await bundle("forgor-page.example.net")).toBe(await bundle("Overview"));
+
+  // Reported by a site's tab (Slack, HubSpot…): the same, one tab each.
+  await page.evaluate(() => (window as unknown as { __wn: { fakeMiddleClick(u: string, f: string): void } }).__wn.fakeMiddleClick("https://site-tab.example.com/", "hubspot"));
+  await expect(tabs(page).filter({ hasText: "site-tab.example.com" })).toHaveCount(1);
+});

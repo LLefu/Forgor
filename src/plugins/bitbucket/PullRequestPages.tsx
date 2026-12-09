@@ -159,7 +159,7 @@ function PullRequestListPage({
         subtitle={[subtitle, view === "pipelines" ? (pipelines.isLoading ? null : `${running} running`) : query.isSuccess ? `${open} open` : null].filter(Boolean).join(" · ") || undefined}
       >
         <Tooltip content="Refresh">
-          <Button size="icon" variant="ghost" onClick={() => void (view === "pipelines" ? pipelines.refetch() : query.refetch())} disabled={busy} aria-label="Refresh">
+          <Button size="icon" variant="ghost" onClick={() => void (view === "pipelines" ? pipelines.refetch() : query.refetch())} disabled={busy} aria-label="Refresh" data-page-refresh>
             <RefreshCw className={busy ? "animate-spin" : undefined} />
           </Button>
         </Tooltip>

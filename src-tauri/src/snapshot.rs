@@ -1,4 +1,4 @@
-//! A picture of a child webview (T3 Code, Slack, Gmail, Hubspot) for the main
+//! A picture of a child webview (T3 Code, Slack, Gmail, Hubspot, browser tabs) for the main
 //! page to show while a menu or dialog covers it: the webview always draws on
 //! top of the page, so it's hidden then, and this keeps it from going blank.
 //!
@@ -13,6 +13,11 @@ use tauri::http::{Request, Response};
 use tauri::{AppHandle, Manager, Webview};
 
 const LABELS: [&str; 6] = ["code", "slack", "gmail", "hubspot", "calendar", "meet"];
+
+/// The child webviews a picture may be taken of: the plugins' own, and browser tabs.
+fn known(label: &str) -> bool {
+    LABELS.contains(&label) || crate::browser_view::is_label(label)
+}
 pub const SCHEME: &str = "forgorsnap";
 
 /// The latest picture per webview label (with its token, so an old address shows nothing).
@@ -24,7 +29,7 @@ pub async fn webview_snapshot(app: AppHandle, webview: Webview, label: String) -
     if webview.label() != "main" {
         return Err("Not allowed from this page.".into());
     }
-    if !LABELS.contains(&label.as_str()) {
+    if !known(&label) {
         return Err("Unknown view.".into());
     }
     let Some(view) = app.get_webview(&label) else { return Ok(None) };
@@ -58,7 +63,7 @@ pub async fn webview_shown(app: AppHandle, webview: Webview, label: String, show
     if webview.label() != "main" {
         return Err("Not allowed from this page.".into());
     }
-    if !LABELS.contains(&label.as_str()) {
+    if !known(&label) {
         return Err("Unknown view.".into());
     }
     let Some(view) = app.get_webview(&label) else { return Ok(()) };

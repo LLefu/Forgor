@@ -22,6 +22,7 @@ import { slackForgorPlugin } from "./slack-forgor";
 import { gmailForgorPlugin } from "./gmail-forgor";
 import { googleCalendarPlugin } from "./google-calendar";
 import { hubspotPlugin } from "./hubspot";
+import { browserPlugin } from "./browser";
 import { exactPlugin } from "./exact";
 
 /**
@@ -29,7 +30,7 @@ import { exactPlugin } from "./exact";
  * the built-in ones, then community plugins (community.tsx). The app reads
  * contributions only through here (and only of enabled plugins).
  */
-export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin, slackForgorPlugin, gmailForgorPlugin, googleCalendarPlugin, exactPlugin, hubspotPlugin];
+export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin, slackForgorPlugin, gmailForgorPlugin, googleCalendarPlugin, exactPlugin, hubspotPlugin, browserPlugin];
 const BUILT_IN = PLUGINS.length;
 
 addRemoteQueries(PLUGINS.flatMap((p) => p.remoteQueries ?? []));
@@ -76,6 +77,11 @@ function folderPageFor(folderId: string): PluginView | null {
 setViewRedirects({
   folderPage: folderPageFor,
   view: (v) => {
+    // A page that's always about something (a browser tab): opened without, it says which.
+    if (v.kind === "plugin" && !v.param) {
+      const page = enabledNow().find((p) => p.id === v.plugin)?.pages?.[v.page];
+      if (page?.defaultParam) return { kind: "plugin", plugin: v.plugin, page: v.page, param: page.defaultParam() };
+    }
     // A page that exists once: its param is handed over, the tab has none.
     if (v.kind === "plugin" && v.param) {
       const page = enabledNow().find((p) => p.id === v.plugin)?.pages?.[v.page];

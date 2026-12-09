@@ -170,6 +170,9 @@ fn keep_to_gmail(app: &AppHandle, view: &Webview, url: &Url) {
 /// Google's pages (Gmail, sign-in, SSO; Gmail's own iframes) load; other schemes
 /// (mailto…) open outside. Which page the tab itself may show: `keep_to_gmail`.
 fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
+    if crate::middle_click::handle(app, LABEL, url) {
+        return false;
+    }
     match url.scheme() {
         "https" | "about" | "blob" | "data" => true,
         _ => {
@@ -198,6 +201,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .disable_drag_drop_handler()
         .initialization_script(PAGE_SCRIPT)
         .initialization_script(SHORTCUT_SCRIPT)
+        .initialization_script_for_all_frames(&crate::middle_click::script(false))
+        .initialization_script_for_all_frames(crate::reload_key::SCRIPT)
         // Trackpad swipes: Gmail's own pages (an open mail → the inbox; swipe.rs).
         .initialization_script(&crate::swipe::page_history())
         .initialization_script(&format!("{}(undefined)", THEME_SCRIPT.trim()))

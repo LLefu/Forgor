@@ -57,7 +57,7 @@ export function MentionMenu({
         onClick();
         onClose();
       }}
-      className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground"
+      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground"
       data-testid={testId}
     >
       {icon}
@@ -69,7 +69,7 @@ export function MentionMenu({
   return createPortal(
     <div
       ref={ref}
-      className="fixed z-50 min-w-48 rounded border bg-popover p-1 text-[13px] shadow-lg"
+      className="fixed z-50 min-w-48 popup p-1 text-[13px]"
       style={{ left: state.rect.left, top: state.rect.bottom + 4 }}
       data-testid="mention-menu"
     >

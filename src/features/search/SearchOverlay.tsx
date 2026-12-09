@@ -39,7 +39,7 @@ export function SearchOverlay() {
       data-testid="search-overlay"
     >
       {/* A dialog: child webviews (Slack, T3, Gmail, Hubspot) are drawn over the page and step aside for dialogs. */}
-      <div role="dialog" aria-modal="true" aria-label="Search" data-search-dialog className="mx-auto mt-[8vh] flex max-h-[76vh] w-[720px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded border bg-popover shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label="Search" data-search-dialog className="mx-auto mt-[8vh] flex max-h-[76vh] w-[720px] max-w-[calc(100vw-32px)] flex-col overflow-hidden popup">
         <div className="min-h-0 overflow-y-auto p-4">
           <SearchPanel onDone={() => setOpen(false)} />
         </div>

@@ -263,7 +263,21 @@ fn keep_meet(app: &AppHandle, view: &Webview, url: &Url) {
     }
 }
 
-fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
+fn navigation_allowed(app: &AppHandle, from: &str, url: &Url) -> bool {
+    // A middle-clicked link: a Meet link goes to the Meet tab, like "Join with Google Meet".
+    if let Some(asked) = crate::middle_click::asked(url) {
+        match asked.as_ref().and_then(|link| meet_link(link.as_str())) {
+            Some(meet) => {
+                let _ = app.emit_to("main", "calendar://event", CalendarEvent::Meet { url: meet });
+            }
+            None => {
+                if let Some(link) = asked {
+                    crate::middle_click::pass(app, from, &link);
+                }
+            }
+        }
+        return false;
+    }
     match url.scheme() {
         "https" | "about" | "blob" | "data" => true,
         _ => {
@@ -303,11 +317,13 @@ fn ensure_calendar(app: &AppHandle) -> Result<Webview, String> {
         .initialization_script(SHORTCUT_SCRIPT)
         .initialization_script(THEME_SCRIPT)
         .initialization_script(&crate::swipe::page_history())
+        .initialization_script_for_all_frames(&crate::middle_click::script(false))
+        .initialization_script_for_all_frames(crate::reload_key::SCRIPT)
         .on_page_load(move |view, payload| match payload.event() {
             tauri::webview::PageLoadEvent::Started => keep_calendar(&page_app, &view, payload.url()),
             tauri::webview::PageLoadEvent::Finished => apply_theme(&view),
         })
-        .on_navigation(move |url| navigation_allowed(&nav_app, url))
+        .on_navigation(move |url| navigation_allowed(&nav_app, CALENDAR, url))
         .on_download(crate::downloads::handler(app.clone(), "Google Calendar"))
         // "Join with Google Meet" opens a new window: the Meet tab instead. Anything else: the browser.
         .on_new_window(move |url, _| {
@@ -355,12 +371,13 @@ fn ensure_meet(app: &AppHandle, url: &str) -> Result<(Webview, bool), String> {
         .initialization_script(PAGE_SCRIPT)
         .initialization_script(CALL_SCRIPT)
         .initialization_script(SHORTCUT_SCRIPT)
+        .initialization_script_for_all_frames(&crate::middle_click::script(true))
         .on_page_load(move |view, payload| {
             if let tauri::webview::PageLoadEvent::Started = payload.event() {
                 keep_meet(&page_app, &view, payload.url());
             }
         })
-        .on_navigation(move |url| navigation_allowed(&nav_app, url))
+        .on_navigation(move |url| navigation_allowed(&nav_app, MEET, url))
         .on_download(crate::downloads::handler(app.clone(), "Google Meet"))
         .on_new_window(move |url, _| {
             open_outside(&popup_app, &url);
@@ -560,7 +577,7 @@ pub async fn meet_view_open(app: AppHandle, webview: Webview, url: String) -> Re
     if made {
         return Ok(());
     }
-    let same = view.url().is_ok_and(|u| meet_link(u.as_str()).as_deref() == Some(url.as_str()));
+    let same = crate::windows::url_of(&view).is_some_and(|u| meet_link(u.as_str()).as_deref() == Some(url.as_str()));
     if !same {
         view.navigate(url.parse().map_err(|e: url::ParseError| e.to_string())?).map_err(|e| e.to_string())?;
     }

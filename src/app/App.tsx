@@ -23,6 +23,8 @@ import { fakeCalendar } from "@/platform/calendar";
 import { fakeSlack, fakeSlackLinks } from "@/platform/slackView";
 import { fakeOpenedWindows } from "@/platform/os";
 import { fakeHubspot } from "@/platform/hubspot";
+import { fakeBrowser } from "@/platform/browser";
+import { fakeMiddleClick } from "@/platform/middleClick";
 import { fakeDownloads } from "@/platform/downloads";
 import { fakeFavicon } from "@/platform/favicon";
 import { fakeBitbucket } from "@/platform/bitbucket";
@@ -63,6 +65,8 @@ export default function App() {
             fakeSlack,
             fakeOpenedWindows,
             fakeHubspot,
+            fakeBrowser,
+            fakeMiddleClick,
             fakeDownloads,
             fakeFavicon,
             fakeOAuth: fakeOAuthState,

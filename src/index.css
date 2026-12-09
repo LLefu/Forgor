@@ -167,6 +167,24 @@ html.dark {
   box-shadow: var(--panel-shadow);
 }
 
+/* Every popup (menus, popovers, suggestion lists, the find bar, notices): the 2.x look, shaped like the
+   tab groups' boxes (10px, items inside 6px), no border, the float shadow, settling in as it opens.
+   Only opacity and `scale` animate: popups placed with translate (Tailwind v4's -translate-* is the
+   `translate` property) keep their place. */
+@utility popup {
+  background: var(--popover);
+  border-radius: 10px;
+  box-shadow: var(--float-shadow);
+  animation: popup-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes popup-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
 /* While a panel is being resized: keep the resize cursor and don't select text. */
 body.resizing,
 body.resizing * {

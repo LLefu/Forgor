@@ -379,12 +379,25 @@ pub fn app_window_pointer_outside(app: AppHandle, webview: Webview) -> Result<bo
 
 fn pointer_outside(app: &AppHandle) -> Result<bool, String> {
     let cursor = app.cursor_position().map_err(|e| e.to_string())?;
+    // macOS (tao): the cursor is turned into pixels with the *primary* screen's scale, a window's
+    // frame with *its own* screen's. With screens of different scales (a Retina laptop and a 1×
+    // monitor) the two didn't match, so a tab let go over a window on the other screen counted as
+    // outside every window and opened a new one. Compared in points (both divided back) they do.
+    // Elsewhere both are already in the same pixels.
+    let (cursor_scale, own_scale) = if cfg!(target_os = "macos") {
+        (app.primary_monitor().ok().flatten().map(|m| m.scale_factor()).unwrap_or(1.0), true)
+    } else {
+        (1.0, false)
+    };
+    let (cx, cy) = (cursor.x / cursor_scale, cursor.y / cursor_scale);
     let inside = app.windows().values().any(|w| {
         if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false) {
             return false;
         }
         let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) else { return false };
-        cursor.x >= pos.x as f64 && cursor.y >= pos.y as f64 && cursor.x < pos.x as f64 + size.width as f64 && cursor.y < pos.y as f64 + size.height as f64
+        let s = if own_scale { w.scale_factor().unwrap_or(1.0) } else { 1.0 };
+        let (x, y, width, height) = (pos.x as f64 / s, pos.y as f64 / s, size.width as f64 / s, size.height as f64 / s);
+        cx >= x && cy >= y && cx < x + width && cy < y + height
     });
     Ok(!inside)
 }
@@ -568,5 +581,36 @@ mod tests {
         assert!(label_of("a-b").is_err());
         assert_eq!(id_of("w-abc"), Some("abc"));
         assert_eq!(id_of("main"), None);
+    }
+}
+
+/// A webview's address, or None while it has none. wry's `url()` unwraps WebKit's
+/// URL and panics the whole app when a webview hasn't loaded a page yet (T3's tab
+/// after a failed pairing). Never call this on the main thread: it waits for it.
+pub(crate) fn url_of(view: &Webview) -> Option<Url> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        view.with_webview(move |wv| {
+            use objc2::rc::Retained;
+            use objc2::runtime::AnyObject;
+            use objc2_foundation::NSString;
+            // SAFETY: on macOS `inner()` is the WKWebView; this runs on the main thread.
+            let text = unsafe {
+                let web = &*(wv.inner() as *const AnyObject);
+                let address: Option<Retained<AnyObject>> = objc2::msg_send![web, URL];
+                address.and_then(|a| {
+                    let s: Option<Retained<NSString>> = objc2::msg_send![&*a, absoluteString];
+                    s.map(|s| s.to_string())
+                })
+            };
+            let _ = tx.send(text);
+        })
+        .ok()?;
+        rx.recv_timeout(std::time::Duration::from_secs(2)).ok().flatten().and_then(|s| s.parse().ok())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        view.url().ok()
     }
 }

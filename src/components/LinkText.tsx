@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { openLink } from "@/app/links";
+import { openLink, openLinkInNewTab } from "@/app/links";
 import { cn } from "@/lib/utils";
 
 /**
@@ -52,7 +52,8 @@ export function LinkText({ text }: { text: string }) {
             onAuxClick={(e) => {
               if (e.button !== 1) return;
               e.preventDefault();
-              void openLink(p.href!);
+              // A new tab (a browser tab next to this one), like a middle click anywhere.
+              void openLinkInNewTab(p.href!);
             }}
             data-testid="text-link"
           >

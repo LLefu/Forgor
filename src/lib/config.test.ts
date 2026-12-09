@@ -15,6 +15,7 @@ import gmailRs from "../../src-tauri/src/gmail_view.rs?raw";
 import calendarRs from "../../src-tauri/src/calendar_view.rs?raw";
 import codeRs from "../../src-tauri/src/code_view.rs?raw";
 import hubspotRs from "../../src-tauri/src/hubspot_view.rs?raw";
+import browserRs from "../../src-tauri/src/browser_view.rs?raw";
 import { MEETINGS_DIR, TRASH_DIR } from "./paths";
 
 /** Settings that only matter on one OS, so they're easy to break without noticing. */
@@ -125,13 +126,23 @@ describe("capabilities/hubspot.json (HubSpot's own app)", () => {
     expect((hubspotCapability as { windows?: string[] }).windows).toBeUndefined();
   });
 
-  it("has the Web Inspector in release builds only in the HubSpot tab (Cargo's `devtools` turns it on everywhere)", () => {
+  it("has the Web Inspector in release builds only in the HubSpot tab and browser tabs (Cargo's `devtools` turns it on everywhere)", () => {
     expect(cargo).toMatch(/^tauri = .*"devtools"/m);
     const builders = (rs: string) => rs.match(/WebviewWindowBuilder::(new|from_config)\(|WebviewBuilder::new\(/g)?.length ?? 0;
     const off = (rs: string) => rs.split(".devtools(cfg!(debug_assertions))").length - 1;
     for (const rs of [windowsRs, slackRs, gmailRs, codeRs, calendarRs]) expect(off(rs)).toBe(builders(rs));
     expect(hubspotRs).toContain(".devtools(true)");
     expect(builders(hubspotRs)).toBe(1);
+    // Browser tabs have it; the pop-up windows their pages open don't.
+    expect(browserRs.split(".devtools(true)").length - 1).toBe(1);
+    expect(off(browserRs)).toBe(builders(browserRs) - 1);
+  });
+
+  it("gives pages in browser tabs no command at all (any site loads there)", () => {
+    expect(browserRs).not.toContain("generate_handler!");
+    expect(browserRs).not.toContain("__TAURI_INTERNALS__");
+    // No capability names a browser tab's webview or its pop-ups.
+    for (const cap of [slackCapability, gmailCapability, calendarCapability, hubspotCapability]) for (const label of cap.webviews) expect(label.startsWith("browser")).toBe(false);
   });
 });
 

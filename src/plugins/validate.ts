@@ -44,9 +44,9 @@ export function sanitizeDefinition(input: unknown): { definition: PluginDefiniti
     else {
       const pages: Record<string, unknown> = {};
       for (const [name, page] of Object.entries(out.pages)) {
-        // `routeParam` and `tabMenu` are for built-in plugins only (they run in the app's own code paths).
+        // `routeParam`, `defaultParam`, `newTab` and `tabMenu` are for built-in plugins only (they run in the app's own code paths).
         if (isRecord(page) && isFn(page.useTab) && isComponent(page.component)) {
-          const { routeParam: _routeParam, tabMenu: _tabMenu, ...rest } = page;
+          const { routeParam: _routeParam, defaultParam: _defaultParam, newTab: _newTab, tabMenu: _tabMenu, ...rest } = page;
           if (rest.useWorkSubject !== undefined && !isFn(rest.useWorkSubject)) {
             delete rest.useWorkSubject;
             warnings.push(`Page “${name}”: useWorkSubject was ignored, it must be a function.`);

@@ -27,7 +27,33 @@ export interface Tab {
    * one, and the page's back arrow (`tabBack`) returns to it.
    */
   back?: View[];
+  /**
+   * The tab group it belongs to (`bundleOf`): `auto:<kind>` (every tab of a kind
+   * together by default: all browser tabs, all Jira tabs, notes…) or `own:<id>`
+   * (a group made by dragging a tab out). A group's tabs always sit together in
+   * their split view (`tidy`). Missing on tabs saved before groups existed.
+   */
+  bundle?: string;
 }
+
+/** What kind of tab this is, for its default group: a plugin's pages, notes, or Forgor's own pages. */
+export function tabKind(v: View): string {
+  return v.kind === "plugin" ? `plugin:${v.plugin}` : v.kind === "note" ? "notes" : "app";
+}
+
+/** The group a tab is in (its kind's when it was never moved). */
+export const bundleOf = (t: Tab): string => t.bundle ?? `auto:${tabKind(t.view)}`;
+
+/** A group id of its own, for a tab or group taken out of another. */
+export const ownBundle = () => `own:${newId()}`;
+
+const BUNDLE_ID = /^(auto|own):[\w:.-]{1,80}$/;
+
+function lastIndex<T>(list: T[], match: (x: T) => boolean): number {
+  for (let i = list.length - 1; i >= 0; i--) if (match(list[i])) return i;
+  return -1;
+}
+const lastOf = <T,>(list: T[], match: (x: T) => boolean): T | undefined => list[lastIndex(list, match)];
 
 /** How many views a tab remembers for its back arrow. */
 const TAB_BACK_LIMIT = 20;
@@ -57,6 +83,18 @@ export interface Group {
   id: string;
   tabs: Tab[];
   activeTab: string | null;
+  /** Tab groups (`bundleOf`) folded into one icon in this split view's bar. */
+  collapsed?: string[];
+}
+
+/** Where moved tabs go in a split view (`moveTabs`). */
+export interface MoveOptions {
+  /** The tab group they join (`ownBundle()` for a new one); unset = each keeps its own. */
+  bundle?: string;
+  /** Fold that group in the target split view (a collapsed group dragged as one). */
+  collapsed?: boolean;
+  /** Show the moved tab there (default true). */
+  activate?: boolean;
 }
 
 /** The main window's id (where the sidebar is). Other windows hold only split views and a right-hand panel. */
@@ -145,6 +183,18 @@ interface UIState {
   moveTab: (id: string, toIndex: number, toGroup?: string) => void;
   /** Moves a tab into a new group on `side` of `targetGroup`. */
   splitTab: (id: string, targetGroup: string, side: Exclude<DropSide, "center">) => void;
+  /** Moves tabs (a whole tab group, or one tab into another group) to `toIndex` of a split view. */
+  moveTabs: (ids: string[], toIndex: number, toGroup: string, opts?: MoveOptions) => void;
+  /** Moves tabs into a new split view on `side` of `targetGroup`. */
+  splitTabs: (ids: string[], targetGroup: string, side: Exclude<DropSide, "center">) => void;
+  /** Moves tabs into a new window. */
+  moveTabsToNewWindow: (ids: string[], opts?: { atCursor?: boolean }) => void;
+  /** Folds a tab group into one icon (a shown tab inside hands over to a neighbour) or opens it again. */
+  setBundleCollapsed: (groupId: string, bundle: string, collapsed: boolean) => void;
+  /** Takes a tab out of its tab group: it becomes a group of its own, right after the old one. */
+  ungroupTab: (id: string) => void;
+  /** Closes every tab of a tab group in a split view. */
+  closeBundle: (groupId: string, bundle: string) => void;
   resizeSplit: (splitId: string, sizes: number[]) => void;
   /** Views of closed tabs, newest last (Mod+Shift+T reopens them). */
   closedTabs: View[];
@@ -270,7 +320,8 @@ function parseTabs(list: unknown): Tab[] {
     const view = t && typeof t.id === "string" ? migrateView(t.view) : null;
     if (!view) return [];
     const back = Array.isArray(t.back) ? t.back.map(migrateView).filter((v: View | null): v is View => !!v).slice(-TAB_BACK_LIMIT) : [];
-    return [{ id: t.id as string, view, ...(t.preview === true ? { preview: true as const } : {}), ...(back.length ? { back } : {}) }];
+    const bundle = typeof t.bundle === "string" && BUNDLE_ID.test(t.bundle) ? (t.bundle as string) : null;
+    return [{ id: t.id as string, view, ...(t.preview === true ? { preview: true as const } : {}), ...(back.length ? { back } : {}), ...(bundle ? { bundle } : {}) }];
   });
 }
 
@@ -282,7 +333,8 @@ export function loadSaved(raw: unknown): Saved | null {
     const groups: Group[] = r.groups.flatMap((g) => {
       if (!g || typeof g.id !== "string") return [];
       const tabs = parseTabs(g.tabs);
-      return [{ id: g.id as string, tabs, activeTab: tabs.some((t) => t.id === g.activeTab) ? (g.activeTab as string) : (tabs[0]?.id ?? null) }];
+      const collapsed = Array.isArray(g.collapsed) ? (g.collapsed as unknown[]).filter((b): b is string => typeof b === "string") : [];
+      return [{ id: g.id as string, tabs, activeTab: tabs.some((t) => t.id === g.activeTab) ? (g.activeTab as string) : (tabs[0]?.id ?? null), ...(collapsed.length ? { collapsed } : {}) }];
     });
     const layout = parseLayout(r.layout);
     if (!layout || !groups.length) return null;
@@ -307,11 +359,19 @@ export function tidy({ groups, layout, activeGroup, windows = [] }: Saved): Save
   const seen = new Set<string>();
   let list = groups.map((g) => {
     let previews = 0;
-    const tabs = g.tabs
+    const kept = g.tabs
       .filter((t) => !seen.has(t.id) && seen.add(t.id))
       // One preview tab per split view (the first stays one).
-      .map(({ preview, ...t }) => (preview && previews++ === 0 ? { ...t, preview } : t));
-    return { ...g, tabs, activeTab: tabs.some((t) => t.id === g.activeTab) ? g.activeTab : (tabs[0]?.id ?? null) };
+      .map(({ preview, ...t }) => ({ ...(preview && previews++ === 0 ? { ...t, preview } : t), bundle: bundleOf(t as Tab) }));
+    // A tab group's tabs sit together, where its first tab is.
+    const order = [...new Set(kept.map((t) => t.bundle))];
+    const tabs = order.flatMap((b) => kept.filter((t) => t.bundle === b));
+    const activeTab = tabs.some((t) => t.id === g.activeTab) ? g.activeTab : (tabs[0]?.id ?? null);
+    // Folded: groups of two or more tabs, never the one with the shown tab (showing a tab opens its group).
+    const shown = tabs.find((t) => t.id === activeTab)?.bundle;
+    const collapsed = (g.collapsed ?? []).filter((b, i, all) => all.indexOf(b) === i && b !== shown && tabs.filter((t) => t.bundle === b).length > 1);
+    const { collapsed: _, ...rest } = g;
+    return { ...rest, tabs, activeTab, ...(collapsed.length ? { collapsed } : {}) };
   });
   const mainIds = groupIds(layout);
   const inLayout = new Set([...mainIds, ...windows.flatMap((w) => groupIds(w.layout))]);
@@ -463,24 +523,51 @@ export const useUI = create<UIState>((set, get) => {
     }
     const group = groups.find((g) => g.id === activeGroup);
     const reuse = preview ? group?.tabs.find((t) => t.preview) : undefined;
-    if (reuse)
+    // The preview tab shows the new view in place, unless it's another kind of tab: then it moves to that kind's group.
+    if (reuse && tabKind(reuse.view) === tabKind(v))
       return commit({
         layout,
         activeGroup,
         groups: update(groups, activeGroup, (g) => ({ ...g, activeTab: reuse.id, tabs: g.tabs.map((t) => (t.id === reuse.id ? { ...t, view: v } : t)) })),
       });
-    const tab: Tab = preview ? { id: newId(), view: v, preview: true } : { id: newId(), view: v };
+    const tab: Tab = preview ? { id: reuse?.id ?? newId(), view: v, preview: true } : { id: newId(), view: v };
     commit({
       layout,
       activeGroup,
       groups: update(groups, activeGroup, (g) => {
-        const tabs = [...g.tabs];
-        const at = tabs.findIndex((t) => t.id === g.activeTab);
-        tabs.splice(at < 0 ? tabs.length : at + 1, 0, tab);
+        const tabs = g.tabs.filter((t) => t.id !== reuse?.id);
+        const shown = tabs.find((t) => t.id === g.activeTab);
+        // Opened from a tab of the same kind (a ticket from the Jira overview): next to it, in its group.
+        // Otherwise at the end of its kind's group, or at the end as a group of its own.
+        let at: number;
+        if (shown && tabKind(shown.view) === tabKind(v)) {
+          tab.bundle = bundleOf(shown);
+          at = tabs.indexOf(shown) + 1;
+        } else {
+          tab.bundle = `auto:${tabKind(v)}`;
+          const last = lastIndex(tabs, (t) => bundleOf(t) === tab.bundle);
+          at = last < 0 ? tabs.length : last + 1;
+        }
+        tabs.splice(at, 0, tab);
         return { ...g, tabs, activeTab: tab.id };
       }),
     });
   };
+
+  /** Takes tabs out of their split views (each split view's shown tab hands over to a neighbour when it leaves). */
+  const takeOut = (groups: Group[], ids: string[]) =>
+    groups.map((g) => {
+      if (!g.tabs.some((t) => ids.includes(t.id))) return g;
+      const tabs = g.tabs.filter((t) => !ids.includes(t.id));
+      if (!ids.includes(g.activeTab ?? "")) return { ...g, tabs };
+      const old = g.tabs.findIndex((t) => t.id === g.activeTab);
+      // The nearest tab after it that stays, else before it.
+      const after = g.tabs.slice(old + 1).find((t) => !ids.includes(t.id));
+      const before = lastOf(g.tabs.slice(0, old), (t) => !ids.includes(t.id));
+      return { ...g, tabs, activeTab: (after ?? before)?.id ?? null };
+    });
+  /** The tabs with these ids, in bar order, kept open (a dragged preview tab stays). */
+  const tabsById = (ids: string[]) => get().groups.flatMap((g) => g.tabs).filter((t) => ids.includes(t.id)).map(unpreview);
 
   const pin = (match: (t: Tab) => boolean) => {
     const s = snapshot();
@@ -600,37 +687,39 @@ export const useUI = create<UIState>((set, get) => {
     closeAllTabs: (groupId) => remove((_, g) => !groupId || g.id === groupId),
     moveTab: (id, toIndex, toGroup) => {
       const from = groupOf(id);
-      if (!from) return;
-      const target = toGroup ?? from.id;
-      // Dragging a preview tab keeps it.
-      const tab = unpreview(from.tabs.find((t) => t.id === id)!);
-      const s = snapshot();
-      let groups = update(s.groups, from.id, (g) => {
-        const tabs = g.tabs.filter((t) => t.id !== id);
-        return { ...g, tabs, activeTab: g.activeTab === id && target !== from.id ? (tabs[Math.min(g.tabs.findIndex((t) => t.id === id), tabs.length - 1)]?.id ?? null) : g.activeTab };
-      });
-      groups = update(groups, target, (g) => {
-        const tabs = [...g.tabs];
-        tabs.splice(Math.max(0, Math.min(toIndex, tabs.length)), 0, tab);
-        return { ...g, tabs, activeTab: id };
-      });
-      if (target !== from.id) history(get().view);
-      commit({ ...s, groups, activeGroup: target });
+      if (from) get().moveTabs([id], toIndex, toGroup ?? from.id);
     },
-    splitTab: (id, targetGroup, side) => {
-      const from = groupOf(id);
-      if (!from || !get().groups.some((g) => g.id === targetGroup)) return;
-      if (from.id === targetGroup && from.tabs.length === 1) return; // nothing would be left to split from
-      const tab = unpreview(from.tabs.find((t) => t.id === id)!);
+    moveTabs: (ids, toIndex, toGroup, opts) => {
       const s = snapshot();
-      const fresh: Group = { id: newId(), tabs: [tab], activeTab: id };
-      const groups = [
-        ...update(s.groups, from.id, (g) => {
-          const tabs = g.tabs.filter((t) => t.id !== id);
-          return { ...g, tabs, activeTab: g.activeTab === id ? (tabs[Math.min(g.tabs.findIndex((t) => t.id === id), tabs.length - 1)]?.id ?? null) : g.activeTab };
-        }),
-        fresh,
-      ];
+      const moving = tabsById(ids).map((t) => (opts?.bundle ? { ...t, bundle: opts.bundle } : t));
+      if (!moving.length || !s.groups.some((g) => g.id === toGroup)) return;
+      const fromGroups = new Set(s.groups.filter((g) => g.tabs.some((t) => ids.includes(t.id))).map((g) => g.id));
+      // The tab to show: the one shown where they came from, if it's among them, else the first.
+      const shownBefore = s.groups.find((g) => ids.includes(g.activeTab ?? ""))?.activeTab;
+      const activate = opts?.activate ?? true;
+      const groups = update(takeOut(s.groups, ids), toGroup, (g) => {
+        const tabs = [...g.tabs];
+        tabs.splice(Math.max(0, Math.min(toIndex, tabs.length)), 0, ...moving);
+        const bundle = bundleOf(moving[0]);
+        const collapsed = opts?.collapsed ? [...(g.collapsed ?? []).filter((b) => b !== bundle), bundle] : g.collapsed;
+        const active = activate || !g.activeTab ? (shownBefore ?? moving[0].id) : g.activeTab;
+        return { ...g, tabs, activeTab: active, ...(collapsed ? { collapsed } : {}) };
+      });
+      const elsewhere = [...fromGroups].some((id) => id !== toGroup);
+      if (elsewhere && activate) history(get().view);
+      commit({ ...s, groups, activeGroup: activate || elsewhere ? toGroup : s.activeGroup });
+    },
+    splitTab: (id, targetGroup, side) => get().splitTabs([id], targetGroup, side),
+    splitTabs: (ids, targetGroup, side) => {
+      const target = get().groups.find((g) => g.id === targetGroup);
+      if (!target) return;
+      if (target.tabs.every((t) => ids.includes(t.id))) return; // nothing would be left to split from
+      const moving = tabsById(ids);
+      if (!moving.length) return;
+      const s = snapshot();
+      const shown = s.groups.find((g) => ids.includes(g.activeTab ?? ""))?.activeTab ?? moving[0].id;
+      const fresh: Group = { id: newId(), tabs: moving, activeTab: shown };
+      const groups = [...takeOut(s.groups, ids), fresh];
       commit({ ...mapLayouts(s, (l) => insertBeside(l, targetGroup, fresh.id, side, newId)), groups, activeGroup: fresh.id });
     },
     resizeSplit: (splitId, sizes) => {
@@ -647,23 +736,50 @@ export const useUI = create<UIState>((set, get) => {
       const group = ids.includes(s.windowGroups[id]) ? s.windowGroups[id] : ids[0];
       if (group) commit({ ...snapshot(), activeGroup: group });
     },
-    moveTabToNewWindow: (tabId, opts) => {
-      const from = groupOf(tabId);
-      if (!from) return;
-      const tab = unpreview(from.tabs.find((t) => t.id === tabId)!);
+    moveTabToNewWindow: (tabId, opts) => get().moveTabsToNewWindow([tabId], opts),
+    moveTabsToNewWindow: (ids, opts) => {
+      const moving = tabsById(ids);
+      if (!moving.length) return;
       const s = snapshot();
-      const fresh: Group = { id: newId(), tabs: [tab], activeTab: tabId };
-      const groups = [
-        ...update(s.groups, from.id, (g) => {
-          const tabs = g.tabs.filter((t) => t.id !== tabId);
-          return { ...g, tabs, activeTab: g.activeTab === tabId ? (tabs[Math.min(g.tabs.findIndex((t) => t.id === tabId), tabs.length - 1)]?.id ?? null) : g.activeTab };
-        }),
-        fresh,
-      ];
+      const shown = s.groups.find((g) => ids.includes(g.activeTab ?? ""))?.activeTab ?? moving[0].id;
+      const fresh: Group = { id: newId(), tabs: moving, activeTab: shown };
+      const groups = [...takeOut(s.groups, ids), fresh];
       const win: AppWindow = { id: newId(), layout: { kind: "group", id: fresh.id }, ...(opts?.atCursor ? { atCursor: true as const } : {}) };
       set({ currentWindow: win.id });
       commit({ ...s, groups, windows: [...s.windows, win], activeGroup: fresh.id });
     },
+    setBundleCollapsed: (groupId, bundle, collapsed) => {
+      const s = snapshot();
+      const group = s.groups.find((g) => g.id === groupId);
+      if (!group) return;
+      const inside = group.tabs.filter((t) => bundleOf(t) === bundle);
+      if (!collapsed) {
+        if (!group.collapsed?.includes(bundle)) return;
+        return commit({ ...s, groups: update(s.groups, groupId, (g) => ({ ...g, collapsed: (g.collapsed ?? []).filter((b) => b !== bundle) })) });
+      }
+      if (inside.length < 2 || group.collapsed?.includes(bundle)) return;
+      let activeTab = group.activeTab;
+      if (inside.some((t) => t.id === activeTab)) {
+        // The shown tab is inside: the nearest tab outside the group takes over (none: it can't fold).
+        const at = group.tabs.findIndex((t) => t.id === activeTab);
+        const outside = (t: Tab) => bundleOf(t) !== bundle;
+        const next = group.tabs.slice(at + 1).find(outside) ?? lastOf(group.tabs.slice(0, at), outside);
+        if (!next) return;
+        activeTab = next.id;
+      }
+      commit({ ...s, groups: update(s.groups, groupId, (g) => ({ ...g, activeTab, collapsed: [...(g.collapsed ?? []), bundle] })) });
+    },
+    ungroupTab: (id) => {
+      const group = groupOf(id);
+      const tab = group?.tabs.find((t) => t.id === id);
+      if (!group || !tab) return;
+      const bundle = bundleOf(tab);
+      const rest = group.tabs.filter((t) => t.id !== id);
+      if (rest.length === group.tabs.length - 1 && !rest.some((t) => bundleOf(t) === bundle)) return; // alone already
+      const at = lastIndex(rest, (t) => bundleOf(t) === bundle) + 1;
+      get().moveTabs([id], at, group.id, { bundle: ownBundle(), activate: group.activeTab === id });
+    },
+    closeBundle: (groupId, bundle) => remove((t, g) => g.id === groupId && bundleOf(t) === bundle),
     moveTabToWindow: (tabId, windowId) => {
       const s = get();
       const ids = groupIds(layoutOfWindow(s, windowId));

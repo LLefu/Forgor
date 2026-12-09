@@ -186,7 +186,7 @@ function IssueListPage({
             </Button>
           )}
           <Tooltip content="Refresh">
-            <Button size="icon" variant="ghost" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh">
+            <Button size="icon" variant="ghost" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh" data-page-refresh>
               <RefreshCw className={query.isFetching ? "animate-spin" : undefined} />
             </Button>
           </Tooltip>

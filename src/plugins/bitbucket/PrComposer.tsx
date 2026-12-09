@@ -113,11 +113,11 @@ export function PrComposer({
       testId={testId}
     >
       {shown.length > 0 && (
-        <ul className="absolute left-0 z-20 mt-1 w-72 rounded border bg-popover p-1 text-sm shadow-lg" role="listbox" data-testid="mention-list">
+        <ul className="absolute left-0 z-20 mt-1 w-72 popup p-1 text-sm" role="listbox" data-testid="mention-list">
           {shown.map((p, i) => (
             <li key={p.uuid}>
               <button
-                className={cn("flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left", i === active && "bg-muted")}
+                className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left", i === active && "bg-muted")}
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => pick(p)}

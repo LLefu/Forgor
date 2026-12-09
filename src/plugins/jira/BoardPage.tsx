@@ -156,7 +156,7 @@ export function JiraBoardPage({ folderId }: { folderId: string }) {
         )}
         <div className="ml-auto flex items-center gap-1">
           <Tooltip content="Refresh">
-            <Button size="icon" variant="ghost" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh">
+            <Button size="icon" variant="ghost" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh" data-page-refresh>
               <RefreshCw className={query.isFetching ? "animate-spin" : undefined} />
             </Button>
           </Tooltip>

@@ -57,6 +57,7 @@ import { codeTheme } from "./codeTheme";
 import { cleanMarkdown } from "@/lib/markdown";
 import { ACCEPT, fileKind } from "@/lib/files";
 import { showError } from "@/components/Toasts";
+import { openLinkInNewTab } from "@/app/links";
 import type { WriteFn } from "@/platform/writing";
 
 export interface NoteEditorHandle {
@@ -469,11 +470,15 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
     const stopNavigation = (e: MouseEvent) => {
       if ((e.target as HTMLElement).closest?.("a")) e.preventDefault();
     };
-    // Middle click on a link opens it (a note opens in a tab).
+    // Middle click on a link opens it (a note opens in a tab, a web link in a new tab).
     const middleClick = (e: MouseEvent) => {
       if (e.button !== 1) return;
       const m = (e.target as HTMLElement).closest?.("[data-mention-id]") as HTMLElement | null;
-      if (!m) return;
+      if (!m) {
+        const href = ((e.target as HTMLElement).closest?.("a[href]") as HTMLAnchorElement | null)?.getAttribute("href") ?? "";
+        if (/^https?:\/\//i.test(href)) void openLinkInNewTab(href).catch(showError);
+        return;
+      }
       e.preventDefault();
       const kind = m.dataset.mentionKind as MentionKind;
       live.current.onOpenMention(kind === "embed" ? "note" : kind, m.dataset.mentionId!);

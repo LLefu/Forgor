@@ -37,7 +37,7 @@ export function FindBar({ editor, noteId }: { editor: React.RefObject<NoteEditor
   return (
     <div className="relative z-10 h-0">
       <div
-        className="absolute right-4 top-2 flex items-center gap-1 rounded border bg-popover p-1 pl-2 shadow-lg"
+        className="absolute right-4 top-2 flex items-center gap-1 popup p-1 pl-2"
         role="search"
         data-testid="find-bar"
       >

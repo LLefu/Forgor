@@ -230,3 +230,25 @@ test("split views from the keyboard: split right, focus by number, move a tab ac
   await press(page, mac ? "Meta+Control+ArrowRight" : "Control+Alt+ArrowRight");
   await expect(groups).toHaveCount(2);
 });
+
+test("⌘R presses the reload button of the page in front (Todos, Overview)", async ({ page }) => {
+  await page.goto("/");
+  const count = (id: string) =>
+    page.evaluate((testId) => {
+      const w = window as unknown as Record<string, number>;
+      w[testId] = 0;
+      document.querySelector(`[data-testid="${testId}"]`)!.addEventListener("click", () => (w[testId] += 1));
+    }, id);
+  const clicks = (id: string) => page.evaluate((testId) => (window as unknown as Record<string, number>)[testId], id);
+
+  await page.getByTestId("nav-all").click();
+  await count("todos-refresh");
+  await page.getByTestId("main").click({ position: { x: 5, y: 5 } });
+  await press(page, "ControlOrMeta+r");
+  await expect.poll(() => clicks("todos-refresh")).toBe(1);
+
+  await page.getByTestId("nav-overview").click();
+  await count("overview-refresh");
+  await press(page, "ControlOrMeta+r");
+  await expect.poll(() => clicks("overview-refresh")).toBe(1);
+});

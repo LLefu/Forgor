@@ -32,7 +32,7 @@ export function StoreBrowser() {
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search plugins" className="pl-8" aria-label="Search plugins" data-testid="store-search" />
         </div>
         <Tooltip content="Refresh">
-          <Button size="icon" variant="ghost" onClick={() => void refreshStore()} disabled={loading} aria-label="Refresh the store">
+          <Button size="icon" variant="ghost" onClick={() => void refreshStore()} disabled={loading} aria-label="Refresh the store" data-page-refresh>
             <RefreshCw className={loading ? "animate-spin" : undefined} />
           </Button>
         </Tooltip>

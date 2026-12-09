@@ -57,7 +57,7 @@ export function ZoomIndicator() {
     <div
       role="status"
       data-testid="zoom-indicator"
-      className="pointer-events-none fixed left-1/2 top-4 z-[60] -translate-x-1/2 rounded border bg-popover px-3 py-1.5 text-sm font-medium shadow-lg"
+      className="pointer-events-none fixed left-1/2 top-4 z-[60] -translate-x-1/2 popup px-3 py-1.5 text-sm font-medium"
     >
       {zoomLabel(shown)}
     </div>
