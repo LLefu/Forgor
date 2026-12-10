@@ -392,6 +392,67 @@ describe("inline todos: editor save sequence", () => {
   });
 });
 
+describe("todo ⇄ subtask (setTodoParent)", () => {
+  it("makes a todo a subtask at the end of the parent's subtasks, and standalone again", async () => {
+    const p = await todos.createTodo({ title: "Parent", folderId: "f1" });
+    const a = await todos.createTodo({ title: "A", parentId: p.id, folderId: "f1" });
+    const loose = await todos.createTodo({ title: "Loose" });
+    const before = await todos.setTodoParent(loose.id, p.id);
+    expect(before).toEqual({ parentId: null, folderId: null, sortOrder: loose.sortOrder });
+    expect((await todos.listSubtasks(p.id)).map((t) => t.title)).toEqual(["A", "Loose"]);
+    // no folder → the parent's
+    expect((await todos.getTodo(loose.id))!.folderId).toBe("f1");
+    expect((await todos.getTodo(p.id))!.subtaskCount).toBe(2);
+
+    // standalone again: keeps its folder
+    await todos.setTodoParent(a.id, null);
+    const freed = (await todos.getTodo(a.id))!;
+    expect([freed.parentId, freed.folderId]).toEqual([null, "f1"]);
+    expect((await todos.listSubtasks(p.id)).map((t) => t.title)).toEqual(["Loose"]);
+
+    // undo puts back parent, folder and place
+    await todos.restoreTodoParent(loose.id, before!);
+    const back = (await todos.getTodo(loose.id))!;
+    expect([back.parentId, back.folderId, back.sortOrder]).toEqual([null, null, loose.sortOrder]);
+  });
+
+  it("a subtask without a folder takes its old parent's when it becomes standalone", async () => {
+    const p = await todos.createTodo({ title: "Parent", folderId: "f2" });
+    const s = await todos.createTodo({ title: "Sub", parentId: p.id });
+    await todos.setTodoParent(s.id, null);
+    expect((await todos.getTodo(s.id))!.folderId).toBe("f2");
+  });
+
+  it("keeps subtasks one level deep", async () => {
+    const p = await todos.createTodo({ title: "Parent" });
+    const s = await todos.createTodo({ title: "Sub", parentId: p.id });
+    const other = await todos.createTodo({ title: "Other" });
+    await expect(todos.setTodoParent(p.id, p.id)).rejects.toThrow(/own subtask/);
+    await expect(todos.setTodoParent(p.id, s.id)).rejects.toThrow(/one of its subtasks/);
+    await expect(todos.setTodoParent(other.id, s.id)).rejects.toThrow(/can't have subtasks/);
+    await expect(todos.setTodoParent(p.id, other.id)).rejects.toThrow(/subtasks of its own/);
+    await expect(todos.setTodoParent(other.id, "missing")).rejects.toThrow(/gone/);
+    await todos.deleteTodo(other.id);
+    await expect(todos.setTodoParent(s.id, other.id)).rejects.toThrow(/gone/);
+    // a subtask moves straight to another parent
+    const q = await todos.createTodo({ title: "Q" });
+    await todos.setTodoParent(s.id, q.id);
+    expect((await todos.getTodo(s.id))!.parentId).toBe(q.id);
+    expect(todos.subtaskRefusal({ id: "x", subtaskCount: 0 }, { id: "y", parentId: null, deletedAt: null })).toBeNull();
+  });
+
+  it("an inline todo keeps its note, and saving the note doesn't undo the move", async () => {
+    const n = await notes.createNote("", "Meeting");
+    const body = await saveNote(n.id, "- [ ] Send report", { assignIds: true });
+    const [inline] = await todos.todosForNote(n.id);
+    const p = await todos.createTodo({ title: "Parent" });
+    await todos.setTodoParent(inline.id, p.id);
+    await saveNote(n.id, body.replace("Send report", "Send the report"));
+    const t = (await todos.getTodo(inline.id))!;
+    expect([t.parentId, t.sourceNoteId, t.title]).toEqual([p.id, n.id, "Send the report"]);
+  });
+});
+
 describe("search", () => {
   it("builds safe FTS queries", () => {
     expect(toFtsQuery(`budget "q3" OR`)).toBe(`"budget*" "q3*"`);

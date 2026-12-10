@@ -264,6 +264,67 @@ async function onCompletionChange(id: string, done: boolean, opts: ChangeOpts) {
   if (done && todo.rrule) await spawnNextOccurrence(todo);
 }
 
+/**
+ * Why `todo` can't become a subtask of `parent`, or null when it can. Subtasks are one level deep:
+ * a todo with subtasks of its own can't go under another, nor under a subtask; never under itself.
+ */
+export function subtaskRefusal(todo: Pick<Todo, "id" | "subtaskCount">, parent: Pick<Todo, "id" | "parentId" | "deletedAt"> | null): string | null {
+  if (!parent || parent.deletedAt) return "That todo is gone.";
+  if (parent.id === todo.id) return "A todo can't be its own subtask.";
+  if (parent.parentId) return parent.parentId === todo.id ? "That todo is one of its subtasks." : "Subtasks can't have subtasks of their own.";
+  if (todo.subtaskCount > 0) return "It has subtasks of its own (subtasks are one level deep).";
+  return null;
+}
+
+/**
+ * Makes a todo a subtask of `parentId` (at the end of its subtasks), or a standalone todo again (null).
+ * Rules: `subtaskRefusal` (throws with its reason). A todo without a folder takes the parent's: becoming
+ * a subtask, the one it goes under; becoming standalone, the one it was under. Inline todos keep their
+ * note (saveNote never touches `parent_id`). Returns what it was before, so the caller can undo.
+ */
+export async function setTodoParent(id: string, parentId: string | null): Promise<{ parentId: string | null; folderId: string | null; sortOrder: number } | null> {
+  const todo = await getTodo(id);
+  if (!todo || todo.deletedAt) return null;
+  const before = { parentId: todo.parentId, folderId: todo.folderId, sortOrder: todo.sortOrder };
+  if (todo.parentId === parentId) return before;
+  let folderId = todo.folderId;
+  if (parentId) {
+    const parent = await getTodo(parentId);
+    const why = subtaskRefusal(todo, parent);
+    if (why) throw new Error(why);
+    folderId ??= parent!.folderId;
+  } else if (todo.parentId) {
+    folderId ??= (await getTodo(todo.parentId))?.folderId ?? null;
+  }
+  await ctx().sql.execute(`UPDATE todos SET parent_id = ?, folder_id = ?, sort_order = ?, updated_at = ? WHERE id = ?`, [
+    parentId,
+    folderId,
+    await nextSortOrder(),
+    nowIso(),
+    id,
+  ]);
+  emitChange("todos");
+  return before;
+}
+
+/** Undoes `setTodoParent` with what it returned. */
+export async function restoreTodoParent(id: string, before: { parentId: string | null; folderId: string | null; sortOrder: number }): Promise<void> {
+  const todo = await getTodo(id);
+  if (!todo || todo.deletedAt) return;
+  if (before.parentId) {
+    const parent = await getTodo(before.parentId);
+    if (subtaskRefusal(todo, parent)) return;
+  }
+  await ctx().sql.execute(`UPDATE todos SET parent_id = ?, folder_id = ?, sort_order = ?, updated_at = ? WHERE id = ?`, [
+    before.parentId,
+    before.folderId,
+    before.sortOrder,
+    nowIso(),
+    id,
+  ]);
+  emitChange("todos");
+}
+
 /** When a recurring todo is completed, create the next instance. */
 async function spawnNextOccurrence(t: Todo) {
   const today = todayStr();
