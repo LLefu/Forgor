@@ -25,6 +25,8 @@ import { cn } from "@/lib/utils";
 import type { Folder } from "@/data/types";
 import { pluginIcon } from "@/plugins/host";
 import { useOverviewView, type OverviewView } from "./viewStore";
+import { DropHint } from "@/features/todos/TodoRow";
+import { dropRowClass, todoDragSource, todoDropTarget, todoListDropZone, useRowDropState, useStandaloneHover, type DragTodo } from "@/features/todos/subtaskDrag";
 import { WorkCard, WorkLogDay } from "@/features/workLog/WorkLogPage";
 import { useWorkRows } from "./useWork";
 import { refreshAll } from "@/app/refresh";
@@ -218,6 +220,8 @@ export function OverviewPage() {
   const subMatch = useMemo(() => subtaskMatches(rows, text), [rows, text]);
   const subsOpen = (uid: string) => subMatch.has(uid) || subFolds?.[uid] === false;
   const toggleSubs = (uid: string) => useFolds.getState().set("overview-subtasks", uid, subsOpen(uid), true);
+  const standaloneHover = useStandaloneHover();
+  const listDrop = useMemo(() => todoListDropZone(), []);
   const assign = (a: OverviewAssign, folder: Folder) =>
     void a
       .assign(folder.id)
@@ -406,7 +410,14 @@ export function OverviewPage() {
           ) : (
             // One grid for the whole list, so keys, titles, statuses and dates line up across rows and groups
             // (each row and group is a subgrid). Columns: source, priority, waiting dot, key, title, client, status, estimate, due.
-            <div className="grid gap-x-2" style={{ gridTemplateColumns: gridColumns(cols) }} data-testid="overview-list">
+            // Todos drag onto each other's rows (subtask) or out into the list (standalone again): subtaskDrag.ts.
+            <div
+              {...listDrop}
+              className={cn("grid gap-x-2 rounded-md", standaloneHover && "outline-2 outline-offset-2 outline-dashed outline-primary/60")}
+              style={{ gridTemplateColumns: gridColumns(cols) }}
+              data-testid="overview-list"
+              data-drop={standaloneHover ? "standalone" : undefined}
+            >
               <LabelRow cols={cols} rankLabel={providers.find((p) => p.id === (sortPlugin ?? providers[0]?.id))?.label ?? "Priority"} sort={view.column} onSort={sortBy} />
               {groups.map((g) => {
                 const foldKey = `${groupBy}:${g.key || "none"}`;
@@ -429,10 +440,12 @@ export function OverviewPage() {
                     {!folded &&
                       withSubtasks(g.rows, rows, subsOpen).map(({ row: r, depth, subs }) => {
                         const a = assignFor(r);
+                        const t = r.todoId ? todoById.get(r.todoId) : undefined;
                         return (
                           <WorkRowView
                             key={r.uid}
                             row={r}
+                            dragTodo={t ? { id: t.id, title: t.title, parentId: t.parentId, subtaskCount: t.subtaskCount } : null}
                             depth={depth}
                             rank={ranks?.[r.uid] ?? null}
                             cols={cols}
@@ -663,6 +676,7 @@ function ClientPicker({ row, assign, suggestion, clients, onAssign }: { row: Wor
 
 function WorkRowView({
   row,
+  dragTodo = null,
   depth,
   rank,
   cols,
@@ -676,6 +690,8 @@ function WorkRowView({
   onAssign,
 }: {
   row: WorkRow;
+  /** Todo rows: dragged onto another todo row to become its subtask, or out of its parent. */
+  dragTodo?: DragTodo | null;
   depth: number;
   rank: PluginRank | null;
   cols: Cols;
@@ -699,16 +715,23 @@ function WorkRowView({
     </span>
   ) : null;
   const title = <span className={cn("min-w-0 truncate", (row.done || depth > 0) && "text-muted-foreground", row.done && "line-through")}>{row.title}</span>;
+  const dropState = useRowDropState(dragTodo?.id ?? null);
+  const dragProps = dragTodo ? { ...todoDragSource(dragTodo), ...todoDropTarget(dragTodo) } : {};
   // Every column the list has gets a cell in every row (empty when there's nothing), so the rows line up.
   return (
     // A div, not a button: a todo's checkbox (a button) sits inside it.
     <div
+      {...dragProps}
       role="button"
       tabIndex={0}
       onClick={row.open}
       onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && row.open()}
-      className="group col-span-full grid h-8 cursor-pointer grid-cols-subgrid items-center rounded px-2 text-left text-[13px] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+      className={cn(
+        "group relative col-span-full grid h-8 cursor-pointer grid-cols-subgrid items-center rounded px-2 text-left text-[13px] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none",
+        dropRowClass(dropState),
+      )}
       data-testid={depth ? "overview-subtask" : "overview-row"}
+      data-drop={dropState.into ? "into" : dropState.refused ? "refused" : undefined}
       title={row.title}
     >
       {depth > 0 ? (
@@ -773,6 +796,7 @@ function WorkRowView({
         </span>
       )}
       {cols.due && <span className={cn("min-w-14 text-right text-xs tabular-nums", overdue ? "text-destructive" : "text-muted-foreground")}>{row.dueDate ? friendlyDate(row.dueDate, today) : null}</span>}
+      <DropHint state={dropState} />
     </div>
   );
 }

@@ -68,7 +68,7 @@ export function AllTasks() {
           g.title === null ? (
             <div key={g.key} className="mt-2">
               {g.todos.map((t) => (
-                <TodoRow key={t.id} todo={t} />
+                <TodoRow key={t.id} todo={t} drag />
               ))}
             </div>
           ) : (
@@ -81,7 +81,7 @@ export function AllTasks() {
               collapsible
             >
               {g.todos.map((t) => (
-                <TodoRow key={t.id} todo={t} showFolder={sort !== "folder"} />
+                <TodoRow key={t.id} todo={t} showFolder={sort !== "folder"} drag />
               ))}
             </Section>
           ),

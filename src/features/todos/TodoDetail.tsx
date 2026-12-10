@@ -17,7 +17,7 @@ import {
   PlayCircle,
 } from "lucide-react";
 import { useUI } from "@/app/store";
-import { useNotesForTodo, useSubtasks, useTodo } from "@/app/queries";
+import { useNotesForTodo, useSubtasks, useTodo, useTodos } from "@/app/queries";
 import * as todos from "@/data/todos";
 import type { Priority, Todo, TodoStatus } from "@/data/types";
 import { PRIORITY_LABELS, STATUS_LABELS } from "@/data/types";
@@ -40,6 +40,9 @@ import { noteLinkProps } from "@/app/noteLink";
 import { PluginTodoSections, TodoSourceTag } from "@/plugins/views";
 import { openLink } from "@/app/links";
 import { OpenLinksButton } from "./OpenLinks";
+import { moveTodo } from "./subtaskDrag";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command } from "cmdk";
 
 export function TodoDetail() {
   const id = useUI((s) => s.selectedTodoId);
@@ -180,6 +183,9 @@ function DetailBody({ todo }: { todo: Todo }) {
               aria-label="Estimate"
             />
           </Prop>
+          <Prop icon={ListTree} label="Parent">
+            <ParentControl todo={todo} />
+          </Prop>
           <Prop icon={Folder} label="Folder">
             <FolderSelect value={todo.folderId} onChange={(id) => update({ folderId: id })} testId="detail-folder" />
           </Prop>
@@ -219,6 +225,75 @@ function DetailBody({ todo }: { todo: Todo }) {
         </p>
       </div>
     </>
+  );
+}
+
+/** A subtask: its parent and "Make standalone todo"; a todo: "Make subtask of…" (open top-level todos). */
+function ParentControl({ todo }: { todo: Todo }) {
+  const openTodo = useUI((s) => s.openTodo);
+  const { data: all = [] } = useTodos();
+  const [open, setOpen] = useState(false);
+  const parent = todo.parentId ? all.find((t) => t.id === todo.parentId) : null;
+  if (todo.parentId) {
+    return (
+      <span className="flex min-w-0 items-center gap-2 px-2">
+        <button className="min-w-0 truncate text-left hover:underline" onClick={() => openTodo(todo.parentId)} data-testid="detail-parent">
+          {parent?.title ?? "Parent todo"}
+        </button>
+        <button className="shrink-0 text-xs text-primary hover:underline" onClick={() => void moveTodo(todo, null)} data-testid="make-standalone">
+          Make standalone todo
+        </button>
+      </span>
+    );
+  }
+  const trigger = (
+    <button
+      className="px-2 text-xs text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
+      disabled={todo.subtaskCount > 0}
+      data-testid="make-subtask"
+    >
+      Make subtask of…
+    </button>
+  );
+  if (todo.subtaskCount > 0) {
+    return (
+      <Tooltip content="It has subtasks of its own: subtasks are one level deep.">
+        <span>{trigger}</span>
+      </Tooltip>
+    );
+  }
+  const options = all.filter((t) => t.id !== todo.id && !t.parentId && !t.deletedAt && t.status !== "done");
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent className="w-80 p-0" data-testid="parent-picker">
+        <Command>
+          <Command.Input autoFocus placeholder="Search todos…" className="h-9 w-full border-b bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground" />
+          <Command.List className="max-h-72 overflow-y-auto p-1">
+            <Command.Empty className="px-2 py-3 text-center text-xs text-muted-foreground">No open todos found</Command.Empty>
+            {options.map((t) => (
+              <Command.Item
+                key={t.id}
+                value={`${t.title} ${t.id}`}
+                onSelect={() => {
+                  setOpen(false);
+                  void moveTodo(todo, t.id, t.title);
+                }}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] data-[selected=true]:bg-muted"
+                data-testid="parent-option"
+              >
+                <span className="truncate">{t.title}</span>
+                {t.subtaskCount > 0 && (
+                  <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                    <ListTree className="size-3" /> {t.subtaskCount}
+                  </span>
+                )}
+              </Command.Item>
+            ))}
+          </Command.List>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }
 
