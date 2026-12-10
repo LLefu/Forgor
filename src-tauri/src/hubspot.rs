@@ -700,12 +700,20 @@ fn hs_api_any(app: &AppHandle, project: &Project, account: u64, endpoint: &str) 
     for config in configs.iter().take(8) {
         match hs_api_with(&project.path, config.as_deref(), account, endpoint) {
             Ok(json) => return Ok(json),
+            // The login worked and HubSpot has no such thing: another login won't find it either.
+            Err(e) if is_not_found(&e) => return Err(e),
             Err(e) => {
                 first_error.get_or_insert(e);
             }
         }
     }
     Err(first_error.unwrap_or_else(|| format!("No HubSpot CLI login has account {account}: add it with `hs account auth`.")))
+}
+
+/// HubSpot's "there's no such object" ("Unable to find model with id …", OBJECT_NOT_FOUND, 404).
+fn is_not_found(error: &str) -> bool {
+    let e = error.to_ascii_lowercase();
+    e.contains("unable to find") || e.contains("not found") || e.contains("object_not_found") || e.contains(" 404") || e.contains("(404")
 }
 
 /// Makes `account` the CLI's default (the environment switch): HubL projects
@@ -819,29 +827,70 @@ pub struct PageDetails {
     /// `<url>?hs_preview=<key>-<id>`: the draft as the editor shows it.
     preview_url: Option<String>,
     published: bool,
+    /// A blog's listing page (its address is the blog's root): HubSpot gives no preview key for it.
+    listing: bool,
 }
 
 /// From the v2 content API's answer (the v3 pages API has no preview key).
 pub fn page_details_from(json: &serde_json::Value, id: u64) -> PageDetails {
     let text = |k: &str| json.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(str::to_string);
-    let url = text("absolute_url").or_else(|| text("url")).filter(|u| u.starts_with("https://") || u.starts_with("http://"));
+    let url = text("absolute_url")
+        .or_else(|| text("absoluteUrl"))
+        .or_else(|| text("url"))
+        .or_else(|| text("root_url"))
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"));
     let key = text("preview_key").filter(|k| k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
     let preview_url = match (&url, key) {
         (Some(u), Some(k)) => Some(format!("{u}{}hs_preview={k}-{id}", if u.contains('?') { '&' } else { '?' })),
         _ => None,
     };
     let published = json.get("currently_published").or_else(|| json.get("is_published")).and_then(|v| v.as_bool()).unwrap_or(false);
-    PageDetails { name: text("name"), url, preview_url, published }
+    PageDetails { name: text("name"), url, preview_url, published, listing: false }
 }
 
-/// A page's address, preview and published state, read with the CLI's login.
+/// A blog (the v2 content API's `blogs/<id>`, or the v3 blog settings), as its listing page:
+/// the blog's own address, live while it has one, no preview.
+pub fn blog_listing_from(json: &serde_json::Value) -> PageDetails {
+    let text = |k: &str| json.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(str::to_string);
+    let url = text("absolute_url")
+        .or_else(|| text("absoluteUrl"))
+        .or_else(|| text("root_url"))
+        .or_else(|| text("rootUrl"))
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"));
+    let name = text("public_title").or_else(|| text("publicTitle")).or_else(|| text("name"));
+    PageDetails { name, published: url.is_some(), url, preview_url: None, listing: true }
+}
+
+/// A page's address, preview and published state, read with the CLI's login. In the blog
+/// editor the id can also be a blog listing page's: the blog-posts API doesn't know it ("Unable
+/// to find model with id …"), so a blog id is tried next (`listing`: the editor's address said
+/// so, try that first), then a page.
 #[tauri::command]
-pub async fn hubspot_page_details(app: AppHandle, webview: Webview, path: String, account: u64, id: u64, blog: bool) -> Result<PageDetails, String> {
+pub async fn hubspot_page_details(app: AppHandle, webview: Webview, path: String, account: u64, id: u64, blog: bool, listing: Option<bool>) -> Result<PageDetails, String> {
     only_main(&webview)?;
     let project = known_project(&app, &path)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let endpoint = format!("/content/api/v2/{}/{id}", if blog { "blog-posts" } else { "pages" });
-        hs_api_any(&app, &project, account, &endpoint).map(|json| page_details_from(&json, id))
+        let page = |kind: &str| hs_api_any(&app, &project, account, &format!("/content/api/v2/{kind}/{id}")).map(|json| page_details_from(&json, id));
+        let blog_listing = || {
+            hs_api_any(&app, &project, account, &format!("/content/api/v2/blogs/{id}"))
+                .or_else(|_| hs_api_any(&app, &project, account, &format!("/cms/v3/blog-settings/settings/{id}")))
+                .map(|json| blog_listing_from(&json))
+        };
+        if !blog {
+            // A live blog listing page may name the blog as its content.
+            return match page("pages") {
+                Err(e) if is_not_found(&e) => blog_listing().map_err(|_| e),
+                other => other,
+            };
+        }
+        if listing == Some(true) {
+            return blog_listing().or_else(|_| page("blog-posts")).or_else(|_| page("pages"));
+        }
+        match page("blog-posts") {
+            Ok(details) => Ok(details),
+            Err(e) if is_not_found(&e) => blog_listing().or_else(|_| page("pages")).map_err(|_| format!("HubSpot has no blog post, blog or page with id {id}.")),
+            Err(e) => Err(e),
+        }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -876,7 +925,15 @@ pub fn page_info_from(headers: &reqwest::header::HeaderMap, body: &str) -> PageI
         content_id: num("x-hs-content-id").or_else(|| number_after(vars, "page_id")),
         content_type: content_type.or_else(|| {
             let kind = vars.find("analytics_page_type").map(|i| &vars[i..])?;
-            if kind.contains("blog-post") { Some("BLOG_POST".into()) } else if kind.contains("landing-page") { Some("LANDING_PAGE".into()) } else { None }
+            if kind.contains("blog-post") {
+                Some("BLOG_POST".into())
+            } else if kind.contains("blog-listing") || kind.contains("listing-page") {
+                Some("BLOG_LISTING".into())
+            } else if kind.contains("landing-page") {
+                Some("LANDING_PAGE".into())
+            } else {
+                None
+            }
         }),
     }
 }
@@ -1015,5 +1072,21 @@ mod tests {
         assert!(d.published);
         let draft = page_details_from(&serde_json::json!({ "absolute_url": "javascript:x", "preview_key": "a b" }), 1);
         assert_eq!(draft, PageDetails::default());
+    }
+
+    #[test]
+    fn a_blog_as_its_listing_page() {
+        let v2 = serde_json::json!({ "id": 534181892331u64, "name": "Nieuws", "public_title": "Nieuws", "absolute_url": "https://www.example.nl/nieuws", "root_url": "https://www.example.nl/nieuws" });
+        assert_eq!(blog_listing_from(&v2), PageDetails { name: Some("Nieuws".into()), url: Some("https://www.example.nl/nieuws".into()), preview_url: None, published: true, listing: true });
+        let v3 = serde_json::json!({ "absoluteUrl": "https://www.example.nl/blog", "publicTitle": "Blog" });
+        assert_eq!(blog_listing_from(&v3).url.as_deref(), Some("https://www.example.nl/blog"));
+        assert!(!blog_listing_from(&serde_json::json!({ "root_url": "javascript:x" })).published);
+    }
+
+    #[test]
+    fn not_found_errors() {
+        assert!(is_not_found("Unable to find model with id 534181892331"));
+        assert!(is_not_found("hs api /x: [ERROR] 404 Not Found"));
+        assert!(!is_not_found("This access key doesn't have the content scope: unauthorized"));
     }
 }

@@ -103,6 +103,27 @@ describe("helpers", () => {
     ).toEqual(["b.ts", "c.ts"]);
     expect(plainDescription("## What\n**Bold** and [a link](https://x) with `code`\n![img](y.png)")).toBe("What\nBold and a link with code");
   });
+
+  it("asks the merge preview about conflicts with both head commits (not for a fork)", () => {
+    const pr = toPullRequest(
+      raw({
+        source: { branch: { name: "feature/x" }, commit: { hash: "1a2b3c4d5e6f" }, repository: { full_name: "acme/website" } },
+        destination: { branch: { name: "main" }, commit: { hash: "abcdef123456" }, repository: { full_name: "acme/website" } },
+      }),
+      ME,
+    );
+    expect(pr.commits).toEqual({ source: "1a2b3c4d5e6f", destination: "abcdef123456" });
+    expect(paths.mergeDiffstat("acme", "website", pr.commits!.source, pr.commits!.destination)).toBe("/2.0/repositories/acme/website/diffstat/1a2b3c4d5e6f..abcdef123456?merge=true&pagelen=500");
+    const fork = toPullRequest(
+      raw({
+        source: { branch: { name: "x" }, commit: { hash: "1a2b3c4d5e6f" }, repository: { full_name: "someone/website" } },
+        destination: { branch: { name: "main" }, commit: { hash: "abcdef123456" }, repository: { full_name: "acme/website" } },
+      }),
+      ME,
+    );
+    expect(fork.commits).toBeUndefined();
+    expect(toPullRequest(raw(), ME).commits).toBeUndefined();
+  });
 });
 
 describe("the PR page's data", () => {

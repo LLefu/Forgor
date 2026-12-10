@@ -1,3 +1,4 @@
+import { withReadableErrors } from "@/lib/serviceError";
 import { onTauriEvent } from "./events";
 import { isTauri } from "./env";
 
@@ -72,6 +73,8 @@ export interface PageDetails {
   /** The draft's preview (`?hs_preview=<key>-<id>`). */
   previewUrl: string | null;
   published: boolean;
+  /** A blog's listing page: its address is the blog's, and HubSpot gives no preview key for it. */
+  listing?: boolean;
 }
 
 export interface PageInfo {
@@ -83,7 +86,8 @@ export interface PageInfo {
 
 async function call<T = void>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<T>(cmd, args);
+  // `hs api` failures made readable (an HTML error page becomes a sentence, the page goes to the console).
+  return withReadableErrors(() => invoke<T>(cmd, args), "HubSpot");
 }
 
 async function listen<T>(event: string, fn: (payload: T) => void): Promise<() => void> {
@@ -395,8 +399,9 @@ export async function onHubspotViewEvent(fn: (e: ViewEvent) => void): Promise<()
 }
 
 /** A page's (or blog post's) address, preview and published state, read with the HubSpot CLI's login. */
-export async function hubspotPageDetails(path: string, account: number, id: number, blog: boolean): Promise<PageDetails> {
-  if (isTauri()) return call("hubspot_page_details", { path, account, id, blog });
+/** `listing`: the editor's address says it's a blog listing page (Rust also finds that out when a blog post with that id doesn't exist). */
+export async function hubspotPageDetails(path: string, account: number, id: number, blog: boolean, listing = false): Promise<PageDetails> {
+  if (isTauri()) return call("hubspot_page_details", { path, account, id, blog, listing });
   const d = fakeHubspot.pageDetails.get(id);
   if (!d) throw new Error("hs api: page not found");
   return d;

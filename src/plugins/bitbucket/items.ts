@@ -48,7 +48,7 @@ export async function openPullRequests(withMine: boolean): Promise<{ accounts: B
   return { accounts, folders, prs };
 }
 
-const STATUS: Record<string, string> = { approved: "Approved", changes_requested: "Changes requested", waiting: "Review requested" };
+const STATUS: Record<string, string> = { approved: "Approved", changes_requested: "Changes requested", waiting: "From colleagues" };
 const CLOSED: Record<string, string> = { MERGED: "Merged", DECLINED: "Declined" };
 
 /** A week back, by the day (so the query key stays the same all day). */

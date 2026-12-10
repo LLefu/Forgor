@@ -22,9 +22,14 @@ fn secret(email: &str) -> String {
     format!("bitbucket:{email}")
 }
 
-/// Only GETs on the API's own paths.
+/// Only GETs on the API's own paths. ".." only as a commit range (`<hash>..<hash>`, the merge
+/// preview's diffstat: lib/bitbucket.ts `paths.mergeDiffstat`), never to climb out of the API.
 fn valid_path(path: &str) -> bool {
-    path.starts_with("/2.0/") && !path.contains("..") && !path.contains("://") && !path.contains('#')
+    let (route, query) = path.split_once('?').unwrap_or((path, ""));
+    let hash = |s: &str| (7..=40).contains(&s.len()) && s.chars().all(|c| c.is_ascii_hexdigit());
+    let range = |seg: &str| seg.split_once("..").is_some_and(|(a, b)| hash(a) && hash(b));
+    let dots_ok = !query.contains("..") && route.split('/').all(|seg| !seg.contains("..") || range(seg));
+    path.starts_with("/2.0/") && dots_ok && !path.contains("://") && !path.contains('#')
 }
 
 fn client() -> Result<reqwest::Client, String> {
@@ -57,14 +62,20 @@ async fn send(email: &str, token: &str, method: reqwest::Method, path: &str, bod
     let body = response.text().await.map_err(|e| e.to_string())?;
     match status {
         200..=299 => Ok((status, body)),
-        400 => Err(format!("Bitbucket refused this: {}", message(&body).unwrap_or_else(|| body.chars().take(200).collect()))),
+        400 => Err(match message(&body) {
+            Some(m) => format!("Bitbucket refused this: {m}"),
+            None => raw_error(status, &body),
+        }),
         401 => Err("Bitbucket didn't accept the email and API token (wrong, expired, revoked, or a token without Bitbucket scopes). Connect again in the Bitbucket plugin's settings.".into()),
         403 => Err(format!("Bitbucket refused this: {}", message(&body).unwrap_or_else(|| "the token may be missing a scope (reading needs the account, workspaces, repositories and pull requests; changes need write access to pull requests; pipelines need read access to pipelines, and write access to rerun or stop them).".into()))),
         // The path (without its query) says which request it was.
         404 => Err(format!("Not found in Bitbucket (deleted, or no access): {}", path.split('?').next().unwrap_or(path))),
         409 => Err(format!("Bitbucket couldn't do this right now: {}", message(&body).unwrap_or_else(|| "the pull request changed meanwhile".into()))),
         429 => Err("Bitbucket is limiting requests right now; try again in a minute.".into()),
-        _ => Err(format!("Bitbucket answered {status}: {}", message(&body).unwrap_or_else(|| body.chars().take(200).collect()))),
+        _ => Err(match message(&body) {
+            Some(m) => format!("Bitbucket answered {status}: {m}"),
+            None => raw_error(status, &body),
+        }),
     }
 }
 
@@ -74,6 +85,12 @@ async fn request(email: &str, token: &str, method: reqwest::Method, path: &str, 
         return Ok(serde_json::Value::Null);
     }
     serde_json::from_str(&body).map_err(|e| format!("Unexpected answer from Bitbucket: {e}"))
+}
+
+/// "Bitbucket answered <status>: <body>": the page (lib/serviceError.ts) shows a sentence for
+/// the status and sends the body (an HTML error page, say) to the console only.
+fn raw_error(status: u16, body: &str) -> String {
+    format!("Bitbucket answered {status}: {}", body.chars().take(4000).collect::<String>())
 }
 
 /// Diffs are text; larger ones aren't shown.
@@ -232,6 +249,12 @@ mod tests {
         assert!(!valid_path("https://evil.example/2.0/user"));
         assert!(!valid_path("/2.0/../internal"));
         assert!(!valid_path("/2.0/x?next=https://evil.example"));
+        // A commit range (the merge preview), and nothing else with "..".
+        assert!(valid_path("/2.0/repositories/acme/web/diffstat/1a2b3c4d5e6f..abcdef123456?merge=true&pagelen=500"));
+        assert!(!valid_path("/2.0/repositories/acme/web/diffstat/..abcdef123456"));
+        assert!(!valid_path("/2.0/repositories/acme/web/diffstat/1a2b3c4d5e6f../x"));
+        assert!(!valid_path("/2.0/repositories/../web"));
+        assert!(!valid_path("/2.0/user?x=.."));
     }
 
     #[test]

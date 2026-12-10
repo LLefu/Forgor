@@ -73,7 +73,7 @@ function FolderRepos({ folder, repos }: { folder: Folder; repos: BitbucketRepoRe
         )}
 
         {!linked ? (
-          !adding && <p className="px-2 text-xs text-muted-foreground">Shows your open pull requests and the ones waiting for your review here.</p>
+          !adding && <p className="px-2 text-xs text-muted-foreground">Shows your open pull requests and the ones from colleagues here.</p>
         ) : isLoading ? (
           <p className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin" /> Loading pull requests…
@@ -81,9 +81,9 @@ function FolderRepos({ folder, repos }: { folder: Folder; repos: BitbucketRepoRe
         ) : error ? (
           <p className="px-2 py-1.5 text-xs text-destructive">{String((error as Error).message ?? error)}</p>
         ) : prs.length === 0 ? (
-          <p className="px-2 py-1.5 text-xs text-muted-foreground">No open pull requests of yours or waiting for your review.</p>
+          <p className="px-2 py-1.5 text-xs text-muted-foreground">No open pull requests of yours or from colleagues.</p>
         ) : (
-          // Review requests first: they're waiting on you.
+          // From colleagues first: they may be waiting on you.
           [...prs.filter((p) => p.role === "review"), ...prs.filter((p) => p.role === "mine")].slice(0, PREVIEW).map((p) => <PullRequestRow key={prRef(p)} pr={p} />)
         )}
         {linked && (

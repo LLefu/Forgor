@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useIsFetching, useQueries, useQuery, type Query } from "@tanstack/react-query";
 import { useUI, type PluginView } from "@/app/store";
 import { queryClient, useFolders } from "@/app/queries";
@@ -296,6 +297,35 @@ export function useDiffStat(pr: PullRequest | null | undefined) {
     ...REMOTE,
     queryFn: async (): Promise<DiffStat> => sumDiffstat(await all(account!, paths.diffstat(ref!.workspace, ref!.slug, ref!.id))),
   });
+}
+
+/**
+ * Files that conflict when the PR is merged: the merge preview's diffstat (`paths.mergeDiffstat`,
+ * keyed with both head commits, so a destination that moved on is checked again), plus any the
+ * PR's own diffstat marks. The PR's diffstat alone said nothing on real Bitbucket (a topic diff
+ * never reports conflicts). Fails soft: no answer = no notice, a warning in the console.
+ */
+export function useMergeConflicts(pr: PullRequest | null | undefined): string[] {
+  const accounts = useBitbucketAccounts();
+  const account = accountForPr(pr, accounts);
+  const ref = idOf(pr);
+  const { data: diff } = useDiffStat(pr);
+  const commits = pr?.commits;
+  const { data: preview } = useQuery({
+    queryKey: ["bitbucket", account?.uuid, "merge-preview", ref?.workspace, ref?.slug, commits?.source, commits?.destination],
+    enabled: !!account && !!ref && !!commits && pr?.state === "OPEN",
+    ...REMOTE,
+    retry: false,
+    queryFn: async (): Promise<string[]> => {
+      try {
+        return sumDiffstat(await all(account!, paths.mergeDiffstat(ref!.workspace, ref!.slug, commits!.source, commits!.destination))).conflicts;
+      } catch (e) {
+        console.warn("Bitbucket: couldn't check the pull request for merge conflicts", e);
+        return [];
+      }
+    },
+  });
+  return useMemo(() => [...new Set([...(preview ?? []), ...(diff?.conflicts ?? [])])], [preview, diff]);
 }
 
 // ---------------------------------------------------------------- the PR page

@@ -9,6 +9,7 @@ import { queryClient, useFolders } from "@/app/queries";
 import { FolderGlyph } from "@/features/folder/folderColors";
 import { Avatar } from "@/components/Compose";
 import { TabBackButton } from "@/components/TabBack";
+import { LoadError } from "@/components/LoadError";
 import { showError } from "@/components/Toasts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -209,7 +210,7 @@ export function JiraBoardPage({ folderId }: { folderId: string }) {
           <Loader2 className="size-4 animate-spin" /> Loading the board…
         </p>
       ) : query.error || !data ? (
-        <p className="py-10 text-sm text-destructive">{String((query.error as Error)?.message ?? query.error ?? "Couldn't load the board")}</p>
+        <LoadError error={query.error} fallback="Couldn't load the board" onRetry={query.refetch} className="py-10" testId="board-error" />
       ) : (
         <BoardContext.Provider value={{ account, boardId: board.id, data, me: account.accountId || null, selected, setSelected, anchor }}>
           {tab === "backlog" ? <Backlog data={data} match={match} /> : <Columns data={data} match={match} sprints={filter.sprints} />}

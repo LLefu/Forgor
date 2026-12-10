@@ -3,6 +3,7 @@ import { deleteNotifications, notifyMany } from "@/app/notifications";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { queryClient } from "@/app/queries";
 import { onRefresh } from "@/app/refresh";
+import { readableServiceError } from "@/lib/serviceError";
 import { connectGoogle, disconnectGoogle, loadGoogleAccounts, registerGoogleNeeds, useGoogle } from "@/app/google";
 import { useUI } from "@/app/store";
 import {
@@ -320,7 +321,7 @@ function problemOf(e: unknown): { message: string; signedOut: boolean } {
   const message = String((e as Error)?.message ?? e);
   if (message.startsWith(SIGNED_OUT)) return { message: message.replace(SIGNED_OUT, "").trim(), signedOut: true };
   if (/answered 403/.test(message)) return { message: "Forgor may not read this account's mail yet: allow it in Google.", signedOut: true };
-  return { message, signedOut: false };
+  return { message: readableServiceError(message, "Gmail"), signedOut: false };
 }
 
 /** An account that came from the shared list (or a sign-in that didn't allow mail then): starts its history now. */

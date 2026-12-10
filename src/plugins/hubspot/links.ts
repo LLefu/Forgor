@@ -18,6 +18,7 @@ export const APP_PLACES = [
   { id: "pages", label: "Website Pages", path: (p: number) => `/page-ui/${p}/management/pages/site/all` },
   { id: "design-manager", label: "Design Manager", path: (p: number) => `/design-manager/${p}` },
   { id: "blog", label: "Blog", path: (p: number) => `/website/${p}/blog/listing` },
+  { id: "blog-listings", label: "Blog listings", path: (p: number) => `/blog/${p}/manage/listing-pages` },
   { id: "files", label: "Files", path: (p: number) => `/files/${p}` },
   { id: "hubdb", label: "HubDB", path: (p: number) => `/hubdb/${p}` },
   { id: "development", label: "Development", path: (p: number) => `/developer-overview/${p}` },
@@ -31,8 +32,8 @@ export const APP_PLACES = [
 
 export type PlaceId = (typeof APP_PLACES)[number]["id"];
 
-/** The bar's places until you change them. */
-export const DEFAULT_PLACES: string[] = ["pages", "design-manager", "blog", "files", "hubdb", "development"];
+/** The bar's places until you change them (Design Manager is under +). A list you changed is kept as it is. */
+export const DEFAULT_PLACES: string[] = ["pages", "blog", "blog-listings", "files", "hubdb", "development"];
 
 export const appUrl = (portal: number, place: PlaceId, base = APP) => base + APP_PLACES.find((x) => x.id === place)!.path(portal);
 
@@ -72,18 +73,25 @@ export const isLocal = (url: string) => {
   return host === "hslocal.net" || host.endsWith(".hslocal.net");
 };
 
-/** A page or blog post in HubSpot's editor: its account and id. */
-export function parseEditorUrl(url: string): { portal: number; id: number; blog: boolean } | null {
+/**
+ * A page, blog post or blog listing page in HubSpot's editor: its account and id. `listing`: the
+ * address says it's a blog's listing page ("listing" in it after the editor's id, or a
+ * `blog-listing…` editor). The blog editor's plain `/blog/<portal>/editor/<id>` can be one too;
+ * Rust then finds out (`hubspot_page_details`: a blog post, else a blog).
+ */
+export function parseEditorUrl(url: string): { portal: number; id: number; blog: boolean; listing: boolean } | null {
   const u = parse(url);
   if (!u || !isHubspotApp(url)) return null;
-  const m = /^\/(pages|blog)\/(\d+)\/editor\/(\d+)/.exec(u.pathname);
-  return m ? { portal: Number(m[2]), id: Number(m[3]), blog: m[1] === "blog" } : null;
+  const m = /^\/(pages|blog|blog-listings?(?:-pages?)?)\/(\d+)\/editor\/(\d+)(.*)$/.exec(u.pathname);
+  if (!m) return null;
+  const listing = m[1].startsWith("blog-listing") || /listing/i.test(m[4] + u.search + u.hash);
+  return { portal: Number(m[2]), id: Number(m[3]), blog: m[1] !== "pages", listing };
 }
 
 /** The editor of the page `info` describes (null: not a HubSpot page, or HubSpot didn't say which). */
 export function editorUrl(info: PageInfo, base = APP): string | null {
   if (!info.portalId || !info.contentId) return null;
-  const blog = info.contentType === "BLOG_POST";
+  const blog = info.contentType === "BLOG_POST" || info.contentType === "BLOG_LISTING";
   return `${base}/${blog ? "blog" : "pages"}/${info.portalId}/editor/${info.contentId}/content`;
 }
 

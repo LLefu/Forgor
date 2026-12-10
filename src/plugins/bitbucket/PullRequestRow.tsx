@@ -169,7 +169,7 @@ export function PullRequestRow({ pr, iconSlot = false, inTab = false }: { pr: Pu
 
 /**
  * A row of options with a highlight that slides to the chosen one (Pull
- * requests → All / Review requested / Mine).
+ * requests → All / From colleagues / Mine).
  */
 export function Segmented<T extends string>({
   value,

@@ -47,8 +47,8 @@ test("overview: my open PRs everywhere; review requests from linked repositories
   // Nothing linked yet: only mine (Bitbucket lists those per user), and a hint
   await page.getByTestId("nav-pull-requests").click();
   await expect.poll(() => refs(page, "pr-group-mine")).toEqual(["acme/website/42", "side-projects/blog/7"]);
-  await expect(page.getByTestId("pr-group-review")).toContainText("Nobody is waiting for your review.");
-  await expect(page.getByTestId("pr-page")).toContainText("Review requests come from repositories linked to a folder");
+  await expect(page.getByTestId("pr-group-review")).toContainText("No open pull requests from colleagues.");
+  await expect(page.getByTestId("pr-page")).toContainText("Pull requests from colleagues come from repositories linked to a folder");
 
   // Link the app's repository to a folder: its review requests appear (not someone else's, not merged ones)
   await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
@@ -90,7 +90,7 @@ test("overview: my open PRs everywhere; review requests from linked repositories
   expect((await popup).url()).toBe("https://bitbucket.org/acme/mobile-app/pull-requests/17");
   await expect(page.getByTestId("pr-detail")).toHaveCount(0);
 
-  // The filter: Review requested hides mine (and back)
+  // The filter: From colleagues hides mine (and back)
   await page.getByTestId("pr-filter-review").click();
   await expect(page.getByTestId("pr-filter-review")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("pr-group-mine")).toHaveAttribute("data-shown", "false");
@@ -122,7 +122,8 @@ test("overview: my open PRs everywhere; review requests from linked repositories
   expect(errors).toEqual([]);
 });
 
-test("the PR page: branches, reviewers, builds, the description, the ticket, open in Bitbucket; files and commits tabs", async ({ page }) => {
+test("the PR page: branches, reviewers, builds, the description, the ticket, open in Bitbucket; files and commits tabs", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   await enablePlugin(page, "jira");
   await page.getByTestId("jira-connect").click();
@@ -146,6 +147,9 @@ test("the PR page: branches, reviewers, builds, the description, the ticket, ope
   await expect(panel.getByTestId("pr-comments")).toContainText("3");
   await expect(panel.getByTestId("pr-tab-files")).toContainText("3");
   await expect(panel.getByTestId("open-in-bitbucket")).toBeVisible();
+  await panel.getByTestId("pr-copy-link").click();
+  await expect(panel.getByTestId("pr-copy-link")).toHaveAttribute("aria-label", "Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^https:\/\/bitbucket\.org\/.+\/pull-requests\/\d+$/);
   await expect(panel.getByTestId("pr-builds").locator("li")).toHaveCount(2);
   await expect(panel.getByTestId("pr-builds")).toContainText("Pipeline #311");
   // My own PR: no review buttons
@@ -356,7 +360,8 @@ test("a PR with merge conflicts says so and can't be merged", async ({ page }) =
   await page.getByTestId("nav-pull-requests").click();
   await page.locator('[data-ref="acme/mobile-app/17"]').first().click();
   const panel = page.getByTestId("pr-detail");
-  await expect(panel.getByTestId("pr-conflicts")).toContainText("This pull request can't be merged");
+  // Only the merge preview reports it (the PR's own diffstat is a topic diff, like the real one).
+  await expect(panel.getByTestId("pr-conflicts")).toContainText("This pull request has merge conflicts and can't be merged");
   await expect(panel.getByTestId("pr-conflicts")).toContainText("src/onboarding/Skip.tsx");
   await expect(panel.getByTestId("pr-merge")).toBeDisabled();
 });

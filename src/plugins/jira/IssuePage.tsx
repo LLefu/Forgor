@@ -28,6 +28,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TabBackButton } from "@/components/TabBack";
+import { CopyLinkButton } from "@/components/CopyLinkButton";
+import { LoadError } from "@/components/LoadError";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/menu";
 import { Avatar, CollapsedCompose, Section } from "@/components/Compose";
 import { showError } from "@/components/Toasts";
@@ -57,7 +59,7 @@ async function run(what: string, fn: () => Promise<unknown>) {
 
 /** A Jira ticket as a page (its own tab), laid out like Jira's: the text and activity on the left, status and details on the right. */
 export function IssuePage({ param: ref }: { param: string }) {
-  const { data: issue, error, isLoading } = useIssue(ref);
+  const { data: issue, error, isLoading, refetch } = useIssue(ref);
   const refreshing = useIssueRefreshing(ref);
   if (!ref) return null;
   const key = parseIssueRef(ref).key;
@@ -79,6 +81,7 @@ export function IssuePage({ param: ref }: { param: string }) {
               <RefreshCw className={refreshing ? "animate-spin" : undefined} />
             </Button>
           </Tooltip>
+          {url && <CopyLinkButton url={url} testId="issue-copy-link" />}
           {url && (
             <Button size="sm" variant="ghost" onClick={() => void openExternal(url)} data-testid="open-in-jira">
               <ExternalLink /> Open in Jira
@@ -91,7 +94,7 @@ export function IssuePage({ param: ref }: { param: string }) {
           <Loader2 className="size-4 animate-spin" /> Loading…
         </p>
       ) : error || !issue ? (
-        <p className="text-sm text-destructive">{String((error as Error)?.message ?? error ?? "Not found")}</p>
+        <LoadError error={error} fallback="Not found" onRetry={refetch} testId="issue-error" />
       ) : (
         <IssueBody issue={issue} url={url} />
       )}

@@ -30,6 +30,8 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TabBackButton } from "@/components/TabBack";
+import { CopyLinkButton } from "@/components/CopyLinkButton";
+import { LoadError } from "@/components/LoadError";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -52,6 +54,7 @@ import {
   useBitbucketAccounts,
   useBuilds,
   useDiffStat,
+  useMergeConflicts,
   useFolderForPullRequest,
   usePrActivity,
   usePrComments,
@@ -72,7 +75,7 @@ import { PipelineTabIcon, PrPipelines } from "./PrPipelines";
 /** A pull request as a page (its own tab), laid out like Bitbucket's: overview (description, activity), files changed, commits; reviewers and details on the right. */
 export function PullRequestPage({ param }: { param: string }) {
   const ref = parsePrRef(param);
-  const { data: pr, error, isLoading } = usePullRequest(ref);
+  const { data: pr, error, isLoading, refetch } = usePullRequest(ref);
   const refreshing = usePullRequestRefreshing(ref);
   if (!ref) return null;
 
@@ -94,6 +97,7 @@ export function PullRequestPage({ param }: { param: string }) {
               <RefreshCw className={refreshing ? "animate-spin" : undefined} />
             </Button>
           </Tooltip>
+          {pr && <CopyLinkButton url={pr.url} testId="pr-copy-link" />}
           {pr && (
             <Button size="sm" variant="ghost" onClick={() => void openExternal(pr.url)} data-testid="open-in-bitbucket">
               <ExternalLink /> Open in Bitbucket
@@ -106,7 +110,7 @@ export function PullRequestPage({ param }: { param: string }) {
           <Loader2 className="size-4 animate-spin" /> Loading…
         </p>
       ) : error || !pr ? (
-        <p className="text-sm text-destructive">{String((error as Error)?.message ?? error ?? "Not found")}</p>
+        <LoadError error={error} fallback="Not found" onRetry={refetch} testId="pr-error" />
       ) : (
         <PullRequestBody pr={pr} />
       )}
@@ -137,8 +141,10 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
   const { data: diff } = useDiffStat(pr);
   const { data: commits } = usePrCommits(pr);
   const { data: pipelines } = usePipelines(pr);
+  const conflicts = useMergeConflicts(pr);
   return (
     <>
+      {pr.state === "OPEN" && conflicts.length > 0 && <ConflictsNotice pr={pr} files={conflicts} />}
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1">
           <Title pr={pr} />
@@ -160,10 +166,8 @@ function PullRequestBody({ pr }: { pr: PullRequest }) {
             #{pr.id} · {pr.author.name} · Created <span title={when(pr.created)}>{ago(pr.created)}</span> · Last updated <span title={when(pr.updated)}>{ago(pr.updated)}</span>
           </p>
         </div>
-        <ReviewActions pr={pr} conflicts={diff?.conflicts ?? NO_CONFLICTS} />
+        <ReviewActions pr={pr} conflicts={conflicts} />
       </div>
-
-      {pr.state === "OPEN" && !!diff?.conflicts.length && <ConflictsNotice pr={pr} files={diff.conflicts} />}
 
       <div className={cn(tabStripClass, "mt-5")} role="tablist">
         <TabButton active={tab === "overview"} onClick={() => setTab("overview")} testId="pr-tab-overview">
@@ -284,16 +288,14 @@ function Title({ pr }: { pr: PullRequest }) {
 
 // ---------------------------------------------------------------- review, merge, decline
 
-const NO_CONFLICTS: string[] = [];
-
-/** Like Bitbucket's own: the merge waits until the conflicts are resolved (in the branch, not here). */
+/** Like Bitbucket's own: the merge waits until the conflicts are resolved (in the branch, not here). At the top of the page, above the title, so it can't be missed. */
 function ConflictsNotice({ pr, files }: { pr: PullRequest; files: string[] }) {
   return (
-    <div className="mt-4 flex items-start gap-2.5 rounded-md border border-warning/40 bg-warning/10 px-3 py-2.5 text-sm" role="alert" data-testid="pr-conflicts">
-      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+    <div className="mb-5 flex items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3.5 text-sm" role="alert" data-testid="pr-conflicts">
+      <TriangleAlert className="mt-0.5 size-5 shrink-0 text-destructive" />
       <div className="min-w-0">
-        <p className="font-medium">This pull request can't be merged</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <p className="text-base font-semibold">This pull request has merge conflicts and can't be merged</p>
+        <p className="mt-1 text-muted-foreground">
           Resolve the conflicts in {files.length === 1 ? "this file" : `these ${files.length} files`} first, by merging <span className="font-mono">{pr.destination}</span> into <span className="font-mono">{pr.source}</span>:
         </p>
         <ul className="mt-1 space-y-0.5 font-mono text-xs">

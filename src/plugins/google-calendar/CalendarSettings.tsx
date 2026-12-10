@@ -8,6 +8,7 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import { showError } from "@/components/Toasts";
 import { connectGoogle, disconnectGoogle, useGoogle } from "@/app/google";
 import { isTauri } from "@/platform/env";
+import { readableServiceError } from "@/lib/serviceError";
 import { recheckAllow, useCalendar } from "./state";
 
 function MatchTheme() {
@@ -52,7 +53,7 @@ export function CalendarSettings() {
         <div className="divide-y rounded border" data-testid="calendar-accounts">
           {accounts.map((email) => {
             const allow = needsAllow.includes(email);
-            const problem = problems[email];
+            const problem = problems[email] && readableServiceError(problems[email], "Google Calendar", { log: false });
             return (
               <div key={email} className="flex items-center gap-2 px-3 py-2" data-testid="calendar-account-row">
                 {allow || problem ? <AlertTriangle className="size-4 shrink-0 text-warning" /> : <CheckCircle2 className="size-4 shrink-0 text-success" />}

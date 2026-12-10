@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, FileCode2, FileMinus2, FilePen, FilePlus2, Folder, Loader2, MessageSquare, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LoadError } from "@/components/LoadError";
 import { commentThreads, type PrComment, type PullRequest } from "@/lib/bitbucket";
 import { fileTree, treeOrder, type DiffFile, type DiffLine, type FileTreeNode } from "@/lib/unifiedDiff";
 import { CommentThread, NewComment } from "./PrComments";
@@ -51,7 +52,7 @@ function Code({ line, tokens }: { line: DiffLine; tokens: Token[] | undefined })
 
 /** "Files changed": the file tree and every file's diff, with comments on their lines. */
 export function PrFiles({ pr }: { pr: PullRequest }) {
-  const { data: files, isLoading, error } = usePrDiff(pr, true);
+  const { data: files, isLoading, error, refetch } = usePrDiff(pr, true);
   const { data: comments = [] } = usePrComments(pr);
   const tree = useMemo(() => fileTree(files ?? []), [files]);
   const ordered = useMemo(() => treeOrder(tree), [tree]);
@@ -64,7 +65,7 @@ export function PrFiles({ pr }: { pr: PullRequest }) {
         <Loader2 className="size-4 animate-spin" /> Loading the changes…
       </p>
     );
-  if (error) return <p className="text-sm text-destructive">{String((error as Error).message ?? error)}</p>;
+  if (error) return <LoadError error={error} onRetry={refetch} />;
   if (!ordered.length) return <p className="text-sm text-muted-foreground">No changed files.</p>;
   const show = (path: string) => win.document.getElementById(fileAnchor(path))?.scrollIntoView({ block: "start", behavior: "smooth" });
   return (

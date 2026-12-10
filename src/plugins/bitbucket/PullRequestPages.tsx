@@ -20,6 +20,7 @@ const BitbucketIcon = pluginIcon("bitbucket");
 import { folderForPullRequest, useBitbucketAccount, useLinkedRepos, usePullRequests, useRecentPipelines, type PullRequestsResult } from "./state";
 import { PullRequestRow, Segmented } from "./PullRequestRow";
 import { RecentPipelines } from "./RecentPipelines";
+import { LoadError } from "@/components/LoadError";
 
 type RoleFilter = "all" | "review" | "mine";
 type PageView = "prs" | "pipelines";
@@ -64,7 +65,7 @@ export function PullRequestsOverview() {
       pipelineRepos={pipelineRepos}
       storageKey="forgor.bitbucket"
       rail
-      hint={repos.length === 0 ? "Review requests come from repositories linked to a folder: link one in a folder's panel." : undefined}
+      hint={repos.length === 0 ? "Pull requests from colleagues come from repositories linked to a folder: link one in a folder's panel." : undefined}
     />
   );
 }
@@ -188,7 +189,7 @@ function PullRequestListPage({
             onChange={setRole}
             options={[
               { value: "all", label: "All", count: counted(review.length + mine.length) },
-              { value: "review", label: "Review requested", count: counted(review.length) },
+              { value: "review", label: "From colleagues", count: counted(review.length) },
               { value: "mine", label: "Mine", count: counted(mine.length) },
             ]}
           />
@@ -200,7 +201,7 @@ function PullRequestListPage({
             type="button"
             aria-pressed={showAll}
             onClick={() => setAll(showAll ? "0" : "1")}
-            title="Also show review requests you already approved"
+            title="Also show pull requests from colleagues that you already approved"
             data-testid="pr-show-all"
             className={cn(
               "flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs tabular-nums transition-colors [&_svg]:size-3.5",
@@ -223,11 +224,11 @@ function PullRequestListPage({
             <Loader2 className="size-4 animate-spin" /> Loading pull requests…
           </p>
         ) : query.error ? (
-          <p className="py-10 text-sm text-destructive">{String((query.error as Error).message ?? query.error)}</p>
+          <LoadError error={query.error} onRetry={query.refetch} className="py-10" testId="pr-list-error" />
         ) : (
           // Both groups stay mounted, so switching slides and fades instead of jumping.
           <div data-testid="pr-list">
-            <Group title="Review requested" prs={review} shown={role !== "mine"} empty="Nobody is waiting for your review." iconSlot={iconSlot} testId="pr-group-review" />
+            <Group title="From colleagues" prs={review} shown={role !== "mine"} empty="No open pull requests from colleagues." iconSlot={iconSlot} testId="pr-group-review" />
             <Group title="Mine" prs={mine} shown={role !== "review"} empty="You have no open pull requests." iconSlot={iconSlot} testId="pr-group-mine" />
           </div>
         )}

@@ -169,6 +169,27 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await page.getByTestId("hubspot-address").press("Enter");
   await expect(page.getByTestId("hubspot-view-preview")).toBeEnabled();
   await expect(page.getByTestId("hubspot-view-live")).toBeDisabled();
+  // A blog listing page in the blog editor: no preview, Live is the blog's address, Edit comes back.
+  await fake(page, `(h) => h.pageDetails.set(534181892331, { name: "News", url: "https://www.acme.com/news", previewUrl: null, published: true, listing: true })`);
+  await fake(page, `(h) => h.pages.set("https://www.acme.com/news", { portalId: 26940024, contentId: 534181892331, contentType: "BLOG_LISTING" })`);
+  await page.getByTestId("hubspot-address").fill("https://app-eu1.hubspot.com/blog/26940024/editor/534181892331/content");
+  await page.getByTestId("hubspot-address").press("Enter");
+  await expect(page.getByTestId("hubspot-view-live")).toBeEnabled();
+  await expect(page.getByTestId("hubspot-view-preview")).toBeDisabled();
+  await page.getByTestId("hubspot-view-live").click();
+  await expect(page.getByTestId("hubspot-address")).toHaveValue("https://www.acme.com/news");
+  await page.getByTestId("hubspot-view-edit").click();
+  await expect(page.getByTestId("hubspot-address")).toHaveValue("https://app-eu1.hubspot.com/blog/26940024/editor/534181892331/content");
+  // HubSpot not answering: a readable reason, and ↻ tries again.
+  await page.getByTestId("hubspot-address").fill("https://app-eu1.hubspot.com/pages/26940024/editor/77/content");
+  await page.getByTestId("hubspot-address").press("Enter");
+  await expect(page.getByTestId("hubspot-page-retry")).toHaveAttribute("data-error", "true");
+  await fake(page, `(h) => h.pageDetails.set(77, { name: "Later", url: "https://www.acme.com/later", previewUrl: "https://www.acme.com/later?hs_preview=k-77", published: true })`);
+  await page.getByTestId("hubspot-page-retry").click();
+  await expect(page.getByTestId("hubspot-view-live")).toBeEnabled();
+  await page.getByTestId("hubspot-address").fill("https://app-eu1.hubspot.com/pages/26940024/editor/99/content");
+  await page.getByTestId("hubspot-address").press("Enter");
+  await expect(page.getByTestId("hubspot-view-live")).toBeDisabled();
 
   // HubSpot's places keep the account and app domain of the page you're on.
   await expect(page.getByTestId("hubspot-portal")).toHaveText("26940024");
@@ -176,15 +197,15 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://app-eu1.hubspot.com/page-ui/26940024/management/pages/site/all");
   await page.getByTestId("hubspot-address").fill("https://app-eu1.hubspot.com/global-home/145818607");
   await page.getByTestId("hubspot-address").press("Enter");
-  await page.getByTestId("hubspot-place-design-manager").click();
-  await expect(page.getByTestId("hubspot-address")).toHaveValue("https://app-eu1.hubspot.com/design-manager/145818607");
+  await page.getByTestId("hubspot-place-blog-listings").click();
+  await expect(page.getByTestId("hubspot-address")).toHaveValue("https://app-eu1.hubspot.com/blog/145818607/manage/listing-pages");
 
   // The bar is yours: + adds a place, right-click removes one.
-  await expect(page.getByTestId("hubspot-places").locator("[data-testid^=hubspot-place-]:not([data-testid=hubspot-places-add])")).toHaveText(["Website Pages", "Design Manager", "Blog", "Files", "HubDB", "Development"]);
+  await expect(page.getByTestId("hubspot-places").locator("[data-testid^=hubspot-place-]:not([data-testid=hubspot-places-add])")).toHaveText(["Website Pages", "Blog", "Blog listings", "Files", "HubDB", "Development"]);
   await page.getByTestId("hubspot-places-add").click();
-  await page.locator('[data-testid="hubspot-place-option"][data-place="redirects"]').click();
-  await page.getByTestId("hubspot-place-redirects").click();
-  await expect(page.getByTestId("hubspot-address")).toHaveValue("https://app-eu1.hubspot.com/domains/145818607/url-redirects");
+  await page.locator('[data-testid="hubspot-place-option"][data-place="design-manager"]').click();
+  await page.getByTestId("hubspot-place-design-manager").click();
+  await expect(page.getByTestId("hubspot-address")).toHaveValue("https://app-eu1.hubspot.com/design-manager/145818607");
   await page.getByTestId("hubspot-place-blog").click({ button: "right" });
   await page.getByTestId("hubspot-place-remove").click();
   await expect(page.getByTestId("hubspot-place-blog")).toHaveCount(0);
@@ -216,7 +237,9 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await expect(page.getByTestId("hubspot-project-settings")).toHaveCount(0);
   // Focus went back to the rail, whose tooltip now covers the bar's first button.
   await page.keyboard.press("Escape");
-  await page.getByTestId("hubspot-site-home").click();
+  // (it can come back: focus or the pointer, still over the rail since the right-click; so the click is sent to the button itself)
+  await page.mouse.move(700, 700);
+  await page.getByTestId("hubspot-site-home").dispatchEvent("click");
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://www.acme.com/");
   await pageTool(page, "hubspot-debug");
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://www.acme.com/?hsDebug=true");

@@ -9,6 +9,8 @@ describe("the default skill", () => {
   it("is named, in English, and has none of Bikkelhart's IDs (the repo is public)", () => {
     expect(DEFAULT_SKILL).toMatch(/^---\nname: exact-hours\n/);
     expect(DEFAULT_SKILL).toContain("Forgor's work log");
+    // The answer language is the skill's to say (Forgor's system prompt follows it): English unless the user writes otherwise.
+    expect(DEFAULT_SKILL).toMatch(/## Language\n\nAnswer in English/);
     // GUIDs, the Exact division and the Atlassian cloudId live in references/company.md, compiled in from outside the repo.
     expect(DEFAULT_SKILL).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     expect(DEFAULT_SKILL).not.toMatch(/division:?\s*`?\d{4,}/i);

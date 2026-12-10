@@ -9,9 +9,21 @@ describe("links", () => {
     expect(editorUrl({ portalId: 42, contentId: 7, contentType: "SITE_PAGE" })).toBe("https://app.hubspot.com/pages/42/editor/7/content");
     expect(editorUrl({ portalId: 42, contentId: 7, contentType: "BLOG_POST" })).toBe("https://app.hubspot.com/blog/42/editor/7/content");
     expect(editorUrl({ portalId: null, contentId: 7, contentType: null })).toBeNull();
-    expect(parseEditorUrl("https://app-eu1.hubspot.com/pages/42/editor/7/content?x=1")).toEqual({ portal: 42, id: 7, blog: false });
-    expect(parseEditorUrl("https://app.hubspot.com/blog/42/editor/9/settings")).toEqual({ portal: 42, id: 9, blog: true });
+    expect(parseEditorUrl("https://app-eu1.hubspot.com/pages/42/editor/7/content?x=1")).toEqual({ portal: 42, id: 7, blog: false, listing: false });
+    expect(parseEditorUrl("https://app.hubspot.com/blog/42/editor/9/settings")).toEqual({ portal: 42, id: 9, blog: true, listing: false });
     expect(parseEditorUrl("https://www.acme.com/pages/42/editor/7")).toBeNull();
+  });
+
+  it("knows a blog listing page's editor when its address says so", () => {
+    // The plain blog editor address can be a listing page too: Rust finds that out.
+    expect(parseEditorUrl("https://app-eu1.hubspot.com/blog/42/editor/534181892331/content")).toEqual({ portal: 42, id: 534181892331, blog: true, listing: false });
+    expect(parseEditorUrl("https://app-eu1.hubspot.com/blog/42/editor/534181892331/listing")?.listing).toBe(true);
+    expect(parseEditorUrl("https://app-eu1.hubspot.com/blog/42/editor/5/content?contentType=blog-listing")?.listing).toBe(true);
+    expect(parseEditorUrl("https://app.hubspot.com/blog-listing-pages/42/editor/5/content")).toEqual({ portal: 42, id: 5, blog: true, listing: true });
+    expect(modeOf("https://app-eu1.hubspot.com/blog/42/editor/5/content")).toBe("editor");
+    // The Blog listings place in the bar (not an editor).
+    expect(appUrl(42, "blog-listings", "https://app-eu1.hubspot.com")).toBe("https://app-eu1.hubspot.com/blog/42/manage/listing-pages");
+    expect(parseEditorUrl("https://app-eu1.hubspot.com/blog/42/manage/listing-pages")).toBeNull();
   });
 
   it("keeps the account and app domain of the HubSpot page you're on", () => {

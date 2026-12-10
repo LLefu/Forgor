@@ -56,6 +56,11 @@ export interface PullRequest {
   defaultMergeStrategy: string | null;
   /** Everyone on the PR (author, reviewers, participants): names for `@{…}` mentions. */
   people: PrPerson[];
+  /**
+   * The branches' head commits, for the merge preview (conflicts: `paths.mergeDiffstat`).
+   * Absent when Bitbucket didn't send them or the source is a fork (another repository).
+   */
+  commits?: { source: string; destination: string };
 }
 
 export interface PrComment {
@@ -153,6 +158,14 @@ export const paths = {
   statuses: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/statuses?pagelen=100`,
   diffstat: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/diffstat?pagelen=500`,
   diff: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/diff`,
+  /**
+   * The merge preview's diffstat: the source commit merged into the destination commit
+   * (`merge=true`), which marks files that conflict ("merge conflict", "remote deleted"…).
+   * The PR's own diffstat is a topic ("three-dot") diff since Bitbucket switched pull requests
+   * to those, and a topic diff never reports conflicts.
+   */
+  mergeDiffstat: (workspace: string, slug: string, source: string, destination: string) =>
+    `/2.0/repositories/${enc(workspace)}/${enc(slug)}/diffstat/${source}..${destination}?merge=true&pagelen=500`,
   comments: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/comments?pagelen=100`,
   activity: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/activity?pagelen=50`,
   commits: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/commits?pagelen=100`,
@@ -268,7 +281,20 @@ export function toPullRequest(raw: unknown, me: string): PullRequest {
     people: [author, ...reviewers.map((x) => x.person), ...(Array.isArray(r.participants) ? r.participants : []).map((x) => person(obj(x).user))].filter(
       (p, i, all) => p.uuid && all.findIndex((q) => q.uuid === p.uuid) === i,
     ),
+    ...headCommits(r),
   };
+}
+
+const isHash = (s: string) => /^[0-9a-f]{7,40}$/i.test(s);
+
+/** Both head commits, when the source branch is in the same repository (a fork's commit isn't in the destination's). */
+function headCommits(r: Raw): { commits?: { source: string; destination: string } } {
+  const source = str(obj(obj(r.source).commit).hash);
+  const destination = str(obj(obj(r.destination).commit).hash);
+  const sourceRepo = str(obj(obj(r.source).repository).full_name);
+  const destRepo = str(obj(obj(r.destination).repository).full_name);
+  if (!isHash(source) || !isHash(destination) || (sourceRepo && destRepo && sourceRepo !== destRepo)) return {};
+  return { commits: { source, destination } };
 }
 
 export function toComment(raw: unknown): PrComment {
