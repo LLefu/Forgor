@@ -749,12 +749,7 @@ fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
     }
 }
 
-pub(crate) fn open_outside(app: &AppHandle, url: &Url) {
-    if matches!(url.scheme(), "http" | "https" | "mailto") {
-        use tauri_plugin_opener::OpenerExt;
-        let _ = app.opener().open_url(url.as_str(), None::<&str>);
-    }
-}
+pub(crate) use crate::outside::open_outside;
 
 /// Held while making the webview: the plugin's start and the page's first
 /// placement come at the same moment, and the second `add_child` failed with

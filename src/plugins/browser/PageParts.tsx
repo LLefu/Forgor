@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Bell, Camera, Globe, History, Lock, Mic, RotateCw, ShieldAlert, TriangleAlert, VenetianMask, WifiOff, X } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowRight, Bell, Camera, Globe, History, Lock, MapPin, Mic, RotateCw, ShieldAlert, TriangleAlert, VenetianMask, WifiOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -38,7 +38,7 @@ import {
 } from "./state";
 import { SiteIcon } from "./SuggestingInput";
 
-/** A question the permission bar asks (camera, microphone, notifications), not a dialog. */
+/** A question the permission bar asks (camera, microphone, location, notifications), not a dialog. */
 const isPermission = (a: BrowserAsk) => permissionsOf(a.kind).length > 0;
 
 // ------------------------------------------------------------------ dialogs and sign-ins
@@ -112,13 +112,13 @@ function AskForm({ ask }: { ask: BrowserAsk }) {
   );
 }
 
-const WHAT: Record<string, string> = { camera: "use your camera", microphone: "use your microphone", "camera-microphone": "use your camera and microphone", notifications: "show notifications" };
+const WHAT: Record<string, string> = { camera: "use your camera", microphone: "use your microphone", "camera-microphone": "use your camera and microphone", notifications: "show notifications", location: "know your location" };
 
 /** A site asks for the camera, the microphone or to show notifications: a bar under the toolbar (remembered per site). */
 export function PermissionBar({ id }: { id: string }) {
   const ask = useBrowser((s) => s.asks.find((a) => a.tab === id && isPermission(a)));
   if (!ask) return null;
-  const Icon = ask.kind === "notifications" ? Bell : ask.kind === "microphone" ? Mic : Camera;
+  const Icon = ask.kind === "notifications" ? Bell : ask.kind === "microphone" ? Mic : ask.kind === "location" ? MapPin : Camera;
   return (
     <div className="flex min-h-10 shrink-0 items-center gap-2 border-b bg-muted/50 px-3 py-1.5 text-[13px]" data-testid="browser-permission" data-kind={ask.kind}>
       <Icon className="size-4 shrink-0 text-muted-foreground" />
@@ -207,10 +207,18 @@ const CHOICES: { value: "ask" | PermissionChoice; label: string }[] = [
 const SITE_PERMISSIONS: { id: Permission; label: string; icon: typeof Camera }[] = [
   { id: "camera", label: "Camera", icon: Camera },
   { id: "microphone", label: "Microphone", icon: Mic },
+  { id: "location", label: "Location", icon: MapPin },
   { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "popups", label: "Pop-ups", icon: AppWindow },
 ];
 
-/** The icon at the start of the address bar: secure or not, and the site's camera, microphone and notifications, zoom and data. */
+/** Pop-ups aren't asked about: blocked (Forgor says so in the address bar) unless allowed. */
+const POPUP_CHOICES: { value: "ask" | PermissionChoice; label: string }[] = [
+  { value: "ask", label: "Block" },
+  { value: "allow", label: "Allow" },
+];
+
+/** The icon at the start of the address bar: secure or not, and the site's camera, microphone, location, notifications and pop-ups, zoom and data. */
 export function SiteInfo({ id, tab }: { id: string; tab: BrowserTab }) {
   const url = tab.error?.url || tab.url;
   const host = hostOf(url);
@@ -255,7 +263,14 @@ export function SiteInfo({ id, tab }: { id: string; tab: BrowserTab }) {
                   Off in private tabs
                 </span>
               ) : (
-                <Select value={permissions?.[p] ?? "ask"} onChange={(v) => set(p, v)} options={CHOICES} className="h-7" aria-label={name} data-testid={`browser-site-${p}`} />
+                <Select
+                  value={p === "popups" ? (permissions?.[p] === "allow" ? "allow" : "ask") : (permissions?.[p] ?? "ask")}
+                  onChange={(v) => set(p, v)}
+                  options={p === "popups" ? POPUP_CHOICES : CHOICES}
+                  className="h-7"
+                  aria-label={name}
+                  data-testid={`browser-site-${p}`}
+                />
               )}
             </label>
           ))}
@@ -276,7 +291,7 @@ export function SiteInfo({ id, tab }: { id: string; tab: BrowserTab }) {
             onClick={() => {
               setOpen(false);
               void clearSite(host).then(
-                () => showNotice("Site data cleared", `${host}: cookies, storage, and its camera, microphone and notification choices. Reload to see the change.`),
+                () => showNotice("Site data cleared", `${host}: cookies, storage, and its camera, microphone, location, notification and pop-up choices. Its tabs were reloaded.`),
                 (e) => showError(e, "Couldn't clear the site's data"),
               );
             }}

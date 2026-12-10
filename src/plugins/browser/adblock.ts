@@ -33,10 +33,22 @@ export function readAdblock(raw: unknown): AdblockSettings {
   return { on: r.on !== false, lists, allowed };
 }
 
+/**
+ * Every change goes to Rust one after another: Tauri runs async commands on threads of their own, so the
+ * plugin's stop (blocking off) and its start right after (a remount: blocking on) could arrive the other
+ * way round, and blocking stayed off until the next restart (YouTube showed ads again).
+ */
+let sending: Promise<unknown> = Promise.resolve();
+function send(settings: AdblockSettings): Promise<AdblockStatus> {
+  const next = sending.catch(() => {}).then(() => setAdblock(settings));
+  sending = next;
+  return next;
+}
+
 function apply(settings: AdblockSettings) {
   useAdblock.setState({ settings });
   void setPluginValue(PLUGIN, "adblock", settings).catch((e) => showError(e, "Couldn't save the ad blocker's settings"));
-  void setAdblock(settings).then(
+  void send(settings).then(
     (status) => useAdblock.setState({ status }),
     (e) => showError(e, "Couldn't change the ad blocker"),
   );
@@ -80,13 +92,13 @@ export function startAdblock(): () => void {
       if (stopped) return;
       const settings = readAdblock(raw);
       useAdblock.setState({ settings });
-      return setAdblock(settings).then((status) => !stopped && useAdblock.setState({ status }));
+      return send(settings).then((status) => !stopped && useAdblock.setState({ status }));
     })
     .catch((e) => showError(e, "Couldn't start the ad blocker"));
   return () => {
     stopped = true;
     stop();
     // The plugin is off: so is blocking.
-    void setAdblock({ ...useAdblock.getState().settings, on: false }).catch(() => {});
+    void send({ ...useAdblock.getState().settings, on: false }).catch(() => {});
   };
 }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronUp, Download, Eraser, ExternalLink, Globe, History, Library, Monitor, MousePointerSquareDashed, RotateCw, Scaling, Search, Smartphone, Star, Tablet, VenetianMask, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Download, Eraser, Globe, History, Library, Monitor, MousePointerSquareDashed, RotateCw, Scaling, Search, Smartphone, Star, Tablet, VenetianMask, X } from "lucide-react";
 import { useUI } from "@/app/store";
 import { onAllWindows } from "@/app/allWindows";
 import { Button } from "@/components/ui/button";
+import { RecentDownloadsButton, RecentHistoryButton } from "./Popouts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/menu";
 import { useShortcutLabel } from "@/app/shortcuts";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -12,7 +13,6 @@ import { ResponsiveFrame } from "@/components/ResponsiveFrame";
 import { isMac } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { isTauri } from "@/platform/env";
-import { openExternal } from "@/platform/os";
 import { hubspotScrollbarWidth } from "@/platform/hubspot";
 import { browserLabel, browserViewDevtools, focusBrowserView, hideBrowserView, placeBrowserView } from "@/platform/browser";
 import { DEVICE_WIDTH, ENGINES, shownAddress, type Device } from "./address";
@@ -40,6 +40,7 @@ import {
 } from "./state";
 import { FavouritesBar, StarButton } from "./FavouritesBar";
 import { AdblockButton } from "./AdblockParts";
+import { PopupBlockedButton } from "./PopupBlocked";
 import { ProtonButton } from "./ProtonPanel";
 import { KeeperButton } from "./KeeperPanel";
 import { SuggestingInput } from "./SuggestingInput";
@@ -128,12 +129,11 @@ function Toolbar({ id, tab }: { id: string; tab: BrowserTab }) {
       <DeviceSwitch />
       <ProtonButton url={tab.error?.url || tab.url} tab={id} />
       <KeeperButton url={tab.error?.url || tab.url} />
+      <RecentHistoryButton tab={id} />
+      <RecentDownloadsButton tab={id} />
       <LibraryMenu />
       <IconButton label="Inspect the page (Web Inspector: elements, console, network)" disabled={!tab.url} onClick={() => void browserViewDevtools(id).catch((e) => showError(e, "Couldn't open the inspector"))} testId="browser-inspect">
         <MousePointerSquareDashed />
-      </IconButton>
-      <IconButton label="Open in your default browser" disabled={!tab.url} onClick={() => void openExternal(tab.url)} testId="browser-external">
-        <ExternalLink />
       </IconButton>
     </div>
   );
@@ -202,6 +202,7 @@ function AddressBar({ id, tab }: { id: string; tab: BrowserTab }) {
         aria-label="Address"
         data-testid="browser-address"
       />
+      <PopupBlockedButton id={id} tab={tab} />
       <AdblockButton id={id} tab={tab} />
       <StarButton id={id} url={url} />
     </form>

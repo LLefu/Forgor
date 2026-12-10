@@ -216,7 +216,7 @@ const PROGRAMS: &[&str] = &[
     "sh", "bash", "zsh", "csh", "ksh", "fish", "py", "pyc", "pyw", "pl", "rb", "php", "jar", "desktop", "appimage", "run", "bin", "so",
 ];
 
-fn is_program(path: &Path) -> bool {
+pub(crate) fn is_program(path: &Path) -> bool {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase());
     if ext.is_some_and(|e| PROGRAMS.contains(&e.as_str())) {
         return true;

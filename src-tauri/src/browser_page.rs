@@ -52,7 +52,7 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub(crate) struct Ask {
     pub id: u64,
     pub tab: String,
-    /// alert | confirm | prompt | leave | auth | camera | microphone | camera-microphone | notifications
+    /// alert | confirm | prompt | leave | auth | camera | microphone | camera-microphone | notifications | location
     pub kind: String,
     /// The site asking.
     pub host: String,
@@ -356,6 +356,82 @@ fn keep_notify_choices(choices: BTreeMap<String, String>) -> bool {
     true
 }
 
+/// Pop-ups (Browser): sites whose pages may open windows without a click, as kept by the main
+/// page, plus private tabs' own choices (only for private tabs, only until Forgor quits).
+#[derive(Default, PartialEq)]
+struct PopupChoices {
+    allowed: BTreeSet<String>,
+    private_allowed: BTreeSet<String>,
+    private_blocked: BTreeSet<String>,
+}
+
+static POPUPS: Mutex<PopupChoices> = Mutex::new(PopupChoices { allowed: BTreeSet::new(), private_allowed: BTreeSet::new(), private_blocked: BTreeSet::new() });
+static POPUPS_TOLD: Mutex<BTreeMap<String, Vec<std::time::Instant>>> = Mutex::new(BTreeMap::new());
+/// At most this many blocked pop-ups per tab are told per `NOTIFY_WINDOW`.
+const POPUP_LIMIT: usize = 5;
+const MAX_POPUP_URL: usize = 2048;
+
+/// Whether `site`'s pages may open windows by themselves in `tab` (else WebKit blocks every
+/// window.open that doesn't come from a click, and the page script says so).
+pub(crate) fn popups_allowed(tab: &str, site: &str) -> bool {
+    let c = lock(&POPUPS);
+    if lock(&PRIVATE).contains(tab) {
+        if c.private_blocked.contains(site) {
+            return false;
+        }
+        if c.private_allowed.contains(site) {
+            return true;
+        }
+    }
+    c.allowed.contains(site)
+}
+
+fn clean_sites(sites: Vec<String>) -> BTreeSet<String> {
+    sites.into_iter().filter(|h| valid_host(h)).take(MAX_SITES).collect()
+}
+
+/// The pop-up choices from the main page; true when they changed.
+fn keep_popup_choices(allowed: Vec<String>, private_allowed: Vec<String>, private_blocked: Vec<String>) -> bool {
+    let cleaned = PopupChoices { allowed: clean_sites(allowed), private_allowed: clean_sites(private_allowed), private_blocked: clean_sites(private_blocked) };
+    let mut now = lock(&POPUPS);
+    if *now == cleaned {
+        return false;
+    }
+    *now = cleaned;
+    true
+}
+
+pub(crate) fn set_popup_choices(app: &AppHandle, allowed: Vec<String>, private_allowed: Vec<String>, private_blocked: Vec<String>) {
+    if !keep_popup_choices(allowed, private_allowed, private_blocked) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let _ = app.run_on_main_thread(mac::refresh_popups);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+/// A blocked pop-up's address as the main page may see it: a web address, else "" (about:blank…).
+fn popup_url(url: &str) -> String {
+    match url::Url::parse(url) {
+        Ok(u) if matches!(u.scheme(), "http" | "https") && url.len() <= MAX_POPUP_URL => u.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Whether one more blocked pop-up of this tab is told now (a page can try without end).
+fn may_tell_popup(tab: &str) -> bool {
+    let mut all = lock(&POPUPS_TOLD);
+    let times = all.entry(tab.to_string()).or_default();
+    let now = std::time::Instant::now();
+    times.retain(|at| now.duration_since(*at) < NOTIFY_WINDOW);
+    if times.len() >= POPUP_LIMIT {
+        return false;
+    }
+    times.push(now);
+    true
+}
+
 /// Whether the tab may show one more notification now (a page can't notify without end).
 fn may_notify(tab: &str) -> bool {
     let mut all = lock(&NOTIFIED);
@@ -382,6 +458,8 @@ enum Said {
     NotifyAsk,
     /// `new Notification(title, { body, silent })`.
     Notify { title: String, body: String, silent: bool },
+    /// WebKit blocked a `window.open` without a click (PAGE_SCRIPT in browser_view.rs).
+    PopupBlocked { url: String },
 }
 
 fn page_message(text: &str) -> Option<Said> {
@@ -394,6 +472,8 @@ fn page_message(text: &str) -> Option<Said> {
         body: String,
         #[serde(default)]
         silent: bool,
+        #[serde(default)]
+        url: String,
     }
     if text.chars().count() > MAX_MESSAGE {
         return None;
@@ -402,6 +482,7 @@ fn page_message(text: &str) -> Option<Said> {
     match message.kind.as_str() {
         "notify-ask" => Some(Said::NotifyAsk),
         "notify" => Some(Said::Notify { title: message.title, body: message.body, silent: message.silent }),
+        "popup-blocked" => Some(Said::PopupBlocked { url: popup_url(&message.url) }),
         _ => None,
     }
 }
@@ -581,6 +662,7 @@ mod mac {
                 "host" => msg_send![obj, host],
                 "authenticationMethod" => msg_send![obj, authenticationMethod],
                 "realm" => msg_send![obj, realm],
+                "absoluteString" => msg_send![obj, absoluteString],
                 _ => None,
             }
         };
@@ -697,6 +779,14 @@ mod mac {
                     crate::browser_view::emit_notify(app, tab, &site, title, body, silent);
                 }
             }
+            Some(Said::PopupBlocked { url }) => {
+                // Allowed there: the window opened (as a tab or a pop-up), nothing was blocked.
+                if !popups_allowed(tab, &site) && may_tell_popup(tab) {
+                    if let Some(app) = APP.get() {
+                        crate::browser_view::emit_popup(app, tab, &site, url);
+                    }
+                }
+            }
             None => {}
         }
     }
@@ -796,6 +886,46 @@ mod mac {
         }
     }
 
+    /// Pages may open windows without a click only on allowed sites (WebKit's own blocking;
+    /// macOS lets every page do it by default). Set before each main-frame load and when the
+    /// choices change.
+    fn allow_popups(web: &AnyObject, allow: bool) {
+        // SAFETY: WKWebView's public configuration → WKPreferences (the same object the webview
+        // uses, not a copy), and its public setter.
+        unsafe {
+            let conf: Option<Retained<AnyObject>> = msg_send![web, configuration];
+            let Some(conf) = conf else { return };
+            let prefs: Option<Retained<AnyObject>> = msg_send![&*conf, preferences];
+            if let Some(prefs) = prefs {
+                let () = msg_send![&*prefs, setJavaScriptCanOpenWindowsAutomatically: Bool::new(allow)];
+            }
+        }
+    }
+
+    /// The site a navigation loads in the tab's main frame, None for frames and new windows.
+    fn main_frame_site(action: &AnyObject) -> Option<String> {
+        // SAFETY: WKNavigationAction's public targetFrame/request, WKFrameInfo's isMainFrame,
+        // NSURLRequest's URL, NSURL's absoluteString.
+        unsafe {
+            let frame: Option<Retained<AnyObject>> = msg_send![action, targetFrame];
+            let main: bool = msg_send![&*frame?, isMainFrame];
+            if !main {
+                return None;
+            }
+            let request: Option<Retained<AnyObject>> = msg_send![action, request];
+            let url: Option<Retained<AnyObject>> = msg_send![&*request?, URL];
+            let text: Option<Retained<NSString>> = msg_send![&*url?, absoluteString];
+            Some(site_of(&text?.to_string()))
+        }
+    }
+
+    pub fn refresh_popups() {
+        let tabs: Vec<(String, Retained<AnyObject>)> = PROXIES.with(|p| p.borrow().iter().filter_map(|(tab, installed)| installed.web.load().map(|web| (tab.clone(), web))).collect());
+        for (tab, web) in tabs {
+            allow_popups(&web, popups_allowed(&tab, &page_site(&web)));
+        }
+    }
+
     pub struct ProxyIvars {
         tab: String,
         /// wry's delegate. Nothing it holds holds this proxy (WebKit's delegate references are
@@ -860,6 +990,20 @@ mod mac {
                 ask(&self.ivars().tab, what, origin_site(origin), "", "", false, Handler::Media(handler.copy()));
             }
 
+            /// A site asks for your location (`navigator.geolocation`; WebKit's private delegate call,
+            /// macOS 12+). Without it WebKit refused every site. macOS then asks once whether
+            /// Forgor may use the location at all (Info.plist's usage text).
+            #[unsafe(method(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:))]
+            fn location(&self, _web: &AnyObject, origin: &AnyObject, _frame: &AnyObject, handler: &Block<dyn Fn(isize)>) {
+                ask(&self.ivars().tab, "location", origin_site(origin), "", "", false, Handler::Media(handler.copy()));
+            }
+
+            /// The same before macOS 12 (WebKit uses the call above where it has it).
+            #[unsafe(method(_webView:requestGeolocationPermissionForFrame:decisionHandler:))]
+            fn location_old(&self, _web: &AnyObject, frame: &AnyObject, handler: &Block<dyn Fn(Bool)>) {
+                ask(&self.ivars().tab, "location", frame_host(frame), "", "", false, Handler::Confirm(handler.copy()));
+            }
+
             #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
             fn challenge(&self, _web: &AnyObject, challenge: &AnyObject, handler: &Block<dyn Fn(isize, *mut AnyObject)>) {
                 // SAFETY: NSURLAuthenticationChallenge's public properties.
@@ -921,6 +1065,22 @@ mod mac {
             #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
             fn rule_list_action(&self, _web: &AnyObject, identifier: &NSString, action: &AnyObject, _url: Option<&AnyObject>) {
                 crate::adblock::performed_action(&self.ivars().tab, &identifier.to_string(), action);
+            }
+
+            /// WebKit's PDF viewer's download button hands the file over whole (Safari asks where
+            /// to save it); without this the button did nothing. Saved in Downloads like any download.
+            #[unsafe(method(_webView:saveDataToFile:suggestedFilename:mimeType:originatingURL:))]
+            fn save_data(&self, _web: &AnyObject, data: &AnyObject, name: &NSString, _mime: Option<&NSString>, url: Option<&AnyObject>) {
+                // SAFETY: NSData's bytes/length, copied before returning; NSURL's absoluteString.
+                let bytes = unsafe {
+                    let len: usize = msg_send![data, length];
+                    let ptr: *const u8 = msg_send![data, bytes];
+                    if ptr.is_null() || len == 0 { Vec::new() } else { std::slice::from_raw_parts(ptr, len).to_vec() }
+                };
+                let url = url.map(|u| string(u, "absoluteString")).unwrap_or_default();
+                if let Some(app) = APP.get() {
+                    crate::downloads::save_data(app, "Browser", Some(self.ivars().tab.clone()), &name.to_string(), &url, bytes);
+                }
             }
 
             #[unsafe(method(webViewDidClose:))]
@@ -994,6 +1154,9 @@ mod mac {
 
     /// Adds the ad blocker's rules, then lets wry's delegate decide (allow when it has no say).
     fn decide(tab: &str, inner: &AnyObject, web: &AnyObject, action: &AnyObject, handler: &Block<dyn Fn(isize)>) {
+        if let Some(site) = main_frame_site(action) {
+            allow_popups(web, popups_allowed(tab, &site));
+        }
         crate::adblock::before_navigation(web, tab, action);
         // SAFETY: wry's delegate's own method, with WebKit's arguments as they came.
         unsafe {
@@ -1080,9 +1243,11 @@ mod mac {
             uninstall(tab);
             PROXIES.with(|p| p.borrow_mut().insert(tab.to_string(), Installed { web: Weak::from(web), ui: ui_proxy, nav: nav_proxy }));
         }
+        allow_popups(web, false);
         listen(web, mtm, tab);
         crate::adblock::attach(web, tab);
         crate::browser_fill::attach(web, tab);
+        crate::geolocation::attach(web);
     }
 
     /// The pages before (nearest first) and after the current one.
@@ -1312,6 +1477,7 @@ pub(crate) fn forget_tab(app: &AppHandle, tab: &str) {
     lock(&CERT_FAILED).retain(|(t, _)| t != tab);
     lock(&PRIVATE).remove(tab);
     lock(&NOTIFIED).remove(tab);
+    lock(&POPUPS_TOLD).remove(tab);
     #[cfg(target_os = "macos")]
     {
         let tab = tab.to_string();
@@ -1589,6 +1755,31 @@ mod tests {
         for tab in ["n1", "n2", "n3", "n4"] {
             lock(&NOTIFIED).remove(tab);
         }
+    }
+
+    #[test]
+    fn pop_ups_only_where_allowed() {
+        assert!(keep_popup_choices(vec!["games.example".into(), "bad host".into()], vec!["chat.example".into()], vec!["games.example".into()]));
+        assert!(!keep_popup_choices(vec!["games.example".into()], vec!["chat.example".into()], vec!["games.example".into()]));
+        assert!(popups_allowed("p1", "games.example"));
+        assert!(!popups_allowed("p1", "chat.example"));
+        assert!(!popups_allowed("p1", "bad host"));
+        // A private tab: its own choices first.
+        lock(&PRIVATE).insert("p2".into());
+        assert!(popups_allowed("p2", "chat.example"));
+        assert!(!popups_allowed("p2", "games.example"));
+        lock(&PRIVATE).remove("p2");
+        // What the main page hears about a blocked one.
+        assert_eq!(popup_url("https://ads.example/x?y=1"), "https://ads.example/x?y=1");
+        assert_eq!(popup_url("about:blank"), "");
+        assert_eq!(popup_url("javascript:alert(1)"), "");
+        assert!(matches!(page_message(r#"{"kind":"popup-blocked","url":"https://a.example/"}"#), Some(Said::PopupBlocked { url }) if url == "https://a.example/"));
+        for _ in 0..POPUP_LIMIT {
+            assert!(may_tell_popup("p3"));
+        }
+        assert!(!may_tell_popup("p3"));
+        lock(&POPUPS_TOLD).remove("p3");
+        keep_popup_choices(vec![], vec![], vec![]);
     }
 
     #[test]

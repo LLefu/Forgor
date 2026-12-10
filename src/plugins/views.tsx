@@ -9,7 +9,7 @@ import type { Folder, Todo, TodoSource } from "@/data/types";
 import { PageHeader } from "@/features/todos/TodosPage";
 import { getPlugin, useEnabledPlugins } from "./registry";
 import { openPluginSettings, reportPluginFault, usePluginEnabled } from "./host";
-import type { NoteHeaderProps, OverviewRow, Plugin } from "./types";
+import type { NoteHeaderProps, OverviewRow, Plugin, PluginPage } from "./types";
 import type { PluginRank } from "@/features/overview/work";
 import { SafeIcon } from "./SafeIcon";
 import { PluginBoundary } from "./Boundary";
@@ -52,7 +52,7 @@ function Unavailable({ title, message, children }: { title: string; message: str
   );
 }
 
-const missingTab = (): { label: string; icon: typeof Puzzle; live?: boolean; image?: string } => ({ label: "Missing page", icon: Puzzle });
+const missingTab: PluginPage["useTab"] = () => ({ label: "Missing page", icon: Puzzle });
 
 /** A plugin page's tab label and icon. Mount once per plugin page (the hook comes from the page). */
 export function usePluginTab(view: PluginView) {

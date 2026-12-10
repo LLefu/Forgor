@@ -235,6 +235,12 @@ fn page_allowed(url: &Url, site: &str, after_sign_in: bool) -> (bool, bool) {
     }
 }
 
+/// Signed out, Google sends the tab to its product page; going back would redirect there
+/// again (each time opening the browser), so the tab goes to Google's sign-in.
+fn sign_in_instead(view: &Webview, home: &str) {
+    let _ = view.eval(format!("location.replace({})", serde_json::to_string(&crate::outside::google_sign_in(home)).unwrap_or_default()));
+}
+
 fn go_back(view: &Webview, home: &str) {
     let _ = view.eval(format!("history.length > 1 ? history.back() : location.replace({})", serde_json::to_string(home).unwrap_or_default()));
 }
@@ -248,7 +254,9 @@ fn keep_calendar(app: &AppHandle, view: &Webview, url: &Url) {
     }
     let (allowed, sign_in) = page_allowed(url, "calendar.google.com", CALENDAR_SIGN_IN.load(Ordering::Relaxed));
     CALENDAR_SIGN_IN.store(sign_in, Ordering::Relaxed);
-    if !allowed {
+    if !allowed && crate::outside::google_signed_out(url) {
+        sign_in_instead(view, CALENDAR_HOME);
+    } else if !allowed {
         open_outside(app, url);
         go_back(view, CALENDAR_HOME);
     }
@@ -257,7 +265,9 @@ fn keep_calendar(app: &AppHandle, view: &Webview, url: &Url) {
 fn keep_meet(app: &AppHandle, view: &Webview, url: &Url) {
     let (allowed, sign_in) = page_allowed(url, "meet.google.com", MEET_SIGN_IN.load(Ordering::Relaxed));
     MEET_SIGN_IN.store(sign_in, Ordering::Relaxed);
-    if !allowed {
+    if !allowed && crate::outside::google_signed_out(url) {
+        sign_in_instead(view, MEET_HOME);
+    } else if !allowed {
         open_outside(app, url);
         go_back(view, MEET_HOME);
     }

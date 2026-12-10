@@ -20,6 +20,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset", "tray-icon", "unstable", "devtools"] }
+# Only to switch on WebKit's element fullscreen (video players' fullscreen button) in every webview: Tauri doesn't pass this wry feature on.
+wry = { version = "0.55", default-features = false, features = ["fullscreen"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

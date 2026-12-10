@@ -509,12 +509,7 @@ fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
     }
 }
 
-fn open_outside(app: &AppHandle, url: &Url) {
-    if matches!(url.scheme(), "http" | "https" | "mailto") {
-        use tauri_plugin_opener::OpenerExt;
-        let _ = app.opener().open_url(url.as_str(), None::<&str>);
-    }
-}
+use crate::outside::open_outside;
 
 /// Shows the Code webview at this rectangle (logical pixels of the page;
 /// `viewport` is the page's height in the same pixels),
@@ -582,6 +577,9 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
 /// drags showed no drop zones while Slack, hidden at the window's size, ran
 /// in the background). Its size stays, so the page keeps its layout.
 pub(crate) fn park(view: &Webview) -> Result<(), String> {
+    if crate::windows::fullscreen(view) != crate::windows::Fullscreen::No {
+        return Ok(());
+    }
     view.hide().map_err(|e| e.to_string())?;
     view.set_position(LogicalPosition::new(-100_000.0, -100_000.0)).map_err(|e| e.to_string())?;
     crate::inspector::fit(view, None);

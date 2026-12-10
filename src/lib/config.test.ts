@@ -153,6 +153,16 @@ describe("Info.plist (macOS)", () => {
     expect(plist).toContain("<key>NSCameraUsageDescription</key>");
   });
 
+  it("explains location use (the Browser's sites; without it macOS never gives WebKit a location)", () => {
+    expect(plist).toContain("<key>NSLocationUsageDescription</key>");
+    expect(plist).toContain("<key>NSLocationWhenInUseUsageDescription</key>");
+  });
+
+  it("declares Forgor a web browser (http/https and HTML documents; macOS only offers browsers that do)", () => {
+    expect(plist).toMatch(/<key>CFBundleURLSchemes<\/key>\s*<array>\s*<string>http<\/string>\s*<string>https<\/string>/);
+    expect(plist).toContain("<string>public.html</string>");
+  });
+
   it("allows local networking (the T3 Code page's WebSocket to 127.0.0.1; ATS blocks it in the bundled app)", () => {
     expect(plist).toMatch(/<key>NSAppTransportSecurity<\/key>\s*<dict>\s*<key>NSAllowsLocalNetworking<\/key>\s*<true\/>/);
     expect(plist).not.toContain("NSAllowsArbitraryLoads");

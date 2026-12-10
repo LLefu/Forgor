@@ -8,8 +8,45 @@
   <string>Forgor records your microphone when you record a meeting (the audio stays on this Mac and is deleted after transcription), and uses it in Slack huddles you join from Slack Forgor.</string>
   <key>NSCameraUsageDescription</key>
   <string>Forgor uses your camera when you turn on video in a Slack huddle in Slack Forgor.</string>
+  <key>NSLocationUsageDescription</key>
+  <string>Forgor passes your location to websites in its Browser that you allow to know it (it asks per site first).</string>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>Forgor passes your location to websites in its Browser that you allow to know it (it asks per site first).</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Forgor records the sound of your meeting apps (the other participants) when you record a meeting. The audio stays on this Mac and is deleted after transcription.</string>
+  <!-- Forgor as a web browser: macOS lists an app as one (System Settings → Default web browser,
+       NSWorkspace setDefaultApplication…) only when it handles http/https and HTML documents.
+       Links arrive as RunEvent::Opened (default_browser.rs); HTML files are not opened. -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>Web site URL</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>http</string>
+        <string>https</string>
+      </array>
+    </dict>
+  </array>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>HTML document</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.html</string>
+        <string>public.xhtml</string>
+      </array>
+    </dict>
+  </array>
   <!-- The T3 Code page talks to T3's server on 127.0.0.1 over plain ws://. App Transport Security
        blocked that WebSocket in the bundled app only (dev binaries aren't bundles), so the page hung on
        "Still connecting". This allows local addresses only; everything else stays under ATS. -->

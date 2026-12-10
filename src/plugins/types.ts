@@ -287,7 +287,8 @@ export interface PluginPage {
   /** The tab's label and icon (may depend on `param`). */
   /** `live` (built-in plugins only, not in the public API): the tab is highlighted, e.g. the Meet tab during a call. */
   /** `image` (built-in plugins only, not in the public API): a picture drawn instead of the plugin's icon (a browser tab's site icon). */
-  useTab: (param: string | undefined) => { label: string; icon: ComponentType<{ className?: string }>; live?: boolean; image?: string };
+  /** `sound` (built-in plugins only, not in the public API): a speaker on the tab while the page plays sound or is muted; clicking it runs `toggle` (a browser tab's mute). */
+  useTab: (param: string | undefined) => { label: string; icon: ComponentType<{ className?: string }>; live?: boolean; image?: string; sound?: TabSound };
   component: ComponentType<{ param: string | undefined }>;
   /**
    * What the page is about while it's the tab in front, for the work log
@@ -313,8 +314,29 @@ export interface PluginPage {
    * shown in its split view, a + right after it opens another of these (a new browser tab).
    */
   newTab?: { label: string; run: () => void };
-  /** Built-in plugins only (sanitizeDefinition drops it): extra items in the tab's right-click menu (Slack's Reload). */
-  tabMenu?: { label: string; run: () => void | Promise<void>; /** What ⌘R runs on this page (it has no refresh button of its own). */ reload?: boolean }[];
+  /** Built-in plugins only (sanitizeDefinition drops it): extra items in the tab's right-click menu (Slack's Reload), or a function of the tab's param giving them (read when the menu opens: a browser tab's Mute / Unmute). */
+  tabMenu?: TabMenuItem[] | ((param: string | undefined) => TabMenuItem[]);
+}
+
+/** One item of a page's tab menu (`tabMenu`). */
+export interface TabMenuItem {
+  label: string;
+  run: () => void | Promise<void>;
+  /** What ⌘R runs on this page (it has no refresh button of its own). */
+  reload?: boolean;
+}
+
+/** A tab's speaker (`useTab`'s `sound`): shown while `playing` or `muted`. */
+export interface TabSound {
+  playing: boolean;
+  muted: boolean;
+  toggle: () => void;
+}
+
+/** A page's tab menu items for this param (`tabMenu` is a list or a function of the param). */
+export function tabMenuOf(page: Pick<PluginPage, "tabMenu"> | undefined, param: string | undefined): TabMenuItem[] {
+  const menu = page?.tabMenu;
+  return typeof menu === "function" ? menu(param) : (menu ?? []);
 }
 
 /** One result a plugin adds to the search popup (`searchResults`). */

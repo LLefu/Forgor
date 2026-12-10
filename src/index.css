@@ -275,3 +275,13 @@ body.resizing * {
 .code-colors .tok-invalid {
   color: var(--code-keyword);
 }
+
+/* The browser's "Pop-up blocked" chip (plugins/browser/PopupBlocked.tsx): fades in with a ring
+   pulsing out twice to be noticed. No scale: WebKit kept text blurry after scaling (see `popup`). */
+@keyframes popup-blocked {
+  0% { opacity: 0; box-shadow: 0 0 0 0 rgb(245 158 11 / 0.6); }
+  15% { opacity: 1; }
+  45% { box-shadow: 0 0 0 7px rgb(245 158 11 / 0); }
+  50% { box-shadow: 0 0 0 0 rgb(245 158 11 / 0.6); }
+  100% { box-shadow: 0 0 0 7px rgb(245 158 11 / 0); }
+}

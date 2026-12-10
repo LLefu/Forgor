@@ -167,6 +167,17 @@ test("Browser: a page's dialogs and sign-in, camera and microphone asked per sit
     { ask: later, ok: false },
   ]);
 
+  // Location: asked the same way, remembered for the site.
+  const where = await fake<number>(page, `(b) => b.ask("${id}", "location", { host: "maps.example" })`);
+  await expect(bar).toContainText("maps.example wants to know your location");
+  await expect(bar).toHaveAttribute("data-kind", "location");
+  await page.getByTestId("browser-permission-allow").click();
+  const whereAgain = await fake<number>(page, `(b) => b.ask("${id}", "location", { host: "maps.example" })`);
+  await expect.poll(async () => (await answers()).slice(-2)).toEqual([
+    { ask: where, ok: true },
+    { ask: whereAgain, ok: true },
+  ]);
+
   // The site info popover shows and changes a site's choices, and clears its data.
   await fake(page, `(b) => b.navigate("${id}", "https://meet.example/room")`);
   await page.getByTestId("browser-site-info").click();
@@ -175,8 +186,12 @@ test("Browser: a page's dialogs and sign-in, camera and microphone asked per sit
   await expect(info).toContainText("secure");
   await expect(page.getByTestId("browser-site-camera")).toHaveValue("allow");
   await page.getByTestId("browser-site-camera").selectOption("block");
+  await expect(page.getByTestId("browser-site-location")).toHaveValue("ask");
+  const before = await fake<number>(page, "(b) => b.opened.length");
   await page.getByTestId("browser-site-clear").click();
   await expect.poll(() => fake<string[]>(page, "(b) => b.clearedSites")).toEqual(["meet.example"]);
+  // Its tab reloads, so the page shows the cleared data at once.
+  await expect.poll(() => fake<string[]>(page, `(b) => b.opened.slice(${before})`)).toEqual(["https://meet.example/room"]);
 });
 
 test("Browser: clearing browsing data, and private tabs", async ({ page }) => {
@@ -356,4 +371,43 @@ test("Browser: a site asks before it notifies; an allowed site's notifications a
   await expect(bar).toHaveCount(0);
   const saved = await page.evaluate(async () => (await (window as unknown as Win).__wn.sql.select<{ value: string }>("SELECT value FROM settings WHERE key = 'plugin:browser:permissions'"))[0]?.value ?? "{}");
   expect(JSON.parse(saved)).toEqual({ "chat.example": { notifications: "allow" } });
+});
+
+test("Browser: pop-ups a page opens by itself are blocked; open one anyway, or always allow the site", async ({ page }) => {
+  await start(page);
+  await open(page, "https://games.example/");
+  const id = await tabId(page);
+  await expect.poll(() => fake<string>(page, `(b) => b.pages["${id}"]?.url`)).toBe("https://games.example/");
+  await expect(page.getByTestId("browser-popup-blocked")).toHaveCount(0);
+
+  // Two blocked: the address bar says so, each can be opened anyway.
+  expect(await fake<boolean>(page, `(b) => b.popup("${id}", "https://ads.example/win")`)).toBe(true);
+  expect(await fake<boolean>(page, `(b) => b.popup("${id}", "https://games.example/scores")`)).toBe(true);
+  await page.getByTestId("browser-popup-blocked").click();
+  await expect(page.getByTestId("browser-popup-popover")).toContainText("2 pop-ups blocked");
+  await page.getByTestId("browser-popup-open").filter({ hasText: "scores" }).click();
+  await expect.poll(() => fake<string[]>(page, `(b) => Object.values(b.pages).map((p) => p.url)`)).toContain("https://games.example/scores");
+  await tabs(page).filter({ hasText: "games.example" }).first().click();
+
+  // Always allow: the next one opens (nothing blocked), and the lock's menu shows the choice.
+  await page.getByTestId("browser-popup-blocked").click();
+  await page.getByTestId("browser-popup-allow").click();
+  await expect(page.getByTestId("browser-popup-blocked")).toHaveCount(0);
+  await expect.poll(() => fake<string[]>(page, `(b) => b.popupChoices.allowed`)).toEqual(["games.example"]);
+  expect(await fake<boolean>(page, `(b) => b.popup("${id}", "https://ads.example/win")`)).toBe(false);
+  await page.getByTestId("browser-site-info").click();
+  await expect(page.getByTestId("browser-site-popups")).toHaveValue("allow");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("browser-site-info-popover")).toHaveCount(0);
+
+  // Another site: blocked again, and its icon goes when the tab moves on.
+  await page.getByTestId("browser-address").click();
+  await open(page, "https://news.example/");
+  await expect.poll(() => fake<string>(page, `(b) => b.pages["${id}"]?.url`)).toBe("https://news.example/");
+  expect(await fake<boolean>(page, `(b) => b.popup("${id}", "")`)).toBe(true);
+  await expect(page.getByTestId("browser-popup-blocked")).toBeVisible();
+  await page.getByTestId("browser-address").click();
+  await open(page, "https://other.example/");
+  await expect.poll(() => fake<string>(page, `(b) => b.pages["${id}"]?.url`)).toBe("https://other.example/");
+  await expect(page.getByTestId("browser-popup-blocked")).toHaveCount(0);
 });

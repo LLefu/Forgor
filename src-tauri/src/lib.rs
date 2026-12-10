@@ -1,6 +1,7 @@
 mod access;
 mod code_view;
 mod disclaim;
+mod default_browser;
 mod downloads;
 mod exact;
 mod favicon;
@@ -19,6 +20,7 @@ mod browser_page;
 mod reload_key;
 mod models;
 mod oauth;
+mod outside;
 mod plugin_model;
 mod presence;
 mod secrets;
@@ -26,6 +28,8 @@ mod slack_view;
 mod snapshot;
 mod gmail;
 mod gmail_view;
+#[cfg(target_os = "macos")]
+mod geolocation;
 mod gcal;
 mod browser_view;
 mod calendar_view;
@@ -141,7 +145,11 @@ pub fn run() {
     let builder = builder.menu(app_menu);
     let app = builder
         // A second launch focuses the running instance instead of opening another.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            show_main(app);
+            // Windows/Linux: a link opened with Forgor starts a second instance with it as an argument.
+            default_browser::receive(app, args.into_iter().skip(1));
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_sql::Builder::new().build())
         .plugin(tauri_plugin_fs::init())
@@ -288,7 +296,15 @@ pub fn run() {
             hubspot::hubspot_sessions,
             hubspot::hubspot_local_up,
             downloads::download_reveal,
+            downloads::download_open,
+            downloads::download_file_url,
+            downloads::downloads_list,
+            downloads::downloads_forget,
             links::open_links_window,
+            default_browser::default_browser_status,
+            default_browser::default_browser_set,
+            default_browser::default_browser_take,
+            default_browser::default_browser_open_elsewhere,
             hubspot::hubspot_output,
             hubspot::hubspot_write,
             hubspot::hubspot_resize,
@@ -319,6 +335,8 @@ pub fn run() {
             browser_view::browser_view_go,
             browser_view::browser_view_focus,
             browser_view::browser_view_zoom,
+            browser_view::browser_view_mute,
+            browser_view::browser_popup_choices,
             browser_view::browser_view_find,
             browser_view::browser_view_devtools,
             browser_view::browser_view_answer,
@@ -413,6 +431,11 @@ pub fn run() {
             exact::stop();
             // Dev servers and watches started from the Hubspot page.
             hubspot::stop_all();
+        }
+        // macOS: links from other apps while Forgor is the default browser.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &event {
+            default_browser::receive(app, urls.iter().map(|u| u.to_string()));
         }
         // macOS: clicking the dock icon re-opens the hidden main window.
         #[cfg(target_os = "macos")]

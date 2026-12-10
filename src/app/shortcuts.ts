@@ -146,7 +146,13 @@ export const APP_SHORTCUTS: Shortcut[] = [
   // Tabs
   { id: "next-tab", group: "Tabs", label: "Next tab", keys: mac(["Mod+Alt+ArrowRight", "Ctrl+Tab"], ["Ctrl+PageDown", "Ctrl+Tab"]), run: () => cycleTab(1) },
   { id: "previous-tab", group: "Tabs", label: "Previous tab", keys: mac(["Mod+Alt+ArrowLeft", "Ctrl+Shift+Tab"], ["Ctrl+PageUp", "Ctrl+Shift+Tab"]), run: () => cycleTab(-1) },
-  { id: "close-tab", group: "Tabs", label: "Close tab", keys: ["Mod+W"], run: () => ui().activeTab && ui().closeTab(ui().activeTab!) },
+  {
+    id: "close-tab",
+    group: "Tabs",
+    label: "Close tab",
+    keys: ["Mod+W"],
+    run: () => ui().activeTab && ui().closeTab(ui().activeTab!),
+  },
   { id: "reopen-tab", group: "Tabs", label: "Reopen closed tab", keys: ["Mod+Shift+T"], run: () => ui().reopenClosedTab() },
   // Loaded when used: it reads plugin pages (the registry imports the plugins, which import this file).
   { id: "reload-page", group: "Tabs", label: "Reload or refresh the page", keys: ["Mod+R"], run: () => void import("./pageReload").then((m) => m.reloadPage()) },

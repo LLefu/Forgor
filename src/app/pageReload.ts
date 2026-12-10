@@ -1,4 +1,5 @@
 import { getPlugin } from "@/plugins/registry";
+import { tabMenuOf } from "@/plugins/types";
 import { showError } from "@/components/Toasts";
 import { allDocuments } from "./allWindows";
 import { useUI } from "./store";
@@ -20,6 +21,6 @@ export function reloadPage(): void {
   }
   const view = ui.view;
   if (view?.kind !== "plugin") return;
-  const item = getPlugin(view.plugin)?.pages?.[view.page]?.tabMenu?.find((i) => i.reload);
+  const item = tabMenuOf(getPlugin(view.plugin)?.pages?.[view.page], view.param).find((i) => i.reload);
   if (item) void Promise.resolve(item.run()).catch((e) => showError(e, item.label));
 }

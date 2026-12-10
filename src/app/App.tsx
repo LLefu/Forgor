@@ -25,6 +25,7 @@ import { fakeOpenedWindows } from "@/platform/os";
 import { fakeHubspot } from "@/platform/hubspot";
 import { fakeBrowser } from "@/platform/browser";
 import { fakeMiddleClick } from "@/platform/middleClick";
+import { fakeDefaultBrowser } from "@/platform/defaultBrowser";
 import { fakeDownloads } from "@/platform/downloads";
 import { fakeFavicon } from "@/platform/favicon";
 import { fakeBitbucket } from "@/platform/bitbucket";
@@ -67,6 +68,7 @@ export default function App() {
             fakeHubspot,
             fakeBrowser,
             fakeMiddleClick,
+            fakeDefaultBrowser,
             fakeDownloads,
             fakeFavicon,
             fakeOAuth: fakeOAuthState,

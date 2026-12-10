@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { X, FileText, ListTodo, Trash2, Settings, Puzzle, LayoutDashboard, ChevronLeft, Plus } from "lucide-react";
+import { X, FileText, ListTodo, Trash2, Settings, Puzzle, LayoutDashboard, ChevronLeft, Plus, Volume2, VolumeX, Pin } from "lucide-react";
 import { STICK, dropFloat, holdFloat, liftTab, offBar, registerBar } from "./dragFloat";
-import { MAIN_WINDOW, bundleOf, layoutOfWindow, ownBundle, useUI, windowOfGroup, type PageKind, type PluginView, type Tab } from "./store";
+import { MAIN_WINDOW, PINNED, bundleOf, layoutOfWindow, ownBundle, useUI, windowOfGroup, type PageKind, type PluginView, type Tab } from "./store";
 import { NEW_BUNDLE, PULL, planBundleDrop, planTabDrop, samePlan, type DropItem, type DropPlan } from "./tabGroups";
 import { useFlip } from "./flip";
 import { placeTabAfter, tabOpenedBy } from "./tabPlace";
@@ -14,6 +14,7 @@ import { useNotes } from "./queries";
 import { usePluginTab } from "@/plugins/views";
 import { PluginBoundary } from "@/plugins/Boundary";
 import { getPlugin } from "@/plugins/registry";
+import { tabMenuOf, type TabSound } from "@/plugins/types";
 import { pluginIcon } from "@/plugins/host";
 import { cn } from "@/lib/utils";
 import { useOwnerWindow } from "./windowContext";
@@ -40,8 +41,8 @@ export const PAGE_TABS: Record<PageKind, { label: string; icon: React.ComponentT
  * it moves between a plugin's pages.
  */
 function PluginTabLabel(props: TabButtonProps & { tab: { view: PluginView } }) {
-  const { label, live, image } = usePluginTab(props.tab.view);
-  return <TabButton {...props} label={{ label, icon: pluginIcon(props.tab.view.plugin), live, image }} />;
+  const { label, live, image, sound } = usePluginTab(props.tab.view);
+  return <TabButton {...props} label={{ label, icon: pluginIcon(props.tab.view.plugin), live, image, sound }} />;
 }
 
 /** The label comes from the plugin: if its code throws, the tab stands in with the plugin's name and the plugin is switched off. */
@@ -268,6 +269,8 @@ export function TabBar({ groupId }: { groupId: string }) {
   const boxedUnit = (u: Unit | undefined): boolean => {
     if (!u) return false;
     if (u.kind === "ghost") return true;
+    // Pinned tabs are a row of icons, not a group.
+    if (u.bundle === PINNED) return false;
     if (collapsed.includes(u.bundle)) return false;
     return u.tabs.filter((t) => !hiding.includes(t.id)).length > 1 || ghostIn?.bundle === u.bundle;
   };
@@ -454,6 +457,22 @@ const NO_TABS: Tab[] = [];
 const NO_STRINGS: string[] = [];
 
 /** A thin line between tab groups. */
+/** A plugin page's own items in its tab's menu (`tabMenu`), read as the menu opens (Mute / Unmute follows the tab). */
+function PageMenuItems({ view }: { view: PluginView }) {
+  const items = tabMenuOf(getPlugin(view.plugin)?.pages?.[view.page], view.param);
+  if (!items.length) return null;
+  return (
+    <>
+      <ContextMenuSeparator />
+      {items.map((item) => (
+        <ContextMenuItem key={item.label} onSelect={() => void Promise.resolve().then(item.run).catch((e) => showError(e, item.label))}>
+          {item.label}
+        </ContextMenuItem>
+      ))}
+    </>
+  );
+}
+
 function Spacer() {
   return <div className="h-[26px] w-1.5 shrink-0" aria-hidden />;
 }
@@ -719,7 +738,7 @@ function TabButton({
   label,
 }: TabButtonProps & {
   /** Set for a plugin page (see PluginTabButton). */
-  label?: { label: string; icon: React.ComponentType<{ className?: string }>; live?: boolean; image?: string };
+  label?: { label: string; icon: React.ComponentType<{ className?: string }>; live?: boolean; image?: string; sound?: TabSound };
 }) {
   const active = useUI((s) => s.groups.find((g) => g.id === groupId)?.activeTab === tab.id);
   // Split views: the focused one's shown tab is filled, the others' only outlined.
@@ -736,10 +755,11 @@ function TabButton({
   const { data: notes = [] } = useNotes();
 
   const note = tab.view.kind === "note" ? notes.find((n) => n.id === (tab.view as { id: string }).id) : null;
-  const pageMenu = tab.view.kind === "plugin" ? (getPlugin(tab.view.plugin)?.pages?.[tab.view.page]?.tabMenu ?? []) : [];
   const page = label ?? (tab.view.kind !== "note" && tab.view.kind !== "plugin" ? PAGE_TABS[tab.view.kind] : null);
   const title = page ? page.label : (note?.title ?? "Missing note");
   const Icon = page ? page.icon : FileText;
+  const pinned = !!tab.pinned;
+  const sound = label?.sound && (label.sound.playing || label.sound.muted) ? label.sound : null;
 
   return (
     <ContextMenu>
@@ -783,10 +803,28 @@ function TabButton({
           data-title={title}
           data-index={index}
           data-preview={tab.preview || undefined}
+          data-pinned={pinned || undefined}
         >
           {/* A browser tab shows its site's own icon. */}
           {label?.image ? <img src={label.image} alt="" draggable={false} className="size-3.5 shrink-0 rounded-[3px]" /> : <Icon className="size-3.5 shrink-0" />}
           {label?.live && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />}
+          {sound && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                sound.toggle();
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              aria-label={sound.muted ? `Unmute ${title}` : `Mute ${title}`}
+              title={sound.muted ? "Unmute tab" : "Mute tab"}
+              className={cn("-mx-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm hover:bg-muted-foreground/15", sound.muted ? "opacity-70" : "opacity-90")}
+              data-testid="tab-sound"
+              data-muted={sound.muted || undefined}
+            >
+              {sound.muted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
+            </button>
+          )}
           <span className={cn("truncate", tab.preview && "italic")}>{title}</span>
           <button
             type="button"
@@ -797,22 +835,27 @@ function TabButton({
             aria-label={`Close ${title}`}
             className={cn(
               "ml-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm hover:bg-muted-foreground/15",
-              active ? "opacity-70 hover:opacity-100" : "opacity-0 group-hover:opacity-70",
+              active || pinned ? "opacity-70 hover:opacity-100" : "opacity-0 group-hover:opacity-70",
             )}
             data-testid="tab-close"
           >
-            <X className="size-3.5" />
+            {/* Pinned: a pin where the close button is, the button itself on hover. */}
+            {pinned && <Pin className="size-3 rotate-45 group-hover:hidden" data-testid="tab-pinned-mark" />}
+            <X className={cn("size-3.5", pinned && "hidden group-hover:block")} />
           </button>
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
         <ContextMenuItem onSelect={() => closeTab(tab.id)}>Close</ContextMenuItem>
         {tab.preview && <ContextMenuItem onSelect={() => pinTab(tab.id)}>Keep open</ContextMenuItem>}
+        <ContextMenuItem onSelect={() => useUI.getState().setTabPinned(tab.id, !pinned)} data-testid="tab-pin">
+          {pinned ? "Unpin tab" : "Pin tab"}
+        </ContextMenuItem>
         <ContextMenuItem disabled={count < 2} onSelect={() => closeOtherTabs(tab.id)}>
           Close other tabs
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => closeAllTabs(groupId)}>Close all</ContextMenuItem>
-        {bundle.size > 1 && (
+        {bundle.size > 1 && bundle.id !== PINNED && (
           <>
             <ContextMenuSeparator />
             <ContextMenuItem onSelect={() => useUI.getState().setBundleCollapsed(groupId, bundle.id, true)} data-testid="tab-collapse-group">
@@ -847,16 +890,7 @@ function TabButton({
             <ItemMenuItems item={noteItem(note)} showReveal />
           </>
         )}
-        {pageMenu.length > 0 && (
-          <>
-            <ContextMenuSeparator />
-            {pageMenu.map((item) => (
-              <ContextMenuItem key={item.label} onSelect={() => void Promise.resolve().then(item.run).catch((e) => showError(e, item.label))}>
-                {item.label}
-              </ContextMenuItem>
-            ))}
-          </>
-        )}
+        {tab.view.kind === "plugin" && <PageMenuItems view={tab.view} />}
       </ContextMenuContent>
     </ContextMenu>
   );

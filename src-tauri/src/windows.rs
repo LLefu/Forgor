@@ -171,12 +171,7 @@ pub(crate) fn place_traffic_lights(window: &tauri::Window) {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn place_traffic_lights(_window: &tauri::Window) {}
 
-fn open_outside(app: &AppHandle, url: &Url) {
-    if matches!(url.scheme(), "http" | "https" | "mailto") {
-        use tauri_plugin_opener::OpenerExt;
-        let _ = app.opener().open_url(url.as_str(), None::<&str>);
-    }
-}
+use crate::outside::open_outside;
 
 fn create(app: &AppHandle, p: Pending, features: tauri::webview::NewWindowFeatures) -> Result<tauri::WebviewWindow, String> {
     let label = label_of(&p.id)?;
@@ -522,6 +517,13 @@ pub(crate) fn place(view: &Webview, window: &tauri::Window, x: f64, y: f64, widt
 /// Web Inspector then goes next to the page (inspector.rs).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn place_in(view: &Webview, window: &tauri::Window, x: f64, y: f64, width: f64, height: f64, viewport: f64, area: Option<(f64, f64)>) -> Result<(), String> {
+    // Not while WebKit has it in its fullscreen window, also when that looks over: going in, the
+    // webview sits there a moment before WebKit says it's entering, and moving it then broke
+    // fullscreen (the page dropped back out). A webview really left behind is put back by its
+    // owner after a while (browser_view.rs `watch`, `rescue`).
+    if fullscreen(view) != Fullscreen::No {
+        return Ok(());
+    }
     if view.window().label() != window.label() {
         view.reparent(window).map_err(|e| e.to_string())?;
     }
@@ -532,6 +534,95 @@ pub(crate) fn place_in(view: &Webview, window: &tauri::Window, x: f64, y: f64, w
     crate::inspector::fit(view, area);
     Ok(())
 }
+
+/// Where a child webview stands with element fullscreen (a video player's fullscreen button).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Fullscreen {
+    No,
+    /// Entering, showing or leaving: WebKit has moved the WKWebView into a window of its own
+    /// (`WebCoreFullScreenWindow`), and Forgor placing or parking it meanwhile left it in that window,
+    /// invisible, with the tab's frame, still playing. Placement leaves it alone.
+    Busy,
+    /// Fullscreen is over but the webview is still in WebKit's (hidden) fullscreen window: leaving
+    /// through the page's own exit button, WebKit didn't put a child webview back (the tab went grey,
+    /// the video kept playing out of sight). Its owner moves it back with `rescue` once it stays so.
+    Stranded,
+}
+
+/// WebKit lays macOS's Live Text over a video in fullscreen (VisionKit's `VKCImageAnalysisOverlayView`),
+/// and in a child webview that layer took every quick click: YouTube's controls, its exit button (only
+/// a long press got through). Hidden, it gets no clicks. Switching the feature off in the webview's
+/// preferences instead (`TextRecognitionInVideosEnabled`) made WebKit kill the page's process when it
+/// entered fullscreen ("invalid message"): the page reloaded.
+#[cfg(target_os = "macos")]
+unsafe fn hide_live_text(view: &objc2::runtime::AnyObject, depth: u32) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyObject, Bool};
+    if depth > 6 {
+        return;
+    }
+    let subs: *mut AnyObject = msg_send![view, subviews];
+    if subs.is_null() {
+        return;
+    }
+    let n: usize = msg_send![&*subs, count];
+    for i in 0..n {
+        let sub: *mut AnyObject = msg_send![&*subs, objectAtIndex: i];
+        let name = (*sub).class().name().to_string_lossy();
+        if name.contains("ImageAnalysisOverlay") {
+            let () = msg_send![&*sub, setHidden: Bool::YES];
+        } else {
+            hide_live_text(&*sub, depth + 1);
+        }
+    }
+}
+
+/// Moves a webview WebKit left in its fullscreen window back into its Forgor window.
+pub(crate) fn rescue(view: &Webview) {
+    let _ = view.reparent(&view.window());
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn fullscreen(view: &Webview) -> Fullscreen {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = view.with_webview(move |wv| {
+        use objc2::runtime::{AnyObject, Bool};
+        use objc2::{msg_send, sel};
+        // SAFETY: WKWebView's fullscreenState (macOS 13+, checked) and its window's class name, main thread.
+        let found = unsafe {
+            let web = &*(wv.inner() as *const AnyObject);
+            let has_state: Bool = msg_send![web, respondsToSelector: sel!(fullscreenState)];
+            let state: isize = if has_state.as_bool() { msg_send![web, fullscreenState] } else { 0 };
+            let window: *mut AnyObject = msg_send![web, window];
+            let in_its_window = !window.is_null() && (*window).class().name().to_string_lossy().contains("FullScreen");
+            let visible = in_its_window && {
+                let v: Bool = msg_send![&*window, isVisible];
+                v.as_bool()
+            };
+            // fullscreenState stayed 0 while YouTube was in fullscreen, so the fullscreen window
+            // being on screen counts too.
+            if state != 0 || visible {
+                hide_live_text(web, 0);
+                Fullscreen::Busy
+            } else if in_its_window {
+                Fullscreen::Stranded
+            } else {
+                Fullscreen::No
+            }
+        };
+        let _ = tx.send(found);
+    });
+    if asked.is_err() {
+        return Fullscreen::No;
+    }
+    rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap_or(Fullscreen::No)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn fullscreen(_view: &Webview) -> Fullscreen {
+    Fullscreen::No
+}
+
 
 /// The work area is a card with 10px corners (`panel-card` in index.css) and a
 /// child webview fills its lower part, so its square corners would stick out

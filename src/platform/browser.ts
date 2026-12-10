@@ -11,7 +11,7 @@ import type { WebviewLabel } from "./snapshot";
 
 export type BrowserEvent =
   /** What a tab shows now (sent when something changed). `progress` 0–1. */
-  | { kind: "state"; tab: string; url: string; title: string; loading: boolean; progress: number; canBack: boolean; canForward: boolean; blocked?: number }
+  | { kind: "state"; tab: string; url: string; title: string; loading: boolean; progress: number; canBack: boolean; canForward: boolean; blocked?: number; audible?: boolean; muted?: boolean }
   /** One of Forgor's shortcuts, pressed in the page. */
   | { kind: "shortcut"; tab: string; id: string }
   /** One of the browser's own keys, pressed in the page. */
@@ -27,7 +27,9 @@ export type BrowserEvent =
   /** The page agreed to close (after `tryCloseBrowserView`). */
   | { kind: "closed"; tab: string }
   /** A site the person allowed shows a notification (`host`: its site, with the port when it has one; `silent`: the site asked for no sound). macOS only. */
-  | { kind: "notify"; tab: string; host: string; title: string; body: string; silent?: boolean };
+  | { kind: "notify"; tab: string; host: string; title: string; body: string; silent?: boolean }
+  /** A pop-up the page opened without a click was blocked (`url` "" when it had no web address). macOS only. */
+  | { kind: "popupBlocked"; tab: string; host: string; url: string };
 
 /** Why a page didn't load. */
 export interface PageError {
@@ -40,7 +42,7 @@ export interface PageError {
   certificate: boolean;
 }
 
-export type AskKind = "alert" | "confirm" | "prompt" | "leave" | "auth" | "camera" | "microphone" | "camera-microphone" | "notifications";
+export type AskKind = "alert" | "confirm" | "prompt" | "leave" | "auth" | "camera" | "microphone" | "camera-microphone" | "notifications" | "location";
 
 /** A question a page asks (a dialog, a sign-in, the camera…). WebKit waits until it's answered. */
 export interface BrowserAsk {
@@ -79,6 +81,9 @@ interface FakePage {
   at: number;
   zoom: number;
   shown: boolean;
+  /** Plays sound (`fakeBrowser.sound`), muted (`muteBrowserView`). */
+  audible?: boolean;
+  muted?: boolean;
 }
 
 const listeners = new Set<(e: BrowserEvent) => void>();
@@ -180,6 +185,18 @@ export const fakeBrowser = {
   },
   /** The sites' notification choices Forgor sent last (site → allow / block). */
   notifyChoices: {} as Record<string, "allow" | "block">,
+  /** What `setBrowserPopupChoices` sent last. */
+  popupChoices: { allowed: [] as string[], privateAllowed: [] as string[], privateBlocked: [] as string[] },
+  /** As if the page in `tab` opened a pop-up without a click: blocked unless its site is allowed (true = blocked). */
+  popup(tab: string, url: string): boolean {
+    const host = siteOf(fakeBrowser.pages[tab]?.url ?? "");
+    const c = fakeBrowser.popupChoices;
+    const priv = fakeBrowser.privateTabs.includes(tab);
+    const allowed = priv && c.privateBlocked.includes(host) ? false : (priv && c.privateAllowed.includes(host)) || c.allowed.includes(host);
+    if (!host || allowed) return false;
+    emit({ kind: "popupBlocked", tab, host, url });
+    return true;
+  },
   /** When each tab's latest notifications came (a few at a time, like the desktop app). */
   notified: {} as Record<string, number[]>,
   /**
@@ -206,6 +223,13 @@ export const fakeBrowser = {
     times.push(now);
     emit({ kind: "notify", tab, host, title, body, silent });
     return true;
+  },
+  /** As if the page in `tab` started or stopped playing sound. */
+  sound(tab: string, on: boolean) {
+    const p = fakeBrowser.pages[tab];
+    if (!p) return;
+    p.audible = on;
+    tell(tab);
   },
   /** As if the page in `tab` had `n` requests blocked. */
   block(tab: string, n: number) {
@@ -279,7 +303,7 @@ function titleOf(url: string): string {
 function tell(tab: string) {
   const p = fakeBrowser.pages[tab];
   if (!p) return;
-  emit({ kind: "state", tab, url: p.url, title: titleOf(p.url), loading: false, progress: 1, canBack: p.at > 0, canForward: p.at < p.history.length - 1 });
+  emit({ kind: "state", tab, url: p.url, title: titleOf(p.url), loading: false, progress: 1, canBack: p.at > 0, canForward: p.at < p.history.length - 1, audible: !!p.audible, muted: !!p.muted });
 }
 
 function load(tab: string, url: string) {
@@ -345,6 +369,15 @@ export const focusBrowserView = (id: string): Promise<void> => (isTauri() ? call
 export async function zoomBrowserView(id: string, zoom: number): Promise<void> {
   if (isTauri()) return call("browser_view_zoom", { id, zoom });
   if (fakeBrowser.pages[id]) fakeBrowser.pages[id].zoom = zoom;
+}
+
+/** Mutes or unmutes the tab's sound; its next `state` event says so. */
+export async function muteBrowserView(id: string, muted: boolean): Promise<void> {
+  if (isTauri()) return call("browser_view_mute", { id, muted });
+  const p = fakeBrowser.pages[id];
+  if (!p) return;
+  p.muted = muted;
+  tell(id);
 }
 
 /** Searches the page (the find bar); the result comes as a `found` event. */
@@ -443,6 +476,12 @@ export async function clearBrowserSite(host: string): Promise<void> {
 export async function setBrowserNotifyChoices(choices: Record<string, "allow" | "block">): Promise<void> {
   if (isTauri()) return call("browser_notify_permissions", { choices });
   fakeBrowser.notifyChoices = choices;
+}
+
+/** Sites whose pages may open pop-ups without a click, and private tabs' own choices. */
+export async function setBrowserPopupChoices(allowed: string[], privateAllowed: string[], privateBlocked: string[]): Promise<void> {
+  if (isTauri()) return call("browser_popup_choices", { allowed, privateAllowed, privateBlocked });
+  fakeBrowser.popupChoices = { allowed, privateAllowed, privateBlocked };
 }
 
 // ------------------------------------------------------------------ Proton Pass (pass.proton.me in a panel; src-tauri/src/proton_view.rs)

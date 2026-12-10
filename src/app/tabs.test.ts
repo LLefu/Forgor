@@ -4,7 +4,7 @@ import { groupIds, type Layout } from "./layout";
 
 function reset() {
   const group: Group = { id: "g1", tabs: [{ id: "t1", view: { kind: "overview" } }], activeTab: "t1" };
-  useUI.setState({ groups: [group], layout: { kind: "group", id: "g1" }, activeGroup: "g1", tabs: group.tabs, activeTab: "t1", view: { kind: "overview" }, back: [], forward: [], closedTabs: [] });
+  useUI.setState({ groups: [group], layout: { kind: "group", id: "g1" }, activeGroup: "g1", tabs: group.tabs, activeTab: "t1", view: { kind: "overview" }, back: [], forward: [], closedTabs: [], pins: [] });
 }
 const ui = () => useUI.getState();
 const titles = (groupId: string) => ui().groups.find((g) => g.id === groupId)!.tabs.map((t) => (t.view.kind === "note" ? t.view.id : t.view.kind));
@@ -227,5 +227,134 @@ describe("saved tabs", () => {
     expect(out.layout).toEqual({ kind: "group", id: "a" });
     expect(out.activeGroup).toBe("a");
     expect(loadSaved({ groups: "x" })).toBeNull();
+  });
+});
+
+describe("pinned tabs", () => {
+  beforeEach(reset);
+  const jira = { kind: "plugin", plugin: "jira", page: "overview" } as const;
+
+  it("go first, outside every group; unpinned, a tab stays where it is (right after the pinned ones, like Chrome)", () => {
+    ui().setView({ kind: "all" });
+    ui().setView(jira);
+    const jiraTab = ui().tabs.find((t) => t.view.kind === "plugin")!.id;
+    ui().setTabPinned(jiraTab, true);
+    expect(titles("g1")).toEqual(["plugin", "overview", "all"]);
+    expect(ui().tabs[0].pinned).toBe(true);
+    ui().setTabPinned(jiraTab, false);
+    expect(ui().tabs.find((t) => t.id === jiraTab)!.pinned).toBeUndefined();
+    expect(titles("g1")).toEqual(["plugin", "overview", "all"]);
+    expect(ui().tabs[0].bundle).toBe("auto:plugin:jira");
+  });
+
+  it("stay when other tabs close, and after a restart", () => {
+    ui().setView({ kind: "all" });
+    ui().setView(jira);
+    const jiraTab = ui().tabs.find((t) => t.view.kind === "plugin")!.id;
+    ui().setTabPinned(jiraTab, true);
+    ui().closeOtherTabs("t1");
+    expect(titles("g1")).toEqual(["plugin", "overview"]);
+    const saved = loadSaved(JSON.parse(JSON.stringify({ groups: ui().groups, layout: ui().layout, activeGroup: ui().activeGroup })))!;
+    expect(saved.groups[0].tabs[0].pinned).toBe(true);
+  });
+
+  it("closed, come back pinned, in the order they were pinned, never as a preview; unpinned, forgotten", () => {
+    const slack = { kind: "plugin", plugin: "slack-forgor", page: "main" } as const;
+    ui().setView(jira);
+    ui().setView(slack);
+    const id = (v: { plugin: string }) => ui().tabs.find((t) => t.view.kind === "plugin" && t.view.plugin === v.plugin)!.id;
+    ui().setTabPinned(id(jira), true);
+    ui().setTabPinned(id(slack), true);
+    ui().closeTab(id(jira));
+    ui().closeTab(id(slack));
+    expect(ui().pins.map((p) => (p.view as { plugin: string }).plugin)).toEqual(["jira", "slack-forgor"]);
+    ui().setView(slack);
+    ui().setView(jira, { preview: true });
+    expect(ui().tabs.slice(0, 2).map((t) => [(t.view as { plugin: string }).plugin, t.pinned, t.preview])).toEqual([
+      ["jira", true, undefined],
+      ["slack-forgor", true, undefined],
+    ]);
+    ui().setTabPinned(id(jira), false);
+    ui().closeTab(id(jira));
+    ui().setView(jira);
+    expect(ui().tabs.find((t) => t.id === id(jira))!.pinned).toBeUndefined();
+  });
+
+  it("closed, comes back between the same pinned neighbours (also after a drag, and for tabs pinned before pins were remembered)", () => {
+    const page = (plugin: string) => ({ kind: "plugin", plugin, page: "main" }) as const;
+    for (const p of ["a", "b", "c", "d"]) ui().setView(page(p));
+    const id = (p: string) => ui().tabs.find((t) => t.view.kind === "plugin" && t.view.plugin === p)!.id;
+    const order = () => ui().groups[0].tabs.filter((t) => t.pinned).map((t) => (t.view as { plugin: string }).plugin);
+    for (const p of ["a", "b", "c"]) ui().setTabPinned(id(p), true);
+    expect(order()).toEqual(["a", "b", "c"]);
+    ui().closeTab(id("b"));
+    ui().setView(page("b"));
+    expect(order()).toEqual(["a", "b", "c"]);
+    // Dragged: c first. Closing a keeps the new order.
+    ui().moveTab(id("c"), 0);
+    expect(order()).toEqual(["c", "a", "b"]);
+    ui().closeTab(id("a"));
+    ui().setView(page("a"));
+    expect(order()).toEqual(["c", "a", "b"]);
+    // d pinned with the first version: no pin remembered for it.
+    ui().setTabPinned(id("d"), true);
+    useUI.setState({ pins: ui().pins.filter((p) => (p.view as { plugin: string }).plugin !== "d") });
+    expect(order()).toEqual(["c", "a", "b", "d"]);
+    ui().closeTab(id("b"));
+    ui().setView(page("b"));
+    expect(order()).toEqual(["c", "a", "b", "d"]);
+    ui().closeTab(id("d"));
+    ui().setView(page("d"));
+    expect(order()).toEqual(["c", "a", "b", "d"]);
+  });
+
+  it("unpinned, goes back into the group it came from (at its end) while that's open, else its kind's group", () => {
+    const exact = { kind: "plugin", plugin: "exact", page: "main" } as const;
+    const slack = { kind: "plugin", plugin: "slack-forgor", page: "main" } as const;
+    ui().setView(exact);
+    ui().setView(slack);
+    ui().setView({ kind: "all" });
+    const id = (v: { plugin: string }) => ui().tabs.find((t) => t.view.kind === "plugin" && t.view.plugin === v.plugin)!.id;
+    const bundle = (tabId: string) => ui().tabs.find((t) => t.id === tabId)!.bundle;
+    // Slack dragged into Exact's group (it takes that group's id).
+    const exactGroup = bundle(id(exact))!;
+    ui().moveTabs([id(slack)], 1, "g1", { bundle: exactGroup });
+    expect(bundle(id(slack))).toBe(exactGroup);
+    ui().setTabPinned(id(slack), true);
+    ui().setTabPinned(id(slack), false);
+    expect(bundle(id(slack))).toBe(exactGroup);
+    const ids = ui().groups[0].tabs.map((t) => t.id);
+    expect(ids.indexOf(id(slack))).toBe(ids.indexOf(id(exact)) + 1);
+    // The group closed meanwhile: its kind's own group.
+    ui().setTabPinned(id(slack), true);
+    ui().closeTab(id(exact));
+    ui().setTabPinned(id(slack), false);
+    expect(bundle(id(slack))).toBe("auto:plugin:slack-forgor");
+  });
+
+  it("closed in a split view that's gone, comes back in the window's active one", () => {
+    ui().setView(jira);
+    const jiraTab = ui().tabs.find((t) => t.view.kind === "plugin")!.id;
+    ui().setTabPinned(jiraTab, true);
+    ui().splitTab(jiraTab, "g1", "right");
+    ui().closeTab(jiraTab);
+    expect(ui().groups).toHaveLength(1);
+    ui().setView(jira);
+    expect(ui().groups[0].tabs[0]).toMatchObject({ pinned: true });
+  });
+
+  it("closed in a split view that's still there, comes back in it", () => {
+    ui().setView(jira);
+    ui().setView({ kind: "all" });
+    const jiraTab = ui().tabs.find((t) => t.view.kind === "plugin")!.id;
+    ui().setTabPinned(jiraTab, true);
+    ui().splitTab(jiraTab, "g1", "right");
+    const right = ui().groups.find((g) => g.id !== "g1")!.id;
+    ui().setView({ kind: "trash" });
+    ui().closeTab(jiraTab);
+    ui().focusGroup("g1");
+    ui().setView(jira);
+    expect(ui().activeGroup).toBe(right);
+    expect(ui().groups.find((g) => g.id === right)!.tabs[0]).toMatchObject({ pinned: true });
   });
 });

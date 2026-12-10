@@ -61,6 +61,42 @@ fn web_address(url: &str) -> Result<Url, String> {
     if matches!(parsed.scheme(), "http" | "https") { Ok(parsed) } else { Err("Only web addresses open here.".into()) }
 }
 
+/// What a tab may load: a web address, or a downloaded file it can show (`downloads::viewable`).
+fn tab_address(app: &AppHandle, url: &str) -> Result<Url, String> {
+    if let Ok(parsed) = url.trim().parse::<Url>() {
+        if parsed.scheme() == "file" {
+            let ok = parsed.to_file_path().is_ok_and(|p| crate::downloads::viewable(app, &p));
+            return if ok { Ok(parsed) } else { Err("Only downloaded files open here.".into()) };
+        }
+    }
+    web_address(url)
+}
+
+/// Loads `url` in a tab's webview. A file gets WebKit's file load, reading only that file.
+fn load(view: &Webview, url: Url) -> Result<(), String> {
+    if url.scheme() != "file" {
+        return view.navigate(url).map_err(|e| e.to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let address = url.to_string();
+        view.with_webview(move |w| {
+            use objc2::msg_send;
+            use objc2::runtime::AnyObject;
+            use objc2_foundation::{NSString, NSURL};
+            // SAFETY: the tab's own WKWebView on the main thread; public WKWebView API.
+            unsafe {
+                let web = w.inner() as *mut AnyObject;
+                let Some(file) = NSURL::URLWithString(&NSString::from_str(&address)) else { return };
+                let _: *mut AnyObject = msg_send![web, loadFileURL: &*file, allowingReadAccessToURL: &*file];
+            }
+        })
+        .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    view.navigate(url).map_err(|e| e.to_string())
+}
+
 /// Safari's user agent on macOS (the engine is Safari's): WKWebView's own has
 /// no browser name, which Google's sign-in and others refuse. WebView2's
 /// default (Edge) is fine.
@@ -96,9 +132,27 @@ const PAGE_SCRIPT: &str = r#"
       if (m.kind === "open") { if (typeof m.id === "string" && /^https?:\/\//i.test(m.id)) tell("open", m.id); }
       else if (typeof m.id === "string" && /^[a-z0-9-]{1,40}$/.test(m.id)) tell(m.kind, m.id);
     });
+    // A pop-up WebKit blocked (no click; browser_page.rs): Forgor's address bar says so.
+    const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.forgorBrowser;
+    window.addEventListener("message", (e) => {
+      const m = e.data && e.data.forgorPopup;
+      if (typeof m === "string" && handler) { try { handler.postMessage(JSON.stringify({ kind: "popup-blocked", url: m.slice(0, 2048) })); } catch (_) {} }
+    });
     // Pop-up windows close themselves with close(), which the webview ignores.
     try { window.close = () => go("close"); } catch (_) {}
   }
+  try {
+    const open = window.open;
+    window.open = function (...args) {
+      const w = open.apply(this, args);
+      if (w == null && !(navigator.userActivation && navigator.userActivation.isActive)) {
+        let url = "";
+        try { url = args[0] ? new URL(String(args[0]), location.href).href : ""; } catch (_) {}
+        try { window.top.postMessage({ forgorPopup: url }, "*"); } catch (_) {}
+      }
+      return w;
+    };
+  } catch (_) {}
   const taken = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
   // Keys a browser keeps for itself: before the page sees them.
   window.addEventListener("keydown", (e) => {
@@ -266,7 +320,7 @@ const COMMANDS: &[&str] = &["find", "find-next", "find-previous", "new-tab", "ad
 enum BrowserEvent {
     /// What the tab shows now (sent when something changed).
     #[serde(rename_all = "camelCase")]
-    State { tab: String, url: String, title: String, loading: bool, progress: f64, can_back: bool, can_forward: bool, blocked: u32 },
+    State { tab: String, url: String, title: String, loading: bool, progress: f64, can_back: bool, can_forward: bool, blocked: u32, audible: bool, muted: bool },
     /// One of Forgor's shortcuts, pressed in the page.
     Shortcut { tab: String, id: String },
     /// One of the browser's own keys (COMMANDS), pressed in the page.
@@ -285,6 +339,8 @@ enum BrowserEvent {
     /// A site the person allowed shows a notification (`host`: its site, with the port when it has one;
     /// `silent`: the site asked for no sound).
     Notify { tab: String, host: String, title: String, body: String, silent: bool },
+    /// A pop-up the page opened without a click was blocked (`url`: "" when it had no web address).
+    PopupBlocked { tab: String, host: String, url: String },
 }
 
 fn emit(app: &AppHandle, event: BrowserEvent) {
@@ -307,6 +363,10 @@ pub(crate) fn emit_notify(app: &AppHandle, tab: &str, host: &str, title: String,
     emit(app, BrowserEvent::Notify { tab: tab.into(), host: host.into(), title, body, silent });
 }
 
+pub(crate) fn emit_popup(app: &AppHandle, tab: &str, host: &str, url: String) {
+    emit(app, BrowserEvent::PopupBlocked { tab: tab.into(), host: host.into(), url });
+}
+
 // ------------------------------------------------------------------ what the tabs show
 
 #[derive(Clone, PartialEq, Default)]
@@ -320,6 +380,9 @@ struct Shown {
     can_forward: bool,
     /// Requests the ad blocker stopped on this page.
     blocked: u32,
+    /// Playing sound now, and muted (the tab's speaker icon).
+    audible: bool,
+    muted: bool,
 }
 
 /// Where the page last put a tab, so it can be put back after the inspector moved it.
@@ -360,6 +423,8 @@ struct Native {
     progress: f64,
     can_back: bool,
     can_forward: bool,
+    audible: bool,
+    muted: bool,
 }
 
 /// Sends the tab's state to the page when it differs from what was sent last.
@@ -369,15 +434,15 @@ fn report(app: &AppHandle, id: &str, url: String, native: Option<Native>) {
         let Some(tab) = tabs.get_mut(id) else { return };
         let url = if url == "about:blank" { String::new() } else { url };
         let now = match native {
-            Some(n) => Shown { url, title: n.title, loading: n.loading, progress: (n.progress.clamp(0.0, 1.0) * 100.0).round() as u8, can_back: n.can_back, can_forward: n.can_forward, blocked: crate::adblock::blocked(id) },
+            Some(n) => Shown { url, title: n.title, loading: n.loading, progress: (n.progress.clamp(0.0, 1.0) * 100.0).round() as u8, can_back: n.can_back, can_forward: n.can_forward, blocked: crate::adblock::blocked(id), audible: n.audible, muted: n.muted },
             // No native answers: the callbacks' title and loading; back and forward are always offered.
-            None => Shown { url, title: tab.title.clone(), loading: tab.loading, progress: if tab.loading { 30 } else { 100 }, can_back: true, can_forward: true, blocked: 0 },
+            None => Shown { url, title: tab.title.clone(), loading: tab.loading, progress: if tab.loading { 30 } else { 100 }, can_back: true, can_forward: true, blocked: 0, audible: false, muted: false },
         };
         if tab.sent.as_ref() == Some(&now) {
             return;
         }
         tab.sent = Some(now.clone());
-        BrowserEvent::State { tab: id.into(), url: now.url, title: now.title, loading: now.loading, progress: f64::from(now.progress) / 100.0, can_back: now.can_back, can_forward: now.can_forward, blocked: now.blocked }
+        BrowserEvent::State { tab: id.into(), url: now.url, title: now.title, loading: now.loading, progress: f64::from(now.progress) / 100.0, can_back: now.can_back, can_forward: now.can_forward, blocked: now.blocked, audible: now.audible, muted: now.muted }
     };
     emit(app, event);
 }
@@ -413,10 +478,30 @@ fn read_native(app: &AppHandle, view: &Webview, id: &str) {
             let progress: f64 = objc2::msg_send![web, estimatedProgress];
             let can_back: bool = objc2::msg_send![web, canGoBack];
             let can_forward: bool = objc2::msg_send![web, canGoForward];
-            (url, Native { title: title.map(|t| t.to_string()).unwrap_or_default(), loading, progress, can_back, can_forward })
+            let (audible, muted) = audio_of(web);
+            (url, Native { title: title.map(|t| t.to_string()).unwrap_or_default(), loading, progress, can_back, can_forward, audible, muted })
         };
         report(&app, &id, native.0, Some(native.1));
     });
+}
+
+/// WebKit's private `_isPlayingAudio` and `_mediaMutedState` (bit 0 = audio muted), each checked
+/// with respondsToSelector: first; (false, false) where WebKit lacks them.
+#[cfg(target_os = "macos")]
+unsafe fn audio_of(web: &objc2::runtime::AnyObject) -> (bool, bool) {
+    use objc2::runtime::Bool;
+    use objc2::{msg_send, sel};
+    let can_play: Bool = msg_send![web, respondsToSelector: sel!(_isPlayingAudio)];
+    let audible = can_play.as_bool() && {
+        let b: Bool = msg_send![web, _isPlayingAudio];
+        b.as_bool()
+    };
+    let can_mute: Bool = msg_send![web, respondsToSelector: sel!(_mediaMutedState)];
+    let muted = can_mute.as_bool() && {
+        let state: usize = msg_send![web, _mediaMutedState];
+        state & 1 != 0
+    };
+    (audible, muted)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -465,12 +550,16 @@ fn dev_probe(app: &AppHandle) {
     }
 }
 
+/// Checks (every 200 ms) a tab's webview must be left in WebKit's fullscreen window before it's put back.
+const STRANDED_CHECKS: u32 = 5;
+
 fn watch(app: &AppHandle) {
     static STARTED: std::sync::Once = std::sync::Once::new();
     let app = app.clone();
     STARTED.call_once(move || {
         std::thread::spawn(move || {
             let mut tick = 0u32;
+            let mut stranded: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 tick = tick.wrapping_add(1);
@@ -482,6 +571,24 @@ fn watch(app: &AppHandle) {
                 for (id, shown) in ids {
                     if shown || tick % 10 == 0 {
                         check(&app, &id);
+                    }
+                    // Back from a page's fullscreen, WebKit can leave the webview in its hidden
+                    // fullscreen window (windows.rs `Fullscreen::Stranded`): put it back in its tab.
+                    // Only once it stays so (`STRANDED_CHECKS` in a row): going into fullscreen looks
+                    // the same for a moment, and moving it then broke fullscreen.
+                    if shown {
+                        if let Some(view) = label_of(&id).ok().and_then(|l| app.get_webview(&l)) {
+                            let left = crate::windows::fullscreen(&view) == crate::windows::Fullscreen::Stranded;
+                            let n = stranded.entry(id.clone()).or_insert(0);
+                            *n = if left { *n + 1 } else { 0 };
+                            if *n >= STRANDED_CHECKS {
+                                *n = 0;
+                                #[cfg(debug_assertions)]
+                                eprintln!("browser {id}: put back from WebKit's fullscreen window");
+                                crate::windows::rescue(&view);
+                                place_again(&app, &id);
+                            }
+                        }
                     }
                 }
             }
@@ -585,6 +692,8 @@ fn focus_main(app: &AppHandle) {
 fn navigation_allowed(app: &AppHandle, from: &From, url: &Url) -> bool {
     match url.scheme() {
         "https" | "http" | "about" | "blob" | "data" => true,
+        // A downloaded PDF or picture shown in the tab, nothing else on disk.
+        "file" => url.to_file_path().is_ok_and(|p| crate::downloads::viewable(app, &p)),
         SCHEME => {
             asked(app, from, url);
             false
@@ -657,10 +766,10 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>, private: bool) -> Result
         return Ok(view);
     }
     let window = app.get_window("main").ok_or("No main window.")?;
-    let start: Url = match url {
-        Some(u) => web_address(u)?,
-        None => "about:blank".parse().map_err(|e: url::ParseError| e.to_string())?,
-    };
+    let first = url.map(|u| tab_address(app, u)).transpose()?;
+    let blank: Url = "about:blank".parse().map_err(|e: url::ParseError| e.to_string())?;
+    // A file is loaded once the webview exists (WebKit loads files with its own call).
+    let start = first.clone().filter(|u| u.scheme() != "file").unwrap_or(blank);
     let from = From::Tab(id.to_string());
     let nav_app = app.clone();
     let popup_app = app.clone();
@@ -717,6 +826,9 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>, private: bool) -> Result
     };
     crate::browser_page::install(&view, id, private);
     crate::code_view::park(&view)?;
+    if let Some(file) = first.filter(|u| u.scheme() == "file") {
+        load(&view, file)?;
+    }
     watch(app);
     Ok(view)
 }
@@ -800,9 +912,9 @@ pub async fn browser_view_close_others(app: AppHandle, webview: Webview, keep: V
 #[tauri::command]
 pub async fn browser_view_open(app: AppHandle, webview: Webview, id: String, url: String) -> Result<(), String> {
     only_main(&webview)?;
-    let url = web_address(&url)?;
+    let url = tab_address(&app, &url)?;
     match app.get_webview(&label_of(&id)?) {
-        Some(view) => view.navigate(url).map_err(|e| e.to_string()),
+        Some(view) => load(&view, url),
         None => Ok(()),
     }
 }
@@ -839,6 +951,37 @@ pub async fn browser_view_zoom(app: AppHandle, webview: Webview, id: String, zoo
         return Err("Not a zoom level.".into());
     }
     view_of(&app, &id)?.set_zoom(zoom.clamp(0.3, 5.0)).map_err(|e| e.to_string())
+}
+
+/// Mutes or unmutes the tab's sound (its speaker icon, "Mute tab"): WebKit's private
+/// `_setPageMuted:`, keeping the other bits of `_mediaMutedState` (camera, screen sharing).
+#[tauri::command]
+pub async fn browser_view_mute(app: AppHandle, webview: Webview, id: String, muted: bool) -> Result<(), String> {
+    only_main(&webview)?;
+    let view = view_of(&app, &id)?;
+    #[cfg(target_os = "macos")]
+    view.with_webview(move |wv| {
+        use objc2::runtime::{AnyObject, Bool};
+        use objc2::{msg_send, sel};
+        // SAFETY: the WKWebView on the main thread; both private selectors checked first.
+        unsafe {
+            let web = &*(wv.inner() as *const AnyObject);
+            let can_read: Bool = msg_send![web, respondsToSelector: sel!(_mediaMutedState)];
+            let can_set: Bool = msg_send![web, respondsToSelector: sel!(_setPageMuted:)];
+            if !can_read.as_bool() || !can_set.as_bool() {
+                return;
+            }
+            let state: usize = msg_send![web, _mediaMutedState];
+            let next = if muted { state | 1 } else { state & !1 };
+            let () = msg_send![web, _setPageMuted: next];
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = (view, muted);
+    // The speaker icon follows at once.
+    check(&app, &id);
+    Ok(())
 }
 
 /// Searches the page for `text` (the find bar): `fresh` = the text changed.
@@ -916,6 +1059,14 @@ pub async fn browser_notify_permissions(app: AppHandle, webview: Webview, choice
     Ok(())
 }
 
+/// Sites whose pages may open pop-ups without a click (kept), and private tabs' own choices.
+#[tauri::command]
+pub async fn browser_popup_choices(app: AppHandle, webview: Webview, allowed: Vec<String>, private_allowed: Vec<String>, private_blocked: Vec<String>) -> Result<(), String> {
+    only_main(&webview)?;
+    crate::browser_page::set_popup_choices(&app, allowed, private_allowed, private_blocked);
+    Ok(())
+}
+
 /// Whether browser tabs keep their cookies apart (macOS 14+): clearing is only offered then.
 #[tauri::command]
 pub async fn browser_data_own(app: AppHandle, webview: Webview) -> Result<bool, String> {
@@ -981,6 +1132,7 @@ pub async fn browser_view_devtools(app: AppHandle, webview: Webview, id: String)
     Ok(())
 }
 
+/// TEMP debug (fullscreen gets no clicks): prints the app's windows and each browser tab's view chain.
 #[cfg(test)]
 mod tests {
     use super::*;

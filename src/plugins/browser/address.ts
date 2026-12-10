@@ -92,6 +92,14 @@ export function shownAddress(url: string): string {
 
 /** A tab's name before its page has a title. */
 export function fallbackTitle(url: string): string {
+  // A downloaded file shown in the tab: its name.
+  if (/^file:/i.test(url)) {
+    try {
+      return decodeURIComponent(new URL(url).pathname.split("/").pop() || "") || url;
+    } catch {
+      return url;
+    }
+  }
   return url ? hostOf(url).replace(/^www\./, "") || url : "New tab";
 }
 

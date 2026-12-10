@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { dismissNotice, showError, showNotice } from "@/components/Toasts";
-import { onDownload, revealDownload } from "@/platform/downloads";
+import { onDownload, revealDownload, type DownloadEvent } from "@/platform/downloads";
 import { isMac } from "@/lib/keys";
 
 /**
@@ -8,6 +8,15 @@ import { isMac } from "@/lib/keys";
  * Hubspot) starts, is saved (with "Show in Finder"), or fails. Mounted once,
  * in the main page (src-tauri/src/downloads.rs sends to it).
  */
+/** Who shows a download instead of a notice (the Browser: its toolbar's popout, for a tab on screen). */
+const claims = new Set<(e: DownloadEvent) => boolean>();
+
+/** Shows downloads another way: `claim` returns true for a download it shows itself (no notice then). Not plugin API. */
+export function claimDownloadNotices(claim: (e: DownloadEvent) => boolean): () => void {
+  claims.add(claim);
+  return () => claims.delete(claim);
+}
+
 /** A download still going after this long gets a "Downloading…" notice. */
 const STARTED_AFTER = 1500;
 
@@ -20,6 +29,7 @@ export function DownloadNotices() {
       const file = e.name ? `“${e.name}”` : "The file";
       window.clearTimeout(slow.get(e.id));
       slow.delete(e.id);
+      if ([...claims].some((claim) => claim(e))) return dismissNotice(key);
       if (e.state === "started") {
         slow.set(
           e.id,

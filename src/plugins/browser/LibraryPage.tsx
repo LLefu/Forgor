@@ -1,6 +1,6 @@
 import { useMemo, useState, type DragEvent, type MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Download, Folder, FolderOpen, FolderPlus, History, MoreHorizontal, Pencil, Search, ShieldAlert, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, Folder, Import, FolderOpen, FolderPlus, History, MoreHorizontal, Pencil, Search, ShieldAlert, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
 import { useUI } from "@/app/store";
 import { PageHeader } from "@/features/todos/TodosPage";
 import { Segmented } from "@/features/themes/Segmented";
@@ -19,6 +19,8 @@ import { hostOf, shownAddress } from "./address";
 import { BAR, OTHER, childrenOf, isFolder, linksIn, type Favourite } from "./favourites";
 import { EditFavourite } from "./FavouritesBar";
 import { SiteIcon } from "./SuggestingInput";
+import { DownloadsSection } from "./Popouts";
+import { dayLabel } from "./downloads";
 import {
   LIBRARY,
   PLUGIN,
@@ -38,10 +40,14 @@ import {
 
 export const SECTIONS: { value: LibrarySection; label: string }[] = [
   { value: "history", label: "History" },
+  { value: "downloads", label: "Downloads" },
   { value: "import", label: "Import" },
 ];
 
-export const sectionOf = (param: string | undefined): LibrarySection => (param === "import" ? "import" : "history");
+export const sectionOf = (param: string | undefined): LibrarySection => (param === "import" || param === "downloads" ? param : "history");
+
+/** Each section's icon (the page header and its tab). */
+export const sectionIcon = (section: LibrarySection) => (section === "history" ? History : section === "downloads" ? Download : Import);
 
 /** ⌘- or middle-click: a new tab behind; a plain click: a new tab in front. */
 const openFrom = (url: string, e: MouseEvent) => openAddress(url, { newTab: true, background: e.button === 1 || e.metaKey || e.ctrlKey });
@@ -52,11 +58,12 @@ export function LibraryPage({ param }: { param: string | undefined }) {
   const go = (s: LibrarySection) => useUI.getState().openInTab({ kind: "plugin", plugin: PLUGIN, page: LIBRARY, param: s });
   return (
     <div className="h-full overflow-y-auto" data-testid="browser-library" data-section={section}>
-      <PageHeader title={SECTIONS.find((s) => s.value === section)!.label} icon={section === "history" ? <History className="size-4" /> : <Download className="size-4" />}>
+      <PageHeader title={SECTIONS.find((s) => s.value === section)!.label} icon={(() => { const Icon = sectionIcon(section); return <Icon className="size-4" />; })()}>
         <Segmented label="Show" value={section} onChange={go} options={SECTIONS} testId="browser-library-switch" />
       </PageHeader>
       <div className="px-8 pb-10">
         {section === "history" && <HistorySection />}
+        {section === "downloads" && <DownloadsSection />}
         {section === "import" && <ImportSection />}
       </div>
     </div>
@@ -319,15 +326,6 @@ function RowButton({ label, onClick, children, testId }: { label: string; onClic
 // ------------------------------------------------------------------ history
 
 const PAGE_SIZE = 200;
-
-function dayLabel(at: number, now = new Date()): string {
-  const d = new Date(at);
-  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((start(now) - start(d)) / 86_400_000);
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
-  return d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
-}
 
 function HistorySection() {
   const [text, setText] = useState("");

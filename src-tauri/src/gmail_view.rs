@@ -163,6 +163,12 @@ fn keep_to_gmail(app: &AppHandle, view: &Webview, url: &Url) {
     if allowed {
         return;
     }
+    if crate::outside::google_signed_out(url) {
+        // Signed out: Gmail sent the tab to Google's Workspace page. Going back would only
+        // redirect there again (each time opening the browser): sign in instead.
+        let _ = view.eval(format!("location.replace({})", serde_json::to_string(&crate::outside::google_sign_in(HOME)).unwrap_or_default()));
+        return;
+    }
     open_outside(app, url);
     let _ = view.eval(format!("history.length > 1 ? history.back() : location.replace({})", serde_json::to_string(HOME).unwrap_or_default()));
 }

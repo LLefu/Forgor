@@ -21,7 +21,8 @@ import {
   focusBrowserView,
   onBrowserEvent,
   openInBrowserView,
-  setBrowserNotifyChoices,
+  muteBrowserView,
+  setBrowserNotifyChoices, setBrowserPopupChoices,
   closeProtonView,
   closeKeeperViews,
   zoomBrowserView,
@@ -46,9 +47,9 @@ export const PLUGIN = "browser";
 export const PAGE = "tab";
 /** The plugin's one kind of notification: what sites the person allowed show. */
 export const SITE_NOTIFICATION = "site";
-/** Favourites, history and import: one page, the section as its param. */
+/** History, downloads and import: one page, the section as its param. */
 export const LIBRARY = "library";
-export type LibrarySection = "history" | "import";
+export type LibrarySection = "history" | "downloads" | "import";
 
 /** One browser tab: a Forgor tab whose view is `{ plugin: "browser", page: "tab", param: <id> }`. */
 export interface BrowserTab {
@@ -70,11 +71,23 @@ export interface BrowserTab {
   error?: PageError | null;
   /** Requests the ad blocker stopped on the page it shows. */
   blocked?: number;
+  /** Its page plays sound now (the tab's speaker icon). */
+  audible?: boolean;
+  /** Muted by the person (kept across restarts; the page is muted whenever it reports otherwise). */
+  muted?: boolean;
 }
 
-/** What a site may use: camera, microphone, and showing notifications (remembered per site). */
-export type Permission = "camera" | "microphone" | "notifications";
-export const PERMISSIONS: Permission[] = ["camera", "microphone", "notifications"];
+/** What a site may use: camera, microphone, location, showing notifications and opening pop-ups (remembered per site). */
+export type Permission = "camera" | "microphone" | "location" | "notifications" | "popups";
+export const PERMISSIONS: Permission[] = ["camera", "microphone", "location", "notifications", "popups"];
+
+/** Pop-ups blocked in a tab since its page went to that site (the address bar's icon). */
+export interface BlockedPopups {
+  host: string;
+  /** Their addresses, newest last ("" for one without). */
+  urls: string[];
+}
+const BLOCKED_KEEP = 10;
 export type PermissionChoice = "allow" | "block";
 
 export interface BrowserSettings {
@@ -96,6 +109,8 @@ interface Find {
 }
 
 interface State {
+  /** Pop-ups blocked per tab (tab id →). */
+  popups: Record<string, BlockedPopups>;
   /** Read from storage (tabs restored from before aren't known until then). */
   loaded: boolean;
   tabs: Record<string, BrowserTab>;
@@ -176,6 +191,7 @@ export const useBrowser = create<State>(() => ({
   asks: [],
   permissions: {},
   privatePermissions: {},
+  popups: {},
   hiddenTiles: [],
   clearOpen: false,
 }));
@@ -196,7 +212,7 @@ function patch(id: string, change: Partial<BrowserTab>) {
 
 // ------------------------------------------------------------------ saving
 
-type SavedTab = Pick<BrowserTab, "url" | "title" | "closedAt" | "private">;
+type SavedTab = Pick<BrowserTab, "url" | "title" | "closedAt" | "private" | "muted">;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let savedTabs = "";
 
@@ -211,7 +227,7 @@ function saveTabsSoon() {
         if (!t.closedAt) out[id] = { url: "", title: "", private: true };
         continue;
       }
-      out[id] = { url: t.url, title: t.title, ...(t.closedAt ? { closedAt: t.closedAt } : {}) };
+      out[id] = { url: t.url, title: t.title, ...(t.closedAt ? { closedAt: t.closedAt } : {}), ...(t.muted ? { muted: true } : {}) };
     }
     const json = JSON.stringify(out);
     if (json === savedTabs) return;
@@ -267,7 +283,7 @@ async function load() {
       privateLeft.push(id);
       continue;
     }
-    restored[id] = { ...blankTab(), url: t.url, title: typeof t.title === "string" ? t.title : "", ...(typeof t.closedAt === "number" ? { closedAt: t.closedAt } : {}) };
+    restored[id] = { ...blankTab(), url: t.url, title: typeof t.title === "string" ? t.title : "", ...(typeof t.closedAt === "number" ? { closedAt: t.closedAt } : {}), ...(t.muted === true ? { muted: true } : {}) };
   }
   // Tabs made before storage was read (a link opened right at start) win.
   set({
@@ -283,6 +299,7 @@ async function load() {
     hiddenTiles: Array.isArray(hiddenTiles) ? hiddenTiles.filter((h): h is string => typeof h === "string").slice(0, 200) : [],
   });
   sendNotifyChoices();
+  sendPopupChoices();
 }
 
 /** Private tabs open when Forgor quit: their pages are gone, so their Forgor tabs close. */
@@ -390,6 +407,24 @@ const zoomedFor = new Map<string, string>();
 function applyZoom(id: string, url: string) {
   zoomedFor.set(id, hostOf(url));
   void zoomBrowserView(id, zoomOf(url)).catch(() => {});
+}
+
+/** Mutes or unmutes a tab (its speaker icon, "Mute tab" in its menu). */
+export function setTabMuted(id: string, muted: boolean) {
+  const tab = get().tabs[id];
+  if (!tab) return;
+  patch(id, { muted });
+  saveTabsSoon();
+  if (tab.started) void muteBrowserView(id, muted).catch(showError);
+}
+
+/** A second tab at the same address, right after this one (a private tab's copy is private too). */
+export function duplicateTab(id: string) {
+  const tab = get().tabs[id];
+  if (!tab) return;
+  const near = forgorTabOf(id);
+  const made = tabOpenedBy(() => newTab(tab.url, { private: tab.private }));
+  if (made && near) placeTabAfter(made, near, { background: false });
 }
 
 /** ⌘+ / ⌘− / ⌘0 in a page: the zoom of its site, remembered. */
@@ -516,6 +551,7 @@ function onEvent(e: BrowserEvent) {
   if (e.kind === "ask") return onAsk(e.ask);
   if (e.kind === "closed") return closeNow(e.tab);
   if (e.kind === "notify") return siteNotifies(e.tab, e.host, e.title, e.body, e.silent === true);
+  if (e.kind === "popupBlocked") return popupBlocked(e.tab, e.host, e.url);
   if (e.kind === "found") {
     if (get().find.tab === e.tab) set({ find: { ...get().find, count: e.count, index: e.index } });
     return;
@@ -524,9 +560,14 @@ function onEvent(e: BrowserEvent) {
   if (!tab) return;
   // A page still on its way keeps the address asked for (the webview says "" until it has one).
   const url = e.url || tab.url;
-  patch(e.tab, { url, title: e.title, loading: e.loading, progress: e.progress, canBack: e.canBack, canForward: e.canForward, blocked: e.blocked ?? 0 });
+  patch(e.tab, { url, title: e.title, loading: e.loading, progress: e.progress, canBack: e.canBack, canForward: e.canForward, blocked: e.blocked ?? 0, audible: e.audible === true });
+  // The person's mute holds (a page made again after a restart starts unmuted).
+  if (e.muted !== undefined && e.muted !== !!tab.muted) void muteBrowserView(e.tab, !!tab.muted).catch(() => {});
   if (url !== tab.url || e.title !== tab.title) saveTabsSoon();
   if (url !== tab.url) dropNotifyAsks(e.tab, url);
+  // Another site: the pop-ups blocked on the one before go.
+  const popups = get().popups[e.tab];
+  if (popups && popups.host !== hostOf(url)) dismissPopups(e.tab);
   // Another site (or a page just made): its own zoom.
   if (url && zoomedFor.get(e.tab) !== hostOf(url)) applyZoom(e.tab, url);
   if (url && !e.loading && !tab.private && !tab.error) {
@@ -844,9 +885,9 @@ export const newPrivateTab = () => newTab(undefined, { private: true });
 
 // ------------------------------------------------------------------ what pages ask
 
-/** What a permission question (camera, microphone, notifications) asks for; [] for a dialog or sign-in. */
+/** What a permission question (camera, microphone, location, notifications) asks for; [] for a dialog or sign-in. */
 export const permissionsOf = (kind: BrowserAsk["kind"]): Permission[] =>
-  kind === "camera" ? ["camera"] : kind === "microphone" ? ["microphone"] : kind === "camera-microphone" ? ["camera", "microphone"] : kind === "notifications" ? ["notifications"] : [];
+  kind === "camera" ? ["camera"] : kind === "microphone" ? ["microphone"] : kind === "camera-microphone" ? ["camera", "microphone"] : kind === "notifications" ? ["notifications"] : kind === "location" ? ["location"] : [];
 
 const isPermission = (kind: BrowserAsk["kind"]) => permissionsOf(kind).length > 0;
 
@@ -895,6 +936,7 @@ export function setTabPermission(tab: string, host: string, which: Permission[],
     const entry = { ...get().privatePermissions[host] };
     for (const p of which) entry[p] = choice ?? "ask";
     set({ privatePermissions: { ...get().privatePermissions, [host]: entry } });
+    sendPopupChoices();
     return;
   }
   setSitePermission(host, which, choice);
@@ -913,6 +955,50 @@ export function setSitePermission(host: string, which: Permission[], choice: Per
   set({ permissions });
   save("permissions", permissions);
   sendNotifyChoices();
+  sendPopupChoices();
+}
+
+// ------------------------------------------------------------------ pop-ups
+
+let sentPopups = "";
+
+/** Rust gets the sites allowed to open pop-ups (kept, and private tabs' own); WebKit blocks the rest. */
+function sendPopupChoices() {
+  const { permissions, privatePermissions } = get();
+  const allowed = Object.keys(permissions).filter((h) => permissions[h]?.popups === "allow");
+  const privateAllowed = Object.keys(privatePermissions).filter((h) => privatePermissions[h]?.popups === "allow");
+  const privateBlocked = Object.keys(privatePermissions).filter((h) => privatePermissions[h]?.popups && privatePermissions[h]?.popups !== "allow");
+  const json = JSON.stringify([allowed, privateAllowed, privateBlocked]);
+  if (json === sentPopups) return;
+  sentPopups = json;
+  void setBrowserPopupChoices(allowed, privateAllowed, privateBlocked).catch((e) => console.warn("Browser: couldn't pass on the pop-up choices", e));
+}
+
+function popupBlocked(tab: string, host: string, url: string) {
+  if (!get().tabs[tab] || host !== hostOf(get().tabs[tab].url)) return;
+  const before = get().popups[tab];
+  const urls = [...(before?.host === host ? before.urls.filter((u) => u !== url) : []), url].slice(-BLOCKED_KEEP);
+  set({ popups: { ...get().popups, [tab]: { host, urls } } });
+}
+
+export function dismissPopups(tab: string) {
+  if (!get().popups[tab]) return;
+  const popups = { ...get().popups };
+  delete popups[tab];
+  set({ popups });
+}
+
+/** A blocked pop-up opened after all: in a tab of its own right after `tab`. */
+export function openBlockedPopup(tab: string, url: string) {
+  const left = get().popups[tab];
+  if (left) set({ popups: { ...get().popups, [tab]: { ...left, urls: left.urls.filter((u) => u !== url) } } });
+  newTab(url, { private: get().tabs[tab]?.private });
+}
+
+/** "Always allow pop-ups on <site>": from now on its pages open them like any browser's. */
+export function allowPopups(tab: string, host: string) {
+  setTabPermission(tab, host, ["popups"], "allow");
+  dismissPopups(tab);
 }
 
 // ------------------------------------------------------------------ site notifications
@@ -990,16 +1076,25 @@ export const closeClearData = () => set({ clearOpen: false });
 export async function clearData(since: number, what: { history: boolean; cookies: boolean; cache: boolean }) {
   if (what.history) {
     await clearVisits(since || undefined);
-    recorded.clear();
+    // `recorded` is kept: the pages still open aren't visited again by the reload below.
     historyChanged();
   }
-  if (what.cookies || what.cache) await clearBrowserData(since, what.cookies, what.cache);
+  if (what.cookies || what.cache) {
+    await clearBrowserData(since, what.cookies, what.cache);
+    reloadWhere(() => true);
+  }
 }
 
-/** The site info popover's "Clear site data": its cookies and storage, and its camera, microphone and notification choices. */
+/** Reloads the open (non-private) tabs that match, so a page shows its cleared cookies/storage at once. */
+function reloadWhere(match: (t: BrowserTab) => boolean) {
+  for (const [id, t] of Object.entries(get().tabs)) if (t.started && !t.private && t.url && match(t)) go(id, "reload");
+}
+
+/** The site info popover's "Clear site data": its cookies and storage, and its permission choices. */
 export async function clearSite(host: string) {
   await clearBrowserSite(host);
   setSitePermission(host, PERMISSIONS, null);
+  reloadWhere((t) => hostOf(t.url) === host);
   if (get().privatePermissions[host]) set({ privatePermissions: Object.fromEntries(Object.entries(get().privatePermissions).filter(([h]) => h !== host)) });
 }
 

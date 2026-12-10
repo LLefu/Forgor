@@ -34,7 +34,19 @@ export interface Tab {
    * their split view (`tidy`). Missing on tabs saved before groups existed.
    */
   bundle?: string;
+  /**
+   * Pinned (Dec 2026): at the start of its split view's bar, before every group (its own run,
+   * `PINNED`, never boxed or folded), with a pin where its close button is (the button shows on
+   * hover). "Close other tabs" passes it by. Its view is remembered (`pins`): opened again after
+   * closing, it comes back pinned in the same window and split view. Saved with the tabs.
+   */
+  pinned?: true;
+  /** The tab group a pinned tab came from (`bundleOf` before pinning): unpinned, it goes back there when that's still open. */
+  pinnedFrom?: string;
 }
+
+/** The run pinned tabs sit in, first in the bar (not a tab group: never boxed, folded or saved as a bundle). */
+export const PINNED = "pinned";
 
 /** What kind of tab this is, for its default group: a plugin's pages, notes, or Forgor's own pages. */
 export function tabKind(v: View): string {
@@ -42,7 +54,7 @@ export function tabKind(v: View): string {
 }
 
 /** The group a tab is in (its kind's when it was never moved). */
-export const bundleOf = (t: Tab): string => t.bundle ?? `auto:${tabKind(t.view)}`;
+export const bundleOf = (t: Tab): string => (t.pinned ? PINNED : t.bundle && t.bundle !== PINNED ? t.bundle : `auto:${tabKind(t.view)}`);
 
 /** A group id of its own, for a tab or group taken out of another. */
 export const ownBundle = () => `own:${newId()}`;
@@ -160,6 +172,10 @@ interface UIState {
   setView: (v: View, opts?: OpenOptions) => void;
   /** Keeps a preview tab open (it stops being replaced). */
   pinTab: (id: string) => void;
+  /** Pins or unpins a tab (`Tab.pinned`; not to be confused with `pinTab`, which keeps a preview tab). */
+  setTabPinned: (id: string, pinned: boolean) => void;
+  /** Pinned views and where they live, also while closed (localStorage `forgor.pins`). */
+  pins: PinPlace[];
   /** Keeps the tab showing `v` open, if it's a preview tab (cheap when it isn't: called on every edit). */
   pinView: (v: View) => void;
   goBack: () => void;
@@ -253,6 +269,38 @@ interface UIState {
 // ---------------------------------------------------------------- tab persistence (per device)
 
 const TABS_KEY = "forgor.tabs";
+const PINS_KEY = "forgor.pins";
+/** How many pinned views are remembered (a pinned browser tab, once closed, never comes back by itself). */
+const PIN_LIMIT = 40;
+
+/** A pinned view and where it lives: opening it brings it back pinned there (`pins`). */
+export interface PinPlace {
+  view: View;
+  /** The split view it was in, else (gone) the window's last active one, else the active one. */
+  group: string;
+  window: string;
+}
+
+function loadPins(): PinPlace[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PINS_KEY) ?? "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((p) => {
+      const view = p && typeof p.group === "string" && typeof p.window === "string" ? migrateView(p.view) : null;
+      return view ? [{ view, group: p.group as string, window: p.window as string }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+function savePins(pins: PinPlace[]) {
+  try {
+    localStorage.setItem(PINS_KEY, JSON.stringify(pins));
+  } catch {
+    // ignore
+  }
+}
 
 /** Pages that no longer exist: the calendar (removed in 0.5), one board's page (now per folder, 0.5.1). */
 const REMOVED_PAGES: string[] = ["calendar", "jira-board"];
@@ -322,7 +370,7 @@ function parseTabs(list: unknown): Tab[] {
     if (!view) return [];
     const back = Array.isArray(t.back) ? t.back.map(migrateView).filter((v: View | null): v is View => !!v).slice(-TAB_BACK_LIMIT) : [];
     const bundle = typeof t.bundle === "string" && BUNDLE_ID.test(t.bundle) ? (t.bundle as string) : null;
-    return [{ id: t.id as string, view, ...(t.preview === true ? { preview: true as const } : {}), ...(back.length ? { back } : {}), ...(bundle ? { bundle } : {}) }];
+    return [{ id: t.id as string, view, ...(t.preview === true ? { preview: true as const } : {}), ...(back.length ? { back } : {}), ...(bundle ? { bundle } : {}), ...(t.pinned === true ? { pinned: true as const } : {}), ...(t.pinned === true && typeof t.pinnedFrom === "string" && BUNDLE_ID.test(t.pinnedFrom) ? { pinnedFrom: t.pinnedFrom as string } : {}) }];
   });
 }
 
@@ -364,13 +412,13 @@ export function tidy({ groups, layout, activeGroup, windows = [] }: Saved): Save
       .filter((t) => !seen.has(t.id) && seen.add(t.id))
       // One preview tab per split view (the first stays one).
       .map(({ preview, ...t }) => ({ ...(preview && previews++ === 0 ? { ...t, preview } : t), bundle: bundleOf(t as Tab) }));
-    // A tab group's tabs sit together, where its first tab is.
-    const order = [...new Set(kept.map((t) => t.bundle))];
+    // A tab group's tabs sit together, where its first tab is; pinned tabs first of all.
+    const order = [...new Set(kept.map((t) => t.bundle))].sort((a, b) => Number(b === PINNED) - Number(a === PINNED));
     const tabs = order.flatMap((b) => kept.filter((t) => t.bundle === b));
     const activeTab = tabs.some((t) => t.id === g.activeTab) ? g.activeTab : (tabs[0]?.id ?? null);
     // Folded: groups of two or more tabs, never the one with the shown tab (showing a tab opens its group).
     const shown = tabs.find((t) => t.id === activeTab)?.bundle;
-    const collapsed = (g.collapsed ?? []).filter((b, i, all) => all.indexOf(b) === i && b !== shown && tabs.filter((t) => t.bundle === b).length > 1);
+    const collapsed = (g.collapsed ?? []).filter((b, i, all) => all.indexOf(b) === i && b !== shown && b !== PINNED && tabs.filter((t) => t.bundle === b).length > 1);
     const { collapsed: _, ...rest } = g;
     return { ...rest, tabs, activeTab, ...(collapsed.length ? { collapsed } : {}) };
   });
@@ -534,6 +582,26 @@ export const useUI = create<UIState>((set, get) => {
           groups: update(groups, g.id, (x) => ({ ...x, activeTab: tab.id, tabs: preview ? x.tabs : x.tabs.map((t) => (t.id === tab.id ? unpreview(t) : t)) })),
         });
     }
+    // A pinned view comes back pinned where it lived (never as a preview).
+    const pins = get().pins;
+    const pin = pins.find((p) => sameView(p.view, v));
+    if (pin) {
+      const home = groups.some((g) => g.id === pin.group) ? pin.group : groups.some((g) => g.id === get().windowGroups[pin.window]) ? get().windowGroups[pin.window] : activeGroup;
+      const tab: Tab = { id: newId(), view: v, pinned: true };
+      const rank = (t: Tab) => pins.findIndex((p) => sameView(p.view, t.view));
+      return commit({
+        layout,
+        activeGroup: home,
+        groups: update(groups, home, (g) => {
+          const tabs = [...g.tabs];
+          // Among the pinned tabs in the order they were pinned.
+          // Unknown ones (pinned before pins were remembered: pinsInStep adds them on the next close) count as left of it.
+          const before = tabs.filter((t) => t.pinned && rank(t) < pins.indexOf(pin)).length;
+          tabs.splice(before, 0, tab);
+          return { ...g, tabs, activeTab: tab.id };
+        }),
+      });
+    }
     const group = groups.find((g) => g.id === activeGroup);
     const reuse = preview ? group?.tabs.find((t) => t.preview) : undefined;
     // The preview tab shows the new view in place, unless it's another kind of tab: then it moves to that kind's group.
@@ -565,6 +633,38 @@ export const useUI = create<UIState>((set, get) => {
         return { ...g, tabs, activeTab: tab.id };
       }),
     });
+  };
+
+  const setPins = (pins: PinPlace[]) => {
+    const kept = pins.slice(-PIN_LIMIT);
+    set({ pins: kept });
+    savePins(kept);
+  };
+
+  /**
+   * The remembered pins in step with the bars: every open pinned tab has one (also tabs pinned before
+   * pins were remembered) with its split view and window, and the open ones of a split view are in the
+   * order they sit in its bar (dragged since), in the places those pins already held. Closed ones keep
+   * their places, so a tab opened again lands between the same neighbours.
+   */
+  const pinsInStep = (groups: Group[]): PinPlace[] => {
+    let pins = [...get().pins];
+    for (const g of groups) {
+      const open = g.tabs.filter((t) => t.pinned);
+      if (!open.length) continue;
+      const window = windowOfGroup(get().windows, g.id);
+      const placeOf = (t: Tab): PinPlace => ({ view: t.view, group: g.id, window });
+      const slots = pins.flatMap((p, i) => (open.some((t) => sameView(t.view, p.view)) ? [i] : []));
+      const known = open.filter((t) => pins.some((p) => sameView(p.view, t.view)));
+      known.forEach((t, k) => (pins[slots[k]] = placeOf(t)));
+      // New to the list: after the pinned tab left of it, else first.
+      for (const t of open) {
+        if (pins.some((p) => sameView(p.view, t.view))) continue;
+        const left = open.slice(0, open.indexOf(t)).reverse().map((o) => pins.findIndex((p) => sameView(p.view, o.view))).find((i) => i >= 0);
+        pins = [...pins.slice(0, (left ?? -1) + 1), placeOf(t), ...pins.slice((left ?? -1) + 1)];
+      }
+    }
+    return pins;
   };
 
   /** Takes tabs out of their split views (each split view's shown tab hands over to a neighbour when it leaves). */
@@ -601,6 +701,8 @@ export const useUI = create<UIState>((set, get) => {
       return { ...g, tabs, activeTab: tabs[Math.min(Math.max(old, 0), tabs.length - 1)]?.id ?? null };
     });
     if (closed.length) set({ closedTabs: [...get().closedTabs, ...closed].slice(-20) });
+    // A pinned tab that closes keeps its place: where it was last.
+    if (groups.some((g) => g.tabs.some((t) => t.pinned && close(t, g)))) setPins(pinsInStep(groups));
     // A group that empties closes; the active one hands over to its neighbour.
     let active = activeGroup;
     if (!next.find((g) => g.id === activeGroup)?.tabs.length) {
@@ -665,6 +767,33 @@ export const useUI = create<UIState>((set, get) => {
       commit({ layout, activeGroup: group.id, groups: next.map((g) => (g.id === group.id ? { ...g, activeTab: tab.id } : g.tabs.some((t) => t.id === g.activeTab) ? g : { ...g, activeTab: g.tabs[0]?.id ?? null })) });
     },
     pinTab: (id) => pin((t) => t.id === id),
+    setTabPinned: (id, pinned) => {
+      const s = snapshot();
+      const group = s.groups.find((g) => g.tabs.some((t) => t.id === id));
+      const tab = group?.tabs.find((t) => t.id === id);
+      if (!group || !tab) return;
+      const inStep = pinsInStep(s.groups);
+      const others = inStep.filter((p) => !sameView(p.view, tab.view));
+      // A newly pinned tab goes after the pinned ones (where tidy puts it in the bar).
+      const lastPinned = [...group.tabs].reverse().find((t) => t.pinned && t.id !== id);
+      const at = lastPinned ? others.findIndex((p) => sameView(p.view, lastPinned.view)) + 1 : others.length;
+      const place = { view: tab.view, group: group.id, window: windowOfGroup(get().windows, group.id) };
+      setPins(pinned ? [...others.slice(0, at), place, ...others.slice(at)] : others);
+      const { pinned: _was, preview: _preview, bundle: _bundle, pinnedFrom, ...rest } = tab;
+      let tabs: Tab[];
+      if (pinned) {
+        // It remembers the tab group it came from, to go back to when unpinned.
+        tabs = group.tabs.map((t) => (t.id === id ? { ...rest, pinned: true as const, pinnedFrom: bundleOf(tab) } : t));
+      } else {
+        // Back into the group it came from, at its end, when that's still in this split view; else its kind's group.
+        const home = pinnedFrom ?? `auto:${tabKind(tab.view)}`;
+        const others = group.tabs.filter((t) => t.id !== id);
+        const last = lastIndex(others, (t) => !t.pinned && bundleOf(t) === home);
+        const back: Tab = last >= 0 ? { ...rest, bundle: home } : rest;
+        tabs = last >= 0 ? [...others.slice(0, last + 1), back, ...others.slice(last + 1)] : group.tabs.map((t) => (t.id === id ? back : t));
+      }
+      commit({ ...s, groups: s.groups.map((g) => (g.id === group.id ? { ...g, tabs } : g)) });
+    },
     pinView: (v) => pin((t) => sameView(t.view, v)),
     goBack: () => {
       const back = [...get().back];
@@ -700,7 +829,7 @@ export const useUI = create<UIState>((set, get) => {
     },
     closeOtherTabs: (id) => {
       const group = groupOf(id);
-      if (group) remove((t, g) => g.id === group.id && t.id !== id);
+      if (group) remove((t, g) => g.id === group.id && t.id !== id && !t.pinned);
     },
     closeAllTabs: (groupId) => remove((_, g) => !groupId || g.id === groupId),
     moveTab: (id, toIndex, toGroup) => {
@@ -744,6 +873,7 @@ export const useUI = create<UIState>((set, get) => {
       commit(mapLayouts(snapshot(), (l) => withSizes(l, splitId, sizes)));
     },
     windowGroups: { [MAIN_WINDOW]: initial.activeGroup },
+    pins: loadPins(),
     currentWindow: MAIN_WINDOW,
     focusWindow: (id) => {
       const s = get();
