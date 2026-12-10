@@ -16,6 +16,10 @@ Goal: an hours proposal the user only has to check. You rebuild the workday from
 - **`weeks/<year>-W<ISO week>.md`**: the week file (see below).
 - You can't edit this skill and can't use AskUserQuestion. Ask questions in your answer. To save a detail or a rule, use the settings block described in Forgor's instructions: Forgor stores it in the user's settings and sends it with every run.
 
+## Language
+
+Answer in English, also when the week file, notes, rules or sources are in Dutch. Only when the user writes to you themselves in another language, answer in that language. Button names stay as Forgor shows them ("Save as draft", "Submit").
+
 ## Missing details (first run)
 
 Only when the settings say "unknown" for something you need, or the user asks. Fetch as much as you can yourself and put everything up for checking in one go.

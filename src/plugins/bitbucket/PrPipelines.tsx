@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { showError } from "@/components/Toasts";
 import { openExternal } from "@/platform/os";
 import { cn } from "@/lib/utils";
+import { LoadError } from "@/components/LoadError";
 import { formatDuration, pipelineDone, type Pipeline, type PipelineState, type PipelineStep, type PullRequest } from "@/lib/bitbucket";
 import { ago, when } from "./PrComments";
 import { repoUrl } from "./PrCommits";
@@ -28,7 +29,7 @@ export const PipelineTabIcon = ({ state }: { state: PipelineState }) => <StateIc
 
 /** The pipelines tab: the source branch's runs, newest first; a run opens into its steps, a step into its log. */
 export function PrPipelines({ pr }: { pr: PullRequest }) {
-  const { data: runs, isLoading, error } = usePipelines(pr);
+  const { data: runs, isLoading, error, refetch } = usePipelines(pr);
   const repo = pipelineRepoOf(pr, useBitbucketAccounts());
   const [open, setOpen] = useState<string | null>(null);
   // The newest run is open until another is picked.
@@ -48,7 +49,7 @@ export function PrPipelines({ pr }: { pr: PullRequest }) {
           <Loader2 className="size-4 animate-spin" /> Loading…
         </p>
       ) : error ? (
-        <PipelinesError error={error} testId="pr-pipelines-error" />
+        <PipelinesError error={error} onRetry={refetch} testId="pr-pipelines-error" />
       ) : !runs?.length ? (
         <p className="text-sm text-muted-foreground" data-testid="pr-pipelines-empty">
           No pipelines have run on this branch.
@@ -64,10 +65,10 @@ export function PrPipelines({ pr }: { pr: PullRequest }) {
   );
 }
 
-export function PipelinesError({ error, testId }: { error: unknown; testId?: string }) {
+export function PipelinesError({ error, onRetry, testId }: { error: unknown; onRetry?: () => unknown; testId?: string }) {
   return (
     <div className="space-y-1 text-sm" data-testid={testId}>
-      <p className="text-destructive">{String((error as Error).message ?? error)}</p>
+      <LoadError error={error} onRetry={onRetry} testId={testId ? `${testId}-message` : undefined} />
       <p className="text-muted-foreground">Pipelines need an API token with the scope read:pipeline:bitbucket (and write:pipeline:bitbucket to rerun or stop them).</p>
     </div>
   );
@@ -115,7 +116,7 @@ export function PipelineRun({ repo, run, open, onToggle, where }: { repo: Pipeli
 }
 
 function Steps({ repo, run }: { repo: PipelineRepo; run: Pipeline }) {
-  const { data: steps, isLoading, error } = usePipelineSteps(repo, run);
+  const { data: steps, isLoading, error, refetch } = usePipelineSteps(repo, run);
   const [picked, setPicked] = useState<string | null>(null);
   // Until one is picked: the failed or running step, else the last that ran.
   const auto = steps?.find((s) => s.state === "failed" || s.state === "running") ?? [...(steps ?? [])].reverse().find((s) => s.state !== "pending");
@@ -126,7 +127,7 @@ function Steps({ repo, run }: { repo: PipelineRepo; run: Pipeline }) {
         <Loader2 className="size-4 animate-spin" /> Loading steps…
       </p>
     );
-  if (error) return <p className="px-10 pb-3 text-sm text-destructive">{String((error as Error).message ?? error)}</p>;
+  if (error) return <LoadError error={error} onRetry={refetch} className="px-10 pb-3" />;
   return (
     <div className="grid gap-3 border-t bg-muted/20 p-3 md:grid-cols-[14rem_minmax(0,1fr)]">
       <ul className="space-y-px" data-testid="pr-pipeline-steps">
@@ -152,7 +153,7 @@ function Steps({ repo, run }: { repo: PipelineRepo; run: Pipeline }) {
 }
 
 function Log({ repo, run, step }: { repo: PipelineRepo; run: Pipeline; step: PipelineStep }) {
-  const { data: log, isLoading, error } = useStepLog(repo, run, step);
+  const { data: log, isLoading, error, refetch } = useStepLog(repo, run, step);
   if (step.state === "pending") return <p className="text-sm text-muted-foreground">This step hasn't started.</p>;
   return (
     <div className="min-w-0">
@@ -161,7 +162,7 @@ function Log({ repo, run, step }: { repo: PipelineRepo; run: Pipeline; step: Pip
           <Loader2 className="size-4 animate-spin" /> Loading the log…
         </p>
       ) : error ? (
-        <p className="text-sm text-destructive">{String((error as Error).message ?? error)}</p>
+        <LoadError error={error} onRetry={refetch} />
       ) : (
         <>
           <pre className="max-h-[28rem] overflow-auto rounded-md border bg-background p-3 font-mono text-[12px] leading-relaxed" data-testid="pr-pipeline-log">

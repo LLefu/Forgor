@@ -1,3 +1,4 @@
+import { withReadableErrors } from "@/lib/serviceError";
 import { isTauri } from "./env";
 
 /**
@@ -36,7 +37,8 @@ export function jira(): JiraBackend {
 }
 
 function tauriBackend(): JiraBackend {
-  const invoke = async <T>(cmd: string, args?: Record<string, unknown>) => (await import("@tauri-apps/api/core")).invoke<T>(cmd, args);
+  // Errors made readable: an HTML error page becomes a sentence, the page itself goes to the console.
+  const invoke = <T>(cmd: string, args?: Record<string, unknown>) => withReadableErrors(async () => (await import("@tauri-apps/api/core")).invoke<T>(cmd, args), "Jira");
   return {
     connect: (site, email, token) => invoke("jira_connect", { site, email, token }),
     disconnect: (a) => invoke("jira_disconnect", { site: a.site, email: a.email }),

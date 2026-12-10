@@ -551,7 +551,7 @@ function PriorityBar({ priority, label }: { priority: WorkRow["priority"]; label
   return <span className="h-3.5 w-[3px] rounded-full" style={{ background: `var(--p${priority})` }} title={`Priority: ${label ?? priority}`} aria-label={`Priority: ${label ?? priority}`} data-testid="overview-priority" />;
 }
 
-/** The status column's text: "Review · Review requested" says it twice, so the role only when the status doesn't already. */
+/** The status column's text: "Review · In review" says it twice, so the role only when the status doesn't already. */
 function rowStatus(row: WorkRow): string {
   const role = row.role ? ROLE[row.role] : null;
   return [role && !(row.status ?? "").toLowerCase().includes(role.toLowerCase()) ? role : null, row.status].filter(Boolean).join(" · ");

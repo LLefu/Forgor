@@ -56,27 +56,35 @@ async fn request(site: &str, email: &str, token: &str, method: reqwest::Method, 
         // Changes answer 204 without a body.
         200..=299 if body.trim().is_empty() => Ok(serde_json::Value::Null),
         200..=299 => serde_json::from_str(&body).map_err(|e| format!("Unexpected answer from Jira: {e}")),
-        400 => Err(format!("Jira refused this: {}", jira_message(&body))),
+        400 => Err(match jira_message(&body) {
+            Some(m) => format!("Jira refused this: {m}"),
+            None => raw_error(status, &body),
+        }),
         401 => Err("Jira didn't accept the email and API token (wrong, expired or revoked). Connect again in Settings → Jira.".into()),
         403 => Err("Your Jira account has no access to this.".into()),
         404 => Err("Not found in Jira (deleted, or no access).".into()),
         429 => Err("Jira is limiting requests right now; try again in a minute.".into()),
-        _ => Err(format!("Jira answered {status}: {}", jira_message(&body))),
+        _ => Err(match jira_message(&body) {
+            Some(m) => format!("Jira answered {status}: {m}"),
+            None => raw_error(status, &body),
+        }),
     }
 }
 
-/// Jira's error text ("errorMessages" / "errors"), or the start of the body.
-fn jira_message(body: &str) -> String {
+/// "Jira answered <status>: <body>": the page (lib/serviceError.ts) shows a sentence for the
+/// status and sends the body (often a whole HTML error page) to the console only.
+fn raw_error(status: u16, body: &str) -> String {
+    format!("Jira answered {status}: {}", body.chars().take(4000).collect::<String>())
+}
+
+/// Jira's error text ("errorMessages" / "errors"), if it gave any.
+fn jira_message(body: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
     let mut parts: Vec<String> = v["errorMessages"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(String::from)).collect();
     if let Some(errors) = v["errors"].as_object() {
         parts.extend(errors.values().filter_map(|m| m.as_str().map(String::from)));
     }
-    if parts.is_empty() {
-        body.chars().take(200).collect()
-    } else {
-        parts.join(" ")
-    }
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// Checks the token with Jira and stores it in the keychain.
@@ -221,7 +229,9 @@ mod tests {
 
     #[test]
     fn error_messages_from_jira() {
-        assert_eq!(jira_message(r#"{"errorMessages":["Field 'x' does not exist."],"errors":{}}"#), "Field 'x' does not exist.");
-        assert_eq!(jira_message("<html>oops</html>"), "<html>oops</html>");
+        assert_eq!(jira_message(r#"{"errorMessages":["Field 'x' does not exist."],"errors":{}}"#).as_deref(), Some("Field 'x' does not exist."));
+        // No message of its own (an HTML error page): the page shows a sentence for the status.
+        assert_eq!(jira_message("<html>oops</html>"), None);
+        assert_eq!(raw_error(503, "<!DOCTYPE html><html>…</html>"), "Jira answered 503: <!DOCTYPE html><html>…</html>");
     }
 }

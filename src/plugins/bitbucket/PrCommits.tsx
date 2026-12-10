@@ -1,5 +1,6 @@
 import { Info, Loader2 } from "lucide-react";
 import { Avatar } from "@/components/Compose";
+import { LoadError } from "@/components/LoadError";
 import { openExternal } from "@/platform/os";
 import type { PullRequest } from "@/lib/bitbucket";
 import { ago, when } from "./PrComments";
@@ -10,7 +11,7 @@ export const repoUrl = (pr: PullRequest) => pr.url.replace(/\/pull-requests\/\d+
 
 /** "Commits": how far behind the destination the branch is, and its commits (newest first). */
 export function PrCommits({ pr }: { pr: PullRequest }) {
-  const { data: commits, isLoading, error } = usePrCommits(pr);
+  const { data: commits, isLoading, error, refetch } = usePrCommits(pr);
   const { data: behind } = useBehind(pr);
   return (
     <div data-testid="pr-commits-tab">
@@ -25,7 +26,7 @@ export function PrCommits({ pr }: { pr: PullRequest }) {
           <Loader2 className="size-4 animate-spin" /> Loading…
         </p>
       ) : error ? (
-        <p className="text-sm text-destructive">{String((error as Error).message ?? error)}</p>
+        <LoadError error={error} onRetry={refetch} />
       ) : !commits?.length ? (
         <p className="text-sm text-muted-foreground">No commits.</p>
       ) : (

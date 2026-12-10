@@ -89,7 +89,7 @@ test("a plugin gets Jira tickets and pull requests as one list, with folders, an
     "WEB-3 | Jira ticket | Done | - | - | url | assignee | - | done",
     "blog#7 | Pull request | Open | - | - | url | author | - | -",
     // A review I haven't given yet waits for me
-    "mobile-app#17 | Pull request | Review requested | - | - | url | reviewer | needs me | -",
+    "mobile-app#17 | Pull request | From colleagues | - | - | url | reviewer | needs me | -",
     "website#42 | Pull request | Open | - | - | url | author | - | -",
     // Merged 2 days ago (not in the PR lists, but a finished item); #40, merged long ago, isn't
     "website#39 | Pull request | Merged | - | - | url | author | - | done",

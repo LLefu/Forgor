@@ -33,7 +33,7 @@ import {
 import { useUI } from "@/app/store";
 import { beginWork, type WorkHandle } from "@/app/workLog";
 import { pluginView } from "../host";
-import { DEFAULT_PLACES, LOCAL, appBase, appPortal, devServerReady, editorAddress, modeOf, parseEditorUrl, previewOf } from "./links";
+import { DEFAULT_PLACES, LOCAL, appBase, appPortal, devServerReady, editorAddress, modeOf, parseEditorUrl, previewOf, withParam } from "./links";
 import { ENVS, guessEnvs, pickDomain, scriptFor, type Env } from "./envs";
 import { accountLabel, findAccount, prettyName, type Action, type Group } from "./scripts";
 
@@ -623,6 +623,8 @@ export interface PageRef {
   portal: number;
   id: number;
   blog: boolean;
+  /** A blog listing page (its editor's address said so, or the live page did). */
+  listing?: boolean;
 }
 
 export interface ShownPage {
@@ -638,6 +640,8 @@ const infoCache = new Map<string, PageRef | null>();
 const detailsCache = new Map<string, PageDetails>();
 /** Page id → the page, as last worked out (a preview's address only says the id). */
 const knownRefs = new Map<number, PageRef>();
+/** Page id → its editor's address as last seen in the tab (Edit goes back there: a blog listing page's may differ from a post's). */
+const knownEditors = new Map<number, string>();
 /** Per account: the app domain last seen in the tab (app-eu1…). */
 const appBases = new Map<number, string>();
 
@@ -678,6 +682,7 @@ export async function watchPage(url: string | null) {
   const still = () => get().page?.url === url;
   try {
     let ref: PageRef | null = parseEditorUrl(url);
+    if (ref) knownEditors.set(ref.id, withParam(url, "developerMode", false));
     // A preview names its page (`hs_preview=<key>-<id>`): usually the page just open in the editor.
     const previewId = previewOf(url);
     if (!ref && previewId !== null) ref = knownRefs.get(previewId) ?? null;
@@ -687,7 +692,8 @@ export async function watchPage(url: string | null) {
         const info = await hubspotPageInfo(url).catch(() => null);
         const portal = info?.portalId ?? portalFromHost(url);
         const id = info?.contentId ?? previewId;
-        infoCache.set(key, portal && id ? { portal, id, blog: info?.contentType === "BLOG_POST" } : null);
+        const listing = info?.contentType === "BLOG_LISTING";
+        infoCache.set(key, portal && id ? { portal, id, blog: info?.contentType === "BLOG_POST" || listing, listing } : null);
       }
       ref = infoCache.get(key) ?? null;
     }
@@ -700,7 +706,7 @@ export async function watchPage(url: string | null) {
     if (!details) {
       const project = projectFor(ref.portal);
       if (!project) throw new Error("Add your projects folder first: Forgor asks HubSpot about pages with a project's CLI login.");
-      details = await hubspotPageDetails(project.path, ref.portal, ref.id, ref.blog);
+      details = await hubspotPageDetails(project.path, ref.portal, ref.id, ref.blog, !!ref.listing);
       detailsCache.set(dkey, details);
     }
     if (still()) set({ page: { url, ref, details, busy: false, error: null } });
@@ -731,7 +737,7 @@ export function goPageView(view: PageView) {
   const page = get().page;
   if (!page?.ref) return;
   const { ref, details } = page;
-  if (view === "edit") return openUrl(editorAddress(ref, appBases.get(ref.portal) ?? appFor(ref.portal)));
+  if (view === "edit") return openUrl(knownEditors.get(ref.id) ?? editorAddress(ref, appBases.get(ref.portal) ?? appFor(ref.portal)));
   if (view === "preview" && details?.previewUrl) return openUrl(details.previewUrl);
   if (view === "live" && details?.published && details.url) return openUrl(details.url);
 }

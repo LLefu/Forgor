@@ -1,3 +1,4 @@
+import { withReadableErrors } from "@/lib/serviceError";
 import { isTauri } from "./env";
 
 /**
@@ -38,7 +39,8 @@ export function bitbucket(): BitbucketBackend {
 }
 
 function tauriBackend(): BitbucketBackend {
-  const invoke = async <T>(cmd: string, args?: Record<string, unknown>) => (await import("@tauri-apps/api/core")).invoke<T>(cmd, args);
+  // Errors made readable: an HTML error page becomes a sentence, the page itself goes to the console.
+  const invoke = <T>(cmd: string, args?: Record<string, unknown>) => withReadableErrors(async () => (await import("@tauri-apps/api/core")).invoke<T>(cmd, args), "Bitbucket");
   return {
     connect: (email, token) => invoke("bitbucket_connect", { email, token }),
     disconnect: (a) => invoke("bitbucket_disconnect", { email: a.email }),
@@ -219,7 +221,11 @@ export const fakeBitbucket = {
     const r = REPOS.find((x) => `${x.workspace}/${x.slug}` === repo)!;
     PRS.push({ id, repo: r, title, author: LISA, source: `feature/new-${id}`, destination: "main", comments: 0, updated: new Date().toISOString(), description: "", reviewers: [{ user: ME, state: null }], files: [] });
   },
-  /** The PR's branch now conflicts with its destination in `path` (Bitbucket's diffstat status "merge conflict"). */
+  /**
+   * The PR's branch now conflicts with its destination in `path`: like the real one, only the
+   * merge preview's diffstat (`…/diffstat/<source>..<destination>?merge=true`) says "merge
+   * conflict"; the PR's own (topic) diffstat shows the file as modified.
+   */
   conflict(ref: string, path: string) {
     const pr = PRS.find((p) => keyOf(p) === ref)!;
     pr.files.push({ lines_added: 3, lines_removed: 1, status: "merge conflict", new: { path } });
@@ -351,6 +357,9 @@ function commitsOf(p: FakePr) {
   return [c(`5aa7fb2${p.id}e1c0d3`, `Address review comments on ${p.source}`, p.updated), c(`df9573d${p.id}a4b2c1`, p.title, CREATED)];
 }
 
+/** A branch's head commit (12 hex characters, like Bitbucket's short hashes). */
+const headOf = (p: FakePr, side: "source" | "destination") => (side === "source" ? "5ace" : "de57") + String(p.id).padStart(8, "0");
+
 function rawPr(p: FakePr) {
   const repository = { full_name: `${p.repo.workspace}/${p.repo.slug}`, name: p.repo.name };
   return {
@@ -359,8 +368,8 @@ function rawPr(p: FakePr) {
     state: p.state ?? "OPEN",
     draft: !!p.draft,
     author: p.author,
-    source: { branch: { name: p.source }, repository },
-    destination: { branch: { name: p.destination, merge_strategies: ["merge_commit", "squash", "fast_forward"], default_merge_strategy: "merge_commit" }, repository },
+    source: { branch: { name: p.source }, commit: { hash: headOf(p, "source") }, repository },
+    destination: { branch: { name: p.destination, merge_strategies: ["merge_commit", "squash", "fast_forward"], default_merge_strategy: "merge_commit" }, commit: { hash: headOf(p, "destination") }, repository },
     close_source_branch: true,
     comment_count: commentsOf(p).filter((c) => !c.deleted).length || p.comments,
     task_count: p.tasks ?? 0,
@@ -432,11 +441,18 @@ function fakeBackend(): BitbucketBackend {
       if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pullrequests\/(\d+)(\/diffstat|\/statuses|\/comments|\/activity|\/commits)?$/.exec(p))) {
         const pr = findPr(m);
         if (m[4] === "/statuses") return { values: (pr.builds ?? []).map((b) => ({ ...b, url: `https://bitbucket.org/${pr.repo.workspace}/${pr.repo.slug}/pipelines` })) } as T;
-        if (m[4] === "/diffstat") return { values: pr.files.map((f) => ({ status: "modified", ...f })) } as T;
+        // A topic diff: conflicts don't show here (see `fakeBitbucket.conflict`).
+        if (m[4] === "/diffstat") return { values: pr.files.map((f) => ({ ...f, status: f.status === "merge conflict" ? "modified" : (f.status ?? "modified") })) } as T;
         if (m[4] === "/comments") return { values: commentsOf(pr) } as T;
         if (m[4] === "/activity") return { values: activityOf(pr) } as T;
         if (m[4] === "/commits") return { values: commitsOf(pr) } as T;
         return rawPr(pr) as T;
+      }
+      // The merge preview: the source merged into the destination, conflicts marked.
+      if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/diffstat\/([0-9a-f]+)\.\.([0-9a-f]+)$/.exec(p)) && q.get("merge") === "true") {
+        const pr = PRS.find((x) => headOf(x, "source") === m![3] && headOf(x, "destination") === m![4]);
+        if (!pr) throw new Error("Not found in Bitbucket (deleted, or no access).");
+        return { values: pr.files.map((f) => ({ status: "modified", ...f })) } as T;
       }
       if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pipelines$/.exec(p))) {
         const [ws, slug] = [decodeURIComponent(m[1]), decodeURIComponent(m[2])];

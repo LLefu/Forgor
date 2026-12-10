@@ -4,6 +4,7 @@ import { useUI } from "@/app/store";
 import type { Folder } from "@/data/types";
 import { effectiveFolderColor } from "@/lib/folderColors";
 import { ProjectRail } from "@/components/ProjectRail";
+import { LoadError } from "@/components/LoadError";
 import { boardView } from "./board";
 import { boardHasIssue, useBoardsIssues, useJiraAccounts, useMyIssues, type IssuesResult } from "./state";
 import { openPluginSettings, pluginIcon } from "../host";
@@ -218,7 +219,7 @@ function IssueListPage({
             <Loader2 className="size-4 animate-spin" /> Loading tickets…
           </p>
         ) : query.error ? (
-          <p className="py-10 text-sm text-destructive">{String((query.error as Error).message ?? query.error)}</p>
+          <LoadError error={query.error} onRetry={query.refetch} className="py-10" testId="jira-list-error" />
         ) : shown.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">{issues.length ? "No tickets match these filters." : "No tickets assigned to you."}</p>
         ) : (

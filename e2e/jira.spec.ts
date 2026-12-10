@@ -27,7 +27,8 @@ test("the calendar is gone; Jira is off until turned on", async ({ page }) => {
   await expect(page.getByTestId("folder-panel")).not.toContainText("Jira");
 });
 
-test("overview: all my tickets, with search, filters and sorting; a ticket opens in the same tab", async ({ page }) => {
+test("overview: all my tickets, with search, filters and sorting; a ticket opens in the same tab", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
@@ -60,6 +61,10 @@ test("overview: all my tickets, with search, filters and sorting; a ticket opens
   await expect(panel.getByTestId("issue-description")).toContainText("Description of WEB-15.");
   await expect(panel.getByTestId("issue-comments")).toContainText("Can you look at this before Friday?");
   await expect(panel.getByTestId("open-in-jira")).toBeVisible();
+  // Copy link: the ticket's web address, "Copied" for a moment.
+  await panel.getByTestId("issue-copy-link").click();
+  await expect(panel.getByTestId("issue-copy-link")).toHaveAttribute("aria-label", "Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^https:\/\/.+\/browse\/WEB-15$/);
   await panel.getByTestId("tab-back").click();
   await expect(page.locator('[data-testid="tab"][aria-selected="true"]')).toHaveAttribute("data-title", "Jira");
 

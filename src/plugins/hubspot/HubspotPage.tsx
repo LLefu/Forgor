@@ -29,6 +29,7 @@ import {
   Rocket,
   Search,
   Square,
+  TriangleAlert,
   Upload,
   X,
   Zap,
@@ -249,7 +250,9 @@ function viewBlocked(view: PageView, page: ShownPage | null): string | null {
   if (!page?.ref) return page?.busy ? "Finding out which HubSpot page this is…" : "Open a HubSpot page first (in the editor, or on the site)";
   if (view === "edit") return null;
   if (page.busy) return "Asking HubSpot about this page…";
-  if (page.error) return `HubSpot didn't say: ${page.error}`;
+  if (page.error) return `Couldn't read this page from HubSpot. ${page.error} Try again with ↻ next to these buttons.`;
+  if (view === "preview" && page.details?.listing && !page.details.previewUrl)
+    return "HubSpot has no preview link for a blog listing page: use Live, or the preview in HubSpot's editor";
   if (view === "preview") return page.details?.previewUrl ? null : "HubSpot gave no preview for this page";
   if (!page.details?.published) return "This page isn't published";
   return page.details.url ? null : "HubSpot gave no address for this page";
@@ -360,9 +363,15 @@ function Toolbar({ project }: { project: HubProject | null }) {
           );
         })}
         {page?.ref && (
-          <Tooltip content="Ask HubSpot again (after publishing)">
-            <button className="flex h-6 items-center rounded px-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Ask HubSpot again" onClick={refreshPage}>
-              {page.busy ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}
+          <Tooltip content={page.error && !page.busy ? `Couldn't read this page from HubSpot. ${page.error} Click to try again.` : "Ask HubSpot again (after publishing)"}>
+            <button
+              className={cn("flex h-6 items-center rounded px-1 hover:bg-muted hover:text-foreground", page.error && !page.busy ? "text-warning" : "text-muted-foreground")}
+              aria-label={page.error ? "Try again" : "Ask HubSpot again"}
+              onClick={refreshPage}
+              data-testid="hubspot-page-retry"
+              data-error={(!!page.error && !page.busy) || undefined}
+            >
+              {page.busy ? <Loader2 className="size-3 animate-spin" /> : page.error ? <TriangleAlert className="size-3" /> : <RefreshCw className="size-3" />}
             </button>
           </Tooltip>
         )}
