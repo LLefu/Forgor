@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 2.2.0 (2026-12-10)
+
 ### Added
 - **Tab groups**: tabs of the same kind sit together (all browser tabs, all notes, Forgor's own pages, each plugin's) on a soft background of their own. A tab opened from another one of the same kind joins its group (a Jira ticket next to the Jira page).
   - Fold a group with the small arrow at its left (or right-click → Collapse group): it becomes one chip with an icon of each kind of tab in it and a count; click it to open it again. Drag the arrow or the chip to move the whole group, to another split view or out of the window, and a folded group stays folded.
