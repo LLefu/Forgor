@@ -1,3 +1,4 @@
+import { onTauriEvent } from "./events";
 import { isTauri } from "./env";
 
 /**
@@ -321,6 +322,5 @@ export type GmailEvent = { kind: "shortcut"; id: string };
 
 export async function onGmailEvent(handler: (e: GmailEvent) => void): Promise<() => void> {
   if (!isTauri()) return () => {};
-  const { listen } = await import("@tauri-apps/api/event");
-  return listen<GmailEvent>("gmail://event", (e) => handler(e.payload));
+  return onTauriEvent<GmailEvent>("gmail://event", handler);
 }

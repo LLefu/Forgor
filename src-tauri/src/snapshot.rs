@@ -33,7 +33,12 @@ pub async fn webview_snapshot(app: AppHandle, webview: Webview, label: String) -
         return Err("Unknown view.".into());
     }
     let Some(view) = app.get_webview(&label) else { return Ok(None) };
-    let Some(jpeg) = take(&view).await? else { return Ok(None) };
+    // A page waiting on a dialog of its own (alert, "Leave this page?") can't draw a picture: WebKit
+    // renders it in the page's process, which is blocked until the dialog is answered (it never
+    // came back, so the dialog showed late and the page went blank behind it). Then the window's
+    // own pixels where the webview is are taken instead.
+    let shot = if asking(&label) { from_window(&view).await } else { take(&view).await? };
+    let Some(jpeg) = shot else { return Ok(None) };
     let token = format!("{:016x}", rand_token());
     SHOTS.lock().unwrap().get_or_insert_with(HashMap::new).insert(label.clone(), (token.clone(), jpeg));
     Ok(Some(address(&label, &token)))
@@ -77,7 +82,9 @@ fn set_alpha(view: &Webview, alpha: f64) -> Result<(), String> {
         let web: &objc2_web_kit::WKWebView = unsafe { &*(wv.inner() as *const objc2_web_kit::WKWebView) };
         web.setAlphaValue(alpha);
     })
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    crate::inspector::follow_alpha(view);
+    Ok(())
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -142,6 +149,77 @@ async fn take(view: &Webview) -> Result<Option<Vec<u8>>, String> {
         Ok(Ok(out)) => Ok(out),
         _ => Ok(None),
     }
+}
+
+/// Whether that browser tab's page waits on a question of its own (browser_page.rs).
+fn asking(label: &str) -> bool {
+    crate::browser_view::is_label(label) && crate::browser_page::waiting().iter().any(|a| crate::browser_view::is_label_of(label, &a.tab))
+}
+
+/// The webview's part of its window as the screen shows it (CGWindowListCreateImage on Forgor's own
+/// window: no screen recording permission needed for an app's own windows). Looked up at run time:
+/// newer SDKs no longer declare it, macOS still has it.
+#[cfg(target_os = "macos")]
+async fn from_window(view: &Webview) -> Option<Vec<u8>> {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
+    use objc2_foundation::{NSDictionary, NSRect};
+    use std::ffi::c_void;
+
+    type CreateImage = unsafe extern "C" fn(NSRect, u32, u32, u32) -> *mut c_void;
+    extern "C" {
+        fn dlsym(handle: *mut c_void, symbol: *const std::ffi::c_char) -> *mut c_void;
+        fn CGImageRelease(image: *mut c_void);
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<u8>>>();
+    view.with_webview(move |wv| {
+        let out = (|| unsafe {
+            // RTLD_DEFAULT on macOS is (void*)-2.
+            let f = dlsym(-2isize as *mut c_void, c"CGWindowListCreateImage".as_ptr());
+            if f.is_null() {
+                return None;
+            }
+            let create: CreateImage = std::mem::transmute(f);
+            let web = wv.inner() as *mut AnyObject;
+            let window: *mut AnyObject = msg_send![web, window];
+            if window.is_null() {
+                return None;
+            }
+            let bounds: NSRect = msg_send![web, bounds];
+            let in_window: NSRect = msg_send![web, convertRect: bounds, toView: std::ptr::null_mut::<AnyObject>()];
+            let on_screen: NSRect = msg_send![window, convertRectToScreen: in_window];
+            // CoreGraphics counts from the top of the main screen, AppKit from its bottom.
+            let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
+            let main: *mut AnyObject = msg_send![screens, firstObject];
+            if main.is_null() {
+                return None;
+            }
+            let frame: NSRect = msg_send![main, frame];
+            let mut rect = on_screen;
+            rect.origin.y = frame.size.height - (on_screen.origin.y + on_screen.size.height);
+            let number: isize = msg_send![window, windowNumber];
+            // kCGWindowListOptionIncludingWindow, kCGWindowImageBoundsIgnoreFraming | kCGWindowImageBestResolution
+            let image = create(rect, 1 << 3, number as u32, 1 | (1 << 3));
+            if image.is_null() {
+                return None;
+            }
+            let rep: *mut AnyObject = msg_send![class!(NSBitmapImageRep), alloc];
+            let rep: *mut NSBitmapImageRep = msg_send![rep, initWithCGImage: image];
+            CGImageRelease(image);
+            let rep = objc2::rc::Retained::from_raw(rep)?;
+            let data = rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &NSDictionary::new())?;
+            Some(data.to_vec())
+        })();
+        let _ = tx.send(out);
+    })
+    .ok()?;
+    rx.await.ok().flatten()
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn from_window(_view: &Webview) -> Option<Vec<u8>> {
+    None
 }
 
 #[cfg(not(target_os = "macos"))]

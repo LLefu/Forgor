@@ -1,3 +1,4 @@
+import { onTauriEvent } from "./events";
 import { isTauri } from "./env";
 
 /**
@@ -114,8 +115,7 @@ export async function codeViewThread(): Promise<string | null> {
 /** A Forgor shortcut pressed inside T3's page (only the few T3 doesn't use; code_view.rs SHORTCUT_SCRIPT). */
 export async function onCodeShortcut(handler: (id: string) => void): Promise<() => void> {
   if (!isTauri()) return () => {};
-  const { listen } = await import("@tauri-apps/api/event");
-  return listen<string>("code://shortcut", (e) => handler(e.payload));
+  return onTauriEvent<string>("code://shortcut", handler);
 }
 
 /** Forgor's theme for T3's page (T3's color slots as `#rrggbb`), or null to give T3 its own theme back. */

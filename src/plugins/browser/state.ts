@@ -1,26 +1,45 @@
 import { create } from "zustand";
+import { readResponsiveSize, type ResponsiveSize } from "@/components/ResponsiveFrame";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
-import { useUI, type PluginView, type View } from "@/app/store";
+import { addCloseGuard, useUI, type PluginView, type Tab, type View } from "@/app/store";
 import { openLinkInNewTab, registerLinkOpener } from "@/app/links";
 import { runShortcutById } from "@/app/shortcuts";
 import { showError } from "@/components/Toasts";
 import { fetchFavicon } from "@/platform/favicon";
 import {
+  answerBrowserAsk,
+  browserAsks,
   browserViewFind,
   browserViewGo,
+  clearBrowserData,
+  clearBrowserSite,
+  trustBrowserCertificate,
+  tryCloseBrowserView,
   closeBrowserView,
   closeOtherBrowserViews,
   focusBrowserView,
   onBrowserEvent,
   openInBrowserView,
   zoomBrowserView,
+  type BrowserAsk,
   type BrowserCommand,
   type BrowserEvent,
+  type PageError,
 } from "@/platform/browser";
-import { hostOf, isEngine, stepZoom, toAddress, type Device, type EngineId } from "./address";
+import { placeTabAfter, tabOpenedBy } from "@/app/tabPlace";
+import { addVisit, clearVisits, importVisits, pruneVisits, setVisitTitle, visitedPages } from "@/data/browserHistory";
+import { queryClient } from "@/app/queries";
+import { browserImport, type ImportSource } from "@/platform/browser";
+import { pluginView } from "../host";
+import { fallbackTitle, hostOf, isEngine, shownAddress, stepZoom, toAddress, type Device, type EngineId } from "./address";
+import { BAR, addImported, findByUrl, insert, linksIn, move, readFavourites, remove, update, type Favourite } from "./favourites";
+import { suggest, type Suggestion } from "./suggest";
 
 export const PLUGIN = "browser";
 export const PAGE = "tab";
+/** Favourites, history and import: one page, the section as its param. */
+export const LIBRARY = "library";
+export type LibrarySection = "history" | "import";
 
 /** One browser tab: a Forgor tab whose view is `{ plugin: "browser", page: "tab", param: <id> }`. */
 export interface BrowserTab {
@@ -36,12 +55,22 @@ export interface BrowserTab {
   started: boolean;
   /** When its Forgor tab was closed (kept a while so "Reopen closed tab" finds its address). */
   closedAt?: number;
+  /** A private tab: cookies and site data in a store never written to disk, no history, not saved. */
+  private?: boolean;
+  /** Why the page didn't load (Forgor's error page shows instead of the webview). */
+  error?: PageError | null;
 }
+
+/** What a site may use: camera and microphone (remembered per host). */
+export type Permission = "camera" | "microphone";
+export type PermissionChoice = "allow" | "block";
 
 export interface BrowserSettings {
   engine: EngineId;
   /** Web links clicked in Forgor (notes, todos…) open in a browser tab instead of the default browser. */
   openLinks: boolean;
+  /** The favourites bar under the address bar (⇧⌘B). */
+  favouritesBar: boolean;
 }
 
 interface Find {
@@ -67,11 +96,31 @@ interface State {
   /** Raised (with the tab) to focus the address bar. */
   address: { tab: string | null; n: number };
   device: Device;
+  /** Responsive's size (the page's own px). */
+  size: ResponsiveSize;
   /** The browser tab shown last (the sidebar's Browser goes back to it). */
   lastTab: string | null;
+  favourites: Favourite[];
+  /** The tab whose star popover is open (⌘D or the star). */
+  starTab: string | null;
+  /** The favourites manager (a dialog: the toolbar menu's Favourites). */
+  favouritesOpen: boolean;
+  /** The favourite whose "Choose another folder…" dialog is open. */
+  folderDialog: string | null;
+  /** Folders a favourite was put in lately, newest first (offered first in the star popover, like Chrome). */
+  recentFolders: string[];
+  /** Questions pages are waiting on (dialogs, sign-ins, camera…), oldest first. */
+  asks: BrowserAsk[];
+  /** Camera / microphone choices per host. */
+  permissions: Record<string, Partial<Record<Permission, PermissionChoice>>>;
+  /** Sites removed from the new tab page's tiles. */
+  hiddenTiles: string[];
+  /** The Clear browsing data dialog. */
+  clearOpen: boolean;
 }
 
 const DEVICE_KEY = "forgor.browser.device";
+const SIZE_KEY = "forgor.browser.responsive";
 /** Closed tabs' addresses kept for "Reopen closed tab". */
 const KEEP_CLOSED = 50;
 const KEEP_ICONS = 300;
@@ -79,23 +128,41 @@ const KEEP_ICONS = 300;
 function readDevice(): Device {
   try {
     const saved = localStorage.getItem(DEVICE_KEY);
-    if (saved === "tablet" || saved === "phone") return saved;
+    if (saved === "tablet" || saved === "phone" || saved === "responsive") return saved;
   } catch {
     /* the whole width */
   }
   return "desktop";
 }
 
+function readSize(): ResponsiveSize {
+  try {
+    return readResponsiveSize(localStorage.getItem(SIZE_KEY));
+  } catch {
+    return readResponsiveSize(null);
+  }
+}
+
 export const useBrowser = create<State>(() => ({
   loaded: false,
   tabs: {},
-  settings: { engine: "google", openLinks: false },
+  settings: { engine: "google", openLinks: false, favouritesBar: true },
   zoom: {},
   icons: {},
   find: { tab: null, text: "", count: 0, index: 0, focus: 0 },
   address: { tab: null, n: 0 },
   device: readDevice(),
+  size: readSize(),
   lastTab: null,
+  favourites: [],
+  starTab: null,
+  favouritesOpen: false,
+  folderDialog: null,
+  recentFolders: [],
+  asks: [],
+  permissions: {},
+  hiddenTiles: [],
+  clearOpen: false,
 }));
 
 const get = useBrowser.getState;
@@ -114,7 +181,7 @@ function patch(id: string, change: Partial<BrowserTab>) {
 
 // ------------------------------------------------------------------ saving
 
-type SavedTab = Pick<BrowserTab, "url" | "title" | "closedAt">;
+type SavedTab = Pick<BrowserTab, "url" | "title" | "closedAt" | "private">;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let savedTabs = "";
 
@@ -123,7 +190,14 @@ function saveTabsSoon() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const out: Record<string, SavedTab> = {};
-    for (const [id, t] of Object.entries(get().tabs)) out[id] = { url: t.url, title: t.title, ...(t.closedAt ? { closedAt: t.closedAt } : {}) };
+    for (const [id, t] of Object.entries(get().tabs)) {
+      // A private tab is only named (so a restart closes its Forgor tab), never its address.
+      if (t.private) {
+        if (!t.closedAt) out[id] = { url: "", title: "", private: true };
+        continue;
+      }
+      out[id] = { url: t.url, title: t.title, ...(t.closedAt ? { closedAt: t.closedAt } : {}) };
+    }
     const json = JSON.stringify(out);
     if (json === savedTabs) return;
     savedTabs = json;
@@ -148,26 +222,69 @@ export function setDevice(device: Device) {
   }
 }
 
+/** Responsive's size (`save`: remember it, at the end of a drag). */
+export function setResponsiveSize(size: ResponsiveSize, save = true) {
+  set({ size });
+  if (!save) return;
+  try {
+    localStorage.setItem(SIZE_KEY, JSON.stringify(size));
+  } catch {
+    /* fine: it starts at the default size */
+  }
+}
+
 async function load() {
-  const [tabs, settings, zoom, icons] = await Promise.all([
+  const [tabs, settings, zoom, icons, favourites, recentFolders, permissions, hiddenTiles] = await Promise.all([
     getPluginValue<Record<string, SavedTab>>(PLUGIN, "tabs", {}),
     getPluginValue<Partial<BrowserSettings>>(PLUGIN, "settings", {}),
     getPluginValue<Record<string, number>>(PLUGIN, "zoom", {}),
     getPluginValue<Record<string, string>>(PLUGIN, "icons", {}),
+    getPluginValue<unknown>(PLUGIN, "favourites", []),
+    getPluginValue<unknown>(PLUGIN, "recentFolders", []),
+    getPluginValue<unknown>(PLUGIN, "permissions", {}),
+    getPluginValue<unknown>(PLUGIN, "hiddenTiles", []),
   ]);
+  const saved = readFavourites(favourites);
   const restored: Record<string, BrowserTab> = {};
   for (const [id, t] of Object.entries(tabs ?? {})) {
     if (!/^[a-z0-9]{1,32}$/.test(id) || typeof t?.url !== "string") continue;
+    if (t.private) {
+      privateLeft.push(id);
+      continue;
+    }
     restored[id] = { ...blankTab(), url: t.url, title: typeof t.title === "string" ? t.title : "", ...(typeof t.closedAt === "number" ? { closedAt: t.closedAt } : {}) };
   }
   // Tabs made before storage was read (a link opened right at start) win.
   set({
     loaded: true,
     tabs: { ...restored, ...get().tabs },
-    settings: { engine: isEngine(settings?.engine) ? settings.engine : "google", openLinks: settings?.openLinks === true },
+    settings: { engine: isEngine(settings?.engine) ? settings.engine : "google", openLinks: settings?.openLinks === true, favouritesBar: settings?.favouritesBar !== false },
+    recentFolders: Array.isArray(recentFolders) ? recentFolders.filter((f): f is string => typeof f === "string").slice(0, RECENT_FOLDERS) : [],
+    // Stars made before storage was read (a ⌘D right at start) are kept.
+    favourites: [...saved, ...get().favourites.filter((f) => !saved.some((x) => x.id === f.id))],
     zoom: zoom && typeof zoom === "object" ? zoom : {},
     icons: icons && typeof icons === "object" ? icons : {},
+    permissions: readPermissions(permissions),
+    hiddenTiles: Array.isArray(hiddenTiles) ? hiddenTiles.filter((h): h is string => typeof h === "string").slice(0, 200) : [],
   });
+}
+
+/** Private tabs open when Forgor quit: their pages are gone, so their Forgor tabs close. */
+const privateLeft: string[] = [];
+
+function readPermissions(raw: unknown): State["permissions"] {
+  const out: State["permissions"] = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [host, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== "object") continue;
+    const entry: Partial<Record<Permission, PermissionChoice>> = {};
+    for (const p of ["camera", "microphone"] as const) {
+      const c = (v as Record<string, unknown>)[p];
+      if (c === "allow" || c === "block") entry[p] = c;
+    }
+    if (Object.keys(entry).length) out[host] = entry;
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ tabs
@@ -177,10 +294,10 @@ function newTabId(): string {
   return [...bytes].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
 }
 
-/** A new browser tab, at `url` or on the new tab page; its id. */
-export function newTab(url?: string): string {
+/** A new browser tab, at `url` or on the new tab page; its id. `private`: a private tab. */
+export function newTab(url?: string, opts: { private?: boolean } = {}): string {
   const id = newTabId();
-  set({ tabs: { ...get().tabs, [id]: blankTab(url ?? "") } });
+  set({ tabs: { ...get().tabs, [id]: { ...blankTab(url ?? ""), ...(opts.private ? { private: true } : {}) } } });
   saveTabsSoon();
   useUI.getState().setView(tabView(id));
   if (!url) focusAddress(id);
@@ -210,10 +327,16 @@ export function tabToShow(): string {
 /** Loads an address in a tab (what the address bar, a link or the new tab page asks). */
 export function openUrl(id: string, url: string) {
   const tab = get().tabs[id] ?? blankTab();
-  set({ tabs: { ...get().tabs, [id]: { ...tab, url, title: "", loading: true, progress: 0.1 } } });
+  set({ tabs: { ...get().tabs, [id]: { ...tab, url, title: "", loading: true, progress: 0.1, error: null } } });
   saveTabsSoon();
   // A tab without a page gets it (at this address) when its area is placed.
   if (tab.started) void openInBrowserView(id, url).catch((e) => showError(e, "Couldn't open that address"));
+}
+
+/** Back to the new tab page (a failed first page with nowhere to go back to). */
+export function toNewTabPage(id: string) {
+  patch(id, { url: "", title: "", loading: false, progress: 0, error: null });
+  saveTabsSoon();
 }
 
 /** What was typed in the address bar: an address, or a search. */
@@ -226,6 +349,9 @@ export function submitAddress(id: string, text: string) {
 export const go = (id: string, to: "back" | "forward" | "reload" | "stop") => {
   const tab = get().tabs[id];
   if (!tab?.started || !tab.url) return;
+  // On the error page, Reload tries the address that failed (the webview still has the page before it).
+  if (to === "reload" && tab.error) return openUrl(id, tab.error.url || tab.url);
+  if (tab.error && (to === "back" || to === "forward")) patch(id, { error: null });
   void browserViewGo(id, to).catch((e) => showError(e, "Browser"));
 };
 
@@ -260,7 +386,7 @@ export function changeZoom(id: string, dir: 1 | -1 | 0) {
   if (next === 1) delete zoom[host];
   else zoom[host] = next;
   set({ zoom });
-  save("zoom", zoom);
+  if (!get().tabs[id]?.private) save("zoom", zoom);
   // Every open tab on that site.
   for (const [tabId, t] of Object.entries(get().tabs)) if (t.started && hostOf(t.url) === host) applyZoom(tabId, t.url);
 }
@@ -290,7 +416,7 @@ async function smallIcon(dataUrl: string): Promise<string> {
 }
 
 /** Reads a site's icon once (Rust fetches it: public sites only) and keeps it. */
-function wantIcon(url: string) {
+export function wantIcon(url: string) {
   const host = hostOf(url);
   if (!host || host in get().icons || asking.has(host)) return;
   asking.add(host);
@@ -352,12 +478,27 @@ function runCommand(tab: string, id: BrowserCommand) {
   else if (id === "zoom-in") changeZoom(tab, 1);
   else if (id === "zoom-out") changeZoom(tab, -1);
   else if (id === "zoom-reset") changeZoom(tab, 0);
+  else if (id === "star") openStar(tab);
+  else if (id === "favourites-bar") toggleFavouritesBar();
+  else if (id === "history") openLibrary("history");
+  else if (id === "private-tab") newPrivateTab();
+  else if (id === "clear-data") openClearData();
 }
 
 function onEvent(e: BrowserEvent) {
   if (e.kind === "shortcut") return void runShortcutById(e.id);
   if (e.kind === "command") return runCommand(e.tab, e.id);
-  if (e.kind === "newTab") return void openLinkInNewTab(e.url, { near: forgorTabOf(e.tab), background: e.background === true }).catch(showError);
+  if (e.kind === "newTab") {
+    // From a private tab, the link stays private.
+    if (get().tabs[e.tab]?.private) return openPrivateNear(e.url, forgorTabOf(e.tab), e.background === true);
+    return void openLinkInNewTab(e.url, { near: forgorTabOf(e.tab), background: e.background === true }).catch(showError);
+  }
+  if (e.kind === "error") {
+    if (get().tabs[e.tab]) patch(e.tab, { error: e.error, ...(e.error ? { loading: false } : {}) });
+    return;
+  }
+  if (e.kind === "ask") return onAsk(e.ask);
+  if (e.kind === "closed") return closeNow(e.tab);
   if (e.kind === "found") {
     if (get().find.tab === e.tab) set({ find: { ...get().find, count: e.count, index: e.index } });
     return;
@@ -370,7 +511,15 @@ function onEvent(e: BrowserEvent) {
   if (url !== tab.url || e.title !== tab.title) saveTabsSoon();
   // Another site (or a page just made): its own zoom.
   if (url && zoomedFor.get(e.tab) !== hostOf(url)) applyZoom(e.tab, url);
-  if (url && !e.loading) wantIcon(url);
+  if (url && !e.loading && !tab.private && !tab.error) {
+    wantIcon(url);
+    recordVisit(e.tab, url, e.title);
+  }
+}
+
+function openPrivateNear(url: string, near: string | null, background: boolean) {
+  const made = tabOpenedBy(() => newTab(url, { private: true }));
+  if (made && near) placeTabAfter(made, near, { background });
 }
 
 // ------------------------------------------------------------------ start
@@ -392,9 +541,14 @@ function followTabs() {
     if (t.closedAt) continue;
     if (t.started) void closeBrowserView(id).catch(() => {});
     zoomedFor.delete(id);
-    tabs[id] = { ...t, started: false, loading: false, closedAt: Date.now() };
+    recorded.delete(id);
+    // A private tab leaves nothing behind (not even for "Reopen closed tab").
+    if (t.private) delete tabs[id];
+    else tabs[id] = { ...t, started: false, loading: false, error: null, closedAt: Date.now() };
     changed = true;
   }
+  const asks = get().asks.filter((a) => open.has(a.tab));
+  if (asks.length !== get().asks.length) set({ asks });
   const closed = Object.entries(tabs)
     .filter(([, t]) => t.closedAt)
     .sort((a, b) => (b[1].closedAt ?? 0) - (a[1].closedAt ?? 0));
@@ -410,7 +564,8 @@ function followTabs() {
 
 export function startBrowser(): () => void {
   let stopped = false;
-  const stops: (() => void)[] = [onBrowserEvent(onEvent)];
+  void pruneVisits(Date.now() - KEEP_HISTORY_DAYS * 86_400_000).catch(() => {});
+  const stops: (() => void)[] = [onBrowserEvent(onEvent), addCloseGuard(guardClose)];
   const noteView = (v: View | null) => isBrowserView(v) && get().lastTab !== v.param && set({ lastTab: v.param });
   noteView(useUI.getState().view);
   void load()
@@ -418,6 +573,15 @@ export function startBrowser(): () => void {
     .then(() => {
       if (stopped) return;
       set({ loaded: true });
+      // Private tabs from before Forgor quit: gone with their pages.
+      for (const id of privateLeft.splice(0)) {
+        const forgorTab = forgorTabOf(id);
+        if (forgorTab) useUI.getState().closeTab(forgorTab);
+      }
+      // Questions pages asked before Forgor's page loaded again.
+      void browserAsks()
+        .then((asks) => asks.forEach(onAsk))
+        .catch(() => {});
       // Pages left from before (the main page loaded again) of tabs that are gone.
       void closeOtherBrowserViews(openTabIds()).catch(() => {});
       followTabs();
@@ -450,4 +614,347 @@ export function startBrowser(): () => void {
     zoomedFor.clear();
     set({ tabs: Object.fromEntries(Object.entries(get().tabs).map(([id, t]) => [id, { ...t, started: false, loading: false }])) });
   };
+}
+
+// ------------------------------------------------------------------ history
+
+/** History older than this is forgotten at start. */
+const KEEP_HISTORY_DAYS = 400;
+/** The address (and title) each tab's last visit was recorded with. */
+const recorded = new Map<string, { url: string; title: string }>();
+let historyTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** The history page, suggestions and the search popup read again (a little later: a page load sends several events). */
+function historyChanged() {
+  clearTimeout(historyTimer);
+  historyTimer = setTimeout(() => void queryClient.invalidateQueries({ queryKey: ["browser-history"] }), 500);
+}
+
+/** A page finished loading: a visit, once per address in a row (a title arriving later goes to that visit). */
+function recordVisit(tab: string, url: string, title: string) {
+  if (!/^https?:\/\//i.test(url)) return;
+  const last = recorded.get(tab);
+  if (last?.url === url) {
+    if (title && title !== last.title) {
+      recorded.set(tab, { url, title });
+      void setVisitTitle(url, title).then(historyChanged, () => {});
+    }
+    return;
+  }
+  recorded.set(tab, { url, title });
+  void addVisit(url, title).then(historyChanged, (e) => console.warn("Browser: couldn't save the visit", e));
+}
+
+export const historyQueryKey = (...rest: unknown[]) => ["browser-history", ...rest];
+export { historyChanged };
+
+// ------------------------------------------------------------------ favourites
+
+let favouritesTimer: ReturnType<typeof setTimeout> | undefined;
+
+function setFavourites(favourites: Favourite[]) {
+  set({ favourites });
+  clearTimeout(favouritesTimer);
+  favouritesTimer = setTimeout(() => save("favourites", get().favourites), 300);
+}
+
+export const newFavouriteId = newTabId;
+
+export const favouriteOf = (url: string) => findByUrl(get().favourites, url);
+export const useFavouriteOf = (url: string) => useBrowser((s) => findByUrl(s.favourites, url));
+
+/** Stars a page (at the end of the favourites bar); its id. */
+export function addFavourite(url: string, title: string, parent = BAR, index?: number): string {
+  const had = favouriteOf(url);
+  if (had) return had.id;
+  const id = newFavouriteId();
+  setFavourites(insert(get().favourites, { id, parent, title: title.trim() || fallbackTitle(url), url }, index));
+  return id;
+}
+
+export function newFolder(parent: string, title = "New folder", index?: number): string {
+  const id = newFavouriteId();
+  setFavourites(insert(get().favourites, { id, parent, title }, index));
+  return id;
+}
+
+export const updateFavourite = (id: string, change: Partial<Omit<Favourite, "id">>) => setFavourites(update(get().favourites, id, change));
+export const removeFavourite = (id: string) => setFavourites(remove(get().favourites, id));
+export const moveFavourite = (id: string, parent: string, index?: number) => setFavourites(move(get().favourites, id, parent, index));
+
+/** ⌘D or the star: stars the page if it isn't yet, and opens the popover to name it or pick a folder. */
+export function openStar(tab: string) {
+  const t = get().tabs[tab];
+  if (!t?.url) return;
+  addFavourite(t.url, t.title);
+  set({ starTab: tab });
+}
+
+export const closeStar = () => set({ starTab: null });
+
+const RECENT_FOLDERS = 5;
+
+/** A favourite was put in `folder` from the editor: it goes first among the recent folders. */
+export function noteRecentFolder(folder: string) {
+  if (folder === BAR || folder === "other") return;
+  const recentFolders = [folder, ...get().recentFolders.filter((f) => f !== folder)].slice(0, RECENT_FOLDERS);
+  set({ recentFolders });
+  save("recentFolders", recentFolders);
+}
+
+/** Chrome's "Choose another folder…": a dialog with the name, address and the whole folder tree. */
+export const openFolderDialog = (id: string) => set({ folderDialog: id, starTab: null });
+export const closeFolderDialog = () => set({ folderDialog: null });
+
+export function toggleFavouritesBar() {
+  setBrowserSetting("favouritesBar", !get().settings.favouritesBar);
+}
+
+/** The browser tab in front (in the active split view), if it's one. */
+export function frontTab(): string | null {
+  const v = useUI.getState().view;
+  return isBrowserView(v) ? v.param : null;
+}
+
+/**
+ * Opens an address from a favourite, the history or a suggestion: in `tab`
+ * (the browser tab it was clicked in), else in a new tab; `newTab` (⌘- or
+ * middle-click) in a new tab right after the tab in front, behind it.
+ */
+export function openAddress(url: string, opts: { tab?: string | null; newTab?: boolean; background?: boolean } = {}) {
+  if (opts.newTab || !opts.tab) {
+    if (opts.background) return void openLinkInNewTab(url, { background: true }).catch(showError);
+    return void newTab(url);
+  }
+  openUrl(opts.tab, url);
+  setTimeout(() => void focusBrowserView(opts.tab!).catch(() => {}), 300);
+}
+
+/** A folder's pages, each in a tab of its own behind the one in front, in the folder's order. */
+export async function openFolderInTabs(folder: string) {
+  const near = useUI.getState().activeTab;
+  // Each goes right after the tab in front, so the last one first keeps the folder's order.
+  for (const f of [...linksIn(get().favourites, folder)].reverse()) await openLinkInNewTab(f.url, { near, background: true }).catch(showError);
+}
+
+/** Managing favourites: a dialog over the page (reorder, folders, rename, delete). */
+export const openFavourites = () => set({ favouritesOpen: true, starTab: null });
+export const closeFavourites = () => set({ favouritesOpen: false });
+
+export function openLibrary(section: LibrarySection = "history") {
+  useUI.getState().setView(pluginView(PLUGIN, LIBRARY, section));
+}
+
+// ------------------------------------------------------------------ suggestions and search
+
+/** Address bar suggestions for `text`: open tabs, favourites and history. */
+export async function suggestionsFor(text: string, exceptTab?: string): Promise<Suggestion[]> {
+  const q = text.trim();
+  if (!q) return [];
+  const history = await visitedPages(q.split(/\s+/)[0], 300).catch(() => []);
+  const open = new Set(openTabIds());
+  const tabs = Object.entries(get().tabs)
+    .filter(([id, t]) => open.has(id) && id !== exceptTab && t.url && !t.private)
+    .map(([id, t]) => ({ id, url: t.url, title: t.title }));
+  const favourites = get().favourites.flatMap((f) => (f.url ? [{ url: f.url, title: f.title }] : []));
+  return suggest(q, { tabs, favourites, history });
+}
+
+/** The search popup's Browser section: open tabs (switch), favourites and pages from the history. */
+export async function searchBrowser(text: string) {
+  const rows = await suggestionsFor(text);
+  const icons = get().icons;
+  return rows.slice(0, 6).map((r) => ({
+    id: `${r.kind}:${r.tab ?? r.url}`,
+    title: r.title || fallbackTitle(r.url),
+    detail: r.kind === "tab" ? "Switch to tab" : `${r.kind === "favourite" ? "★ " : ""}${shownAddress(r.url)}`,
+    image: icons[hostOf(r.url)] || undefined,
+    open: () => (r.tab ? useUI.getState().setView(tabView(r.tab)) : void newTab(r.url)),
+  }));
+}
+
+// ------------------------------------------------------------------ import
+
+export interface ImportOutcome {
+  favourites: number;
+  visits: number;
+  problems: string[];
+}
+
+/** Another browser's favourites and/or history into Forgor's (null: the user said no in the dialog). */
+export async function importFrom(source: ImportSource, what: { favourites: boolean; history: boolean }): Promise<ImportOutcome | null> {
+  let got;
+  try {
+    got = await browserImport(source.id, what.favourites, what.history);
+  } catch (e) {
+    if (String(e).includes("cancelled")) return null;
+    throw e;
+  }
+  let favourites = 0;
+  if (got.favourites) {
+    const { list, added } = addImported(get().favourites, got.favourites, source.browser, newFavouriteId);
+    setFavourites(list);
+    favourites = added;
+  }
+  const visits = got.visits.length ? await importVisits(source.browser.toLowerCase(), got.visits) : 0;
+  if (visits) historyChanged();
+  return { favourites, visits, problems: got.problems };
+}
+
+// ------------------------------------------------------------------ private tabs
+
+/** A new private tab (⇧⌘N): its cookies and site data are forgotten when it closes; no history. */
+export const newPrivateTab = () => newTab(undefined, { private: true });
+
+// ------------------------------------------------------------------ what pages ask
+
+const isMedia = (kind: BrowserAsk["kind"]) => kind === "camera" || kind === "microphone" || kind === "camera-microphone";
+
+/** What a camera/microphone question asks for. */
+export const permissionsOf = (kind: BrowserAsk["kind"]): Permission[] => (kind === "camera" ? ["camera"] : kind === "microphone" ? ["microphone"] : kind === "camera-microphone" ? ["camera", "microphone"] : []);
+
+/** Choices made in private tabs (forgotten when Forgor quits). */
+const privateChoices: State["permissions"] = {};
+
+function choiceFor(tab: string, host: string, p: Permission): PermissionChoice | undefined {
+  return get().tabs[tab]?.private ? (privateChoices[host]?.[p] ?? get().permissions[host]?.[p]) : get().permissions[host]?.[p];
+}
+
+function onAsk(ask: BrowserAsk) {
+  if (!get().tabs[ask.tab] || get().asks.some((a) => a.id === ask.id)) return;
+  if (isMedia(ask.kind)) {
+    const choices = permissionsOf(ask.kind).map((p) => choiceFor(ask.tab, ask.host, p));
+    // Remembered: answered without asking (blocked if any part is).
+    if (choices.includes("block")) return void answerBrowserAsk(ask.id, false).catch(() => {});
+    if (choices.every((c) => c === "allow")) return void answerBrowserAsk(ask.id, true).catch(() => {});
+  }
+  set({ asks: [...get().asks, ask] });
+  if (ask.kind === "leave") holdClose(ask);
+}
+
+/** Answers a page's question (`ok`: OK / Allow / Sign in / Leave). */
+export function answerAsk(ask: BrowserAsk, ok: boolean, more: { text?: string; user?: string; password?: string; mute?: boolean } = {}) {
+  set({ asks: get().asks.filter((a) => a.id !== ask.id) });
+  if (ask.kind === "leave" && closing.has(ask.tab)) {
+    // Stay: the tab stays; Leave: the page says `closed` (or it closes anyway a moment later).
+    closing.delete(ask.tab);
+    if (ok) closing.set(ask.tab, setTimeout(() => closeNow(ask.tab), CLOSE_WAIT));
+  }
+  if (isMedia(ask.kind)) setPermissions(ask.tab, ask.host, permissionsOf(ask.kind), ok ? "allow" : "block");
+  void answerBrowserAsk(ask.id, ok, more).catch((e) => showError(e, "Browser"));
+}
+
+function setPermissions(tab: string, host: string, which: Permission[], choice: PermissionChoice | null) {
+  if (!host) return;
+  if (get().tabs[tab]?.private) {
+    const entry = { ...privateChoices[host] };
+    for (const p of which) {
+      if (choice) entry[p] = choice;
+      else delete entry[p];
+    }
+    privateChoices[host] = entry;
+    return;
+  }
+  setSitePermission(host, which, choice);
+}
+
+/** A site's camera/microphone choice (null: ask again next time). */
+export function setSitePermission(host: string, which: Permission[], choice: PermissionChoice | null) {
+  const permissions = { ...get().permissions };
+  const entry = { ...permissions[host] };
+  for (const p of which) {
+    if (choice) entry[p] = choice;
+    else delete entry[p];
+  }
+  if (Object.keys(entry).length) permissions[host] = entry;
+  else delete permissions[host];
+  set({ permissions });
+  save("permissions", permissions);
+}
+
+// ------------------------------------------------------------------ errors
+
+/** "Proceed anyway" on a certificate error: the site is trusted until Forgor quits, then loaded again. */
+export function proceedAnyway(id: string) {
+  const error = get().tabs[id]?.error;
+  if (!error?.certificate) return;
+  patch(id, { error: null, loading: true });
+  void trustBrowserCertificate(id, error.url).catch((e) => showError(e, "Couldn't open the site"));
+}
+
+// ------------------------------------------------------------------ the new tab page's tiles
+
+export function hideTile(host: string) {
+  const hiddenTiles = [host, ...get().hiddenTiles.filter((h) => h !== host)].slice(0, 200);
+  set({ hiddenTiles });
+  save("hiddenTiles", hiddenTiles);
+}
+
+export function restoreTiles() {
+  set({ hiddenTiles: [] });
+  save("hiddenTiles", []);
+}
+
+// ------------------------------------------------------------------ clearing browsing data
+
+export const openClearData = () => set({ clearOpen: true });
+export const closeClearData = () => set({ clearOpen: false });
+
+/** Clears what's picked since `since` (ms; 0 = all time). */
+export async function clearData(since: number, what: { history: boolean; cookies: boolean; cache: boolean }) {
+  if (what.history) {
+    await clearVisits(since || undefined);
+    recorded.clear();
+    historyChanged();
+  }
+  if (what.cookies || what.cache) await clearBrowserData(since, what.cookies, what.cache);
+}
+
+/** The site info popover's "Clear site data": its cookies and storage, its camera/microphone choices and zoom. */
+export async function clearSite(host: string) {
+  await clearBrowserSite(host);
+  setSitePermission(host, ["camera", "microphone"], null);
+}
+
+// ------------------------------------------------------------------ closing a tab ("Leave this page?")
+
+/** Tabs whose page is being asked whether it may close, with the fallback timer (null: waiting on the person). */
+const closing = new Map<string, ReturnType<typeof setTimeout> | null>();
+/** No answer from the page this long (and no question shown): it closes anyway. */
+const CLOSE_WAIT = 1500;
+
+/**
+ * The Forgor tab of a browser tab is closed: the page is asked first (its
+ * beforeunload). It closes when the page agrees (`closed`), stays when the
+ * person says Stay.
+ */
+function guardClose(t: Tab): boolean {
+  if (!isBrowserView(t.view)) return false;
+  const id = t.view.param;
+  const tab = get().tabs[id];
+  if (!tab?.started || !tab.url || tab.error) return false;
+  if (closing.has(id)) return true;
+  closing.set(id, setTimeout(() => closeNow(id), CLOSE_WAIT));
+  void tryCloseBrowserView(id).then(
+    (now) => now && closeNow(id),
+    () => closeNow(id),
+  );
+  return true;
+}
+
+function closeNow(id: string) {
+  clearTimeout(closing.get(id) ?? undefined);
+  closing.delete(id);
+  const forgorTab = forgorTabOf(id);
+  if (forgorTab) useUI.getState().closeTab(forgorTab, { force: true });
+}
+
+/** The page asks "Leave this page?" while closing: it's shown (its tab in front) and waits for the person. */
+function holdClose(ask: BrowserAsk) {
+  if (!closing.has(ask.tab)) return;
+  clearTimeout(closing.get(ask.tab) ?? undefined);
+  // Waiting on the person now; Leave brings `closed`, Stay keeps the tab.
+  closing.set(ask.tab, null);
+  const forgorTab = forgorTabOf(ask.tab);
+  if (forgorTab) useUI.getState().activateTab(forgorTab);
 }

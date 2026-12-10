@@ -19,9 +19,46 @@ export type BrowserEvent =
   | { kind: "found"; tab: string; count: number; index: number }
   /** A link asking for a tab of its own (target=_blank, ⌘-click, middle-click). */
   /** `background`: a middle- or ⌘-click (opened behind); else the page's own new window (shown). */
-  | { kind: "newTab"; tab: string; url: string; background?: boolean };
+  | { kind: "newTab"; tab: string; url: string; background?: boolean }
+  /** The page didn't load (null: a new load started, the error is gone). macOS only. */
+  | { kind: "error"; tab: string; error: PageError | null }
+  /** The page asks the person something; answer with `answerBrowserAsk`. macOS only. */
+  | { kind: "ask"; ask: BrowserAsk }
+  /** The page agreed to close (after `tryCloseBrowserView`). */
+  | { kind: "closed"; tab: string };
 
-export type BrowserCommand = "find" | "find-next" | "find-previous" | "new-tab" | "address" | "reload" | "zoom-in" | "zoom-out" | "zoom-reset";
+/** Why a page didn't load. */
+export interface PageError {
+  url: string;
+  host: string;
+  code: number;
+  domain: string;
+  message: string;
+  /** The site's certificate isn't trusted: it can be opened anyway (`trustBrowserCertificate`). */
+  certificate: boolean;
+}
+
+export type AskKind = "alert" | "confirm" | "prompt" | "leave" | "auth" | "camera" | "microphone" | "camera-microphone";
+
+/** A question a page asks (a dialog, a sign-in, the camera…). WebKit waits until it's answered. */
+export interface BrowserAsk {
+  id: number;
+  tab: string;
+  kind: AskKind;
+  host: string;
+  message: string;
+  /** prompt: its default text; auth: the realm. */
+  text: string;
+  /** auth: the previous user name and password were refused. */
+  failed: boolean;
+}
+
+export interface HistoryEntry {
+  url: string;
+  title: string;
+}
+
+export type BrowserCommand = "find" | "find-next" | "find-previous" | "new-tab" | "address" | "reload" | "zoom-in" | "zoom-out" | "zoom-reset" | "star" | "favourites-bar" | "history" | "private-tab" | "clear-data";
 
 export type Rect = { x: number; y: number; width: number; height: number; viewport: number; window: string };
 
@@ -43,6 +80,7 @@ interface FakePage {
 }
 
 const listeners = new Set<(e: BrowserEvent) => void>();
+let nextAsk = 1;
 const emit = (e: BrowserEvent) => {
   for (const fn of listeners) fn(e);
 };
@@ -72,7 +110,110 @@ export const fakeBrowser = {
   link(tab: string, url: string, background = false) {
     emit({ kind: "newTab", tab, url, background });
   },
+  /** Browsers "on this computer" for the import, and what each one has. */
+  importSources: [
+    { id: "chrome:Default", browser: "Chrome", profile: "", needsAccess: false },
+    { id: "safari", browser: "Safari", profile: "", needsAccess: true },
+    { id: "zen:Profiles/test.default", browser: "Zen", profile: "", needsAccess: false },
+  ] as ImportSource[],
+  importData: {
+    "chrome:Default": {
+      favourites: {
+        bar: [
+          { title: "Chrome bar page", url: "https://chrome-bar.example/" },
+          { title: "Dev", children: [{ title: "MDN", url: "https://developer.mozilla.org/" }] },
+        ],
+        other: [{ title: "Other page", url: "https://other.example/" }],
+      },
+      visits: [
+        { url: "https://imported.example/page", title: "Imported page", at: Date.UTC(2026, 10, 30, 10) },
+        { url: "https://imported.example/page", title: "Imported page", at: Date.UTC(2026, 10, 29, 10) },
+      ],
+      problems: [],
+    },
+  } as Record<string, ImportedBrowser>,
+  /** As if the page in `tab` failed to load `url` (`certificate`: a bad certificate). */
+  fail(tab: string, url: string, certificate = false) {
+    const host = (() => {
+      try {
+        return new URL(url).hostname;
+      } catch {
+        return "";
+      }
+    })();
+    const error: PageError = certificate
+      ? { url, host, code: -1202, domain: "NSURLErrorDomain", message: `The certificate for this server is invalid. You might be connecting to a server that is pretending to be “${host}”.`, certificate: true }
+      : { url, host, code: -1003, domain: "NSURLErrorDomain", message: "A server with the specified hostname could not be found.", certificate: false };
+    if (certificate) fakeBrowser.certFailed.push(`${tab} ${host}`);
+    emit({ kind: "error", tab, error });
+  },
+  certFailed: [] as string[],
+  /** Tabs whose page asks "Leave this page?" when closed (a beforeunload handler after interaction). */
+  leaveAsks: {} as Record<string, boolean>,
+  closing: [] as string[],
+  trusted: [] as string[],
+  /** As if the page in `tab` asked something; the answer lands in `answers`. */
+  ask(tab: string, kind: AskKind, opts: Partial<Omit<BrowserAsk, "id" | "tab" | "kind">> = {}): number {
+    const ask: BrowserAsk = { id: nextAsk++, tab, kind, host: opts.host ?? "example.com", message: opts.message ?? "", text: opts.text ?? "", failed: opts.failed ?? false };
+    fakeBrowser.asks.push(ask);
+    emit({ kind: "ask", ask });
+    return ask.id;
+  },
+  asks: [] as BrowserAsk[],
+  answers: [] as { ask: number; ok: boolean; text?: string; user?: string; password?: string; mute?: boolean }[],
+  /** Clear browsing data calls. */
+  cleared: [] as { since: number; cookies: boolean; cache: boolean }[],
+  clearedSites: [] as string[],
+  ownStore: true,
+  /** Private tabs' ids (made with a store of their own). */
+  privateTabs: [] as string[],
+  /** The import dialog's answer (the desktop app asks in a native dialog). */
+  importAllowed: true,
+  accessOpened: 0,
 };
+
+/** A browser (one profile) Forgor can import from. */
+export interface ImportSource {
+  id: string;
+  browser: "Chrome" | "Safari" | "Zen";
+  profile: string;
+  /** macOS keeps its files from Forgor until it has Full Disk Access (Safari). */
+  needsAccess: boolean;
+}
+
+export interface ImportedNode {
+  title: string;
+  url?: string;
+  children?: ImportedNode[];
+}
+
+export interface ImportedBrowser {
+  favourites: { bar: ImportedNode[]; other: ImportedNode[] } | null;
+  visits: { url: string; title: string; at: number }[];
+  problems: string[];
+}
+
+export async function browserImportSources(): Promise<ImportSource[]> {
+  if (isTauri()) return call("browser_import_sources");
+  return fakeBrowser.importSources;
+}
+
+/** Reads a browser's favourites and/or history (the desktop app asks in a native dialog first; "cancelled" when the user said no). */
+export async function browserImport(id: string, favourites: boolean, history: boolean): Promise<ImportedBrowser> {
+  if (isTauri()) return call("browser_import", { id, favourites, history });
+  if (!fakeBrowser.importAllowed) throw new Error("cancelled");
+  const source = fakeBrowser.importSources.find((s) => s.id === id);
+  if (!source) throw new Error("That browser isn't on this computer (anymore).");
+  if (source.needsAccess) return { favourites: null, visits: [], problems: ["Favourites: macOS didn't allow reading it (Full Disk Access)."] };
+  const data = fakeBrowser.importData[id] ?? { favourites: { bar: [], other: [] }, visits: [], problems: [] };
+  return { favourites: favourites ? data.favourites : null, visits: history ? data.visits : [], problems: data.problems };
+}
+
+/** macOS's Full Disk Access settings (for Safari). */
+export async function browserImportOpenAccess(): Promise<void> {
+  if (isTauri()) return call("browser_import_open_access");
+  fakeBrowser.accessOpened++;
+}
 
 function titleOf(url: string): string {
   if (fakeBrowser.titles[url]) return fakeBrowser.titles[url];
@@ -98,10 +239,16 @@ function load(tab: string, url: string) {
   tell(tab);
 }
 
-/** Shows the tab's page over `rect`; the first time, the page is made and loads `url`. */
-export async function placeBrowserView(id: string, url: string | null, rect: Rect, zoom: number): Promise<void> {
-  if (isTauri()) return call("browser_view_place", { id, url, x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: rect.viewport * zoom, window: rect.window });
-  if (!fakeBrowser.pages[id] && url) load(id, url);
+/** Shows the tab's page over `rect`; the first time, the page is made and loads `url`. `area`: the tab's whole width when the page is narrower (a device width), where a docked Web Inspector goes next to it. */
+export async function placeBrowserView(id: string, url: string | null, rect: Rect, zoom: number, area?: { x: number; width: number }, priv = false): Promise<void> {
+  if (isTauri()) {
+    const around = area ? { areaX: area.x * zoom, areaWidth: area.width * zoom } : {};
+    return call("browser_view_place", { id, url, x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: rect.viewport * zoom, window: rect.window, private: priv, ...around });
+  }
+  if (!fakeBrowser.pages[id] && url) {
+    if (priv) fakeBrowser.privateTabs.push(id);
+    load(id, url);
+  }
   if (fakeBrowser.pages[id]) fakeBrowser.pages[id].shown = true;
 }
 
@@ -161,6 +308,79 @@ export async function browserViewFind(id: string, text: string, backwards: boole
 export async function browserViewDevtools(id: string): Promise<void> {
   if (isTauri()) return call("browser_view_devtools", { id });
   fakeBrowser.devtools.push(id);
+}
+
+/** Answers a page's question (`ok`: OK / Allow / Sign in / Leave; `mute`: no more dialogs from that page). */
+export async function answerBrowserAsk(ask: number, ok: boolean, more: { text?: string; user?: string; password?: string; mute?: boolean } = {}): Promise<void> {
+  if (isTauri()) return call("browser_view_answer", { ask, ok, ...more });
+  const asked = fakeBrowser.asks.find((a) => a.id === ask);
+  fakeBrowser.asks = fakeBrowser.asks.filter((a) => a.id !== ask);
+  fakeBrowser.answers.push({ ask, ok, ...more });
+  if (asked?.kind === "leave" && fakeBrowser.closing.includes(asked.tab)) {
+    fakeBrowser.closing = fakeBrowser.closing.filter((t) => t !== asked.tab);
+    if (ok) setTimeout(() => emit({ kind: "closed", tab: asked.tab }), 0);
+  }
+}
+
+/** Closing the tab: true = close it now; false = the page is asked first ("Leave this page?") and a `closed` event follows when it may go. */
+export async function tryCloseBrowserView(id: string): Promise<boolean> {
+  if (isTauri()) return call("browser_view_try_close", { id });
+  if (!fakeBrowser.leaveAsks[id] || !fakeBrowser.pages[id]) return true;
+  fakeBrowser.closing.push(id);
+  setTimeout(() => fakeBrowser.ask(id, "leave", { host: new URL(fakeBrowser.pages[id].url).hostname }), 0);
+  return false;
+}
+
+/** The questions still waiting (after the page reloaded). */
+export async function browserAsks(): Promise<BrowserAsk[]> {
+  if (isTauri()) return call("browser_view_asks");
+  return fakeBrowser.asks;
+}
+
+/** "Proceed anyway": accepts the certificate that just failed for `url`'s site in this tab (until Forgor quits) and loads it again. */
+export async function trustBrowserCertificate(id: string, url: string): Promise<void> {
+  if (isTauri()) return call("browser_view_trust", { id, url });
+  const host = new URL(url).hostname;
+  if (!fakeBrowser.certFailed.includes(`${id} ${host}`)) throw new Error("That site's certificate didn't fail here.");
+  fakeBrowser.trusted.push(host);
+  if (fakeBrowser.pages[id]) load(id, url);
+}
+
+/** The pages before (nearest first) and after the current one. */
+export async function browserViewHistory(id: string): Promise<{ back: HistoryEntry[]; forward: HistoryEntry[] }> {
+  if (isTauri()) return call("browser_view_history", { id });
+  const p = fakeBrowser.pages[id];
+  if (!p) return { back: [], forward: [] };
+  const entry = (url: string) => ({ url, title: titleOf(url) });
+  return { back: p.history.slice(0, p.at).reverse().map(entry), forward: p.history.slice(p.at + 1).map(entry) };
+}
+
+/** Goes `offset` pages back (negative) or forward. */
+export async function browserViewGoTo(id: string, offset: number): Promise<void> {
+  if (isTauri()) return call("browser_view_go_to", { id, offset });
+  const p = fakeBrowser.pages[id];
+  if (!p) return;
+  p.at = Math.max(0, Math.min(p.history.length - 1, p.at + offset));
+  p.url = p.history[p.at];
+  tell(id);
+}
+
+/** Whether browser tabs keep their cookies apart from Slack, Gmail… (macOS 14+): clearing needs it. */
+export async function browserOwnStore(): Promise<boolean> {
+  if (isTauri()) return call("browser_data_own");
+  return fakeBrowser.ownStore;
+}
+
+/** Clears the browser tabs' cookies and site data and/or cache changed since `since` (ms; 0 = everything). */
+export async function clearBrowserData(since: number, cookies: boolean, cache: boolean): Promise<void> {
+  if (isTauri()) return call("browser_data_clear", { since, cookies, cache });
+  fakeBrowser.cleared.push({ since, cookies, cache });
+}
+
+/** Clears one site's cookies and data. */
+export async function clearBrowserSite(host: string): Promise<void> {
+  if (isTauri()) return call("browser_data_clear_site", { host });
+  fakeBrowser.clearedSites.push(host);
 }
 
 export function onBrowserEvent(fn: (e: BrowserEvent) => void): () => void {

@@ -13,6 +13,7 @@ export function Select<T extends string>({
   options: { value: T; label: string }[];
   className?: string;
   "aria-label"?: string;
+  "data-testid"?: string;
   disabled?: boolean;
 }) {
   return (

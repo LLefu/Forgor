@@ -1,3 +1,4 @@
+import { onTauriEvent } from "./events";
 import { isTauri } from "./env";
 import type { Bounds } from "@/app/store";
 
@@ -77,22 +78,11 @@ export async function setWindowZoom(id: string, zoom: number) {
  */
 export function listenWindowEvents(on: { close: (id: string) => void; bounds: (id: string, bounds: Bounds) => void }): () => void {
   if (!isTauri()) return () => {};
-  let stop = false;
-  const unlisten: (() => void)[] = [];
-  void import("@tauri-apps/api/event").then(async ({ listen }) => {
-    const a = await listen<string>("app-window://close", (e) => on.close(e.payload));
-    const b = await listen<{ id: string } & Bounds>("app-window://bounds", (e) => {
-      const { id, x, y, width, height } = e.payload;
-      on.bounds(id, { x, y, width, height });
-    });
-    if (stop) {
-      a();
-      b();
-    } else unlisten.push(a, b);
-  });
+  const a = onTauriEvent<string>("app-window://close", on.close);
+  const b = onTauriEvent<{ id: string } & Bounds>("app-window://bounds", ({ id, x, y, width, height }) => on.bounds(id, { x, y, width, height }));
   return () => {
-    stop = true;
-    for (const u of unlisten) u();
+    a();
+    b();
   };
 }
 

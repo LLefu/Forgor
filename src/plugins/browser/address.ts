@@ -72,6 +72,6 @@ export function stepZoom(zoom: number, dir: 1 | -1): number {
   return ZOOM_LEVELS[Math.max(0, Math.min(ZOOM_LEVELS.length - 1, at + dir))];
 }
 
-export type Device = "desktop" | "tablet" | "phone";
-/** The page's width in its own px (like the Hubspot tab's: tablet from 776, phone 375). */
-export const DEVICE_WIDTH: Record<Device, number | null> = { desktop: null, tablet: 776, phone: 375 };
+export type Device = "desktop" | "tablet" | "phone" | "responsive";
+/** The page's width in its own px (like the Hubspot tab's: tablet from 776, phone 375); Responsive is any size, dragged. */
+export const DEVICE_WIDTH: Record<Device, number | null> = { desktop: null, tablet: 776, phone: 375, responsive: null };

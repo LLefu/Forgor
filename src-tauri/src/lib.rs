@@ -13,6 +13,8 @@ mod language;
 mod links;
 mod meetings;
 mod middle_click;
+mod browser_import;
+mod browser_page;
 mod reload_key;
 mod models;
 mod oauth;
@@ -28,6 +30,7 @@ mod browser_view;
 mod calendar_view;
 mod hubspot;
 mod hubspot_view;
+mod inspector;
 mod sound;
 mod writing;
 mod storage;
@@ -313,6 +316,18 @@ pub fn run() {
             browser_view::browser_view_zoom,
             browser_view::browser_view_find,
             browser_view::browser_view_devtools,
+            browser_view::browser_view_answer,
+            browser_view::browser_view_asks,
+            browser_view::browser_view_try_close,
+            browser_view::browser_view_trust,
+            browser_view::browser_view_history,
+            browser_view::browser_view_go_to,
+            browser_view::browser_data_own,
+            browser_view::browser_data_clear,
+            browser_view::browser_data_clear_site,
+            browser_import::browser_import_sources,
+            browser_import::browser_import,
+            browser_import::browser_import_open_access,
         ])
         .setup(|app| {
             windows::main_window(app)?;

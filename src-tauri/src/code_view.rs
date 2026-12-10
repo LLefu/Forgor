@@ -583,7 +583,9 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
 /// in the background). Its size stays, so the page keeps its layout.
 pub(crate) fn park(view: &Webview) -> Result<(), String> {
     view.hide().map_err(|e| e.to_string())?;
-    view.set_position(LogicalPosition::new(-100_000.0, -100_000.0)).map_err(|e| e.to_string())
+    view.set_position(LogicalPosition::new(-100_000.0, -100_000.0)).map_err(|e| e.to_string())?;
+    crate::inspector::fit(view, None);
+    Ok(())
 }
 
 /// Hides the Code webview (it keeps running, so the chat stays where it was).

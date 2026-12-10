@@ -1,3 +1,4 @@
+import { onTauriEvent } from "./events";
 import { isTauri } from "./env";
 
 /**
@@ -151,8 +152,7 @@ export async function onSlackEvent(handler: (e: SlackEvent) => void): Promise<()
     fakeSlack.handlers.add(handler);
     return () => fakeSlack.handlers.delete(handler);
   }
-  const { listen } = await import("@tauri-apps/api/event");
-  return listen<SlackEvent>("slack://event", (e) => handler(e.payload));
+  return onTauriEvent<SlackEvent>("slack://event", handler);
 }
 
 /** Forgor's colors for Slack's page (Slack's CSS variables as `#rrggbb(aa)`), or null for Slack's own theme. */

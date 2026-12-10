@@ -1,11 +1,14 @@
-import { Globe } from "lucide-react";
+import { Download, Globe, History, VenetianMask } from "lucide-react";
 import { NavItem } from "@/components/NavItem";
 import type { Plugin } from "../types";
 import { pluginIcon, pluginView } from "../host";
 import { fallbackTitle, hostOf } from "./address";
 import { BrowserPage } from "./BrowserPage";
 import { BrowserSettings } from "./BrowserSettings";
-import { PAGE, PLUGIN, newTab, startBrowser, tabToShow, useBrowser } from "./state";
+import { FavouritesDialog, LibraryPage, SECTIONS, sectionOf } from "./LibraryPage";
+import { FolderDialog } from "./FolderDialog";
+import { ClearDataDialog } from "./ClearDataDialog";
+import { LIBRARY, PAGE, PLUGIN, frontTab, newPrivateTab, newTab, openClearData, openLibrary, openStar, searchBrowser, startBrowser, tabToShow, toggleFavouritesBar, useBrowser } from "./state";
 
 /**
  * Browser (plugin id `browser`): web pages in Forgor's tabs. Every browser tab
@@ -21,7 +24,7 @@ function BrowserNavItem() {
 export const browserPlugin: Plugin = {
   id: PLUGIN,
   name: "Browser",
-  description: "Web pages in Forgor's tabs: an address bar that also searches, back and forward, find on the page, downloads, zoom per site, and tablet and phone widths. It has its own logins (not your other browser's), and works in split views and windows of their own like any tab.",
+  description: "Web pages in Forgor's tabs: an address bar that also searches and suggests, favourites with a bar and folders, history, import from Chrome, Safari and Zen, most visited sites on the new tab page, back and forward with their page lists, find on the page, downloads, zoom per site, tablet, phone and responsive widths, the Web Inspector, private tabs, page dialogs and sign-in prompts, camera and microphone asked per site, error pages, and clearing browsing data. It has its own logins (not your other browser's), and works in split views and windows of their own like any tab.",
   version: "1.0.0",
   author: "Forgor",
   icon: Globe,
@@ -33,6 +36,9 @@ export const browserPlugin: Plugin = {
         const url = useBrowser((s) => (param ? s.tabs[param]?.url : undefined) ?? "");
         const title = useBrowser((s) => (param ? s.tabs[param]?.title : undefined) ?? "");
         const image = useBrowser((s) => s.icons[hostOf(url)]);
+        const priv = useBrowser((s) => !!(param && s.tabs[param]?.private));
+        // A private tab shows the mask, never the site's icon.
+        if (priv) return { label: title || (url ? fallbackTitle(url) : "Private tab"), icon: VenetianMask };
         return { label: title || fallbackTitle(url), icon: Globe, image: image || undefined };
       },
       component: BrowserPage,
@@ -40,8 +46,32 @@ export const browserPlugin: Plugin = {
       // The + right after the browser tab that's shown.
       newTab: { label: "New browser tab", run: () => void newTab() },
     },
+    [LIBRARY]: {
+      useTab: (param) => {
+        const section = sectionOf(param);
+        return { label: SECTIONS.find((s) => s.value === section)!.label, icon: section === "history" ? History : Download };
+      },
+      component: LibraryPage,
+    },
   },
+  searchResults: { title: "Browser", find: searchBrowser },
+  hosts: [FavouritesDialog, FolderDialog, ClearDataDialog],
   settings: BrowserSettings,
-  shortcuts: [{ id: "new-tab", label: "New browser tab", keys: ["Mod+T"], run: () => void newTab() }],
+  shortcuts: [
+    { id: "new-tab", label: "New browser tab", keys: ["Mod+T"], run: () => void newTab() },
+    {
+      id: "star",
+      label: "Add the page to favourites",
+      keys: ["Mod+D"],
+      run: () => {
+        const tab = frontTab();
+        if (tab) openStar(tab);
+      },
+    },
+    { id: "favourites-bar", label: "Show or hide the favourites bar", keys: ["Mod+Shift+B"], run: toggleFavouritesBar },
+    { id: "history", label: "Browser history", keys: ["Mod+Y"], run: () => openLibrary("history") },
+    { id: "private-tab", label: "New private browser tab", keys: ["Mod+Shift+P"], run: () => void newPrivateTab() },
+    { id: "clear-data", label: "Clear browsing data", keys: ["Mod+Shift+Backspace"], run: openClearData },
+  ],
   start: startBrowser,
 };

@@ -49,6 +49,9 @@ url = "2"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 # Hubspot plugin (hubspot.rs): projects' npm scripts in a real terminal.
 portable-pty = "0.9"
+# Browser plugin (browser_import.rs): reading Chrome's, Zen's and Safari's history databases. The same
+# libsqlite3-sys as tauri-plugin-sql's (one SQLite, built with its flags).
+rusqlite = { version = "0.32", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 # hubspot.rs: stopping a script's whole process group.
@@ -58,10 +61,12 @@ libc = "0.2"
 # disclaim.rs: posix_spawn with responsibility disclaimed (T3 Code's processes).
 libc = "0.2"
 llama-cpp-2 = { version = "0.1.157", features = ["metal"] }
+# browser_import.rs: Safari's Bookmarks.plist.
+plist = "1"
 # snapshot.rs: a picture of a child webview while a menu covers it (same versions wry uses).
 block2 = "0.6"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSURL", "NSString", "NSBundle"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSURL", "NSString", "NSBundle", "NSUUID"] }
 objc2-app-kit = { version = "0.3", features = ["NSImage", "NSImageRep", "NSBitmapImageRep", "NSResponder", "NSView", "NSWorkspace"] }
 # windows.rs: the user scripts the main webview shares with the windows it opens.
 objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKSnapshotConfiguration", "WKWebViewConfiguration", "WKUserContentController", "WKUserScript", "block2", "objc2-app-kit"] }

@@ -293,12 +293,25 @@ pub async fn hubspot_view_stop(app: AppHandle, webview: Webview) -> Result<(), S
 }
 
 #[tauri::command]
-pub async fn hubspot_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64, window: Option<String>) -> Result<(), String> {
+#[allow(clippy::too_many_arguments)]
+pub async fn hubspot_view_place(
+    app: AppHandle,
+    webview: Webview,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    viewport: f64,
+    window: Option<String>,
+    area_x: Option<f64>,
+    area_width: Option<f64>,
+) -> Result<(), String> {
     only_main(&webview)?;
-    *PLACED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Placed { x, y, width, height, viewport, window: window.clone() });
+    let area = area_x.zip(area_width);
+    *PLACED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Placed { x, y, width, height, viewport, window: window.clone(), area });
     let host = crate::windows::host(&app, window.as_deref())?;
     let view = ensure(&app)?;
-    crate::windows::place(&view, &host, x, y, width, height, viewport)
+    crate::windows::place_in(&view, &host, x, y, width, height, viewport, area)
 }
 
 /// Where the page last put the tab, so it can be put back after the inspector moved it.
@@ -310,6 +323,7 @@ struct Placed {
     height: f64,
     viewport: f64,
     window: Option<String>,
+    area: Option<(f64, f64)>,
 }
 
 static PLACED: std::sync::Mutex<Option<Placed>> = std::sync::Mutex::new(None);
@@ -318,7 +332,7 @@ static PLACED: std::sync::Mutex<Option<Placed>> = std::sync::Mutex::new(None);
 fn place_again(app: &AppHandle) {
     let Some(p) = PLACED.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
     let (Some(view), Ok(host)) = (app.get_webview(LABEL), crate::windows::host(app, p.window.as_deref())) else { return };
-    let _ = crate::windows::place(&view, &host, p.x, p.y, p.width, p.height, p.viewport);
+    let _ = crate::windows::place_in(&view, &host, p.x, p.y, p.width, p.height, p.viewport, p.area);
 }
 
 #[tauri::command]
@@ -416,8 +430,13 @@ pub async fn hubspot_view_devtools(app: AppHandle, webview: Webview) -> Result<(
         view.close_devtools();
         return Ok(());
     }
+    // Docked, the inspector stays inside the tab's area (inspector.rs).
+    if crate::inspector::prepare(&view) {
+        view.open_devtools();
+        return Ok(());
+    }
     view.open_devtools();
-    // `show` opens the inspector asynchronously (its own web process), so a
+    // Where it can't: `show` opens the inspector asynchronously (its own web process), so a
     // `detach` right after it is ignored: wait until it's visible, then detach
     // it and put the tab back where the page had it.
     let app = app.clone();

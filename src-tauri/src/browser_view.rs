@@ -44,6 +44,11 @@ pub(crate) fn is_label(label: &str) -> bool {
     label.strip_prefix(PREFIX).is_some_and(valid_id)
 }
 
+/// Whether `label` is the webview of browser tab `id`.
+pub(crate) fn is_label_of(label: &str, id: &str) -> bool {
+    label.strip_prefix(PREFIX) == Some(id)
+}
+
 fn view_of(app: &AppHandle, id: &str) -> Result<Webview, String> {
     app.get_webview(&label_of(id)?).ok_or_else(|| "That tab isn't open.".into())
 }
@@ -129,6 +134,11 @@ const PAGE_SCRIPT: &str = r#"
     if (e.code === "KeyF" && !e.shiftKey) d("find");
     else if (e.code === "KeyG") d(e.shiftKey ? "find-previous" : "find-next");
     else if (e.code === "KeyP" && !e.shiftKey) s("quick-open");
+    else if (e.code === "KeyD" && !e.shiftKey) d("star");
+    else if (e.code === "KeyB" && e.shiftKey) d("favourites-bar");
+    else if (e.code === "KeyY" && !e.shiftKey) d("history");
+    else if (e.code === "KeyP" && e.shiftKey) d("private-tab");
+    else if (e.code === "Backspace" && e.shiftKey) d("clear-data");
     else return;
     e.preventDefault();
   });
@@ -186,9 +196,35 @@ const PAGE_SCRIPT: &str = r#"
 })();
 "#;
 
-/// The webview hands every page the camera, microphone and screen without
-/// asking (wry grants all capture requests). Until Forgor's browser asks per
-/// site, pages here get none of them.
+/// Tauri's dialog plugin replaces `alert` and `confirm` in every webview's main frame
+/// (with calls to its own commands, which browser tabs may not use: `confirm` then
+/// returned a Promise and `alert` did nothing). They're own properties of `window`, so
+/// the page's own come from a moment's same-origin iframe; WebKit then asks Forgor
+/// (browser_page.rs). Main frame only: the plugin leaves frames alone.
+const NATIVE_DIALOGS_SCRIPT: &str = r#"
+(() => {
+  if (window.top !== window) return;
+  const native = (f) => typeof f === "function" && /\[native code\]/.test(Function.prototype.toString.call(f));
+  if (native(window.alert) && native(window.confirm)) return;
+  try {
+    const root = document.documentElement || document.appendChild(document.createElement("html"));
+    const frame = document.createElement("iframe");
+    frame.style.display = "none";
+    root.appendChild(frame);
+    const own = { alert: frame.contentWindow.alert, confirm: frame.contentWindow.confirm };
+    frame.remove();
+    for (const name of ["alert", "confirm"]) {
+      if (native(window[name]) || !native(own[name])) continue;
+      const f = own[name];
+      Object.defineProperty(window, name, { value: { [name](message) { return arguments.length ? f.call(window, message) : f.call(window); } }[name], writable: true, configurable: true, enumerable: true });
+    }
+  } catch (_) {}
+})();
+"#;
+
+/// Outside macOS the webview hands every page the camera, microphone and screen
+/// without asking (wry grants all capture requests), and Forgor doesn't ask there
+/// yet (browser_page.rs is macOS only), so pages get none of them.
 const NO_CAPTURE_SCRIPT: &str = r#"
 (() => {
   const deny = () => Promise.reject(new DOMException("Forgor's browser doesn't share the camera, microphone or screen with websites yet.", "NotAllowedError"));
@@ -221,7 +257,7 @@ const PASSED_SHORTCUTS: &[&str] = &[
 ];
 
 /// The browser's own keys pressed in a page (the plugin runs them).
-const COMMANDS: &[&str] = &["find", "find-next", "find-previous", "new-tab", "address", "reload", "zoom-in", "zoom-out", "zoom-reset"];
+const COMMANDS: &[&str] = &["find", "find-next", "find-previous", "new-tab", "address", "reload", "zoom-in", "zoom-out", "zoom-reset", "star", "favourites-bar", "history", "private-tab", "clear-data"];
 
 #[derive(Serialize, Clone)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -238,10 +274,28 @@ enum BrowserEvent {
     /// A link asking for a tab of its own (target=_blank, ⌘-click, middle-click).
     /// `background`: a middle- or ⌘-click (opened behind the tab); else the page's own new window.
     NewTab { tab: String, url: String, background: bool },
+    /// The page didn't load (None: a new load started, the error is gone).
+    Error { tab: String, error: Option<crate::browser_page::PageError> },
+    /// The page asks the person something (a dialog, a sign-in, the camera…).
+    Ask { ask: crate::browser_page::Ask },
+    /// The page agreed to close (after `browser_view_try_close`).
+    Closed { tab: String },
 }
 
 fn emit(app: &AppHandle, event: BrowserEvent) {
     let _ = app.emit_to("main", EVENT, event);
+}
+
+pub(crate) fn emit_error(app: &AppHandle, tab: &str, error: Option<crate::browser_page::PageError>) {
+    emit(app, BrowserEvent::Error { tab: tab.into(), error });
+}
+
+pub(crate) fn emit_closed(app: &AppHandle, tab: &str) {
+    emit(app, BrowserEvent::Closed { tab: tab.into() });
+}
+
+pub(crate) fn emit_ask(app: &AppHandle, ask: crate::browser_page::Ask) {
+    emit(app, BrowserEvent::Ask { ask });
 }
 
 // ------------------------------------------------------------------ what the tabs show
@@ -266,6 +320,7 @@ struct Placed {
     height: f64,
     viewport: f64,
     window: Option<String>,
+    area: Option<(f64, f64)>,
 }
 
 #[derive(Default)]
@@ -542,7 +597,7 @@ fn pop_up(app: &AppHandle, tab: &str, features: tauri::webview::NewWindowFeature
 static CREATING: Mutex<()> = Mutex::new(());
 
 /// The tab's webview, made (hidden) at `url` when it doesn't exist yet.
-fn ensure(app: &AppHandle, id: &str, url: Option<&str>) -> Result<Webview, String> {
+fn ensure(app: &AppHandle, id: &str, url: Option<&str>, private: bool) -> Result<Webview, String> {
     let _creating = CREATING.lock().unwrap_or_else(|e| e.into_inner());
     let label = label_of(id)?;
     if let Some(view) = app.get_webview(&label) {
@@ -562,7 +617,7 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>) -> Result<Webview, Strin
         .devtools(true)
         .disable_drag_drop_handler()
         .initialization_script_for_all_frames(PAGE_SCRIPT)
-        .initialization_script_for_all_frames(NO_CAPTURE_SCRIPT)
+        .initialization_script(NATIVE_DIALOGS_SCRIPT)
         // Trackpad swipes: the page's own history (swipe.rs).
         .initialization_script(&crate::swipe::page_history())
         .on_page_load(move |_, payload| {
@@ -581,6 +636,14 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>) -> Result<Webview, Strin
     if let Some(ua) = user_agent() {
         builder = builder.user_agent(&ua);
     }
+    // macOS asks the person (browser_page.rs); elsewhere the webview would hand them over.
+    if !cfg!(target_os = "macos") {
+        builder = builder.initialization_script_for_all_frames(NO_CAPTURE_SCRIPT);
+    }
+    // Cookies and site data apart from the Slack/Gmail/Calendar/HubSpot tabs (macOS 14+);
+    // a private tab's are never written to disk.
+    builder = if private { builder.incognito(true) } else { builder.data_store_identifier(crate::browser_page::STORE) };
+    crate::browser_page::set_app(app);
     let size = window
         .inner_size()
         .ok()
@@ -595,6 +658,7 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>) -> Result<Webview, Strin
             return Err(e.to_string());
         }
     };
+    crate::browser_page::install(&view, id);
     crate::code_view::park(&view)?;
     watch(app);
     Ok(view)
@@ -603,15 +667,29 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>) -> Result<Webview, Strin
 /// Shows the tab over its page's area; the first time, its webview is made and loads `url`.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn browser_view_place(app: AppHandle, webview: Webview, id: String, url: Option<String>, x: f64, y: f64, width: f64, height: f64, viewport: f64, window: Option<String>) -> Result<(), String> {
+pub async fn browser_view_place(
+    app: AppHandle,
+    webview: Webview,
+    id: String,
+    url: Option<String>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    viewport: f64,
+    window: Option<String>,
+    area_x: Option<f64>,
+    area_width: Option<f64>,
+    private: Option<bool>,
+) -> Result<(), String> {
     only_main(&webview)?;
     let host = crate::windows::host(&app, window.as_deref())?;
-    let view = ensure(&app, &id, url.as_deref())?;
+    let view = ensure(&app, &id, url.as_deref(), private.unwrap_or(false))?;
     if let Some(tab) = tabs().get_mut(&id) {
         tab.shown = true;
-        tab.placed = Some(Placed { x, y, width, height, viewport, window });
+        tab.placed = Some(Placed { x, y, width, height, viewport, window, area: area_x.zip(area_width) });
     }
-    crate::windows::place(&view, &host, x, y, width, height, viewport)
+    crate::windows::place_in(&view, &host, x, y, width, height, viewport, area_x.zip(area_width))
 }
 
 #[tauri::command]
@@ -629,6 +707,7 @@ pub async fn browser_view_hide(app: AppHandle, webview: Webview, id: String) -> 
 
 fn close(app: &AppHandle, id: &str) {
     tabs().remove(id);
+    crate::browser_page::forget_tab(app, id);
     let Ok(label) = label_of(id) else { return };
     crate::snapshot::forget(&label);
     if let Some(view) = app.get_webview(&label) {
@@ -715,21 +794,102 @@ pub async fn browser_view_find(app: AppHandle, webview: Webview, id: String, tex
 }
 
 /// Puts the tab back where the page last placed it (the inspector moved it).
+/// The person answered a page's question (`ok`: OK / Allow / Sign in / Leave; `mute`: no
+/// more dialogs from this tab's page).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn browser_view_answer(app: AppHandle, webview: Webview, ask: u64, ok: bool, text: Option<String>, user: Option<String>, password: Option<String>, mute: Option<bool>) -> Result<(), String> {
+    only_main(&webview)?;
+    crate::browser_page::answer(&app, ask, ok, text.unwrap_or_default(), user.unwrap_or_default(), password.unwrap_or_default(), mute.unwrap_or(false))
+}
+
+/// The person closes the tab: true = close it now; false = the page is asked first
+/// ("Leave this page?") and a `closed` event follows when it may go.
+#[tauri::command]
+pub async fn browser_view_try_close(app: AppHandle, webview: Webview, id: String) -> Result<bool, String> {
+    only_main(&webview)?;
+    match app.get_webview(&label_of(&id)?) {
+        Some(view) => crate::browser_page::try_close(&view, &id),
+        None => Ok(true),
+    }
+}
+
+/// The questions still waiting (the main page reloaded).
+#[tauri::command]
+pub async fn browser_view_asks(webview: Webview) -> Result<Vec<crate::browser_page::Ask>, String> {
+    only_main(&webview)?;
+    Ok(crate::browser_page::waiting())
+}
+
+/// "Proceed anyway": the certificate that just failed for `host` in this tab is accepted
+/// until Forgor quits; the page then loads the address again.
+#[tauri::command]
+pub async fn browser_view_trust(app: AppHandle, webview: Webview, id: String, url: String) -> Result<(), String> {
+    only_main(&webview)?;
+    let url = web_address(&url)?;
+    let host = url.host_str().ok_or("No host.")?.to_string();
+    crate::browser_page::trust(&id, &host)?;
+    view_of(&app, &id)?.navigate(url).map_err(|e| e.to_string())
+}
+
+/// The pages before and after the current one (the back/forward buttons' lists).
+#[tauri::command]
+pub async fn browser_view_history(app: AppHandle, webview: Webview, id: String) -> Result<crate::browser_page::TabHistory, String> {
+    only_main(&webview)?;
+    crate::browser_page::history(&view_of(&app, &id)?)
+}
+
+/// Goes `offset` pages back (negative) or forward.
+#[tauri::command]
+pub async fn browser_view_go_to(app: AppHandle, webview: Webview, id: String, offset: i32) -> Result<(), String> {
+    only_main(&webview)?;
+    if offset == 0 {
+        return Ok(());
+    }
+    crate::browser_page::go_to(&view_of(&app, &id)?, offset as isize)
+}
+
+/// Whether browser tabs keep their cookies apart (macOS 14+): clearing is only offered then.
+#[tauri::command]
+pub async fn browser_data_own(app: AppHandle, webview: Webview) -> Result<bool, String> {
+    only_main(&webview)?;
+    Ok(crate::browser_page::own_store(&app))
+}
+
+/// Clears the browser tabs' cookies/site data and/or cache changed since `since` (ms since 1970; 0 = all).
+#[tauri::command]
+pub async fn browser_data_clear(app: AppHandle, webview: Webview, since: f64, cookies: bool, cache: bool) -> Result<(), String> {
+    only_main(&webview)?;
+    tauri::async_runtime::spawn_blocking(move || crate::browser_page::clear(&app, (since / 1000.0).max(0.0), cookies, cache)).await.map_err(|e| e.to_string())?
+}
+
+/// Clears one site's cookies and data.
+#[tauri::command]
+pub async fn browser_data_clear_site(app: AppHandle, webview: Webview, host: String) -> Result<(), String> {
+    only_main(&webview)?;
+    tauri::async_runtime::spawn_blocking(move || crate::browser_page::clear_site(&app, host)).await.map_err(|e| e.to_string())?
+}
+
 fn place_again(app: &AppHandle, id: &str) {
     let Some(p) = tabs().get(id).and_then(|t| t.placed.clone()) else { return };
     let Ok(label) = label_of(id) else { return };
     let (Some(view), Ok(host)) = (app.get_webview(&label), crate::windows::host(app, p.window.as_deref())) else { return };
-    let _ = crate::windows::place(&view, &host, p.x, p.y, p.width, p.height, p.viewport);
+    let _ = crate::windows::place_in(&view, &host, p.x, p.y, p.width, p.height, p.viewport, p.area);
 }
 
-/// Opens or closes the Web Inspector for the page in the tab, in a window of
-/// its own (hubspot_view.rs explains why it's detached).
+/// Opens or closes the Web Inspector for the page in the tab. Docked, it stays
+/// inside the tab's area (inspector.rs); where WebKit can't do that, it's put
+/// in a window of its own (hubspot_view.rs's `detach_inspector`).
 #[tauri::command]
 pub async fn browser_view_devtools(app: AppHandle, webview: Webview, id: String) -> Result<(), String> {
     only_main(&webview)?;
     let view = view_of(&app, &id)?;
     if view.is_devtools_open() {
         view.close_devtools();
+        return Ok(());
+    }
+    if crate::inspector::prepare(&view) {
+        view.open_devtools();
         return Ok(());
     }
     view.open_devtools();

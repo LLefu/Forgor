@@ -3,7 +3,7 @@ import { DropdownMenu as DM, ContextMenu as CM } from "radix-ui";
 import { cn } from "@/lib/utils";
 import { usePortalContainer } from "./popover";
 
-const contentCls = "popup z-50 min-w-[180px] p-1 text-[13px]";
+const contentCls = "popup z-50 min-w-[180px] p-1 text-[12.5px] font-[450]";
 const itemCls =
   "flex cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1.5 outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:text-muted-foreground";
 
@@ -69,3 +69,21 @@ export function ContextMenuSubContent({ className, ...props }: React.ComponentPr
 
 /** Unstyled context-menu item, for wrapping custom controls (e.g. color swatches) via `asChild`. */
 export const ContextMenuItemRaw = CM.Item;
+
+export const DropdownMenuSub = DM.Sub;
+export function DropdownMenuSubTrigger({ className, children, ...props }: React.ComponentProps<typeof DM.SubTrigger>) {
+  return (
+    <DM.SubTrigger className={cn(itemCls, "data-[state=open]:bg-accent", className)} {...props}>
+      {children}
+      <span className="ml-auto pl-4 text-muted-foreground">›</span>
+    </DM.SubTrigger>
+  );
+}
+export function DropdownMenuSubContent({ className, ...props }: React.ComponentProps<typeof DM.SubContent>) {
+  const container = usePortalContainer();
+  return (
+    <DM.Portal container={container}>
+      <DM.SubContent sideOffset={4} className={cn(contentCls, className)} {...props} />
+    </DM.Portal>
+  );
+}

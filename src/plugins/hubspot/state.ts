@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { readResponsiveSize, type ResponsiveSize } from "@/components/ResponsiveFrame";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { showError, showNotice } from "@/components/Toasts";
@@ -504,12 +505,6 @@ export type Device = "desktop" | "tablet" | "phone" | "responsive";
 export const DEVICE_WIDTH: Record<Device, number | null> = { desktop: null, tablet: 776, phone: 375, responsive: null };
 const DEVICE_KEY = "forgor.hubspot.device";
 const SIZE_KEY = "forgor.hubspot.responsive";
-/** Responsive's size: `height` null = the whole height. */
-export interface ResponsiveSize {
-  width: number;
-  height: number | null;
-}
-export const RESPONSIVE_MIN = { width: 280, height: 240 };
 
 function readDevice(): Device {
   try {
@@ -523,12 +518,10 @@ function readDevice(): Device {
 
 function readSize(): ResponsiveSize {
   try {
-    const s = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null") as Partial<ResponsiveSize> | null;
-    if (s && typeof s.width === "number" && s.width >= RESPONSIVE_MIN.width) return { width: Math.round(s.width), height: typeof s.height === "number" && s.height >= RESPONSIVE_MIN.height ? Math.round(s.height) : null };
+    return readResponsiveSize(localStorage.getItem(SIZE_KEY));
   } catch {
-    /* the default size */
+    return readResponsiveSize(null);
   }
-  return { width: 1024, height: null };
 }
 
 export const useDevice = create<{ device: Device; size: ResponsiveSize }>(() => ({ device: readDevice(), size: readSize() }));

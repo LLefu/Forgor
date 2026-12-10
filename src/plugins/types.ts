@@ -60,6 +60,12 @@ export interface Plugin {
    * from the same place (a sender, a channel, a repository), so later ones go there too.
    */
   overviewAssign?: (row: OverviewRow) => OverviewAssign | null;
+  /**
+   * Built-in plugins only (sanitizeDefinition drops it; not in the public API): results in the
+   * search popup (⌘P / ⇧⌘F), in a section with this title, only while no filter is picked
+   * (the Browser's favourites, history and open tabs).
+   */
+  searchResults?: { title: string; find: (text: string) => Promise<PluginSearchResult[]> };
   /** Its pages, by name; opened with `{ kind: "plugin", plugin: id, page, param }`. */
   pages?: Record<string, PluginPage>;
   /** Its right-hand panels, by name; opened with `openPluginPanel({ plugin: id, panel, param })`. */
@@ -309,6 +315,17 @@ export interface PluginPage {
   newTab?: { label: string; run: () => void };
   /** Built-in plugins only (sanitizeDefinition drops it): extra items in the tab's right-click menu (Slack's Reload). */
   tabMenu?: { label: string; run: () => void | Promise<void>; /** What ⌘R runs on this page (it has no refresh button of its own). */ reload?: boolean }[];
+}
+
+/** One result a plugin adds to the search popup (`searchResults`). */
+export interface PluginSearchResult {
+  id: string;
+  title: string;
+  /** Grey text on the right (an address, "Open tab"). */
+  detail?: string;
+  /** A picture instead of the plugin's icon (a site's icon). */
+  image?: string;
+  open: () => void;
 }
 
 /** What `overviewAssign` offers for a row: built-in plugins only. */

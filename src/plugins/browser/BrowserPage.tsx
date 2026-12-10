@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, Globe, Monitor, MousePointerSquareDashed, RotateCw, Search, Smartphone, Tablet, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Download, Eraser, ExternalLink, Globe, History, Library, Monitor, MousePointerSquareDashed, RotateCw, Scaling, Search, Smartphone, Star, Tablet, VenetianMask, X } from "lucide-react";
 import { useUI } from "@/app/store";
 import { onAllWindows } from "@/app/allWindows";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/menu";
+import { useShortcutLabel } from "@/app/shortcuts";
 import { Tooltip } from "@/components/ui/tooltip";
 import { showError } from "@/components/Toasts";
 import { useWebviewPlacement, type Rect } from "@/components/useWebviewPlacement";
+import { ResponsiveFrame } from "@/components/ResponsiveFrame";
 import { isMac } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { isTauri } from "@/platform/env";
@@ -23,12 +26,21 @@ import {
   markStarted,
   openFind,
   setDevice,
+  setResponsiveSize,
   setFindText,
+  openFavourites,
+  openClearData,
+  newPrivateTab,
+  openLibrary,
   submitAddress,
+  toggleFavouritesBar,
   useBrowser,
   useZoomOf,
   type BrowserTab,
 } from "./state";
+import { FavouritesBar, StarButton } from "./FavouritesBar";
+import { SuggestingInput } from "./SuggestingInput";
+import { AskDialog, ErrorPage, HistoryButton, PermissionBar, PrivateNote, SiteInfo, Tiles } from "./PageParts";
 
 /** One browser tab: the bar (back, forward, reload, address), the find bar, and the page in a webview of its own. */
 export function BrowserPage({ param: id }: { param: string | undefined }) {
@@ -43,9 +55,12 @@ export function BrowserPage({ param: id }: { param: string | undefined }) {
   return (
     <div className="@container flex h-full min-h-0 flex-col overflow-hidden" data-testid="browser-page" data-tab={id}>
       <Toolbar id={id} tab={tab} />
+      <FavouritesBar id={id} />
       <LoadingBar tab={tab} />
+      <PermissionBar id={id} />
       <FindBar id={id} />
-      {tab.url ? <Page id={id} /> : <NewTabPage id={id} />}
+      {tab.error ? <ErrorPage id={id} tab={tab} /> : tab.url ? <Page id={id} /> : <NewTabPage id={id} priv={!!tab.private} />}
+      <AskDialog id={id} />
     </div>
   );
 }
@@ -88,12 +103,8 @@ function Toolbar({ id, tab }: { id: string; tab: BrowserTab }) {
   return (
     // Never wider than the page: what doesn't fit scrolls within the bar (a wider page scrolled sideways without the webview).
     <div className="flex h-10 min-w-0 shrink-0 items-center gap-1 overflow-x-auto px-2 [scrollbar-width:none]" data-testid="browser-toolbar">
-      <IconButton label="Back" disabled={!tab.canBack} onClick={() => go(id, "back")} testId="browser-back">
-        <ArrowLeft />
-      </IconButton>
-      <IconButton label="Forward" disabled={!tab.canForward} onClick={() => go(id, "forward")} testId="browser-forward">
-        <ArrowRight />
-      </IconButton>
+      <HistoryButton id={id} dir="back" disabled={!tab.canBack} />
+      <HistoryButton id={id} dir="forward" disabled={!tab.canForward} />
       {tab.loading ? (
         <IconButton label="Stop loading" onClick={() => go(id, "stop")} testId="browser-stop">
           <X />
@@ -103,7 +114,7 @@ function Toolbar({ id, tab }: { id: string; tab: BrowserTab }) {
           <RotateCw />
         </IconButton>
       )}
-      <AddressBar id={id} url={tab.url} />
+      <AddressBar id={id} tab={tab} />
       {zoom !== 1 && (
         <Tooltip content="This site's zoom. Click for 100%">
           <button className="h-7 shrink-0 rounded-md border px-2 text-xs tabular-nums text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => changeZoom(id, 0)} data-testid="browser-zoom">
@@ -112,6 +123,7 @@ function Toolbar({ id, tab }: { id: string; tab: BrowserTab }) {
         </Tooltip>
       )}
       <DeviceSwitch />
+      <LibraryMenu />
       <IconButton label="Inspect the page (Web Inspector: elements, console, network)" disabled={!tab.url} onClick={() => void browserViewDevtools(id).catch((e) => showError(e, "Couldn't open the inspector"))} testId="browser-inspect">
         <MousePointerSquareDashed />
       </IconButton>
@@ -123,7 +135,9 @@ function Toolbar({ id, tab }: { id: string; tab: BrowserTab }) {
 }
 
 /** The address: shown short ("forgor.app/docs"), whole while editing. Enter loads what's typed, or searches for it. */
-function AddressBar({ id, url }: { id: string; url: string }) {
+function AddressBar({ id, tab }: { id: string; tab: BrowserTab }) {
+  // On the error page: the address that failed (the webview still has the page before it).
+  const url = tab.error?.url || tab.url;
   const [text, setText] = useState(url);
   const [editing, setEditing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -153,11 +167,14 @@ function AddressBar({ id, url }: { id: string; url: string }) {
         setTimeout(() => void focusBrowserView(id).catch(() => {}), 300);
       }}
     >
-      <Globe className="size-3.5 shrink-0 text-muted-foreground" />
-      <input
+      <SiteInfo id={id} tab={tab} />
+      <SuggestingInput
         ref={input}
+        tab={id}
+        active={editing}
+        onPicked={() => input.current?.blur()}
         value={editing ? text : shownAddress(text)}
-        onChange={(e) => setText(e.target.value)}
+        onChange={setText}
         onFocus={(e) => {
           setEditing(true);
           const el = e.target;
@@ -176,10 +193,11 @@ function AddressBar({ id, url }: { id: string; url: string }) {
         autoCapitalize="off"
         autoCorrect="off"
         placeholder="Search or enter an address"
-        className="h-7 min-w-0 flex-1 bg-transparent text-xs outline-none"
+        className="h-7 w-full min-w-0 bg-transparent text-xs outline-none"
         aria-label="Address"
         data-testid="browser-address"
       />
+      <StarButton id={id} url={url} />
     </form>
   );
 }
@@ -197,6 +215,7 @@ const DEVICES: { device: Device; label: string; icon: typeof Monitor }[] = [
   { device: "desktop", label: "Desktop: the whole width", icon: Monitor },
   { device: "tablet", label: `Tablet: ${DEVICE_WIDTH.tablet} px wide`, icon: Tablet },
   { device: "phone", label: `Phone: ${DEVICE_WIDTH.phone} px wide`, icon: Smartphone },
+  { device: "responsive", label: "Responsive: any size, drag its edges", icon: Scaling },
 ];
 
 /** Desktop | Tablet | Phone: the width pages get (every browser tab). */
@@ -218,6 +237,48 @@ function DeviceSwitch() {
         </Tooltip>
       ))}
     </div>
+  );
+}
+
+/** Favourites, history, import and the favourites bar's switch. */
+function LibraryMenu() {
+  const barShown = useBrowser((s) => s.settings.favouritesBar);
+  const historyKeys = useShortcutLabel("browser:history");
+  const barKeys = useShortcutLabel("browser:favourites-bar");
+  const clearKeys = useShortcutLabel("browser:clear-data");
+  const privateKeys = useShortcutLabel("browser:private-tab");
+  return (
+    <DropdownMenu>
+      <Tooltip content="Favourites and history">
+        <DropdownMenuTrigger asChild>
+          <Button size="icon" variant="ghost" aria-label="Favourites and history" className="shrink-0" data-testid="browser-library-menu">
+            <Library />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={openFavourites} data-testid="browser-open-favourites">
+          <Star /> Favourites
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => openLibrary("history")} data-testid="browser-open-history">
+          <History /> History <span className="ml-auto pl-4 text-xs text-muted-foreground">{historyKeys}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => openLibrary("import")} data-testid="browser-open-import">
+          <Download /> Import from another browser…
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={openClearData} data-testid="browser-open-clear">
+          <Eraser /> Clear browsing data… <span className="ml-auto pl-4 text-xs text-muted-foreground">{clearKeys}</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void newPrivateTab()} data-testid="browser-new-private">
+          <VenetianMask /> New private tab <span className="ml-auto pl-4 text-xs text-muted-foreground">{privateKeys}</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={toggleFavouritesBar} data-testid="browser-toggle-bar">
+          {barShown ? <Check /> : <span className="size-4" />} Show favourites bar <span className="ml-auto pl-4 text-xs text-muted-foreground">{barKeys}</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -307,10 +368,18 @@ function Page({ id }: { id: string }) {
   const zoom = useUI((s) => s.settings.zoom);
   const scrollbar = useScrollbarWidth();
   // The webview isn't zoomed with Forgor's page: a phone's 375 px there is 375 / zoom px here.
+  const size = useBrowser((s) => s.size);
+  if (device === "responsive") {
+    return (
+      <ResponsiveFrame size={size} onSize={setResponsiveSize} zoom={zoom} prefix="browser" areaTestId="browser-area">
+        <ViewArea id={id} className="min-h-0 flex-1" />
+      </ResponsiveFrame>
+    );
+  }
   const width = DEVICE_WIDTH[device];
   const style = width ? { width: (width + scrollbar) / zoom } : undefined;
   return (
-    <div className={cn("flex min-h-0 flex-1 justify-center", width && "bg-muted")} data-testid="browser-area" data-device={device}>
+    <div className={cn("flex min-h-0 flex-1 justify-center", width && "bg-muted")} data-testid="browser-area" data-device={device} data-inspector-area={width ? "" : undefined}>
       <ViewArea id={id} className={cn("min-h-0", width ? "max-w-full shrink-0" : "min-w-0 flex-1")} style={style} />
     </div>
   );
@@ -320,7 +389,16 @@ function Page({ id }: { id: string }) {
 function ViewArea({ id, className, style }: { id: string; className?: string; style?: React.CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
   // The address only matters the first time (the webview is made with it); later ones are loaded by `openUrl`.
-  const place = useCallback((rect: Rect, zoom: number) => placeBrowserView(id, useBrowser.getState().tabs[id]?.url || null, rect, zoom).then(() => markStarted(id)), [id]);
+  const place = useCallback(
+    (rect: Rect, zoom: number) => {
+      // The whole area around a device width or Responsive size: a docked Web Inspector goes there, next to the page.
+      const around = ref.current?.closest("[data-inspector-area]")?.getBoundingClientRect();
+      const area = around ? { x: around.left, width: around.width } : undefined;
+      const tab = useBrowser.getState().tabs[id];
+      return placeBrowserView(id, tab?.url || null, rect, zoom, area, !!tab?.private).then(() => markStarted(id));
+    },
+    [id],
+  );
   const hide = useCallback(() => hideBrowserView(id), [id]);
   useWebviewPlacement(ref, place, hide, browserLabel(id));
   const url = useBrowser((s) => s.tabs[id]?.url ?? "");
@@ -332,7 +410,7 @@ function ViewArea({ id, className, style }: { id: string; className?: string; st
 }
 
 /** A tab without a page yet: one box to search or type an address. */
-function NewTabPage({ id }: { id: string }) {
+function NewTabPage({ id, priv }: { id: string; priv: boolean }) {
   const [text, setText] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const engine = useBrowser((s) => s.settings.engine);
@@ -349,6 +427,8 @@ function NewTabPage({ id }: { id: string }) {
       el.focus();
     };
     el.focus();
+    // The request is the box's: left standing, the address bar took it (and the focus) once the page had an address.
+    if (useBrowser.getState().address.tab === id) useBrowser.setState({ address: { tab: null, n: useBrowser.getState().address.n } });
     const timers = [60, 200, 450].map((ms) => setTimeout(take, ms));
     const w = el.ownerDocument.defaultView;
     w?.addEventListener("focus", take);
@@ -356,11 +436,11 @@ function NewTabPage({ id }: { id: string }) {
       timers.forEach(clearTimeout);
       w?.removeEventListener("focus", take);
     };
-  }, [wanted]);
+  }, [wanted, id]);
   const name = ENGINES.find((e) => e.id === engine)?.name ?? "the web";
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pt-[18vh]" data-testid="browser-new-tab-page">
-      <Globe className="mb-4 size-8 text-muted-foreground/60" />
+      {priv ? <VenetianMask className="mb-4 size-8 text-muted-foreground/60" /> : <Globe className="mb-4 size-8 text-muted-foreground/60" />}
       <form
         className="flex w-full max-w-xl items-center gap-2 rounded-lg border bg-background px-3 shadow-raised focus-within:ring-2 focus-within:ring-ring"
         onSubmit={(e) => {
@@ -371,19 +451,23 @@ function NewTabPage({ id }: { id: string }) {
         }}
       >
         <Search className="size-4 shrink-0 text-muted-foreground" />
-        <input
+        <SuggestingInput
           ref={input}
+          tab={id}
+          active
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
           placeholder={`Search ${name} or enter an address`}
-          className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none"
+          listClassName="-left-10 -right-3 mt-2"
+          className="h-10 w-full min-w-0 bg-transparent text-sm outline-none"
           aria-label="Search or enter an address"
           data-testid="browser-new-tab-input"
         />
       </form>
+      {priv ? <PrivateNote /> : <Tiles id={id} />}
     </div>
   );
 }

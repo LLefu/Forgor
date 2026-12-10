@@ -1,3 +1,4 @@
+import { onTauriEvent } from "./events";
 import { isTauri } from "./env";
 
 /**
@@ -138,6 +139,5 @@ export async function onCalendarEvent(handler: (e: CalendarEvent) => void): Prom
     fakeCalendar.handlers.add(handler);
     return () => void fakeCalendar.handlers.delete(handler);
   }
-  const { listen } = await import("@tauri-apps/api/event");
-  return listen<CalendarEvent>("calendar://event", (e) => handler(e.payload));
+  return onTauriEvent<CalendarEvent>("calendar://event", handler);
 }

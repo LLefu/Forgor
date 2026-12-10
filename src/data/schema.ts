@@ -158,6 +158,19 @@ export const MIGRATIONS: string[][] = [
     `ALTER TABLE todos ADD COLUMN source_label TEXT`,
     `CREATE INDEX IF NOT EXISTS todos_source ON todos(source_plugin, source_id)`,
   ],
+  // v14: the Browser plugin's history (data/browserHistory.ts): one row per visit, `at` in ms; `source` is null for
+  // Forgor's own visits, else the browser it was imported from ("chrome", "safari", "zen"), so importing twice adds nothing.
+  [
+    `CREATE TABLE IF NOT EXISTS browser_visits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      url TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      at INTEGER NOT NULL,
+      source TEXT,
+      UNIQUE (url, at)
+    )`,
+    `CREATE INDEX IF NOT EXISTS browser_visits_at ON browser_visits(at)`,
+  ],
 ];
 
 export async function migrate(sql: SqlDriver): Promise<void> {

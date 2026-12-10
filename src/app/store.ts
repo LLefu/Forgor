@@ -174,7 +174,8 @@ interface UIState {
   activateTab: (id: string) => void;
   /** Makes a group the active one (a click or focus inside it). */
   focusGroup: (id: string) => void;
-  closeTab: (id: string) => void;
+  /** Closes a tab; a close guard (`addCloseGuard`) may hold it to ask first, unless `force`. */
+  closeTab: (id: string, opts?: { force?: boolean }) => void;
   /** Closes the other tabs of that tab's group. */
   closeOtherTabs: (id: string) => void;
   /** Closes a group's tabs (all tabs when no group is given). */
@@ -472,6 +473,18 @@ export function setViewRedirects(fns: { view: (v: View) => View | null; folderPa
 /** Everything the right-hand panel can show, closed (it shows one at a time). */
 const NO_PANEL = { selectedTodoId: null, selectedFolderId: null, selectedPluginId: null, pluginPanel: null, listPanel: null } as const;
 
+/**
+ * Asked before a single tab closes (its close button, ⌘W, middle click): a guard
+ * that returns true holds the tab (the Browser asks the page "Leave this page?"
+ * first) and closes it itself with `closeTab(id, { force: true })`. Not plugin API.
+ */
+type CloseGuard = (tab: Tab) => boolean;
+const closeGuards = new Set<CloseGuard>();
+export function addCloseGuard(guard: CloseGuard): () => void {
+  closeGuards.add(guard);
+  return () => closeGuards.delete(guard);
+}
+
 export const useUI = create<UIState>((set, get) => {
   const commit = (saved: Saved) => {
     const next = tidy({ windows: get().windows, ...saved });
@@ -679,7 +692,12 @@ export const useUI = create<UIState>((set, get) => {
       if (id === get().activeGroup || !get().groups.some((g) => g.id === id)) return;
       commit({ ...snapshot(), activeGroup: id });
     },
-    closeTab: (id) => remove((t) => t.id === id),
+    closeTab: (id, opts) => {
+      const tab = get().tabs.find((t) => t.id === id);
+      // A guard that holds the tab closes it itself later (with `force`), or not at all.
+      if (tab && !opts?.force && [...closeGuards].some((guard) => guard(tab))) return;
+      remove((t) => t.id === id);
+    },
     closeOtherTabs: (id) => {
       const group = groupOf(id);
       if (group) remove((t, g) => g.id === group.id && t.id !== id);

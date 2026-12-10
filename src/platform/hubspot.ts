@@ -1,3 +1,4 @@
+import { onTauriEvent } from "./events";
 import { isTauri } from "./env";
 
 /**
@@ -86,8 +87,7 @@ async function call<T = void>(cmd: string, args?: Record<string, unknown>): Prom
 }
 
 async function listen<T>(event: string, fn: (payload: T) => void): Promise<() => void> {
-  const { listen } = await import("@tauri-apps/api/event");
-  return listen<T>(event, (e) => fn(e.payload));
+  return onTauriEvent<T>(event, fn);
 }
 
 const encode = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
@@ -341,9 +341,11 @@ const viewListeners = new Set<(e: ViewEvent) => void>();
 export const startHubspotView = () => (isTauri() ? call("hubspot_view_start") : Promise.resolve());
 export const stopHubspotView = () => (isTauri() ? call("hubspot_view_stop") : Promise.resolve());
 
-export function placeHubspotView(rect: { x: number; y: number; width: number; height: number; viewport: number; window: string }, zoom: number): Promise<void> {
+/** `area`: the tab's whole width when the page is narrower (a device width), where a docked Web Inspector goes next to it. */
+export function placeHubspotView(rect: { x: number; y: number; width: number; height: number; viewport: number; window: string }, zoom: number, area?: { x: number; width: number }): Promise<void> {
   if (!isTauri()) return Promise.resolve();
-  return call("hubspot_view_place", { x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: rect.viewport * zoom, window: rect.window });
+  const around = area ? { areaX: area.x * zoom, areaWidth: area.width * zoom } : {};
+  return call("hubspot_view_place", { x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: rect.viewport * zoom, window: rect.window, ...around });
 }
 
 export const hideHubspotView = () => (isTauri() ? call("hubspot_view_hide") : Promise.resolve());

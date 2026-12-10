@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { noteLinkProps } from "@/app/noteLink";
 import { useItems, type Item } from "@/plugins/items";
 import { enabledPlugins, pluginIcon, pluginView } from "@/plugins/host";
+import type { PluginSearchResult } from "@/plugins/types";
 import { PAGE_TABS } from "@/app/TabBar";
 import { navItemOf } from "@/app/navPages";
 import { completion, matchPages, topHit, type PageEntry } from "./rank";
@@ -157,6 +158,7 @@ export function SearchPanel({ onDone }: { onDone?: () => void }) {
 
   const q = debounced.trim().toLowerCase();
   const plain = !types.length && !folderId; // pages and folders only without filters
+  const pluginResults = usePluginResults(debounced, plain && !openOnly);
   const pageHits = plain ? matchPages(pages, debounced).slice(0, 5) : [];
   const folderHits =
     q && plain
@@ -178,6 +180,7 @@ export function SearchPanel({ onDone }: { onDone?: () => void }) {
     ...folderHits.map((f) => ({ title: basename(f.path), open: done(() => openFolder(f.id)) })),
     ...todos.map(({ todo }) => ({ title: todo.title, open: done(() => useUI.getState().openTodo(todo.id)) })),
     ...itemHits.map((i) => ({ title: i.title || "", open: done(() => i.open()) })),
+    ...pluginResults.flatMap((g) => g.results.map((r) => ({ title: r.title, open: done(r.open) }))),
   ];
   const resultsKey = results.map((r) => r.title).join("\n");
   const best = topHit(
@@ -326,8 +329,55 @@ export function SearchPanel({ onDone }: { onDone?: () => void }) {
             })}
           </Section>
         )}
+        {pluginResults.map((g) => (
+          <Section key={g.plugin} title={g.title} count={g.results.length}>
+            {g.results.map((r) => {
+              const i = at();
+              return <PluginResultHit key={r.id} plugin={g.plugin} result={r} index={i} className={row(i)} onOpen={results[i].open} />;
+            })}
+          </Section>
+        ))}
       </div>
     </div>
+  );
+}
+
+/** Built-in plugins' own results (`searchResults`: the Browser's favourites, history and open tabs), per plugin. */
+function usePluginResults(text: string, on: boolean): { plugin: string; title: string; results: PluginSearchResult[] }[] {
+  const pluginsOn = useUI((s) => s.settings.plugins);
+  const sources = useMemo(() => {
+    void pluginsOn;
+    return enabledPlugins().flatMap((p) => (p.searchResults ? [{ plugin: p.id, ...p.searchResults }] : []));
+  }, [pluginsOn]);
+  const q = text.trim();
+  const { data } = useQuery({
+    queryKey: ["plugin-search", q, sources.map((s) => s.plugin).join()],
+    queryFn: () =>
+      Promise.all(
+        sources.map(async (s) => ({
+          plugin: s.plugin,
+          title: s.title,
+          results: await s.find(q).catch((e) => {
+            console.warn(`Search: ${s.plugin} failed`, e);
+            return [];
+          }),
+        })),
+      ),
+    enabled: on && !!q && sources.length > 0,
+    placeholderData: (prev) => prev,
+  });
+  if (!on || !q) return [];
+  return (data ?? []).filter((g) => g.results.length);
+}
+
+function PluginResultHit({ plugin, result, index, className, onOpen }: { plugin: string; result: PluginSearchResult; index: number; className: string; onOpen: () => void }) {
+  const Icon = pluginIcon(plugin);
+  return (
+    <button onClick={onOpen} data-result={index} className={cn("flex w-full items-center gap-2 text-left text-[13.5px]", className)} data-testid="search-plugin-hit">
+      {result.image ? <img src={result.image} alt="" className="size-4 shrink-0 rounded-sm" /> : <Icon className="size-4 shrink-0 text-muted-foreground" />}
+      <span className="truncate font-medium">{result.title || result.detail || "Untitled"}</span>
+      {result.detail && <span className="ml-auto max-w-[45%] shrink-0 truncate pl-3 text-xs text-muted-foreground">{result.detail}</span>}
+    </button>
   );
 }
 

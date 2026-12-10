@@ -515,13 +515,22 @@ pub(crate) fn top_offset(window: &tauri::Window, viewport: f64) -> f64 {
 /// Shows a child webview over its page's area in `window` (moving it into
 /// that window when its tab moved there).
 pub(crate) fn place(view: &Webview, window: &tauri::Window, x: f64, y: f64, width: f64, height: f64, viewport: f64) -> Result<(), String> {
+    place_in(view, window, x, y, width, height, viewport, None)
+}
+
+/// `place`, for a page narrower than its tab's `area` (`(x, width)`, a device width): a docked
+/// Web Inspector then goes next to the page (inspector.rs).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn place_in(view: &Webview, window: &tauri::Window, x: f64, y: f64, width: f64, height: f64, viewport: f64, area: Option<(f64, f64)>) -> Result<(), String> {
     if view.window().label() != window.label() {
         view.reparent(window).map_err(|e| e.to_string())?;
     }
     view.set_position(LogicalPosition::new(x, y + top_offset(window, viewport))).map_err(|e| e.to_string())?;
     view.set_size(LogicalSize::new(width.max(1.0), height.max(1.0))).map_err(|e| e.to_string())?;
     round_bottom_corners(view);
-    view.show().map_err(|e| e.to_string())
+    view.show().map_err(|e| e.to_string())?;
+    crate::inspector::fit(view, area);
+    Ok(())
 }
 
 /// The work area is a card with 10px corners (`panel-card` in index.css) and a

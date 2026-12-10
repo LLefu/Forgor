@@ -32,9 +32,9 @@ test("Browser: tabs with an address bar that searches, back and forward, links i
   await box.press("Enter");
   await expect(page.getByTestId("browser-address")).toHaveValue("example.com");
   await expect(tabs(page).filter({ hasText: "example.com" })).toHaveAttribute("aria-selected", "true");
-  expect(await fake<string[]>(page, "(b) => b.opened")).toEqual(["https://example.com/"]);
+  await expect.poll(() => fake<string[]>(page, "(b) => b.opened")).toEqual(["https://example.com/"]);
   const first = await tabId(page);
-  expect(await fake<boolean>(page, `(b) => b.pages["${first}"].shown`)).toBe(true);
+  await expect.poll(() => fake<boolean>(page, `(b) => b.pages["${first}"].shown`)).toBe(true);
 
   // Words are searched (Google unless another engine is picked); the whole address shows while editing.
   const address = page.getByTestId("browser-address");
@@ -119,6 +119,20 @@ test("Browser: find on the page, zoom per site, device widths, the inspector", a
   await page.getByTestId("browser-device-phone").click();
   await expect(page.getByTestId("browser-area")).toHaveAttribute("data-device", "phone");
   expect((await page.getByTestId("browser-view").boundingBox())!.width).toBeCloseTo(375, 0);
+  // Responsive (the Hubspot tab's frame): any size, dragged at its edges, remembered.
+  await page.getByTestId("browser-device-responsive").click();
+  await expect(page.getByTestId("browser-area")).toHaveAttribute("data-device", "responsive");
+  const handle = (await page.getByTestId("browser-resize-right").boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 - 50, handle.y + handle.height / 2, { steps: 3 });
+  await page.mouse.move(handle.x + handle.width / 2 - 100, handle.y + handle.height / 2, { steps: 3 });
+  await page.mouse.up();
+  // 1024 to start, 200 narrower, never wider than the area (less its padding)
+  const wide = Math.round(Math.min(824, (await page.getByTestId("browser-area").boundingBox())!.width - 32));
+  await expect(page.getByTestId("browser-responsive-size")).toHaveText(`${wide} × full`);
+  await expect.poll(() => page.getByTestId("browser-view").evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(wide);
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem("forgor.browser.responsive")))!)).toEqual({ width: wide, height: null });
   await page.getByTestId("browser-device-desktop").click();
 
   await page.getByTestId("browser-inspect").click();
