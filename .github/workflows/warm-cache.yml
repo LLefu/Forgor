@@ -1,0 +1,66 @@
+name: Warm release cache
+
+# Releases run on a new tag each time, and a tag's run can only restore caches
+# made on that tag or on main. Without this every release compiled all ~600
+# crates, llama.cpp and sherpa-onnx from scratch (30+ min on macOS). This builds
+# the release (without bundling or signing) on main so the Release workflow finds
+# its dependencies compiled. Keep the toolchain/cache steps and build arguments in
+# step with release.yml: the cache key and Cargo's fingerprints must match.
+#
+# Runs when Rust dependencies or build settings change, and daily: a new stable
+# Rust changes the key, and GitHub drops caches unused for 7 days (a daily
+# restore counts as use; with an exact hit the build is skipped).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src-tauri/Cargo.toml"
+      - "src-tauri/Cargo.lock"
+      - "src-tauri/.cargo/**"
+      - "src-tauri/build.rs"
+      - ".github/workflows/warm-cache.yml"
+      - ".github/workflows/release.yml"
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: warm-cache
+  cancel-in-progress: true
+
+jobs:
+  warm:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ""
+          - platform: macos-latest
+            args: "--target aarch64-apple-darwin"
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
+
+      - id: cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          shared-key: release-${{ matrix.platform }}
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: npm run tauri build -- ${{ matrix.args }} --no-bundle

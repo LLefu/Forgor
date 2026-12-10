@@ -6,10 +6,9 @@ fn main() {
         for path in ["adblock/Package.swift", "adblock/Package.resolved", "adblock/Sources", "adblock/js", "../scripts/adblock.mjs"] {
             println!("cargo:rerun-if-changed={path}");
         }
-        let mut args = vec!["../scripts/adblock.mjs"];
-        if std::env::var("PROFILE").as_deref() == Ok("release") {
-            args.push("--universal");
-        }
+        // The helper is built for the Mac the app is built for (releases: Apple Silicon only).
+        let arch = if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") { "x86_64" } else { "arm64" };
+        let args = ["../scripts/adblock.mjs", "--arch", arch];
         let ok = std::process::Command::new("node").args(&args).status().map(|s| s.success()).unwrap_or(false);
         assert!(ok, "building the ad blocker failed (node scripts/adblock.mjs): needs node, npm ci and Xcode's swift");
     }

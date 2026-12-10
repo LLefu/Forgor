@@ -68,7 +68,7 @@ npm run release 0.2.0
 This bumps the version in `package.json`, `tauri.conf.json` and `Cargo.toml`, commits, tags `v0.2.0` and pushes. The **Release** workflow then:
 
 1. creates a draft GitHub release,
-2. builds and signs the Windows installer and a universal macOS `.dmg` into it,
+2. builds and signs the Windows installer and an Apple Silicon macOS `.dmg` into it (no Intel build),
 3. publishes the release together with `latest.json`, the file installed apps check.
 
 About 15 minutes later every installed copy shows "Update to 0.2.0".

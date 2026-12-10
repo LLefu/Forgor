@@ -5,6 +5,9 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Changed
+- macOS builds are for Apple Silicon Macs only: Intel Macs are no longer supported.
+
 ## 2.2.0 (2026-12-10)
 
 ### Added

@@ -1,7 +1,7 @@
 name: Release
 
-# Builds the Windows installer (.exe / .msi) and the macOS app (.dmg, universal:
-# Apple Silicon + Intel), signs the update bundles and publishes a GitHub
+# Builds the Windows installer (.exe / .msi) and the macOS app (.dmg, Apple
+# Silicon only: nobody uses an Intel Mac, and that halved the build), signs the update bundles and publishes a GitHub
 # release with latest.json. Installed apps then see it under Settings → Updates.
 #
 # Trigger: `npm run release 0.2.0` (bumps versions, commits, tags, pushes).
@@ -57,7 +57,7 @@ jobs:
           - platform: windows-latest
             args: ""
           - platform: macos-latest
-            args: "--target universal-apple-darwin"
+            args: "--target aarch64-apple-darwin"
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -69,11 +69,16 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
 
+      # A tag's run can't use another tag's cache, only main's: warm-cache.yml keeps
+      # main's up to date (same shared-key and steps). Read only here, so tags don't
+      # fill the 10 GB with caches nobody can use.
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          shared-key: release-${{ matrix.platform }}
+          save-if: false
 
       - run: npm ci
 

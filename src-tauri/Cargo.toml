@@ -80,8 +80,9 @@ objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKSnapshotConfigura
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
-codegen-units = 1
-lto = true
+# Thin LTO over the default 16 codegen units: releases build several times faster than
+# fat LTO with one unit (single-threaded), for a slightly bigger binary.
+lto = "thin"
 opt-level = 3
 # No `panic = "abort"`: wry catches Objective-C exceptions it expects (objc2's
 # `exception::catch`, e.g. the "ipc" handler added again when a new window

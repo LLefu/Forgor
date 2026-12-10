@@ -31,10 +31,14 @@ await bundle("scriptlets.js", "scriptlets.js", "forgorScriptlets");
 await bundle("page.js", "page.js", "forgorAdguardPage");
 
 // The helper and its resource bundle go to src-tauri/adblock/out (what the app bundles).
-// `--universal` (release builds) builds both Mac architectures and joins them with lipo.
+// `--arch arm64|x86_64` builds for that Mac (build.rs passes the target's), else this
+// Mac's; `--universal` builds both and joins them with lipo (releases are Apple Silicon only).
 if (process.platform === "darwin" && !process.argv.includes("--js-only")) {
   const universal = process.argv.includes("--universal");
-  const arches = universal ? ["arm64", "x86_64"] : [process.arch === "x64" ? "x86_64" : "arm64"];
+  const archAt = process.argv.indexOf("--arch");
+  const own = archAt > 0 ? process.argv[archAt + 1] : process.arch === "x64" ? "x86_64" : "arm64";
+  if (own !== "arm64" && own !== "x86_64") throw new Error(`--arch: arm64 or x86_64, not ${own}`);
+  const arches = universal ? ["arm64", "x86_64"] : [own];
   const built = arches.map((arch) => {
     const triple = `${arch}-apple-macosx12.0`;
     execFileSync("swift", ["build", "-c", "release", "--package-path", dir, "--triple", triple], { stdio: "inherit" });
