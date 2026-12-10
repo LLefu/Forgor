@@ -14,33 +14,43 @@ export function dayBounds(now: number): { from: number; to: number } {
 }
 
 /**
- * Every account's meetings as one day: declined ones out, the same meeting in two calendars
- * (an invitation to both your accounts) once, by start.
+ * Every account's meetings as one day, by start: the same meeting in two calendars (an invitation to
+ * both your accounts) once. Declined ones stay (the list shows them struck through). A "no" in one
+ * account declines the meeting unless another account said yes or maybe (an invitation to both
+ * accounts that you declined in one and never answered in the other is declined). Of a meeting's
+ * copies the one you said yes with is kept (else one not declined), so its Join and account are right.
  */
 export function mergeMeetings(byAccount: Record<string, CalEvent[]>): Meeting[] {
-  const seen = new Set<string>();
-  const out: Meeting[] = [];
+  const rank = (e: CalEvent) => (e.accepted && !e.declined ? 2 : e.declined ? 0 : 1);
+  const byKey = new Map<string, Meeting>();
+  const accepted = new Set<string>();
+  const declined = new Set<string>();
   for (const [email, events] of Object.entries(byAccount)) {
     for (const e of events) {
-      if (e.declined) continue;
       const key = e.meet ? `meet:${e.meet}` : `${e.title}@${e.start}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({ ...e, email });
+      if (e.declined) declined.add(key);
+      else if (e.accepted) accepted.add(key);
+      const kept = byKey.get(key);
+      if (!kept || rank(e) > rank(kept)) byKey.set(key, { ...e, email });
     }
   }
+  const out = [...byKey.entries()].map(([key, m]) => ({ ...m, declined: declined.has(key) && !accepted.has(key) }));
   return out.sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
 /**
- * What the meeting bar shows: the meeting going on now (the one that started last, when they
- * overlap), else the next one today. Null: nothing left today.
+ * What the meeting bar shows: a meeting you go to that's going on now (the one that started last,
+ * when they overlap), else the next one today; only when there's none of those, a declined one going
+ * on or coming (struck through, never red). Null: nothing left today.
  */
 export function barMeeting(meetings: Meeting[], now: number): { meeting: Meeting; now: boolean } | null {
-  const going = meetings.filter((m) => m.start <= now && now < m.end);
-  if (going.length) return { meeting: going[going.length - 1], now: true };
-  const next = meetings.find((m) => m.start > now);
-  return next ? { meeting: next, now: false } : null;
+  const pick = (list: Meeting[]) => {
+    const going = list.filter((m) => m.start <= now && now < m.end);
+    if (going.length) return { meeting: going[going.length - 1], now: true };
+    const next = list.find((m) => m.start > now);
+    return next ? { meeting: next, now: false } : null;
+  };
+  return pick(meetings.filter((m) => !m.declined)) ?? pick(meetings.filter((m) => m.declined));
 }
 
 /** "in 5 min", "in 1 h 20 min" (rounded up to the minute: "in 0 min" never shows). */
@@ -81,14 +91,15 @@ export const OTHER_CALL_RED_MS = 10 * 60_000;
  * The bar's state. Green (`call`): you're in a Meet call. Red (`started`, with Join): a call has started
  * and you're not in it: a Meet call you haven't joined yet, or a Teams/Zoom call in its first 10 minutes.
  * Anything else going on (no call, a Meet call you were in and left, Teams/Zoom after 10 minutes) is
- * plain: a calendar entry without a call isn't something you're missing.
+ * plain: a calendar entry without a call isn't something you're missing. So is a meeting you declined.
  */
 export function barState(
   shown: { meeting: Meeting; now: boolean } | null,
   o: { inCall: boolean; joined: readonly Joined[]; now: number },
 ): { live: "call" | "started" | null; join: { url: string; meet: boolean } | null } {
   if (o.inCall) return { live: "call", join: null };
-  if (!shown?.now) return { live: null, join: null };
+  // Declined: never red, no Join on the bar (the list keeps a plain Join, in case you go anyway).
+  if (!shown?.now || shown.meeting.declined) return { live: null, join: null };
   const m = shown.meeting;
   if (m.meet) return wasIn(m, o.joined) ? { live: null, join: null } : { live: "started", join: { url: m.meet, meet: true } };
   if (m.call && o.now - m.start < OTHER_CALL_RED_MS) return { live: "started", join: { url: m.call, meet: false } };

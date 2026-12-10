@@ -52,10 +52,11 @@ test("Google Calendar: the meeting bar, today's meetings, Join and the Meet tab"
   await expect(page.getByTestId("sidebar-buttons").getByTestId("nav-settings")).toBeVisible();
   await expect(page.getByTestId("sidebar-buttons").getByTestId("nav-plugins")).toBeVisible();
 
-  // A click: today's meetings (not the declined one), Join on the coming one with a Meet link.
+  // A click: today's meetings (the declined one struck through), Join on the coming one with a Meet link.
   await bar.click();
   const list = page.getByTestId("meeting-list");
-  await expect(list.getByTestId("meeting-row")).toHaveCount(2);
+  await expect(list.getByTestId("meeting-row")).toHaveCount(3);
+  await expect(list.getByTestId("meeting-row").filter({ hasText: "Declined thing" })).toHaveAttribute("data-declined", "true");
   await expect(list.getByTestId("meeting-row").filter({ hasText: "Breakfast sync" }).getByTestId("meeting-join")).toHaveCount(0);
   await list.getByTestId("meeting-row").filter({ hasText: "Standup" }).getByTestId("meeting-join").click();
   await expect.poll(() => page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.meets)).toEqual([MEET]);
@@ -108,6 +109,23 @@ test("Google Calendar: the meeting bar, today's meetings, Join and the Meet tab"
   await expect(bar).toHaveAttribute("data-live", "call");
   await expect(page.getByTestId("meeting-bar-join")).toHaveCount(0);
   await page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.call(false));
+
+  // A declined meeting going on: struck through, never red, no Join on the bar; a plain Join in the list.
+  await setDay(page, [{ id: "skip", title: "Skipped sync", start: now - 5 * min, end: now + 25 * min, meet: PLANNING, link: null, declined: true }]);
+  await expect(bar).toContainText("Skipped sync");
+  await expect(bar).toHaveAttribute("data-declined", "true");
+  await expect(bar).not.toHaveAttribute("data-live");
+  await expect(page.getByTestId("meeting-bar-join")).toHaveCount(0);
+  await bar.click();
+  await expect(list.getByTestId("meeting-row").getByTestId("meeting-join")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  // With one you go to coming, the bar shows that one instead.
+  await setDay(page, [
+    { id: "skip", title: "Skipped sync", start: now - 5 * min, end: now + 25 * min, meet: PLANNING, link: null, declined: true },
+    { id: "next", title: "Design review", start: now + 10 * min, end: now + 40 * min, meet: null, link: null, declined: false },
+  ]);
+  await expect(bar).toContainText("Design review");
+  await expect(bar).not.toHaveAttribute("data-declined");
 
   // A calendar entry without a call (a focus block): going on, but not red and no Join.
   await setDay(page, [{ id: "focus", title: "Work on Lucanet", start: now - 5 * min, end: now + 25 * min, meet: null, link: null, declined: false }]);

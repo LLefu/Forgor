@@ -43,7 +43,9 @@ export function MeetingBar() {
   // Green: you're in the call. Red: a call has started and you're not in it (yet). Else plain (barState).
   const state = barState(shown, { inCall, joined, now });
   const live = state.live;
-  const label = `${title} · ${when}`;
+  // Only a declined meeting is left to show: struck through and muted, never red.
+  const declined = !inCall && !!shown?.meeting.declined;
+  const label = `${title} · ${when}${declined ? " · declined" : ""}`;
   // A call you're missing: Join right on the bar (Meet in its tab, Teams/Zoom the usual way).
   const joinUrl = !compact ? (state.join?.url ?? null) : null;
   const join = () => void joinCall(state.join!, shown!.meeting.title);
@@ -62,6 +64,7 @@ export function MeetingBar() {
       aria-label={compact ? label : undefined}
       data-testid="meeting-bar"
       data-live={live ?? undefined}
+      data-declined={declined || undefined}
     >
       <span className={cn("relative flex shrink-0", !compact && "size-4 items-center justify-center", joinUrl && "mt-0.5")}>
         <Video className={cn(compact ? "size-[18px]" : "size-4", "text-muted-foreground")} />
@@ -76,7 +79,7 @@ export function MeetingBar() {
       </span>
       {!compact && (
         <span className={cn("flex min-w-0 flex-1", joinUrl ? "flex-col items-start" : "items-center gap-2")}>
-          <span className={cn("min-w-0 truncate text-left", joinUrl ? "max-w-full leading-5" : "flex-1")}>{title}</span>
+          <span className={cn("min-w-0 truncate text-left", joinUrl ? "max-w-full leading-5" : "flex-1", declined && "text-muted-foreground line-through")}>{title}</span>
           <span
             className={cn(
               "shrink-0 text-xs font-normal tabular-nums",
@@ -147,22 +150,29 @@ function TodayList({ now, close }: { now: number; close: () => void }) {
         {meetings.map((m) => {
           const done = m.end <= now;
           const going = m.start <= now && now < m.end;
-          // Red only for a call you're missing (barState), like the bar.
+          // Red only for a call you're missing (barState), like the bar; never for one you declined.
           const missing = going && barState({ meeting: m, now: true }, { inCall, joined, now }).live === "started";
           const callUrl = m.meet ?? m.call ?? null;
           return (
             <div
               key={`${m.email}:${m.id}`}
-              className={cn("group flex items-center gap-2 rounded-sm px-2 py-1.5", missing ? "bg-red-500/10" : going && "bg-foreground/[0.04]", done && "opacity-50")}
+              className={cn(
+                "group flex items-center gap-2 rounded-sm px-2 py-1.5",
+                missing ? "bg-red-500/10" : going && "bg-foreground/[0.04]",
+                (done || m.declined) && "opacity-50",
+              )}
               data-testid="meeting-row"
               data-now={going || undefined}
+              data-declined={m.declined || undefined}
             >
               <button type="button" onClick={() => show(m)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                 <span className="w-[86px] shrink-0 text-[11.5px] tabular-nums text-muted-foreground">
                   {timeText(m.start)}–{timeText(m.end)}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px]">{m.title}</span>
+                  <span className={cn("block truncate text-[13px]", m.declined && "line-through")} title={m.declined ? "You declined" : undefined}>
+                    {m.title}
+                  </span>
                   {several && <span className="block truncate text-[11px] text-muted-foreground">{m.email}</span>}
                 </span>
                 {m.link && <ExternalLink className="size-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />}
