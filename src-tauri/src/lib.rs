@@ -13,6 +13,7 @@ mod language;
 mod links;
 mod meetings;
 mod middle_click;
+mod adblock;
 mod browser_import;
 mod browser_page;
 mod reload_key;
@@ -325,6 +326,9 @@ pub fn run() {
             browser_view::browser_data_own,
             browser_view::browser_data_clear,
             browser_view::browser_data_clear_site,
+            adblock::browser_adblock_set,
+            adblock::browser_adblock_update,
+            adblock::browser_adblock_status,
             browser_import::browser_import_sources,
             browser_import::browser_import,
             browser_import::browser_import_open_access,

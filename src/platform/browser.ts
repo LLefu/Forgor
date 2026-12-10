@@ -11,7 +11,7 @@ import type { WebviewLabel } from "./snapshot";
 
 export type BrowserEvent =
   /** What a tab shows now (sent when something changed). `progress` 0–1. */
-  | { kind: "state"; tab: string; url: string; title: string; loading: boolean; progress: number; canBack: boolean; canForward: boolean }
+  | { kind: "state"; tab: string; url: string; title: string; loading: boolean; progress: number; canBack: boolean; canForward: boolean; blocked?: number }
   /** One of Forgor's shortcuts, pressed in the page. */
   | { kind: "shortcut"; tab: string; id: string }
   /** One of the browser's own keys, pressed in the page. */
@@ -170,6 +170,18 @@ export const fakeBrowser = {
   /** The import dialog's answer (the desktop app asks in a native dialog). */
   importAllowed: true,
   accessOpened: 0,
+  /** The ad blocker: the settings Forgor sent last, "Update now" presses, and its status. */
+  adblock: {
+    settings: null as AdblockSettings | null,
+    updates: 0,
+    status: { supported: true, state: "off", updatedAt: null, rules: 0, advanced: 0, error: null } as AdblockStatus,
+  },
+  /** As if the page in `tab` had `n` requests blocked. */
+  block(tab: string, n: number) {
+    const p = fakeBrowser.pages[tab];
+    if (!p) return;
+    emit({ kind: "state", tab, url: p.url, title: titleOf(p.url), loading: false, progress: 1, canBack: p.at > 0, canForward: p.at < p.history.length - 1, blocked: n });
+  },
 };
 
 /** A browser (one profile) Forgor can import from. */
@@ -387,4 +399,66 @@ export function onBrowserEvent(fn: (e: BrowserEvent) => void): () => void {
   if (isTauri()) return onTauriEvent<BrowserEvent>("browser://event", fn);
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+// ------------------------------------------------------------------ ad blocker (src-tauri/src/adblock.rs, macOS)
+
+/** AdGuard's filter lists Forgor offers (ids as AdGuard numbers them). */
+export const ADBLOCK_LISTS = [
+  { id: 2, name: "AdGuard Base", hint: "Ads on most sites, YouTube's included." },
+  { id: 3, name: "AdGuard Tracking Protection", hint: "Trackers and analytics." },
+  { id: 8, name: "AdGuard Dutch", hint: "Ads on Dutch sites." },
+  { id: 18, name: "AdGuard Cookie Notices", hint: "Hides cookie banners." },
+  { id: 14, name: "AdGuard Annoyances", hint: "Pop-ups, newsletter prompts, app banners." },
+] as const;
+
+export interface AdblockSettings {
+  on: boolean;
+  lists: number[];
+  /** Sites (host names without "www.") where blocking is off. */
+  allowed: string[];
+}
+
+export interface AdblockStatus {
+  /** Whether this computer can block at all (macOS). */
+  supported: boolean;
+  state: "off" | "updating" | "ready" | "error";
+  /** When the lists were last downloaded (ms). */
+  updatedAt: number | null;
+  rules: number;
+  advanced: number;
+  error: string | null;
+}
+
+const adblockListeners = new Set<(s: AdblockStatus) => void>();
+
+function fakeAdblockStatus(change: Partial<AdblockStatus>): AdblockStatus {
+  fakeBrowser.adblock.status = { ...fakeBrowser.adblock.status, ...change };
+  for (const fn of adblockListeners) fn(fakeBrowser.adblock.status);
+  return fakeBrowser.adblock.status;
+}
+
+/** Hands the settings to Rust (at start and on every change); lists download in the background. */
+export async function setAdblock(settings: AdblockSettings): Promise<AdblockStatus> {
+  if (isTauri()) return call("browser_adblock_set", { settings });
+  fakeBrowser.adblock.settings = settings;
+  return fakeAdblockStatus(settings.on ? { state: "ready", updatedAt: fakeBrowser.adblock.status.updatedAt ?? Date.now(), rules: 1000 * settings.lists.length, advanced: 100 } : { state: "off" });
+}
+
+/** Downloads the lists again now. */
+export async function updateAdblock(): Promise<AdblockStatus> {
+  if (isTauri()) return call("browser_adblock_update");
+  fakeBrowser.adblock.updates++;
+  return fakeAdblockStatus({ state: "ready", updatedAt: Date.now() });
+}
+
+export async function adblockStatus(): Promise<AdblockStatus> {
+  if (isTauri()) return call("browser_adblock_status");
+  return fakeBrowser.adblock.status;
+}
+
+export function onAdblockStatus(fn: (s: AdblockStatus) => void): () => void {
+  if (isTauri()) return onTauriEvent<AdblockStatus>("browser-adblock://status", fn);
+  adblockListeners.add(fn);
+  return () => adblockListeners.delete(fn);
 }

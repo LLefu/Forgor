@@ -181,3 +181,37 @@ test("Middle click on a link: a new browser tab right after the tab it was click
   await page.evaluate(() => (window as unknown as { __wn: { fakeMiddleClick(u: string, f: string): void } }).__wn.fakeMiddleClick("https://site-tab.example.com/", "hubspot"));
   await expect(tabs(page).filter({ hasText: "site-tab.example.com" })).toHaveCount(1);
 });
+
+test("Browser: the ad blocker's shield counts what was blocked and turns blocking off for one site; its settings", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!(window as unknown as { __wn?: { fakeBrowser?: unknown } }).__wn?.fakeBrowser);
+  await enablePlugin(page, "browser");
+  await page.getByTestId("nav-browser").click();
+  const box = page.getByTestId("browser-new-tab-input");
+  await box.fill("www.example.com");
+  await box.press("Enter");
+  // On by default with AdGuard's Base, Tracking Protection and Dutch lists.
+  await expect.poll(() => fake<unknown>(page, "(b) => b.adblock.settings")).toEqual({ on: true, lists: [2, 3, 8], allowed: [] });
+  const id = await tabId(page);
+  await fake(page, `(b) => b.block("${id}", 7)`);
+  await expect(page.getByTestId("browser-adblock-count")).toHaveText("7");
+
+  await page.getByTestId("browser-adblock").click();
+  await expect(page.getByTestId("browser-adblock-popover")).toContainText("Block ads on example.com");
+  await page.getByTestId("browser-adblock-site").click();
+  await expect.poll(() => fake<string[]>(page, "(b) => b.adblock.settings.allowed")).toEqual(["example.com"]);
+  await expect(page.getByTestId("browser-adblock-count")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Ad blocker settings" }).click();
+  const settings = page.getByTestId("browser-adblock-settings");
+  await expect(settings).toBeVisible();
+  await expect(page.getByTestId("browser-adblock-status")).toContainText("rules");
+  await page.getByTestId("browser-adblock-list-8").uncheck();
+  await expect.poll(() => fake<number[]>(page, "(b) => b.adblock.settings.lists")).toEqual([2, 3]);
+  await settings.getByRole("button", { name: "example.com ×" }).click();
+  await expect.poll(() => fake<string[]>(page, "(b) => b.adblock.settings.allowed")).toEqual([]);
+  await page.getByTestId("browser-adblock-update").click();
+  await expect.poll(() => fake<number>(page, "(b) => b.adblock.updates")).toBe(1);
+  await page.getByTestId("browser-adblock-on").click();
+  await expect.poll(() => fake<boolean>(page, "(b) => b.adblock.settings.on")).toBe(false);
+});

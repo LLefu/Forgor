@@ -264,7 +264,7 @@ const COMMANDS: &[&str] = &["find", "find-next", "find-previous", "new-tab", "ad
 enum BrowserEvent {
     /// What the tab shows now (sent when something changed).
     #[serde(rename_all = "camelCase")]
-    State { tab: String, url: String, title: String, loading: bool, progress: f64, can_back: bool, can_forward: bool },
+    State { tab: String, url: String, title: String, loading: bool, progress: f64, can_back: bool, can_forward: bool, blocked: u32 },
     /// One of Forgor's shortcuts, pressed in the page.
     Shortcut { tab: String, id: String },
     /// One of the browser's own keys (COMMANDS), pressed in the page.
@@ -309,6 +309,8 @@ struct Shown {
     progress: u8,
     can_back: bool,
     can_forward: bool,
+    /// Requests the ad blocker stopped on this page.
+    blocked: u32,
 }
 
 /// Where the page last put a tab, so it can be put back after the inspector moved it.
@@ -358,15 +360,15 @@ fn report(app: &AppHandle, id: &str, url: String, native: Option<Native>) {
         let Some(tab) = tabs.get_mut(id) else { return };
         let url = if url == "about:blank" { String::new() } else { url };
         let now = match native {
-            Some(n) => Shown { url, title: n.title, loading: n.loading, progress: (n.progress.clamp(0.0, 1.0) * 100.0).round() as u8, can_back: n.can_back, can_forward: n.can_forward },
+            Some(n) => Shown { url, title: n.title, loading: n.loading, progress: (n.progress.clamp(0.0, 1.0) * 100.0).round() as u8, can_back: n.can_back, can_forward: n.can_forward, blocked: crate::adblock::blocked(id) },
             // No native answers: the callbacks' title and loading; back and forward are always offered.
-            None => Shown { url, title: tab.title.clone(), loading: tab.loading, progress: if tab.loading { 30 } else { 100 }, can_back: true, can_forward: true },
+            None => Shown { url, title: tab.title.clone(), loading: tab.loading, progress: if tab.loading { 30 } else { 100 }, can_back: true, can_forward: true, blocked: 0 },
         };
         if tab.sent.as_ref() == Some(&now) {
             return;
         }
         tab.sent = Some(now.clone());
-        BrowserEvent::State { tab: id.into(), url: now.url, title: now.title, loading: now.loading, progress: f64::from(now.progress) / 100.0, can_back: now.can_back, can_forward: now.can_forward }
+        BrowserEvent::State { tab: id.into(), url: now.url, title: now.title, loading: now.loading, progress: f64::from(now.progress) / 100.0, can_back: now.can_back, can_forward: now.can_forward, blocked: now.blocked }
     };
     emit(app, event);
 }
@@ -416,6 +418,44 @@ fn read_native(app: &AppHandle, view: &Webview, id: &str) {
 
 /// One thread for all tabs: the one on screen is looked at five times a
 /// second, the others every two seconds (a title can change in the background).
+/// Debug builds: `$TMPDIR/forgor-dev-browser.js` (an expression) is evaluated in every browser
+/// tab and its result printed to the log (pages can't report to Forgor themselves).
+#[cfg(all(debug_assertions, target_os = "macos"))]
+fn dev_probe(app: &AppHandle) {
+    let path = std::env::temp_dir().join("forgor-dev-browser.js");
+    let Ok(script) = std::fs::read_to_string(&path) else { return };
+    let _ = std::fs::remove_file(&path);
+    for (label, view) in app.webviews() {
+        if !is_label(&label) {
+            continue;
+        }
+        let script = script.clone();
+        let _ = view.with_webview(move |wv| {
+            use objc2::runtime::AnyObject;
+            use objc2_foundation::NSString;
+            let source = NSString::from_str(&format!("JSON.stringify((() => {{ try {{ return ({script}); }} catch (e) {{ return String(e); }} }})())"));
+            let label = label.clone();
+            let done = block2::RcBlock::new(move |result: *mut AnyObject, error: *mut AnyObject| {
+                // SAFETY: WebKit hands an NSString (our JSON) or nil, and an NSError or nil.
+                let text = unsafe { result.as_ref() }.map(|r| {
+                    let d: objc2::rc::Retained<NSString> = unsafe { objc2::msg_send![r, description] };
+                    d.to_string()
+                });
+                let err = unsafe { error.as_ref() }.map(|e| {
+                    let d: objc2::rc::Retained<NSString> = unsafe { objc2::msg_send![e, description] };
+                    d.to_string()
+                });
+                eprintln!("dev probe {label}: {} {}", text.unwrap_or_default(), err.unwrap_or_default());
+            });
+            // SAFETY: WKWebView's public evaluateJavaScript:completionHandler:, on the main thread.
+            unsafe {
+                let web = &*(wv.inner() as *const AnyObject);
+                let () = objc2::msg_send![web, evaluateJavaScript: &*source, completionHandler: &*done];
+            }
+        });
+    }
+}
+
 fn watch(app: &AppHandle) {
     static STARTED: std::sync::Once = std::sync::Once::new();
     let app = app.clone();
@@ -425,6 +465,10 @@ fn watch(app: &AppHandle) {
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 tick = tick.wrapping_add(1);
+                #[cfg(all(debug_assertions, target_os = "macos"))]
+                if tick % 5 == 0 {
+                    dev_probe(&app);
+                }
                 let ids: Vec<(String, bool)> = tabs().iter().map(|(id, t)| (id.clone(), t.shown)).collect();
                 for (id, shown) in ids {
                     if shown || tick % 10 == 0 {
@@ -644,6 +688,7 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>, private: bool) -> Result
     // a private tab's are never written to disk.
     builder = if private { builder.incognito(true) } else { builder.data_store_identifier(crate::browser_page::STORE) };
     crate::browser_page::set_app(app);
+    crate::adblock::set_app(app);
     let size = window
         .inner_size()
         .ok()
@@ -708,6 +753,7 @@ pub async fn browser_view_hide(app: AppHandle, webview: Webview, id: String) -> 
 fn close(app: &AppHandle, id: &str) {
     tabs().remove(id);
     crate::browser_page::forget_tab(app, id);
+    crate::adblock::forget_tab(id);
     let Ok(label) = label_of(id) else { return };
     crate::snapshot::forget(&label);
     if let Some(view) = app.get_webview(&label) {

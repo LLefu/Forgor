@@ -34,6 +34,7 @@ import { pluginView } from "../host";
 import { fallbackTitle, hostOf, isEngine, shownAddress, stepZoom, toAddress, type Device, type EngineId } from "./address";
 import { BAR, addImported, findByUrl, insert, linksIn, move, readFavourites, remove, update, type Favourite } from "./favourites";
 import { suggest, type Suggestion } from "./suggest";
+import { startAdblock } from "./adblock";
 
 export const PLUGIN = "browser";
 export const PAGE = "tab";
@@ -59,6 +60,8 @@ export interface BrowserTab {
   private?: boolean;
   /** Why the page didn't load (Forgor's error page shows instead of the webview). */
   error?: PageError | null;
+  /** Requests the ad blocker stopped on the page it shows. */
+  blocked?: number;
 }
 
 /** What a site may use: camera and microphone (remembered per host). */
@@ -507,7 +510,7 @@ function onEvent(e: BrowserEvent) {
   if (!tab) return;
   // A page still on its way keeps the address asked for (the webview says "" until it has one).
   const url = e.url || tab.url;
-  patch(e.tab, { url, title: e.title, loading: e.loading, progress: e.progress, canBack: e.canBack, canForward: e.canForward });
+  patch(e.tab, { url, title: e.title, loading: e.loading, progress: e.progress, canBack: e.canBack, canForward: e.canForward, blocked: e.blocked ?? 0 });
   if (url !== tab.url || e.title !== tab.title) saveTabsSoon();
   // Another site (or a page just made): its own zoom.
   if (url && zoomedFor.get(e.tab) !== hostOf(url)) applyZoom(e.tab, url);
@@ -565,7 +568,7 @@ function followTabs() {
 export function startBrowser(): () => void {
   let stopped = false;
   void pruneVisits(Date.now() - KEEP_HISTORY_DAYS * 86_400_000).catch(() => {});
-  const stops: (() => void)[] = [onBrowserEvent(onEvent), addCloseGuard(guardClose)];
+  const stops: (() => void)[] = [onBrowserEvent(onEvent), addCloseGuard(guardClose), startAdblock()];
   const noteView = (v: View | null) => isBrowserView(v) && get().lastTab !== v.param && set({ lastTab: v.param });
   noteView(useUI.getState().view);
   void load()

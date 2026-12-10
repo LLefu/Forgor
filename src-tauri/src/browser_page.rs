@@ -408,6 +408,26 @@ mod mac {
                 }
             }
 
+            #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+            fn policy(&self, web: &AnyObject, action: &AnyObject, handler: &Block<dyn Fn(isize)>) {
+                // The ad blocker's rules for the page or frame go in before it exists; while the
+                // blocker is still starting (right after Forgor starts), the load waits for it.
+                if crate::adblock::waiting() {
+                    // SAFETY: retaining WebKit's objects to finish the decision a moment later.
+                    let (web, action) = unsafe { (Retained::retain(web as *const AnyObject as *mut AnyObject), Retained::retain(action as *const AnyObject as *mut AnyObject)) };
+                    if let (Some(web), Some(action)) = (web, action) {
+                        let pending = Pending { tab: self.ivars().tab.clone(), inner: self.ivars().inner.clone(), web, action, handler: handler.copy(), until: std::time::Instant::now() + ADBLOCK_WAIT };
+                        return later(pending);
+                    }
+                }
+                decide(&self.ivars().tab, &self.ivars().inner, web, action, handler);
+            }
+
+            #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
+            fn rule_list_action(&self, _web: &AnyObject, identifier: &NSString, action: &AnyObject, _url: Option<&AnyObject>) {
+                crate::adblock::performed_action(&self.ivars().tab, &identifier.to_string(), action);
+            }
+
             #[unsafe(method(webViewDidClose:))]
             fn did_close(&self, _web: &AnyObject) {
                 let tab = &self.ivars().tab;
@@ -437,6 +457,59 @@ mod mac {
             }
         }
     );
+
+    /// How long a page load waits for the ad blocker to get ready (then it loads without).
+    const ADBLOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+
+    /// A navigation waiting for the ad blocker.
+    struct Pending {
+        tab: String,
+        inner: Retained<AnyObject>,
+        web: Retained<AnyObject>,
+        action: Retained<AnyObject>,
+        handler: block2::RcBlock<dyn Fn(isize)>,
+        until: std::time::Instant,
+    }
+
+    /// Looks again in 50 ms (main thread), deciding once the blocker is ready or the time is up.
+    fn later(pending: Pending) {
+        struct Send(Pending);
+        // SAFETY: only ever touched on the main thread (handed straight back to it).
+        unsafe impl std::marker::Send for Send {}
+        let Some(app) = APP.get().cloned() else {
+            return decide(&pending.tab, &pending.inner, &pending.web, &pending.action, &pending.handler);
+        };
+        let boxed = Send(pending);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let app2 = app.clone();
+            let _ = app2.run_on_main_thread(move || {
+                // The whole wrapper moves in (a field alone would be captured without its Send).
+                let boxed = boxed;
+                let p = boxed.0;
+                if crate::adblock::waiting() && std::time::Instant::now() < p.until {
+                    later(p);
+                } else {
+                    decide(&p.tab, &p.inner, &p.web, &p.action, &p.handler);
+                }
+            });
+            let _ = app;
+        });
+    }
+
+    /// Adds the ad blocker's rules, then lets wry's delegate decide (allow when it has no say).
+    fn decide(tab: &str, inner: &AnyObject, web: &AnyObject, action: &AnyObject, handler: &Block<dyn Fn(isize)>) {
+        crate::adblock::before_navigation(web, tab, action);
+        // SAFETY: wry's delegate's own method, with WebKit's arguments as they came.
+        unsafe {
+            let has: Bool = msg_send![inner, respondsToSelector: objc2::sel!(webView:decidePolicyForNavigationAction:decisionHandler:)];
+            if has.as_bool() {
+                let () = msg_send![inner, webView: web, decidePolicyForNavigationAction: action, decisionHandler: handler];
+            } else {
+                handler.call((1,));
+            }
+        }
+    }
 
     /// The address that failed: `NSErrorFailingURLKey` (an NSURL), else the older string key.
     fn failing_url(error: &NSError) -> String {
@@ -505,6 +578,7 @@ mod mac {
             uninstall(tab);
             PROXIES.with(|p| p.borrow_mut().insert(tab.to_string(), Installed { web: Weak::from(web), ui: ui_proxy, nav: nav_proxy }));
         }
+        crate::adblock::attach(web, tab);
     }
 
     /// The pages before (nearest first) and after the current one.

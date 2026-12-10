@@ -4,6 +4,7 @@ version = "2.1.1"
 description = "Forgor: work notes and todos"
 authors = ["LLefu"]
 edition = "2021"
+license = "GPL-3.0-only"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

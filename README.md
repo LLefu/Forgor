@@ -95,3 +95,7 @@ src-tauri/    Rust: plugins, tray, window behaviour
 ```
 
 The UI never talks to Tauri or the disk directly, only to `src/data`, which only uses the two platform interfaces. Adding cloud sync later (e.g. Supabase) means adding another platform implementation.
+
+### Licence
+
+Forgor is licensed under the GNU General Public License v3.0 (`LICENSE`). The Browser plugin's ad blocker uses AdGuard's [SafariConverterLib](https://github.com/AdguardTeam/SafariConverterLib), [Scriptlets](https://github.com/AdguardTeam/Scriptlets) and [ExtendedCss](https://github.com/AdguardTeam/ExtendedCss) (GPL-3.0) and downloads AdGuard's filter lists.

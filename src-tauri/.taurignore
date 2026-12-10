@@ -1,0 +1,5 @@
+# The ad blocker build (scripts/adblock.mjs, run by build.rs): its outputs would restart tauri dev forever.
+adblock/.build/
+adblock/.swiftpm/
+adblock/gen/
+adblock/out/

@@ -3,6 +3,7 @@ import { Switch } from "@/components/ui/switch";
 import { Setting } from "../ui";
 import { ENGINES, type EngineId } from "./address";
 import { setBrowserSetting, useBrowser } from "./state";
+import { AdblockSettings } from "./AdblockParts";
 
 /** The Browser plugin's settings: the search engine, and whether web links clicked in Forgor open in it. */
 export function BrowserSettings() {
@@ -18,6 +19,7 @@ export function BrowserSettings() {
       >
         <Switch checked={settings.openLinks} onCheckedChange={(v) => setBrowserSetting("openLinks", v)} aria-label="Open web links in Forgor" data-testid="browser-open-links" />
       </Setting>
+      <AdblockSettings />
     </div>
   );
 }

@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "adblock/out/ForgorAdblock": "adblock/ForgorAdblock",
+      "adblock/out/swift-psl_PublicSuffixList.bundle/": "adblock/swift-psl_PublicSuffixList.bundle/"
+    }
+  }
+}

@@ -1,4 +1,19 @@
 fn main() {
+    // macOS: the Browser's ad blocker (AdGuard's code): its JS bundles (included by
+    // src/adblock.rs) and the Swift helper in adblock/out (bundled as a resource,
+    // tauri.macos.conf.json). Before tauri-build, which checks that resources exist.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        for path in ["adblock/Package.swift", "adblock/Package.resolved", "adblock/Sources", "adblock/js", "../scripts/adblock.mjs"] {
+            println!("cargo:rerun-if-changed={path}");
+        }
+        let mut args = vec!["../scripts/adblock.mjs"];
+        if std::env::var("PROFILE").as_deref() == Ok("release") {
+            args.push("--universal");
+        }
+        let ok = std::process::Command::new("node").args(&args).status().map(|s| s.success()).unwrap_or(false);
+        assert!(ok, "building the ad blocker failed (node scripts/adblock.mjs): needs node, npm ci and Xcode's swift");
+    }
+
     // `slack-page` / `gmail-page` / `hubspot-page`: the one command Slack's /
     // Gmail's / HubSpot's page may call (src/slack_view.rs, gmail_view.rs,
     // hubspot_view.rs; granted in capabilities/slack.json, gmail.json, hubspot.json; calendar_view.rs, calendar.json). Inline plugins, because declaring

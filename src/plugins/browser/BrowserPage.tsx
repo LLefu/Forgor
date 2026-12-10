@@ -39,6 +39,7 @@ import {
   type BrowserTab,
 } from "./state";
 import { FavouritesBar, StarButton } from "./FavouritesBar";
+import { AdblockButton } from "./AdblockParts";
 import { SuggestingInput } from "./SuggestingInput";
 import { AskDialog, ErrorPage, HistoryButton, PermissionBar, PrivateNote, SiteInfo, Tiles } from "./PageParts";
 
@@ -197,6 +198,7 @@ function AddressBar({ id, tab }: { id: string; tab: BrowserTab }) {
         aria-label="Address"
         data-testid="browser-address"
       />
+      <AdblockButton id={id} tab={tab} />
       <StarButton id={id} url={url} />
     </form>
   );
