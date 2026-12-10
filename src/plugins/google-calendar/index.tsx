@@ -23,7 +23,7 @@ export const googleCalendarPlugin: Plugin = {
   id: PLUGIN,
   name: "Google Calendar",
   description: "Google Calendar itself in a tab, and Google Meet calls in a tab of their own. The meeting bar above the sidebar's buttons shows your next meeting today and how long until it starts; click it for today's meetings with Join buttons.",
-  version: "1.1.0",
+  version: "1.2.0",
   author: "Forgor",
   icon: CalendarDays,
   favicon: calendarFavicon,

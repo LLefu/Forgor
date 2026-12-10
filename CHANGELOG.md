@@ -50,11 +50,28 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - **Middle-click a link** anywhere (Forgor's own pages, and Slack, Gmail, Calendar, HubSpot, T3 Code and browser tabs) to open it in a new tab: Slack and Gmail links in their own tabs, other links in a new browser tab right after the tab you clicked in, in its group, behind it (with the Browser plugin on; otherwise your default browser).
 - ⌘R (Ctrl+R on Windows) reloads or refreshes the page you're on: it presses the page's refresh button (Overview, Todos, Jira, Bitbucket, Plugins, HubSpot, T3 Code) and reloads the Slack, Gmail and Calendar tabs, also while typing in them. Changeable in Settings → Shortcuts.
 - The Todos page has a refresh button: Slack and Gmail todos are checked right away.
+- Todos: make a todo a **subtask** of another ("Make subtask of…" in its panel) and a subtask a todo of its own again ("Make standalone todo"). In the Todos page and the Overview, drag a todo onto another to make it a subtask; in the Overview, drag a subtask out of its parent. Subtasks stay one level deep; each move can be undone from its notice.
+- Notes (with Notion typing on): `[] ` at the start of a line makes a checkbox, and `-`, `[]`, `>` or `"` plus a space at the start of a list item or toggle title turns it into that kind.
+- An open toggle's content has a soft background, so it's clear where you can type (class `toggle-body` for themes).
+- Copy link next to "Open in Jira" and "Open in Bitbucket" on ticket and pull request pages.
+- Google Calendar (1.2.0): meetings you declined stay in today's list, struck through with a plain Join, and never turn the meeting bar red; the bar shows a meeting you're going to first. Join for Teams and Zoom meetings from Outlook invitations (links in the description, Safe Links, newer Teams links).
+- Hubspot (1.3.0): a "Blog listings" button in the bar (Design Manager moved under +). Live works on blog listing pages; Preview says why it can't.
 
 ### Changed
+- Jira, Bitbucket, HubSpot, Gmail and Google Calendar errors are short and readable (no more HTML error pages), with a Retry button on pages.
+- Bitbucket (1.8.0): pull requests you're a reviewer on are now "From colleagues" (Forgor can't tell whether your review is still pending).
+- Exact (1.2.0): the answer language comes from the skill (English in the default skill), so an edited skill can ask for Dutch.
 - Forgor's code now has a licence: the GNU General Public License v3.0 (`LICENSE`), which the ad blocker's AdGuard code needs.
 
 ### Fixed
+- Backspace at the start of a list or checkbox item makes it a plain line, like Notion; the next Backspace joins it to the end of the line above. Before, it became an indented line under the item above.
+- Gmail Forgor (1.2.1): with the dark theme on, mail you wrote, replied to or forwarded could go out with white text. Mail archived or deleted elsewhere leaves the list sooner; everything is checked again every 5 minutes and when you open the Gmail tab.
+- Google Calendar: "Join with Google Meet" in the Calendar tab did nothing; it opens the call in the Meet tab again, in the right account.
+- Slack Forgor (1.3.1): Open on a todo made from Slack shows that exact message, not just its channel.
+- Bitbucket: pull requests with merge conflicts show it at the top of the page again, and Merge stays disabled.
+- Clicking a notification, a search result or a link whose tab is in a window of its own brings that window to the front, also when it was behind the main window.
+- macOS: a tab dropped within its own window on a monitor could still open a new window.
+- macOS: the bottom of T3 Code, Slack, Gmail, Calendar, HubSpot and Browser tabs could be cut off in a window of its own after making that window smaller.
 - The Browser's ad blocker could stay off after Forgor reloaded its plugins, until the next restart (YouTube showed ads).
 - macOS: a tab dragged onto a window of its own on another screen (with a different scale, like a laptop's Retina screen and a monitor) opened yet another window instead of going in.
 
