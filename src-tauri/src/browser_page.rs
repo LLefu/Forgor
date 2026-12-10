@@ -1624,6 +1624,7 @@ pub(crate) fn own_store(app: &AppHandle) -> bool {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn wait_main(app: &AppHandle, start: impl FnOnce(Box<dyn FnOnce(Result<(), String>)>) + Send + 'static) -> Result<(), String> {
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
     app.run_on_main_thread(move || start(Box::new(move |r| { let _ = tx.send(r); }))).map_err(|e| e.to_string())?;
@@ -1638,7 +1639,7 @@ pub(crate) fn clear(app: &AppHandle, since: f64, cookies: bool, cache: bool) -> 
     return wait_main(app, move |done| mac::clear(since, cookies, cache, done));
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, since, wait_main);
+        let _ = (app, since);
         Err("Clearing browsing data works on macOS only for now.".into())
     }
 }
