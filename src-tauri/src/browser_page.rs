@@ -1082,6 +1082,7 @@ mod mac {
         }
         listen(web, mtm, tab);
         crate::adblock::attach(web, tab);
+        crate::browser_fill::attach(web, tab);
     }
 
     /// The pages before (nearest first) and after the current one.
@@ -1260,6 +1261,10 @@ fn same_site(record: &str, host: &str) -> bool {
 
 pub(crate) fn set_app(app: &AppHandle) {
     let _ = APP.set(app.clone());
+}
+
+pub(crate) fn app() -> Option<&'static AppHandle> {
+    APP.get()
 }
 
 /// Puts Forgor's handlers in front of wry's (macOS; elsewhere WebKit/WebView2 keep their own).

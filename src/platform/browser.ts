@@ -445,6 +445,19 @@ export async function setBrowserNotifyChoices(choices: Record<string, "allow" | 
   fakeBrowser.notifyChoices = choices;
 }
 
+// ------------------------------------------------------------------ Proton Pass (pass.proton.me in a panel; src-tauri/src/proton_view.rs)
+
+/** Shows Proton Pass's web app over `rect` (made the first time). The browser build has none. */
+export async function placeProtonView(rect: Rect, zoom: number): Promise<void> {
+  if (!isTauri()) return;
+  return call("proton_view_place", { x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: rect.viewport * zoom, window: rect.window });
+}
+/** Pass's search shows `text` (the site's domain). */
+export const searchProtonView = (text: string): Promise<void> => (isTauri() ? call("proton_view_search", { text }) : Promise.resolve());
+export const hideProtonView = (): Promise<void> => (isTauri() ? call("proton_view_hide") : Promise.resolve());
+export const reloadProtonView = (): Promise<void> => (isTauri() ? call("proton_view_reload") : Promise.resolve());
+export const closeProtonView = (): Promise<void> => (isTauri() ? call("proton_view_close") : Promise.resolve());
+
 export function onBrowserEvent(fn: (e: BrowserEvent) => void): () => void {
   if (isTauri()) return onTauriEvent<BrowserEvent>("browser://event", fn);
   listeners.add(fn);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fallbackTitle, hostOf, shownAddress, siteName, stepZoom, toAddress } from "./address";
+import { fallbackTitle, hostOf, mainDomain, shownAddress, siteName, stepZoom, toAddress } from "./address";
 
 describe("toAddress (what the address bar's text means)", () => {
   const to = (t: string) => toAddress(t, "duckduckgo");
@@ -73,5 +73,19 @@ describe("stepZoom", () => {
     expect(stepZoom(0.5, -1)).toBe(0.5);
     // From a level that isn't on the list (saved by an older version): the nearest one's neighbour.
     expect(stepZoom(1.2, 1)).toBe(1.5);
+  });
+});
+
+describe("mainDomain", () => {
+  it("gives the domain logins are named after", () => {
+    expect(mainDomain("https://start.exactonline.nl/docs/Menu.aspx")).toBe("exactonline.nl");
+    expect(mainDomain("https://www.paypal.com/")).toBe("paypal.com");
+    expect(mainDomain("https://login.exact.com/")).toBe("exact.com");
+    expect(mainDomain("https://www.bbc.co.uk/news")).toBe("bbc.co.uk");
+    expect(mainDomain("https://shop.example.com.au/")).toBe("example.com.au");
+    expect(mainDomain("http://localhost:8080/qbittorrent")).toBe("localhost");
+    expect(mainDomain("http://192.168.1.10:8080/")).toBe("192.168.1.10");
+    expect(mainDomain("")).toBe("");
+    expect(mainDomain("about:blank")).toBe("");
   });
 });

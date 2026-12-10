@@ -40,6 +40,7 @@ import {
 } from "./state";
 import { FavouritesBar, StarButton } from "./FavouritesBar";
 import { AdblockButton } from "./AdblockParts";
+import { ProtonButton } from "./ProtonPanel";
 import { SuggestingInput } from "./SuggestingInput";
 import { AskDialog, ErrorPage, HistoryButton, PermissionBar, PrivateNote, SiteInfo, Tiles } from "./PageParts";
 
@@ -124,6 +125,7 @@ function Toolbar({ id, tab }: { id: string; tab: BrowserTab }) {
         </Tooltip>
       )}
       <DeviceSwitch />
+      <ProtonButton url={tab.error?.url || tab.url} tab={id} />
       <LibraryMenu />
       <IconButton label="Inspect the page (Web Inspector: elements, console, network)" disabled={!tab.url} onClick={() => void browserViewDevtools(id).catch((e) => showError(e, "Couldn't open the inspector"))} testId="browser-inspect">
         <MousePointerSquareDashed />

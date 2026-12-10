@@ -63,6 +63,28 @@ export function siteName(url: string): string {
   return hostOf(url).replace(/^www\./i, "");
 }
 
+/** Second-level names under a country's code ("co.uk", "com.au"): the domain is one part longer there. */
+const SECOND_LEVEL = new Set(["co", "com", "org", "net", "ac", "gov", "edu", "or", "ne", "go"]);
+
+/**
+ * A page's main domain ("start.exactonline.nl" → "exactonline.nl", "www.bbc.co.uk" →
+ * "bbc.co.uk"; localhost and IP addresses as they are), what a password manager's
+ * logins are named after. "" for anything that isn't a web page.
+ */
+export function mainDomain(url: string): string {
+  if (!/^https?:\/\//i.test(url)) return "";
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+  if (host.startsWith("[") || /^\d+(\.\d+){3}$/.test(host) || !host.includes(".")) return host;
+  const parts = host.split(".");
+  const keep = parts.length >= 3 && parts[parts.length - 1].length === 2 && SECOND_LEVEL.has(parts[parts.length - 2]) ? 3 : 2;
+  return parts.slice(-keep).join(".");
+}
+
 /** What the address bar shows: the address without "https://" and a lone "/" at the end. */
 export function shownAddress(url: string): string {
   return url.replace(/^https:\/\//i, "").replace(/^([^/?#]+)\/$/, "$1");

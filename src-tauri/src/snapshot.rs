@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use tauri::http::{Request, Response};
 use tauri::{AppHandle, Manager, Webview};
 
-const LABELS: [&str; 6] = ["code", "slack", "gmail", "hubspot", "calendar", "meet"];
+const LABELS: [&str; 7] = ["code", "slack", "gmail", "hubspot", "calendar", "meet", "proton"];
 
 /// The child webviews a picture may be taken of: the plugins' own, and browser tabs.
 fn known(label: &str) -> bool {

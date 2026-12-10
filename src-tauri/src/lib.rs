@@ -29,6 +29,9 @@ mod gmail_view;
 mod gcal;
 mod browser_view;
 mod calendar_view;
+mod proton_view;
+mod passwords;
+mod browser_fill;
 mod hubspot;
 mod hubspot_view;
 mod inspector;
@@ -327,6 +330,16 @@ pub fn run() {
             browser_view::browser_data_clear,
             browser_view::browser_data_clear_site,
             browser_view::browser_notify_permissions,
+            proton_view::proton_view_place,
+            proton_view::proton_view_hide,
+            proton_view::proton_view_search,
+            passwords::passwords_proton_set,
+            passwords::passwords_proton_status,
+            passwords::passwords_proton_sign_in,
+            passwords::passwords_proton_sign_out,
+            passwords::passwords_proton_refresh,
+            proton_view::proton_view_reload,
+            proton_view::proton_view_close,
             adblock::browser_adblock_set,
             adblock::browser_adblock_update,
             adblock::browser_adblock_status,

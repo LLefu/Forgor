@@ -87,7 +87,8 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     let alive = true;
     const covered = () => {
       const r = el.getBoundingClientRect();
-      return [...doc.querySelectorAll(selector)].some((o) => overlaps(o.getBoundingClientRect(), r));
+      // A popover holding the webview's own area (Proton Pass under the browser's toolbar) doesn't cover it.
+      return [...doc.querySelectorAll(selector)].some((o) => !o.contains(el) && overlaps(o.getBoundingClientRect(), r));
     };
     const dropShot = () => {
       shot?.remove();

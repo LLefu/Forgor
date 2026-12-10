@@ -700,6 +700,7 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>, private: bool) -> Result
     builder = if private { builder.incognito(true) } else { builder.data_store_identifier(crate::browser_page::STORE) };
     crate::browser_page::set_app(app);
     crate::adblock::set_app(app);
+    crate::passwords::set_app(app);
     let size = window
         .inner_size()
         .ok()
