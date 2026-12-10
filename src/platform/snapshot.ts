@@ -1,7 +1,7 @@
 import { isTauri } from "./env";
 
 /** The child webviews a picture can be taken of (src-tauri/src/snapshot.rs). */
-export type WebviewLabel = "code" | "slack" | "gmail" | "hubspot" | "calendar" | "meet" | "proton" | `browser-${string}`;
+export type WebviewLabel = "code" | "slack" | "gmail" | "hubspot" | "calendar" | "meet" | "proton" | `browser-${string}` | `keeper-${string}`;
 
 async function invoke<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");

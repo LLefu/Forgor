@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { KeyRound, RotateCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
-import { useWebviewPlacement, type Rect } from "@/components/useWebviewPlacement";
 import { showError } from "@/components/Toasts";
-import { isTauri } from "@/platform/env";
 import { hideProtonView, placeProtonView, reloadProtonView, searchProtonView } from "@/platform/browser";
 import { mainDomain } from "./address";
+import { VaultView } from "./VaultView";
 import { onPasswordsChanged, onPasswordsOpen, protonSignIn, protonStatus, type ProtonStatus } from "@/platform/passwords";
 import { useUI } from "@/app/store";
-import { usePluginEnabled } from "../host";
+import { pluginIcon, usePluginEnabled } from "../host";
+
+const ProtonIcon = pluginIcon("proton-pass");
 import { tabToShow, tabView } from "./state";
 
 /**
@@ -82,13 +82,13 @@ function ProtonMenu({ url, tab }: { url: string; tab: string }) {
       <Tooltip content="Proton Pass">
         <PopoverTrigger asChild>
           <Button size="icon" variant="ghost" aria-label="Proton Pass" className="shrink-0" data-testid="browser-proton">
-            <KeyRound />
+            <ProtonIcon className="size-4" />
           </Button>
         </PopoverTrigger>
       </Tooltip>
       <PopoverContent
         align="end"
-        className="flex h-[480px] w-[720px] max-w-[calc(100vw-24px)] flex-col overflow-hidden p-0"
+        className="flex w-[720px] max-w-[calc(100vw-24px)] flex-col overflow-hidden p-0"
         // Not on the reload button (its tooltip showed the moment the panel opened): Proton's page is what you use.
         onOpenAutoFocus={(e) => e.preventDefault()}
         data-testid="browser-proton-panel"
@@ -105,7 +105,6 @@ function isBrowserTabInFront(tab: string): boolean {
 }
 
 function ProtonView({ open }: { open: boolean }) {
-  const area = useRef<HTMLDivElement>(null);
   const status = useProtonStatus();
   const needsSignIn = !!status?.installed && !status.signedIn;
   // Not signed in for filling: sign in here (once per opening), which also signs this page in.
@@ -117,22 +116,15 @@ function ProtonView({ open }: { open: boolean }) {
       void protonSignIn().catch(showError);
     }
   }, [open, needsSignIn]);
-  const place = useCallback((rect: Rect, zoom: number) => placeProtonView(rect, zoom), []);
-  useWebviewPlacement(area, place, hideProtonView, "proton");
   return (
-    <>
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b px-3 text-xs text-muted-foreground">
-        <KeyRound className="size-3.5" />
-        <span className="flex-1">{needsSignIn ? "Proton Pass · signing in here also fills passwords in sign-in fields" : "Proton Pass"}</span>
-        <Tooltip content="Reload Proton Pass">
-          <button type="button" className="rounded p-1 hover:bg-foreground/[0.06]" aria-label="Reload Proton Pass" onClick={() => void reloadProtonView().catch(showError)}>
-            <RotateCw className="size-3.5" />
-          </button>
-        </Tooltip>
-      </div>
-      <div ref={area} className="relative min-h-0 flex-1" data-testid="browser-proton-view">
-        {!isTauri() && <p className="p-4 text-sm text-muted-foreground">Proton Pass shows here in the desktop app.</p>}
-      </div>
-    </>
+    <VaultView
+      label="proton"
+      name="Proton Pass"
+      place={placeProtonView}
+      hide={hideProtonView}
+      reload={reloadProtonView}
+      testId="browser-proton-view"
+      defaultHeight={480}
+    />
   );
 }

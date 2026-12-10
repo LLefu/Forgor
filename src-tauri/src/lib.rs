@@ -30,6 +30,7 @@ mod gcal;
 mod browser_view;
 mod calendar_view;
 mod proton_view;
+mod keeper_view;
 mod passwords;
 mod browser_fill;
 mod hubspot;
@@ -340,6 +341,12 @@ pub fn run() {
             passwords::passwords_proton_refresh,
             proton_view::proton_view_reload,
             proton_view::proton_view_close,
+            keeper_view::keeper_view_place,
+            keeper_view::keeper_view_search,
+            keeper_view::keeper_view_hide,
+            keeper_view::keeper_view_reload,
+            keeper_view::keeper_view_close,
+            keeper_view::keeper_view_forget,
             adblock::browser_adblock_set,
             adblock::browser_adblock_update,
             adblock::browser_adblock_status,

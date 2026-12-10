@@ -24,6 +24,7 @@ import { googleCalendarPlugin } from "./google-calendar";
 import { hubspotPlugin } from "./hubspot";
 import { browserPlugin } from "./browser";
 import { protonPassPlugin } from "./proton-pass";
+import { keeperPlugin } from "./keeper";
 import { exactPlugin } from "./exact";
 
 /**
@@ -31,7 +32,7 @@ import { exactPlugin } from "./exact";
  * the built-in ones, then community plugins (community.tsx). The app reads
  * contributions only through here (and only of enabled plugins).
  */
-export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin, slackForgorPlugin, gmailForgorPlugin, googleCalendarPlugin, exactPlugin, hubspotPlugin, browserPlugin, protonPassPlugin];
+export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin, slackForgorPlugin, gmailForgorPlugin, googleCalendarPlugin, exactPlugin, hubspotPlugin, browserPlugin, protonPassPlugin, keeperPlugin];
 const BUILT_IN = PLUGINS.length;
 
 addRemoteQueries(PLUGINS.flatMap((p) => p.remoteQueries ?? []));

@@ -525,3 +525,21 @@ export function onAdblockStatus(fn: (s: AdblockStatus) => void): () => void {
   adblockListeners.add(fn);
   return () => adblockListeners.delete(fn);
 }
+
+// ------------------------------------------------------------------ Keeper (its web vault in a panel, one webview per account; src-tauri/src/keeper_view.rs)
+
+export type KeeperRegion = "us" | "eu" | "au" | "ca" | "jp";
+
+/** Shows a Keeper account's web vault over `rect` (made the first time). The browser build has none. */
+export async function placeKeeperView(account: string, region: KeeperRegion, rect: Rect, zoom: number): Promise<void> {
+  if (!isTauri()) return;
+  return call("keeper_view_place", { account, region, x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: rect.viewport * zoom, window: rect.window });
+}
+/** The vault's search shows `text` (the site's domain). */
+export const searchKeeperView = (account: string, region: KeeperRegion, text: string): Promise<void> => (isTauri() ? call("keeper_view_search", { account, region, text }) : Promise.resolve());
+export const hideKeeperView = (account: string): Promise<void> => (isTauri() ? call("keeper_view_hide", { account }) : Promise.resolve());
+export const reloadKeeperView = (account: string): Promise<void> => (isTauri() ? call("keeper_view_reload", { account }) : Promise.resolve());
+/** One account's page goes (`account`), or all of them. */
+export const closeKeeperViews = (account?: string): Promise<void> => (isTauri() ? call("keeper_view_close", { account: account ?? null }) : Promise.resolve());
+/** A removed account's page and its cookies/site data go. */
+export const forgetKeeperAccount = (account: string): Promise<void> => (isTauri() ? call("keeper_view_forget", { account }) : Promise.resolve());

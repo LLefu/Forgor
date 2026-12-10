@@ -16,7 +16,7 @@ const LABELS: [&str; 7] = ["code", "slack", "gmail", "hubspot", "calendar", "mee
 
 /// The child webviews a picture may be taken of: the plugins' own, and browser tabs.
 fn known(label: &str) -> bool {
-    LABELS.contains(&label) || crate::browser_view::is_label(label)
+    LABELS.contains(&label) || crate::browser_view::is_label(label) || crate::keeper_view::is_label(label)
 }
 pub const SCHEME: &str = "forgorsnap";
 

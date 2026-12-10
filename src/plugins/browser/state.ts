@@ -23,6 +23,7 @@ import {
   openInBrowserView,
   setBrowserNotifyChoices,
   closeProtonView,
+  closeKeeperViews,
   zoomBrowserView,
   type BrowserAsk,
   type BrowserCommand,
@@ -629,6 +630,7 @@ export function startBrowser(): () => void {
     clearTimeout(saveTimer);
     void closeOtherBrowserViews([]).catch(() => {});
     void closeProtonView().catch(() => {});
+    void closeKeeperViews().catch(() => {});
     zoomedFor.clear();
     set({ tabs: Object.fromEntries(Object.entries(get().tabs).map(([id, t]) => [id, { ...t, started: false, loading: false }])) });
   };

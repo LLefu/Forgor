@@ -1,3 +1,4 @@
+import protonFavicon from "./favicon.png";
 import { KeyRound } from "lucide-react";
 import type { Plugin } from "../types";
 import { protonStatus, setProtonPasswords } from "@/platform/passwords";
@@ -16,6 +17,7 @@ export const protonPassPlugin: Plugin = {
   version: "1.0.0",
   author: "Forgor",
   icon: KeyRound,
+  favicon: protonFavicon,
   builtIn: true,
   requires: ["browser"],
   settings: ProtonSettings,

@@ -1156,6 +1156,22 @@ mod mac {
         }
     }
 
+    /// Deletes another webview's data store (a Keeper account removed: keeper_view.rs), macOS 14+.
+    pub fn remove_store(id: [u8; 16]) {
+        // SAFETY: WKWebsiteDataStore's public removeDataStoreForIdentifier:completionHandler: (macOS 14+),
+        // checked first; the block takes the NSError (ignored: a store still in use stays).
+        unsafe {
+            let cls = class!(WKWebsiteDataStore);
+            let has: Bool = msg_send![cls, respondsToSelector: objc2::sel!(removeDataStoreForIdentifier:completionHandler:)];
+            if !has.as_bool() {
+                return;
+            }
+            let uuid = NSUUID::from_bytes(id);
+            let block = RcBlock::new(|_error: *mut AnyObject| {});
+            let () = msg_send![cls, removeDataStoreForIdentifier: &*uuid, completionHandler: &*block];
+        }
+    }
+
     pub fn has_own_store() -> bool {
         store().is_some()
     }
@@ -1415,6 +1431,14 @@ pub(crate) fn go_to(view: &Webview, offset: isize) -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     view.eval(format!("history.go({offset})")).map_err(|e| e.to_string())
+}
+
+/// Deletes a webview data store by its identifier (macOS 14+; elsewhere nothing to do).
+pub(crate) fn remove_store(app: &AppHandle, id: [u8; 16]) {
+    #[cfg(target_os = "macos")]
+    let _ = app.run_on_main_thread(move || mac::remove_store(id));
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, id);
 }
 
 /// Whether browser tabs have a data store of their own (else clearing would reach Slack, Gmail…).

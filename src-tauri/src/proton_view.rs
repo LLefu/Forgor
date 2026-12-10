@@ -76,7 +76,7 @@ static SEARCH: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 /// Types `__TEXT__` into Pass's search box ("Search in all items…"), the way typing would (React
 /// only notices the input event after the native setter), waiting up to 10 s for the box to exist.
-const SEARCH_SCRIPT: &str = r#"(() => {
+pub(crate) const SEARCH_SCRIPT: &str = r#"(() => {
   const text = __TEXT__;
   let tries = 0;
   const go = () => {
@@ -91,7 +91,7 @@ const SEARCH_SCRIPT: &str = r#"(() => {
 })();"#;
 
 /// A site's name as the search gets it: letters, digits, dots, dashes, a port.
-fn valid_search(text: &str) -> bool {
+pub(crate) fn valid_search(text: &str) -> bool {
     text.len() <= 253 && text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'))
 }
 
