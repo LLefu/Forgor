@@ -518,7 +518,7 @@ use crate::outside::open_outside;
 pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, width: f64, height: f64, viewport: f64, window: Option<String>) -> Result<(), String> {
     only_main(&webview)?;
     let window = crate::windows::host(&app, window.as_deref())?;
-    let position = LogicalPosition::new(x, y + crate::windows::top_offset(&window, viewport));
+    let position = LogicalPosition::new(x, y + crate::windows::window_top_offset(&window, viewport));
     let size = LogicalSize::new(width.max(1.0), height.max(1.0));
     if let Some(view) = app.get_webview(LABEL) {
         crate::windows::place(&view, &window, x, y, width, height, viewport)?;

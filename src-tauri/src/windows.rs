@@ -333,10 +333,16 @@ pub fn close_all(app: &AppHandle) {
     }
 }
 
-/// Brings a window to the front: a view opened again where it already is.
+/// Brings a window to the front: a view shown in a window other than the one in
+/// use (a notification, the search popup, a link to a tab that lives there).
+/// Only while Forgor is the app in front: a page navigating by itself must not
+/// pull Forgor over another app.
 #[tauri::command]
 pub fn app_window_focus(app: AppHandle, webview: Webview, id: String) -> Result<(), String> {
     only_main(&webview)?;
+    if !app.windows().values().any(|w| w.is_focused().unwrap_or(false)) {
+        return Ok(());
+    }
     if id == "main" {
         crate::show_main(&app);
         return Ok(());
@@ -372,29 +378,73 @@ pub fn app_window_pointer_outside(app: AppHandle, webview: Webview) -> Result<bo
     pointer_outside(&app)
 }
 
+/// A window's place on screen, for `pointer_outside`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Frame {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Whether `point` is in one of `frames` (all in the same screen space; edges count as inside).
+fn inside_any(point: (f64, f64), frames: &[Frame]) -> bool {
+    let (px, py) = point;
+    frames.iter().any(|f| px >= f.x && py >= f.y && px <= f.x + f.width && py <= f.y + f.height)
+}
+
+/// macOS: the pointer and every shown window straight from AppKit, all in global points with
+/// the primary screen's bottom-left as origin (`NSEvent.mouseLocation`, `NSWindow.frame`): no
+/// conversions in between. tao turns the cursor into pixels with the *primary* screen's scale and
+/// a window's frame with *its own* screen's, and flips y against the main display; any mismatch
+/// there (a Retina laptop next to a 1× monitor, a bigger monitor set up as another screen) made a
+/// tab let go inside a window count as outside every window, and it got a window of its own.
+#[cfg(target_os = "macos")]
+fn pointer_outside(app: &AppHandle) -> Result<bool, String> {
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2_foundation::{NSPoint, NSRect};
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let mut frames = Vec::new();
+        for w in handle.windows().values() {
+            let Ok(ns) = w.ns_window() else { continue };
+            // SAFETY: the window's NSWindow, read on the main thread.
+            unsafe {
+                let ns = &*(ns as *const AnyObject);
+                let visible: Bool = objc2::msg_send![ns, isVisible];
+                let minimized: Bool = objc2::msg_send![ns, isMiniaturized];
+                if !visible.as_bool() || minimized.as_bool() {
+                    continue;
+                }
+                let f: NSRect = objc2::msg_send![ns, frame];
+                frames.push(Frame { x: f.origin.x, y: f.origin.y, width: f.size.width, height: f.size.height });
+            }
+        }
+        let Some(event) = AnyClass::get(c"NSEvent") else { return };
+        // SAFETY: a class method returning a plain struct.
+        let p: NSPoint = unsafe { objc2::msg_send![event, mouseLocation] };
+        let _ = tx.send(((p.x, p.y), frames));
+    })
+    .map_err(|e| e.to_string())?;
+    let (point, frames) = rx.recv_timeout(std::time::Duration::from_secs(2)).map_err(|_| "Couldn't read where the pointer is.".to_string())?;
+    Ok(!inside_any(point, &frames))
+}
+
+/// Elsewhere tao's cursor and window frames are both in the same physical pixels.
+#[cfg(not(target_os = "macos"))]
 fn pointer_outside(app: &AppHandle) -> Result<bool, String> {
     let cursor = app.cursor_position().map_err(|e| e.to_string())?;
-    // macOS (tao): the cursor is turned into pixels with the *primary* screen's scale, a window's
-    // frame with *its own* screen's. With screens of different scales (a Retina laptop and a 1×
-    // monitor) the two didn't match, so a tab let go over a window on the other screen counted as
-    // outside every window and opened a new one. Compared in points (both divided back) they do.
-    // Elsewhere both are already in the same pixels.
-    let (cursor_scale, own_scale) = if cfg!(target_os = "macos") {
-        (app.primary_monitor().ok().flatten().map(|m| m.scale_factor()).unwrap_or(1.0), true)
-    } else {
-        (1.0, false)
-    };
-    let (cx, cy) = (cursor.x / cursor_scale, cursor.y / cursor_scale);
-    let inside = app.windows().values().any(|w| {
-        if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false) {
-            return false;
-        }
-        let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) else { return false };
-        let s = if own_scale { w.scale_factor().unwrap_or(1.0) } else { 1.0 };
-        let (x, y, width, height) = (pos.x as f64 / s, pos.y as f64 / s, size.width as f64 / s, size.height as f64 / s);
-        cx >= x && cy >= y && cx < x + width && cy < y + height
-    });
-    Ok(!inside)
+    let frames: Vec<Frame> = app
+        .windows()
+        .values()
+        .filter(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+        .filter_map(|w| {
+            let (pos, size) = (w.outer_position().ok()?, w.outer_size().ok()?);
+            Some(Frame { x: pos.x as f64, y: pos.y as f64, width: size.width as f64, height: size.height as f64 })
+        })
+        .collect();
+    Ok(!inside_any((cursor.x, cursor.y), &frames))
 }
 
 /// The tab drag being watched (a newer one stops the older watch).
@@ -472,7 +522,11 @@ pub fn on_event(window: &tauri::Window, event: &WindowEvent) {
             let _ = window.emit_to("main", "app-window://close", id);
         }
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-            let (Ok(pos), Ok(size), Ok(scale)) = (window.outer_position(), window.inner_size(), window.scale_factor()) else { return };
+            // macOS: the outer size. The window has no title bar row (`overlay_title_bar`), so it's the same as the
+            // inner size there, and Tauri's inner size is stale once a child webview was made in the window (it
+            // then reads tao's own view, which wry took out of the window: its size when the window was made).
+            let size = if cfg!(target_os = "macos") { window.outer_size() } else { window.inner_size() };
+            let (Ok(pos), Ok(size), Ok(scale)) = (window.outer_position(), size, window.scale_factor()) else { return };
             if window.is_minimized().unwrap_or(false) {
                 return;
             }
@@ -493,18 +547,98 @@ pub(crate) fn host(app: &AppHandle, window: Option<&str>) -> Result<tauri::Windo
 }
 
 /// On macOS wry places a child webview by flipping y against the height of
-/// the window's content view, which reaches under the title bar, while the
-/// page measures from below it. `viewport` is the page's own height (window
-/// pixels): the difference is how far down the webview must go (0 in full
+/// its superview (the window's content view), which can reach further down
+/// than the page measures from. `viewport` is the page's own height (window
+/// points): the difference is how far down the webview must go (0 in full
 /// screen and on other systems).
-pub(crate) fn top_offset(window: &tauri::Window, viewport: f64) -> f64 {
-    if !cfg!(target_os = "macos") || viewport <= 0.0 {
+///
+/// The content view's height is read from the view itself, never from
+/// `Window::inner_size`: once a child webview has been made in a window
+/// (`add_child`: a browser tab first shown in a window of its own), Tauri's
+/// inner size is tao's own view, which wry took out of the window when it put
+/// the page in: its size when the window was made. A window made smaller than
+/// that then pushed every child webview down by the difference, its bottom
+/// cut off by the window's edge.
+fn top_offset(view: &Webview, viewport: f64) -> f64 {
+    if viewport <= 0.0 {
         return 0.0;
     }
-    let (Ok(inner), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
+    superview_height(view).map(|h| offset_below(h, viewport)).unwrap_or(0.0)
+}
+
+/// How far down a child webview goes in a superview `parent` points tall, for a page `viewport` points tall.
+fn offset_below(parent: f64, viewport: f64) -> f64 {
+    if viewport <= 0.0 || !parent.is_finite() {
         return 0.0;
-    };
-    (inner.height as f64 / scale - viewport).max(0.0)
+    }
+    (parent - viewport).max(0.0)
+}
+
+#[cfg(target_os = "macos")]
+fn superview_height(view: &Webview) -> Option<f64> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    view.with_webview(move |wv| {
+        use objc2::runtime::AnyObject;
+        use objc2_foundation::NSRect;
+        // SAFETY: on macOS `inner()` is the WKWebView (an NSView), and this runs on the main thread.
+        let height = unsafe {
+            let web = &*(wv.inner() as *const AnyObject);
+            let parent: *mut AnyObject = objc2::msg_send![web, superview];
+            if parent.is_null() {
+                None
+            } else {
+                let frame: NSRect = objc2::msg_send![&*parent, frame];
+                Some(frame.size.height)
+            }
+        };
+        let _ = tx.send(height);
+    })
+    .ok()?;
+    rx.recv_timeout(std::time::Duration::from_secs(1)).ok().flatten()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn superview_height(_view: &Webview) -> Option<f64> {
+    None
+}
+
+/// `top_offset` for a child webview about to be made in `window` (it goes into the window's content view).
+pub(crate) fn window_top_offset(window: &tauri::Window, viewport: f64) -> f64 {
+    if viewport <= 0.0 {
+        return 0.0;
+    }
+    content_height(window).map(|h| offset_below(h, viewport)).unwrap_or(0.0)
+}
+
+#[cfg(target_os = "macos")]
+fn content_height(window: &tauri::Window) -> Option<f64> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            use objc2::runtime::AnyObject;
+            use objc2_foundation::NSRect;
+            let Ok(ns) = target.ns_window() else { return };
+            // SAFETY: the window's NSWindow, read on the main thread.
+            let height = unsafe {
+                let ns = &*(ns as *const AnyObject);
+                let content: *mut AnyObject = objc2::msg_send![ns, contentView];
+                if content.is_null() {
+                    None
+                } else {
+                    let frame: NSRect = objc2::msg_send![&*content, frame];
+                    Some(frame.size.height)
+                }
+            };
+            let _ = tx.send(height);
+        })
+        .ok()?;
+    rx.recv_timeout(std::time::Duration::from_secs(1)).ok().flatten()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn content_height(_window: &tauri::Window) -> Option<f64> {
+    None
 }
 
 /// Shows a child webview over its page's area in `window` (moving it into
@@ -527,7 +661,7 @@ pub(crate) fn place_in(view: &Webview, window: &tauri::Window, x: f64, y: f64, w
     if view.window().label() != window.label() {
         view.reparent(window).map_err(|e| e.to_string())?;
     }
-    view.set_position(LogicalPosition::new(x, y + top_offset(window, viewport))).map_err(|e| e.to_string())?;
+    view.set_position(LogicalPosition::new(x, y + top_offset(view, viewport))).map_err(|e| e.to_string())?;
     view.set_size(LogicalSize::new(width.max(1.0), height.max(1.0))).map_err(|e| e.to_string())?;
     round_bottom_corners(view);
     view.show().map_err(|e| e.to_string())?;
@@ -681,6 +815,38 @@ mod tests {
         assert!(label_of("a-b").is_err());
         assert_eq!(id_of("w-abc"), Some("abc"));
         assert_eq!(id_of("main"), None);
+    }
+
+    fn frame(x: f64, y: f64, width: f64, height: f64) -> Frame {
+        Frame { x, y, width, height }
+    }
+
+    #[test]
+    fn pointer_inside_a_window_on_any_screen() {
+        // Points, origin at the primary screen's bottom-left (macOS): a laptop at 0,0 (1512×982), a bigger
+        // monitor above it (2560×1440) and one to its left, partly below (negative x and y).
+        let laptop = frame(100.0, 50.0, 1200.0, 800.0);
+        let above = frame(200.0, 1100.0, 2200.0, 1300.0);
+        let left = frame(-1800.0, -300.0, 1600.0, 1000.0);
+        let frames = [laptop, above, left];
+        assert!(inside_any((600.0, 400.0), &frames));
+        assert!(inside_any((2300.0, 2390.0), &frames), "near the top of the big window above");
+        assert!(inside_any((-1000.0, -200.0), &frames), "a screen with negative coordinates");
+        assert!(inside_any((100.0, 850.0), &frames), "edges count as inside");
+        assert!(!inside_any((1400.0, 400.0), &frames), "beside the laptop's window");
+        assert!(!inside_any((600.0, 1000.0), &frames), "between the screens' windows");
+        assert!(!inside_any((-100.0, 0.0), &frames));
+        assert!(!inside_any((600.0, 400.0), &[]));
+    }
+
+    #[test]
+    fn child_webviews_go_down_only_by_what_the_page_lacks() {
+        assert_eq!(offset_below(900.0, 900.0), 0.0);
+        assert_eq!(offset_below(900.0, 872.0), 28.0);
+        // A page as tall as its superview or taller (zoom rounding): never up.
+        assert_eq!(offset_below(700.0, 720.5), 0.0);
+        assert_eq!(offset_below(700.0, 0.0), 0.0);
+        assert_eq!(offset_below(f64::NAN, 700.0), 0.0);
     }
 }
 

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { MAIN_WINDOW, layoutOfGroup, loadSaved, tidy, useUI, windowOfGroup, type Group } from "./store";
+import { MAIN_WINDOW, layoutOfGroup, loadSaved, onWindowReveal, tidy, useUI, windowOfGroup, type Group } from "./store";
+import { releaseMakesWindow } from "./windows";
 import { groupIds } from "./layout";
 
 function reset() {
@@ -77,6 +78,48 @@ describe("windows of their own", () => {
     ui().setView({ kind: "all" });
     expect(ui().tabs.filter((t) => t.view.kind === "all")).toHaveLength(1);
     expect(windowOfGroup(ui().windows, ui().activeGroup)).toBe(ui().windows[0].id);
+  });
+
+  it("showing a view that lives in another window brings that window to the front", async () => {
+    const asked: string[] = [];
+    const stop = onWindowReveal((id) => asked.push(id));
+    const flush = () => new Promise((r) => setTimeout(r));
+    try {
+      ui().moveTabToNewWindow("t2");
+      const win = ui().windows[0].id;
+      // The user clicking or focusing a window never asks (a late focus event put the main window back on top).
+      ui().focusWindow(MAIN_WINDOW);
+      ui().focusWindow(win);
+      ui().focusWindow(MAIN_WINDOW);
+      await flush();
+      expect(asked).toEqual([]);
+      // A notification in the main window opening the tab that's in the other one.
+      ui().setView({ kind: "all" }, { preview: true });
+      await flush();
+      expect(asked).toEqual([win]);
+      // Already in front, and used: nothing to do.
+      ui().focusWindow(win);
+      ui().setView({ kind: "all" });
+      await flush();
+      expect(asked).toEqual([win]);
+      // From the other window back to a tab in the main one (the search popup there, a link).
+      ui().setView({ kind: "overview" });
+      await flush();
+      expect(asked).toEqual([win, MAIN_WINDOW]);
+      // Also when the active split view was already in that window but another window is in use.
+      ui().focusWindow(win);
+      useUI.setState({ currentWindow: MAIN_WINDOW });
+      ui().setView({ kind: "all" });
+      await flush();
+      expect(asked).toEqual([win, MAIN_WINDOW, win]);
+      // A tab activated by id (an agent in the AI activity list).
+      ui().focusWindow(MAIN_WINDOW);
+      ui().activateTab("t2");
+      await flush();
+      expect(asked).toEqual([win, MAIN_WINDOW, win, win]);
+    } finally {
+      stop();
+    }
   });
 
   it("the window closes with its last tab, and the main window becomes active", () => {
@@ -159,5 +202,21 @@ describe("windows of their own", () => {
     expect(t.layout).toEqual({ kind: "group", id: "a" });
     expect(t.groups.map((g) => g.id)).toEqual(["a", "b"]);
     expect(t.windows).toHaveLength(1);
+  });
+});
+
+describe("a tab let go outside every window", () => {
+  const base = { outside: true, dropped: false, current: true, tabsOpen: true };
+  it("gets a window of its own", () => {
+    expect(releaseMakesWindow(base)).toBe(true);
+  });
+  it("not when it was let go over a window, or a drop took it there", () => {
+    expect(releaseMakesWindow({ ...base, outside: false })).toBe(false);
+    // Rust said outside, but a Forgor window's page got the drop: it landed in a window.
+    expect(releaseMakesWindow({ ...base, dropped: true })).toBe(false);
+  });
+  it("not when that drag already ended or its tabs are gone", () => {
+    expect(releaseMakesWindow({ ...base, current: false })).toBe(false);
+    expect(releaseMakesWindow({ ...base, tabsOpen: false })).toBe(false);
   });
 });
