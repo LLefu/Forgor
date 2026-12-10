@@ -326,6 +326,7 @@ pub fn run() {
             browser_view::browser_data_own,
             browser_view::browser_data_clear,
             browser_view::browser_data_clear_site,
+            browser_view::browser_notify_permissions,
             adblock::browser_adblock_set,
             adblock::browser_adblock_update,
             adblock::browser_adblock_status,

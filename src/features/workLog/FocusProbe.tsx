@@ -59,8 +59,11 @@ function PluginSubject({ view }: { view: PluginView }) {
 
 function PluginPageSubject({ view, base }: { view: PluginView; base: WorkSubject }) {
   const { label } = usePluginTab(view);
-  const useSubject = getPlugin(view.plugin)?.pages?.[view.page]?.useWorkSubject ?? noSubject;
+  const plugin = getPlugin(view.plugin);
+  const useSubject = plugin?.pages?.[view.page]?.useWorkSubject ?? noSubject;
   const s = useSubject(view.param);
+  // A built-in page can ask to leave no trace (a private browser tab).
+  if (plugin?.builtIn && s?.unlogged === true) return <Report subject={null} />;
   const subject: WorkSubject = {
     ...base,
     title: (typeof s?.title === "string" && s.title.trim()) || (typeof label === "string" && label.trim()) || base.title,

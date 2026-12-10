@@ -2,9 +2,15 @@ import { test, expect, type Page } from "@playwright/test";
 import { enablePlugin } from "./plugins";
 
 // Phase 3 of the Browser: most visited tiles, back/forward lists, error pages, page dialogs and sign-ins,
-// camera/microphone per site, clearing data, private tabs. `__wn.fakeBrowser` plays the pages.
+// camera/microphone per site, clearing data, private tabs; and sites' notifications. `__wn.fakeBrowser` plays the pages.
 
-type Win = { __wn: { fakeBrowser: Record<string, unknown>; sql: { select<T>(q: string, a?: unknown[]): Promise<T[]> } } };
+type Win = {
+  __wn: {
+    fakeBrowser: Record<string, unknown>;
+    sql: { select<T>(q: string, a?: unknown[]): Promise<T[]> };
+    notifications: { sent(): { title: string; body: string }[]; played(): string[] };
+  };
+};
 const fake = <T,>(page: Page, src: string) => page.evaluate((s) => new Function("b", `return (${s})(b)`)((window as unknown as Win).__wn.fakeBrowser) as T, src);
 const tabs = (page: Page) => page.getByTestId("tab");
 const tabId = async (page: Page) => (await page.getByTestId("browser-page").getAttribute("data-tab"))!;
@@ -229,4 +235,125 @@ test("Browser: closing a tab whose page has unsaved changes asks first", async (
   await page.getByTestId("browser-ask-ok").click();
   await expect(tab).toHaveCount(0);
   await expect.poll(() => fake<string[]>(page, "(b) => b.closed")).toContain(id);
+});
+
+test("Browser: a site asks before it notifies; an allowed site's notifications are Forgor's own, a few per tab at a time", async ({ page }) => {
+  await start(page);
+  await open(page, "https://nosy.example/");
+  const id = await tabId(page);
+  const sent = () => page.evaluate(() => (window as unknown as Win).__wn.notifications.sent().map((n) => `${n.title} | ${n.body}`));
+  const played = () => page.evaluate(() => (window as unknown as Win).__wn.notifications.played());
+  const choices = () => fake<Record<string, string>>(page, "(b) => b.notifyChoices");
+  const asks = (tab: string) => fake<string>(page, `(b) => b.askNotifications("${tab}")`);
+  const notifies = (tab: string, title: string, body = "", silent = false) => fake<boolean>(page, `(b) => b.notify("${tab}", ${JSON.stringify(title)}, ${JSON.stringify(body)}, ${silent})`);
+  const bar = page.getByTestId("browser-permission");
+
+  // A question nobody answers goes when the tab moves on to another site, and nothing is remembered.
+  await expect.poll(() => fake<string | undefined>(page, `(b) => b.pages["${id}"] && b.pages["${id}"].url`)).toBe("https://nosy.example/");
+  expect(await asks(id)).toBe("asked");
+  await expect(bar).toContainText("nosy.example wants to show notifications");
+  await fake(page, `(b) => b.navigate("${id}", "https://chat.example/")`);
+  await expect(bar).toHaveCount(0);
+  await expect.poll(() => fake<number>(page, "(b) => b.asks.length")).toBe(0);
+  expect(await choices()).toEqual({});
+
+  // The page asks (Notification.requestPermission()): a bar; until it's answered nothing gets through.
+  expect(await asks(id)).toBe("asked");
+  await expect(bar).toHaveAttribute("data-kind", "notifications");
+  await expect(bar).toContainText("chat.example wants to show notifications");
+  expect(await notifies(id, "Too early")).toBe(false);
+  // Allow: remembered for the site, the page hears it.
+  await page.getByTestId("browser-permission-allow").click();
+  await expect(bar).toHaveCount(0);
+  await expect.poll(choices).toEqual({ "chat.example": "allow" });
+  expect(await asks(id)).toBe("granted");
+
+  // Its notification is Forgor's own: the site named, Forgor's sound.
+  expect(await notifies(id, "Bob Smith", "Lunch at one?")).toBe(true);
+  await expect.poll(sent).toEqual(["Bob Smith | chat.example · Lunch at one?"]);
+  await expect.poll(played).toEqual(["chime"]);
+  // A few per tab at a time: the rest of a burst is dropped, and it makes no second sound.
+  expect(await fake<boolean[]>(page, `(b) => [1, 2, 3, 4].map((n) => b.notify("${id}", "Burst " + n))`)).toEqual([true, true, false, false]);
+  await expect.poll(sent).toEqual(["Bob Smith | chat.example · Lunch at one?", "Burst 1 | chat.example", "Burst 2 | chat.example"]);
+  expect(await played()).toEqual(["chime"]);
+
+  // In the bell's list under Browser (one row for the tab); a click shows the tab again.
+  await page.getByTestId("nav-overview").click();
+  await page.getByTestId("notifications-button").click();
+  const group = page.getByTestId("notifications-panel").locator('[data-testid="notification-group"][data-source="browser"]');
+  await expect(group.getByTestId("notification-entry")).toHaveCount(1);
+  await expect(group.getByTestId("notification-entry")).toContainText("Burst 2");
+  await expect(group.getByTestId("notification-count")).toHaveText("×3");
+  await group.getByTestId("notification-entry").click();
+  await expect(tabs(page).filter({ hasText: "chat.example" })).toHaveAttribute("aria-selected", "true");
+  await expect(group.getByTestId("notification-entry")).toHaveAttribute("data-unread", "false");
+
+  // The lock in the address bar shows the site's choice and changes it: blocked, nothing arrives and the page hears "denied".
+  await page.getByTestId("browser-site-info").click();
+  await expect(page.getByTestId("browser-site-notifications")).toHaveValue("allow");
+  await page.getByTestId("browser-site-notifications").selectOption("block");
+  await expect.poll(choices).toEqual({ "chat.example": "block" });
+  await page.keyboard.press("Escape");
+  await fake(page, "(b) => { b.notified = {}; }");
+  expect(await notifies(id, "Blocked now")).toBe(false);
+  expect(await asks(id)).toBe("denied");
+  await expect(bar).toHaveCount(0);
+
+  // The plugin's settings list the sites; × forgets the choice, so the site asks again.
+  await page.getByTestId("nav-plugins").click();
+  await page.getByTestId("plugin-card-browser").click();
+  const site = page.getByTestId("browser-notify-site");
+  await expect(site).toHaveText("chat.example ×");
+  await expect(site).toHaveAttribute("data-choice", "blocked");
+  await site.click();
+  await expect(page.getByTestId("browser-notify-none")).toBeVisible();
+  await expect.poll(choices).toEqual({});
+  expect(await asks(id)).toBe("asked");
+  await tabs(page).filter({ hasText: "chat.example" }).click();
+  await page.getByTestId("browser-permission-allow").click();
+  await expect.poll(choices).toEqual({ "chat.example": "allow" });
+  await expect(page.getByTestId("browser-notify-site")).toHaveAttribute("data-choice", "allowed");
+
+  // "Site notifications" switched off on the plugin: allowed sites stay quiet.
+  await page.getByTestId("notify-browser-site").click();
+  expect(await notifies(id, "Muted")).toBe(true);
+  await page.waitForTimeout(300);
+  expect(await sent()).toHaveLength(3);
+  await page.getByTestId("notify-browser-site").click();
+  expect(await notifies(id, "Back on", "Hello again")).toBe(true);
+  await expect.poll(async () => (await sent()).slice(-1)).toEqual(["Back on | chat.example · Hello again"]);
+
+  // A notification its site wants silent makes no sound (the site may play its own).
+  await page.waitForTimeout(3100); // past the pause between two sounds
+  await fake(page, "(b) => { b.notified = {}; }");
+  const sounds = (await played()).length;
+  expect(await notifies(id, "Quiet", "No sound please", true)).toBe(true);
+  await expect.poll(async () => (await sent()).slice(-1)).toEqual(["Quiet | chat.example · No sound please"]);
+  expect(await played()).toHaveLength(sounds);
+  expect(await notifies(id, "Loud")).toBe(true);
+  await expect.poll(async () => (await played()).length).toBe(sounds + 1);
+
+  // A private tab's sites never notify, and aren't asked about.
+  await page.getByTestId("browser-library-menu").click();
+  await page.getByTestId("browser-new-private").click();
+  const priv = await tabId(page);
+  await open(page, "https://chat.example/");
+  await expect.poll(() => fake<string[]>(page, "(b) => b.privateTabs")).toEqual([priv]);
+  await expect.poll(() => fake<string | undefined>(page, `(b) => b.pages["${priv}"] && b.pages["${priv}"].url`)).toBe("https://chat.example/");
+  expect(await asks(priv)).toBe("denied");
+  expect(await notifies(priv, "From a private tab")).toBe(false);
+  await expect(bar).toHaveCount(0);
+  await page.getByTestId("browser-site-info").click();
+  await expect(page.getByTestId("browser-site-notifications-private")).toBeVisible();
+  await expect(page.getByTestId("browser-site-notifications")).toHaveCount(0);
+  expect(await sent()).toHaveLength(6);
+
+  // A choice made under the lock in a private tab counts there, but isn't saved with the site's name.
+  await page.getByTestId("browser-site-camera").selectOption("block");
+  await page.keyboard.press("Escape");
+  const cam = await fake<number>(page, `(b) => b.ask("${priv}", "camera", { host: "chat.example" })`);
+  await expect.poll(async () => (await fake<{ ask: number; ok: boolean }[]>(page, "(b) => b.answers")).find((a) => a.ask === cam)).toEqual({ ask: cam, ok: false });
+  await expect(bar).toHaveCount(0);
+  const saved = await page.evaluate(async () => (await (window as unknown as Win).__wn.sql.select<{ value: string }>("SELECT value FROM settings WHERE key = 'plugin:browser:permissions'"))[0]?.value ?? "{}");
+  expect(JSON.parse(saved)).toEqual({ "chat.example": { notifications: "allow" } });
 });

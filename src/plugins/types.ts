@@ -383,6 +383,8 @@ export interface WorkSubjectInfo {
   /** Stable id of what it's about ("jira:NZP-41"), the same in every entry about it. */
   ref?: string | null;
   folderId?: string | null;
+  /** Built-in plugins only (not in the public API): nothing is logged while this page is in front (a private browser tab). */
+  unlogged?: boolean;
 }
 
 export interface NoteHeaderProps {

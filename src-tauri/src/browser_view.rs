@@ -8,7 +8,9 @@
 //! new tab) it says by trying to open a `forgor-browser:` address, which
 //! `navigation_allowed` cancels and turns into an event for the main page
 //! (like the HubSpot tab's find bar). Everything a page can ask that way is
-//! harmless and on a fixed list.
+//! harmless and on a fixed list. Site notifications come through a WebKit
+//! message handler instead (browser_page.rs): a page notifies at any moment,
+//! and a navigation started then would stop the page's own.
 //!
 //! The address, title, loading state and whether there's a page to go back to
 //! are read by a watcher (`watch`) and sent to the main page when they change:
@@ -280,6 +282,9 @@ enum BrowserEvent {
     Ask { ask: crate::browser_page::Ask },
     /// The page agreed to close (after `browser_view_try_close`).
     Closed { tab: String },
+    /// A site the person allowed shows a notification (`host`: its site, with the port when it has one;
+    /// `silent`: the site asked for no sound).
+    Notify { tab: String, host: String, title: String, body: String, silent: bool },
 }
 
 fn emit(app: &AppHandle, event: BrowserEvent) {
@@ -296,6 +301,10 @@ pub(crate) fn emit_closed(app: &AppHandle, tab: &str) {
 
 pub(crate) fn emit_ask(app: &AppHandle, ask: crate::browser_page::Ask) {
     emit(app, BrowserEvent::Ask { ask });
+}
+
+pub(crate) fn emit_notify(app: &AppHandle, tab: &str, host: &str, title: String, body: String, silent: bool) {
+    emit(app, BrowserEvent::Notify { tab: tab.into(), host: host.into(), title, body, silent });
 }
 
 // ------------------------------------------------------------------ what the tabs show
@@ -664,6 +673,8 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>, private: bool) -> Result
         .initialization_script(NATIVE_DIALOGS_SCRIPT)
         // Trackpad swipes: the page's own history (swipe.rs).
         .initialization_script(&crate::swipe::page_history())
+        // `Notification` for sites (browser_page.rs swaps it when the person's choices change).
+        .initialization_script(&crate::browser_page::notify_script(private))
         .on_page_load(move |_, payload| {
             if let Some(tab) = tabs().get_mut(&load_id) {
                 tab.loading = matches!(payload.event(), tauri::webview::PageLoadEvent::Started);
@@ -703,7 +714,7 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>, private: bool) -> Result
             return Err(e.to_string());
         }
     };
-    crate::browser_page::install(&view, id);
+    crate::browser_page::install(&view, id, private);
     crate::code_view::park(&view)?;
     watch(app);
     Ok(view)
@@ -893,6 +904,15 @@ pub async fn browser_view_go_to(app: AppHandle, webview: Webview, id: String, of
         return Ok(());
     }
     crate::browser_page::go_to(&view_of(&app, &id)?, offset as isize)
+}
+
+/// Which sites may show notifications (host → "allow" | "block"): all of the person's
+/// choices, at start and whenever one changes.
+#[tauri::command]
+pub async fn browser_notify_permissions(app: AppHandle, webview: Webview, choices: BTreeMap<String, String>) -> Result<(), String> {
+    only_main(&webview)?;
+    crate::browser_page::set_notify_choices(&app, choices);
+    Ok(())
 }
 
 /// Whether browser tabs keep their cookies apart (macOS 14+): clearing is only offered then.

@@ -54,6 +54,15 @@ export function hostOf(url: string): string {
   }
 }
 
+/**
+ * A web page's site as the work log names it ("github.com", "localhost:3000";
+ * no "www."), "" for anything that isn't a web page (the new tab page).
+ */
+export function siteName(url: string): string {
+  if (!/^https?:\/\//i.test(url)) return "";
+  return hostOf(url).replace(/^www\./i, "");
+}
+
 /** What the address bar shows: the address without "https://" and a lone "/" at the end. */
 export function shownAddress(url: string): string {
   return url.replace(/^https:\/\//i, "").replace(/^([^/?#]+)\/$/, "$1");

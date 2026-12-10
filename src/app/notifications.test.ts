@@ -22,4 +22,17 @@ describe("notify", () => {
     await notify("jira", "assigned", { title: "WEB-1", body: "Yours now" });
     expect(played).toEqual(["chime"]);
   });
+
+  it("keeps notifications that come in at the same moment apart, with one sound (a web page showing three at once)", async () => {
+    // Well after the test above's sound: a burst makes one, and the next sound waits a few seconds.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 10_000);
+    try {
+      const ids = await Promise.all([1, 2, 3].map((n) => notify("browser", "site", { title: `Message ${n}`, body: "chat.example" })));
+      expect(new Set(ids).size).toBe(3);
+      expect(played).toEqual(["chime"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

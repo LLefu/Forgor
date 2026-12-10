@@ -4,6 +4,7 @@ import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { addCloseGuard, useUI, type PluginView, type Tab, type View } from "@/app/store";
 import { openLinkInNewTab, registerLinkOpener } from "@/app/links";
 import { runShortcutById } from "@/app/shortcuts";
+import { notify } from "@/app/notifications";
 import { showError } from "@/components/Toasts";
 import { fetchFavicon } from "@/platform/favicon";
 import {
@@ -20,6 +21,7 @@ import {
   focusBrowserView,
   onBrowserEvent,
   openInBrowserView,
+  setBrowserNotifyChoices,
   zoomBrowserView,
   type BrowserAsk,
   type BrowserCommand,
@@ -31,13 +33,17 @@ import { addVisit, clearVisits, importVisits, pruneVisits, setVisitTitle, visite
 import { queryClient } from "@/app/queries";
 import { browserImport, type ImportSource } from "@/platform/browser";
 import { pluginView } from "../host";
-import { fallbackTitle, hostOf, isEngine, shownAddress, stepZoom, toAddress, type Device, type EngineId } from "./address";
+import type { WorkSubjectInfo } from "../types";
+import { fallbackTitle, hostOf, isEngine, shownAddress, siteName, stepZoom, toAddress, type Device, type EngineId } from "./address";
 import { BAR, addImported, findByUrl, insert, linksIn, move, readFavourites, remove, update, type Favourite } from "./favourites";
 import { suggest, type Suggestion } from "./suggest";
 import { startAdblock } from "./adblock";
+import { notifyChoicesOf, siteNotification } from "./siteNotifications";
 
 export const PLUGIN = "browser";
 export const PAGE = "tab";
+/** The plugin's one kind of notification: what sites the person allowed show. */
+export const SITE_NOTIFICATION = "site";
 /** Favourites, history and import: one page, the section as its param. */
 export const LIBRARY = "library";
 export type LibrarySection = "history" | "import";
@@ -64,8 +70,9 @@ export interface BrowserTab {
   blocked?: number;
 }
 
-/** What a site may use: camera and microphone (remembered per host). */
-export type Permission = "camera" | "microphone";
+/** What a site may use: camera, microphone, and showing notifications (remembered per site). */
+export type Permission = "camera" | "microphone" | "notifications";
+export const PERMISSIONS: Permission[] = ["camera", "microphone", "notifications"];
 export type PermissionChoice = "allow" | "block";
 
 export interface BrowserSettings {
@@ -114,8 +121,10 @@ interface State {
   recentFolders: string[];
   /** Questions pages are waiting on (dialogs, sign-ins, camera…), oldest first. */
   asks: BrowserAsk[];
-  /** Camera / microphone choices per host. */
+  /** Camera / microphone / notification choices per site (its host, with the port when it has one). */
   permissions: Record<string, Partial<Record<Permission, PermissionChoice>>>;
+  /** Choices made in private tabs: never saved, gone when Forgor quits ("ask" there goes over a kept choice). */
+  privatePermissions: Record<string, Partial<Record<Permission, PermissionChoice | "ask">>>;
   /** Sites removed from the new tab page's tiles. */
   hiddenTiles: string[];
   /** The Clear browsing data dialog. */
@@ -164,6 +173,7 @@ export const useBrowser = create<State>(() => ({
   recentFolders: [],
   asks: [],
   permissions: {},
+  privatePermissions: {},
   hiddenTiles: [],
   clearOpen: false,
 }));
@@ -270,6 +280,7 @@ async function load() {
     permissions: readPermissions(permissions),
     hiddenTiles: Array.isArray(hiddenTiles) ? hiddenTiles.filter((h): h is string => typeof h === "string").slice(0, 200) : [],
   });
+  sendNotifyChoices();
 }
 
 /** Private tabs open when Forgor quit: their pages are gone, so their Forgor tabs close. */
@@ -281,7 +292,7 @@ function readPermissions(raw: unknown): State["permissions"] {
   for (const [host, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!v || typeof v !== "object") continue;
     const entry: Partial<Record<Permission, PermissionChoice>> = {};
-    for (const p of ["camera", "microphone"] as const) {
+    for (const p of PERMISSIONS) {
       const c = (v as Record<string, unknown>)[p];
       if (c === "allow" || c === "block") entry[p] = c;
     }
@@ -502,6 +513,7 @@ function onEvent(e: BrowserEvent) {
   }
   if (e.kind === "ask") return onAsk(e.ask);
   if (e.kind === "closed") return closeNow(e.tab);
+  if (e.kind === "notify") return siteNotifies(e.tab, e.host, e.title, e.body, e.silent === true);
   if (e.kind === "found") {
     if (get().find.tab === e.tab) set({ find: { ...get().find, count: e.count, index: e.index } });
     return;
@@ -512,6 +524,7 @@ function onEvent(e: BrowserEvent) {
   const url = e.url || tab.url;
   patch(e.tab, { url, title: e.title, loading: e.loading, progress: e.progress, canBack: e.canBack, canForward: e.canForward, blocked: e.blocked ?? 0 });
   if (url !== tab.url || e.title !== tab.title) saveTabsSoon();
+  if (url !== tab.url) dropNotifyAsks(e.tab, url);
   // Another site (or a page just made): its own zoom.
   if (url && zoomedFor.get(e.tab) !== hostOf(url)) applyZoom(e.tab, url);
   if (url && !e.loading && !tab.private && !tab.error) {
@@ -804,6 +817,22 @@ export async function importFrom(source: ImportSource, what: { favourites: boole
   return { favourites, visits, problems: got.problems };
 }
 
+// ------------------------------------------------------------------ the work log
+
+/**
+ * What the work log notes while a browser tab is in front: its site, so
+ * browsing adds up per site (no folder: sites aren't tied to clients, the
+ * user's rule). A private tab leaves nothing, and the new tab page is just
+ * the tab's label.
+ */
+export function useBrowserWorkSubject(id: string | undefined): WorkSubjectInfo | null {
+  const priv = useBrowser((s) => !!(id && s.tabs[id]?.private));
+  // The site only: a page loading or moving within its site changes nothing here.
+  const site = useBrowser((s) => siteName((id && s.tabs[id]?.url) || ""));
+  if (priv) return { unlogged: true };
+  return site ? { title: site, kind: "site", ref: `site:${site}` } : null;
+}
+
 // ------------------------------------------------------------------ private tabs
 
 /** A new private tab (⇧⌘N): its cookies and site data are forgotten when it closes; no history. */
@@ -811,21 +840,25 @@ export const newPrivateTab = () => newTab(undefined, { private: true });
 
 // ------------------------------------------------------------------ what pages ask
 
-const isMedia = (kind: BrowserAsk["kind"]) => kind === "camera" || kind === "microphone" || kind === "camera-microphone";
+/** What a permission question (camera, microphone, notifications) asks for; [] for a dialog or sign-in. */
+export const permissionsOf = (kind: BrowserAsk["kind"]): Permission[] =>
+  kind === "camera" ? ["camera"] : kind === "microphone" ? ["microphone"] : kind === "camera-microphone" ? ["camera", "microphone"] : kind === "notifications" ? ["notifications"] : [];
 
-/** What a camera/microphone question asks for. */
-export const permissionsOf = (kind: BrowserAsk["kind"]): Permission[] => (kind === "camera" ? ["camera"] : kind === "microphone" ? ["microphone"] : kind === "camera-microphone" ? ["camera", "microphone"] : []);
+const isPermission = (kind: BrowserAsk["kind"]) => permissionsOf(kind).length > 0;
 
-/** Choices made in private tabs (forgotten when Forgor quits). */
-const privateChoices: State["permissions"] = {};
-
+/** The choice that counts for a site in `tab`: the kept one, or what was chosen in private tabs (for a private tab). */
 function choiceFor(tab: string, host: string, p: Permission): PermissionChoice | undefined {
-  return get().tabs[tab]?.private ? (privateChoices[host]?.[p] ?? get().permissions[host]?.[p]) : get().permissions[host]?.[p];
+  const kept = get().permissions[host]?.[p];
+  if (!get().tabs[tab]?.private) return kept;
+  const here = get().privatePermissions[host]?.[p];
+  return here ? (here === "ask" ? undefined : here) : kept;
 }
 
 function onAsk(ask: BrowserAsk) {
   if (!get().tabs[ask.tab] || get().asks.some((a) => a.id === ask.id)) return;
-  if (isMedia(ask.kind)) {
+  if (isPermission(ask.kind)) {
+    // A private tab's sites never notify (the desktop app doesn't even ask).
+    if (ask.kind === "notifications" && get().tabs[ask.tab]?.private) return void answerBrowserAsk(ask.id, false).catch(() => {});
     const choices = permissionsOf(ask.kind).map((p) => choiceFor(ask.tab, ask.host, p));
     // Remembered: answered without asking (blocked if any part is).
     if (choices.includes("block")) return void answerBrowserAsk(ask.id, false).catch(() => {});
@@ -843,25 +876,27 @@ export function answerAsk(ask: BrowserAsk, ok: boolean, more: { text?: string; u
     closing.delete(ask.tab);
     if (ok) closing.set(ask.tab, setTimeout(() => closeNow(ask.tab), CLOSE_WAIT));
   }
-  if (isMedia(ask.kind)) setPermissions(ask.tab, ask.host, permissionsOf(ask.kind), ok ? "allow" : "block");
+  if (isPermission(ask.kind)) setTabPermission(ask.tab, ask.host, permissionsOf(ask.kind), ok ? "allow" : "block");
   void answerBrowserAsk(ask.id, ok, more).catch((e) => showError(e, "Browser"));
 }
 
-function setPermissions(tab: string, host: string, which: Permission[], choice: PermissionChoice | null) {
+/**
+ * A site's choice made in `tab` (the bar's answer, the lock's popover): kept
+ * for the site, or, made in a private tab, only until Forgor quits and only
+ * for private tabs (the site's name isn't saved). null: ask again.
+ */
+export function setTabPermission(tab: string, host: string, which: Permission[], choice: PermissionChoice | null) {
   if (!host) return;
   if (get().tabs[tab]?.private) {
-    const entry = { ...privateChoices[host] };
-    for (const p of which) {
-      if (choice) entry[p] = choice;
-      else delete entry[p];
-    }
-    privateChoices[host] = entry;
+    const entry = { ...get().privatePermissions[host] };
+    for (const p of which) entry[p] = choice ?? "ask";
+    set({ privatePermissions: { ...get().privatePermissions, [host]: entry } });
     return;
   }
   setSitePermission(host, which, choice);
 }
 
-/** A site's camera/microphone choice (null: ask again next time). */
+/** A site's camera / microphone / notifications choice (null: ask again next time). */
 export function setSitePermission(host: string, which: Permission[], choice: PermissionChoice | null) {
   const permissions = { ...get().permissions };
   const entry = { ...permissions[host] };
@@ -873,6 +908,50 @@ export function setSitePermission(host: string, which: Permission[], choice: Per
   else delete permissions[host];
   set({ permissions });
   save("permissions", permissions);
+  sendNotifyChoices();
+}
+
+// ------------------------------------------------------------------ site notifications
+
+let sentChoices = "";
+
+/**
+ * Rust gets every site's notification choice (at start and when one changes):
+ * it tells the pages (`Notification.permission`) and lets only allowed sites'
+ * notifications through.
+ */
+function sendNotifyChoices() {
+  const choices = notifyChoicesOf(get().permissions);
+  const json = JSON.stringify(choices);
+  if (json === sentChoices) return;
+  sentChoices = json;
+  void setBrowserNotifyChoices(choices).catch((e) => console.warn("Browser: couldn't pass on the notification choices", e));
+}
+
+/**
+ * An allowed site's page showed a notification: it becomes Forgor's own (with
+ * its sound, in the bell's list, where a click opens the tab). Rust only lets
+ * allowed sites through, a few per tab at a time; the choice kept here has the
+ * last word. `silent`: the site asked for no sound (it may play its own).
+ */
+function siteNotifies(tabId: string, site: string, title: string, body: string, silent: boolean) {
+  const tab = get().tabs[tabId];
+  if (!tab || tab.private || get().permissions[site]?.notifications !== "allow") return;
+  void notify(PLUGIN, SITE_NOTIFICATION, { ...siteNotification(site, title, body), open: { page: PAGE, pageParam: tabId } }, { silent }).catch((e) => console.warn("Browser: couldn't show a site's notification", e));
+}
+
+/**
+ * The tab went to another site: the question the site before it asked about
+ * notifications goes with it, unanswered (nothing is remembered; without this
+ * its bar stayed over the next sites). Only notifications: they're asked by
+ * the tab's own page, a camera can be asked for by a frame from elsewhere.
+ */
+function dropNotifyAsks(tabId: string, url: string) {
+  const site = hostOf(url);
+  const gone = get().asks.filter((a) => a.tab === tabId && a.kind === "notifications" && a.host !== site);
+  if (!gone.length) return;
+  set({ asks: get().asks.filter((a) => !gone.includes(a)) });
+  for (const a of gone) void answerBrowserAsk(a.id, false).catch(() => {});
 }
 
 // ------------------------------------------------------------------ errors
@@ -913,10 +992,11 @@ export async function clearData(since: number, what: { history: boolean; cookies
   if (what.cookies || what.cache) await clearBrowserData(since, what.cookies, what.cache);
 }
 
-/** The site info popover's "Clear site data": its cookies and storage, its camera/microphone choices and zoom. */
+/** The site info popover's "Clear site data": its cookies and storage, and its camera, microphone and notification choices. */
 export async function clearSite(host: string) {
   await clearBrowserSite(host);
-  setSitePermission(host, ["camera", "microphone"], null);
+  setSitePermission(host, PERMISSIONS, null);
+  if (get().privatePermissions[host]) set({ privatePermissions: Object.fromEntries(Object.entries(get().privatePermissions).filter(([h]) => h !== host)) });
 }
 
 // ------------------------------------------------------------------ closing a tab ("Leave this page?")

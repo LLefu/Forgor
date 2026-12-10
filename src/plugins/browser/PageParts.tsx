@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Camera, Globe, History, Lock, Mic, RotateCw, ShieldAlert, TriangleAlert, VenetianMask, WifiOff, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bell, Camera, Globe, History, Lock, Mic, RotateCw, ShieldAlert, TriangleAlert, VenetianMask, WifiOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,7 @@ import {
   permissionsOf,
   proceedAnyway,
   restoreTiles,
-  setSitePermission,
+  setTabPermission,
   toNewTabPage,
   useBrowser,
   useZoomOf,
@@ -38,7 +38,8 @@ import {
 } from "./state";
 import { SiteIcon } from "./SuggestingInput";
 
-const isMedia = (a: BrowserAsk) => permissionsOf(a.kind).length > 0;
+/** A question the permission bar asks (camera, microphone, notifications), not a dialog. */
+const isPermission = (a: BrowserAsk) => permissionsOf(a.kind).length > 0;
 
 // ------------------------------------------------------------------ dialogs and sign-ins
 
@@ -48,7 +49,7 @@ const isMedia = (a: BrowserAsk) => permissionsOf(a.kind).length > 0;
  * oldest first.
  */
 export function AskDialog({ id }: { id: string }) {
-  const ask = useBrowser((s) => s.asks.find((a) => a.tab === id && !isMedia(a)));
+  const ask = useBrowser((s) => s.asks.find((a) => a.tab === id && !isPermission(a)));
   if (!ask) return null;
   return <AskForm key={ask.id} ask={ask} />;
 }
@@ -111,18 +112,18 @@ function AskForm({ ask }: { ask: BrowserAsk }) {
   );
 }
 
-const WHAT: Record<string, string> = { camera: "your camera", microphone: "your microphone", "camera-microphone": "your camera and microphone" };
+const WHAT: Record<string, string> = { camera: "use your camera", microphone: "use your microphone", "camera-microphone": "use your camera and microphone", notifications: "show notifications" };
 
-/** A site asks for the camera and/or microphone: a bar under the toolbar (remembered per site). */
+/** A site asks for the camera, the microphone or to show notifications: a bar under the toolbar (remembered per site). */
 export function PermissionBar({ id }: { id: string }) {
-  const ask = useBrowser((s) => s.asks.find((a) => a.tab === id && isMedia(a)));
+  const ask = useBrowser((s) => s.asks.find((a) => a.tab === id && isPermission(a)));
   if (!ask) return null;
-  const Icon = ask.kind === "microphone" ? Mic : Camera;
+  const Icon = ask.kind === "notifications" ? Bell : ask.kind === "microphone" ? Mic : Camera;
   return (
     <div className="flex min-h-10 shrink-0 items-center gap-2 border-b bg-muted/50 px-3 py-1.5 text-[13px]" data-testid="browser-permission" data-kind={ask.kind}>
       <Icon className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1">
-        <span className="font-medium">{ask.host || "This page"}</span> wants to use {WHAT[ask.kind]}.
+        <span className="font-medium">{ask.host || "This page"}</span> wants to {WHAT[ask.kind]}.
       </span>
       <Button size="sm" variant="ghost" onClick={() => answerAsk(ask, false)} data-testid="browser-permission-block">
         Block
@@ -203,18 +204,27 @@ const CHOICES: { value: "ask" | PermissionChoice; label: string }[] = [
   { value: "block", label: "Block" },
 ];
 
-/** The icon at the start of the address bar: secure or not, and the site's camera/microphone, zoom and data. */
+const SITE_PERMISSIONS: { id: Permission; label: string; icon: typeof Camera }[] = [
+  { id: "camera", label: "Camera", icon: Camera },
+  { id: "microphone", label: "Microphone", icon: Mic },
+  { id: "notifications", label: "Notifications", icon: Bell },
+];
+
+/** The icon at the start of the address bar: secure or not, and the site's camera, microphone and notifications, zoom and data. */
 export function SiteInfo({ id, tab }: { id: string; tab: BrowserTab }) {
   const url = tab.error?.url || tab.url;
   const host = hostOf(url);
   const secure = /^https:/i.test(url) && !tab.error?.certificate;
-  const permissions = useBrowser((s) => s.permissions[host]);
+  const kept = useBrowser((s) => s.permissions[host]);
+  const here = useBrowser((s) => s.privatePermissions[host]);
+  // A private tab shows (and changes) its own choices over the kept ones: nothing about its sites is saved.
+  const permissions = tab.private ? { ...kept, ...here } : kept;
   const zoom = useZoomOf(url);
   const [open, setOpen] = useState(false);
   if (!url || !host) return tab.private ? <VenetianMask className="size-3.5 shrink-0 text-muted-foreground" /> : <Globe className="size-3.5 shrink-0 text-muted-foreground" />;
   const Icon = tab.private ? VenetianMask : secure ? Lock : ShieldAlert;
   const label = secure ? "Connection is secure" : tab.error?.certificate ? "Certificate not trusted" : "Not secure";
-  const set = (p: Permission, v: "ask" | PermissionChoice) => setSitePermission(host, [p], v === "ask" ? null : v);
+  const set = (p: Permission, v: "ask" | PermissionChoice) => setTabPermission(id, host, [p], v === "ask" ? null : v);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip content={tab.private ? `Private tab · ${label}` : label}>
@@ -233,13 +243,20 @@ export function SiteInfo({ id, tab }: { id: string; tab: BrowserTab }) {
         </div>
         {tab.private && <p className="mb-3 text-xs text-muted-foreground">Private tab: its cookies and site data are forgotten when it closes, and its pages aren't kept in the history.</p>}
         <div className="flex flex-col gap-2">
-          {(["camera", "microphone"] as const).map((p) => (
+          {SITE_PERMISSIONS.map(({ id: p, label: name, icon: PermissionIcon }) => (
             <label key={p} className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2">
-                {p === "camera" ? <Camera className="size-3.5 text-muted-foreground" /> : <Mic className="size-3.5 text-muted-foreground" />}
-                {p === "camera" ? "Camera" : "Microphone"}
+                <PermissionIcon className="size-3.5 text-muted-foreground" />
+                {name}
               </span>
-              <Select value={permissions?.[p] ?? "ask"} onChange={(v) => set(p, v)} options={CHOICES} className="h-7" aria-label={p === "camera" ? "Camera" : "Microphone"} data-testid={`browser-site-${p}`} />
+              {p === "notifications" && tab.private ? (
+                // Never in a private tab, whatever the site's choice is elsewhere.
+                <span className="text-xs text-muted-foreground" data-testid="browser-site-notifications-private">
+                  Off in private tabs
+                </span>
+              ) : (
+                <Select value={permissions?.[p] ?? "ask"} onChange={(v) => set(p, v)} options={CHOICES} className="h-7" aria-label={name} data-testid={`browser-site-${p}`} />
+              )}
             </label>
           ))}
           {zoom !== 1 && (
@@ -259,7 +276,7 @@ export function SiteInfo({ id, tab }: { id: string; tab: BrowserTab }) {
             onClick={() => {
               setOpen(false);
               void clearSite(host).then(
-                () => showNotice("Site data cleared", `${host}: cookies, storage and camera/microphone choices. Reload to see the change.`),
+                () => showNotice("Site data cleared", `${host}: cookies, storage, and its camera, microphone and notification choices. Reload to see the change.`),
                 (e) => showError(e, "Couldn't clear the site's data"),
               );
             }}

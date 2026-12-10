@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fallbackTitle, hostOf, shownAddress, stepZoom, toAddress } from "./address";
+import { fallbackTitle, hostOf, shownAddress, siteName, stepZoom, toAddress } from "./address";
 
 describe("toAddress (what the address bar's text means)", () => {
   const to = (t: string) => toAddress(t, "duckduckgo");
@@ -51,6 +51,17 @@ describe("what's shown for an address", () => {
     expect(fallbackTitle("")).toBe("New tab");
     expect(hostOf("https://a.example.com:8443/x")).toBe("a.example.com:8443");
     expect(hostOf("nothing")).toBe("");
+  });
+
+  it("names a page's site for the work log, the same with and without www", () => {
+    expect(siteName("https://www.GitHub.com/forgor/app?tab=1")).toBe("github.com");
+    expect(siteName("https://github.com/")).toBe("github.com");
+    expect(siteName("https://mail.google.com/mail/u/0/")).toBe("mail.google.com");
+    expect(siteName("http://localhost:3000/x")).toBe("localhost:3000");
+    // Not a web page: nothing to name.
+    expect(siteName("")).toBe("");
+    expect(siteName("about:blank")).toBe("");
+    expect(siteName("file:///Users/me/secret.html")).toBe("");
   });
 });
 

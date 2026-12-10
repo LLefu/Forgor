@@ -16,6 +16,14 @@
 //! dropped uncalled, which ends the app), so a closed tab's questions get their
 //! default answers (`forget_tab`).
 //!
+//! Site notifications: WKWebView has no `Notification`, so every tab's page gets a
+//! stand-in (`NOTIFY_SCRIPT`) that tells Forgor through a WebKit message handler of
+//! its own (`webkit.messageHandlers.forgorBrowser`; not a Tauri command, and unlike
+//! navigating to `forgor-browser:` it can't interrupt a page that is loading). The
+//! page only hears what the person chose for its site; whether a notification is
+//! shown is decided here: allowed sites only, never a private tab's, a few per tab
+//! at a time.
+//!
 //! Browser tabs keep their cookies and site data in a store of their own
 //! (`STORE`, macOS 14+), apart from the Slack, Gmail, Calendar and HubSpot tabs:
 //! clearing browsing data must not sign the person out there. Private tabs use
@@ -44,7 +52,7 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub(crate) struct Ask {
     pub id: u64,
     pub tab: String,
-    /// alert | confirm | prompt | leave | auth | camera | microphone | camera-microphone
+    /// alert | confirm | prompt | leave | auth | camera | microphone | camera-microphone | notifications
     pub kind: String,
     /// The site asking.
     pub host: String,
@@ -147,6 +155,269 @@ fn host_of(url: &str) -> String {
     url::Url::parse(url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()
 }
 
+/// The site of an address as its page names it (`location.host`): the host, with its port
+/// when it isn't the usual one. Permissions are kept per site.
+fn site_of(url: &str) -> String {
+    let Ok(url) = url::Url::parse(url) else { return String::new() };
+    match (url.host_str(), url.port()) {
+        (Some(host), Some(port)) => format!("{host}:{port}"),
+        (Some(host), None) => host.to_string(),
+        _ => String::new(),
+    }
+}
+
+// ------------------------------------------------------------------ site notifications
+
+/// The person's choice per site (host, with its port when it has one): may notify or not.
+/// Sent by the main page (`browser_notify_permissions`), which keeps them.
+static NOTIFY: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
+/// Private tabs: their sites never notify, and aren't asked about.
+static PRIVATE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// When each tab's latest notifications came.
+static NOTIFIED: Mutex<BTreeMap<String, Vec<std::time::Instant>>> = Mutex::new(BTreeMap::new());
+
+/// A tab shows at most this many notifications within `NOTIFY_WINDOW`; more are dropped.
+const NOTIFY_LIMIT: usize = 3;
+const NOTIFY_WINDOW: std::time::Duration = std::time::Duration::from_secs(10);
+/// Sites with a choice (more are ignored).
+const MAX_SITES: usize = 2000;
+const MAX_TITLE: usize = 120;
+const MAX_BODY: usize = 300;
+/// What a page may post at once (characters).
+const MAX_MESSAGE: usize = 8000;
+/// The name of the pages' channel: `webkit.messageHandlers.forgorBrowser`.
+#[cfg(target_os = "macos")]
+const MESSAGES: &str = "forgorBrowser";
+/// Marks the notification script among a tab's user scripts (it's swapped when the choices change).
+const NOTIFY_MARKER: &str = "/*forgor-notify*/";
+
+/// Stands in for `Notification` in a browser tab's page (the top frame; WKWebView has none,
+/// and Tauri's notification plugin puts in one that asks Forgor's commands, which these pages
+/// may not use: a frozen class behind a setter that ignores writes makes that script stop,
+/// whichever runs first). `permission` is the person's choice for the site as it was when
+/// the page loaded (`__SITES__`), updated through `__forgorNotifyState` when they answer.
+/// What it tells the page is for the page's own behaviour only: Forgor checks every
+/// notification itself.
+const NOTIFY_SCRIPT: &str = r#"/*forgor-notify*/
+(() => {
+  if (window.top !== window) return;
+  const SITES = new Map(__SITES__);
+  const OFF = __OFF__;
+  let state = OFF ? "denied" : (SITES.get(location.host) || "default");
+  const post = (m) => {
+    try { window.webkit.messageHandlers.forgorBrowser.postMessage(JSON.stringify(m)); return true; } catch (_) { return false; }
+  };
+  const text = (v, max) => (v === undefined || v === null ? "" : String(v)).slice(0, max);
+  let waiting = null;
+  const statuses = [];
+  const setState = (s) => {
+    if (OFF || (s !== "granted" && s !== "denied" && s !== "default")) return;
+    const changed = s !== state;
+    state = s;
+    if (waiting) { const w = waiting; waiting = null; w.resolve(s); }
+    if (changed) for (const st of statuses) { try { st(); } catch (_) {} }
+  };
+  try { Object.defineProperty(window, "__forgorNotifyState", { value: setState, writable: false, configurable: false, enumerable: false }); } catch (_) {}
+  const requestPermission = (callback) => {
+    let p;
+    if (state !== "default") p = Promise.resolve(state);
+    else if (waiting) p = waiting.promise;
+    else {
+      let resolve;
+      p = new Promise((r) => { resolve = r; });
+      waiting = { promise: p, resolve };
+      if (!post({ kind: "notify-ask" })) setState("denied");
+    }
+    if (typeof callback === "function") p.then((s) => { try { callback(s); } catch (_) {} });
+    return p;
+  };
+  const show = (title, options) => state === "granted" && post({ kind: "notify", title: text(title, 400), body: text(options && options.body, 1200), silent: !!(options && options.silent === true) });
+  const fire = (n, type) => setTimeout(() => {
+    const e = new Event(type);
+    try { n.dispatchEvent(e); } catch (_) {}
+    const on = n["on" + type];
+    if (typeof on === "function") { try { on.call(n, e); } catch (_) {} }
+  }, 0);
+  class Notification extends EventTarget {
+    static get permission() { return state; }
+    static requestPermission(callback) { return requestPermission(callback); }
+    static get maxActions() { return 0; }
+    constructor(title, options) {
+      if (!arguments.length) throw new TypeError("Failed to construct 'Notification': 1 argument required, but only 0 present.");
+      super();
+      const o = options && typeof options === "object" ? options : {};
+      this.title = String(title);
+      this.body = text(o.body, 1e6);
+      this.tag = text(o.tag, 1e6);
+      this.icon = text(o.icon, 1e6);
+      this.image = text(o.image, 1e6);
+      this.badge = text(o.badge, 1e6);
+      this.lang = text(o.lang, 100);
+      this.dir = o.dir || "auto";
+      this.data = o.data === undefined ? null : o.data;
+      this.silent = o.silent === undefined ? null : !!o.silent;
+      this.requireInteraction = !!o.requireInteraction;
+      this.renotify = !!o.renotify;
+      this.timestamp = typeof o.timestamp === "number" ? o.timestamp : Date.now();
+      this.actions = [];
+      this.onclick = this.onshow = this.onerror = this.onclose = null;
+      fire(this, show(title, o) ? "show" : "error");
+    }
+    close() { fire(this, "close"); }
+  }
+  Object.freeze(Notification);
+  try { Object.defineProperty(window, "Notification", { get: () => Notification, set() {}, configurable: false, enumerable: false }); } catch (_) {}
+  // Pages also ask the Permissions API, or notify through their service worker's registration.
+  try {
+    if (navigator.permissions && navigator.permissions.query) {
+      const query = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = (d) => {
+        if (!d || d.name !== "notifications") return query(d);
+        const st = new EventTarget();
+        const now = () => (state === "default" ? "prompt" : state);
+        let last = now();
+        Object.defineProperty(st, "name", { value: "notifications", enumerable: true });
+        Object.defineProperty(st, "state", { get: now, enumerable: true });
+        st.onchange = null;
+        statuses.push(() => {
+          if (now() === last) return;
+          last = now();
+          const e = new Event("change");
+          st.dispatchEvent(e);
+          if (typeof st.onchange === "function") st.onchange(e);
+        });
+        if (statuses.length > 20) statuses.shift();
+        return Promise.resolve(st);
+      };
+    }
+  } catch (_) {}
+  try {
+    const R = window.ServiceWorkerRegistration;
+    if (R && R.prototype) {
+      R.prototype.showNotification = function (title, options) {
+        if (state !== "granted") return Promise.reject(new TypeError("No notification permission has been granted for this origin."));
+        show(title, options);
+        return Promise.resolve();
+      };
+      R.prototype.getNotifications = function () { return Promise.resolve([]); };
+    }
+  } catch (_) {}
+})();
+"#;
+
+/// The notification script for a tab, with the sites' choices as they are now. A private
+/// tab's sites, and every site where Forgor can't hear the page (not macOS), are told "denied".
+pub(crate) fn notify_script(private: bool) -> String {
+    let off = private || !cfg!(target_os = "macos");
+    let sites = if off {
+        "[]".to_string()
+    } else {
+        let choices = lock(&NOTIFY);
+        let states: Vec<(&str, &str)> = choices.iter().map(|(host, ok)| (host.as_str(), if *ok { "granted" } else { "denied" })).collect();
+        serde_json::to_string(&states).unwrap_or_else(|_| "[]".into())
+    };
+    NOTIFY_SCRIPT.replace("__SITES__", &sites).replace("__OFF__", if off { "true" } else { "false" })
+}
+
+/// What a tab's page is told about its site: "granted", "denied" or "default" (not asked yet).
+fn notify_state(tab: &str, host: &str) -> &'static str {
+    if lock(&PRIVATE).contains(tab) {
+        return "denied";
+    }
+    match lock(&NOTIFY).get(host) {
+        Some(true) => "granted",
+        Some(false) => "denied",
+        None => "default",
+    }
+}
+
+/// A host as pages name their site (`location.host`): letters, digits, dots, dashes, a port.
+fn valid_host(host: &str) -> bool {
+    !host.is_empty() && host.len() <= 260 && host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':' | b'[' | b']'))
+}
+
+/// The sites' choices from the main page ("allow" / "block"); true when they changed.
+fn keep_notify_choices(choices: BTreeMap<String, String>) -> bool {
+    let cleaned: BTreeMap<String, bool> = choices
+        .into_iter()
+        .filter(|(host, _)| valid_host(host))
+        .filter_map(|(host, choice)| match choice.as_str() {
+            "allow" => Some((host, true)),
+            "block" => Some((host, false)),
+            _ => None,
+        })
+        .take(MAX_SITES)
+        .collect();
+    let mut now = lock(&NOTIFY);
+    if *now == cleaned {
+        return false;
+    }
+    *now = cleaned;
+    true
+}
+
+/// Whether the tab may show one more notification now (a page can't notify without end).
+fn may_notify(tab: &str) -> bool {
+    let mut all = lock(&NOTIFIED);
+    let times = all.entry(tab.to_string()).or_default();
+    let now = std::time::Instant::now();
+    times.retain(|at| now.duration_since(*at) < NOTIFY_WINDOW);
+    if times.len() >= NOTIFY_LIMIT {
+        return false;
+    }
+    times.push(now);
+    true
+}
+
+/// Page text on one line, without control characters, cut to `max`.
+fn clean(text: &str, max: usize) -> String {
+    let flat: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    flat.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
+}
+
+/// What a page said through its channel.
+#[derive(Debug, PartialEq)]
+enum Said {
+    /// `Notification.requestPermission()`.
+    NotifyAsk,
+    /// `new Notification(title, { body, silent })`.
+    Notify { title: String, body: String, silent: bool },
+}
+
+fn page_message(text: &str) -> Option<Said> {
+    #[derive(serde::Deserialize)]
+    struct Message {
+        kind: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        silent: bool,
+    }
+    if text.chars().count() > MAX_MESSAGE {
+        return None;
+    }
+    let message: Message = serde_json::from_str(text).ok()?;
+    match message.kind.as_str() {
+        "notify-ask" => Some(Said::NotifyAsk),
+        "notify" => Some(Said::Notify { title: message.title, body: message.body, silent: message.silent }),
+        _ => None,
+    }
+}
+
+/// A page shows a notification: only an allowed site's gets to the main page, a few per tab at a time.
+fn site_notifies(tab: &str, host: &str, title: &str, body: &str) -> Option<(String, String)> {
+    if notify_state(tab, host) != "granted" {
+        return None;
+    }
+    let (title, body) = (clean(title, MAX_TITLE), clean(body, MAX_BODY));
+    if (title.is_empty() && body.is_empty()) || !may_notify(tab) {
+        return None;
+    }
+    Some((title, body))
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
@@ -189,6 +460,8 @@ mod mac {
         Auth(RcBlock<dyn Fn(isize, *mut AnyObject)>),
         /// WKPermissionDecision: 1 grant, 2 deny.
         Media(RcBlock<dyn Fn(isize)>),
+        /// A site asked to show notifications: its page hears the answer (WebKit isn't waiting).
+        Notify { web: Weak<AnyObject>, host: String },
     }
 
     const USE_CREDENTIAL: isize = 0;
@@ -207,6 +480,12 @@ mod mac {
                 // The site's own "401" page.
                 Handler::Auth(h) => h.call((PERFORM_DEFAULT, std::ptr::null_mut())),
                 Handler::Media(h) => h.call((DENY,)),
+                // Not answered: the page may ask again.
+                Handler::Notify { web, host } => {
+                    if let Some(web) = web.load() {
+                        tell_page(&web, &host, "default");
+                    }
+                }
             }
         }
 
@@ -234,6 +513,20 @@ mod mac {
                     }
                 }
                 Handler::Media(h) => h.call((if ok { GRANT } else { DENY },)),
+                Handler::Notify { web, host } => {
+                    // "Allow" counts at once (the main page's list of choices is on its way):
+                    // a notification right after it must get through. "Block" keeps nothing
+                    // here: a site without a choice can't notify either.
+                    let changed = ok && lock(&NOTIFY).insert(host.clone(), true) != Some(true);
+                    if let Some(web) = web.load() {
+                        tell_page(&web, &host, if ok { "granted" } else { "denied" });
+                    }
+                    // The list then arrives unchanged, so the tabs' scripts get the choice now
+                    // (or the site's next page would start at "not asked" again).
+                    if changed {
+                        refresh_notify();
+                    }
+                }
             }
         }
     }
@@ -301,6 +594,208 @@ mod mac {
         origin.map(|o| string(&o, "host")).unwrap_or_default()
     }
 
+    /// A WKSecurityOrigin's site as its pages name it (`location.host`): with the port when
+    /// it isn't the protocol's own. Permissions are kept under this.
+    fn origin_site(origin: &AnyObject) -> String {
+        let host = string(origin, "host");
+        // SAFETY: WKSecurityOrigin's public port (0: the protocol's own).
+        let port: isize = unsafe { msg_send![origin, port] };
+        let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host };
+        if host.is_empty() || port <= 0 {
+            host
+        } else {
+            format!("{host}:{port}")
+        }
+    }
+
+    /// The site of the page a webview shows now.
+    fn page_site(web: &AnyObject) -> String {
+        // SAFETY: WKWebView's public URL and NSURL's absoluteString.
+        let url = unsafe {
+            let url: Option<Retained<AnyObject>> = msg_send![web, URL];
+            let text: Option<Retained<NSString>> = match url {
+                Some(url) => msg_send![&*url, absoluteString],
+                None => None,
+            };
+            text.map(|t| t.to_string()).unwrap_or_default()
+        };
+        site_of(&url)
+    }
+
+    fn controller_of(web: &AnyObject) -> Option<Retained<AnyObject>> {
+        // SAFETY: WKWebView's configuration and its userContentController (public).
+        unsafe {
+            let config: Option<Retained<AnyObject>> = msg_send![web, configuration];
+            let config = config?;
+            msg_send![&*config, userContentController]
+        }
+    }
+
+    // -------------------------------------------------------------- site notifications
+
+    /// Tells the page in `web` what the person chose for its site ("granted", "denied", or
+    /// "default": not answered), if it still shows that site.
+    fn tell_page(web: &AnyObject, site: &str, state: &str) {
+        if page_site(web) != site {
+            return;
+        }
+        let script = NSString::from_str(&format!("window.__forgorNotifyState&&window.__forgorNotifyState({state:?})"));
+        let none: Option<&Block<dyn Fn(*mut AnyObject, *mut NSError)>> = None;
+        // SAFETY: WKWebView's public evaluateJavaScript:completionHandler: (the handler may be nil).
+        unsafe {
+            let () = msg_send![web, evaluateJavaScript: &*script, completionHandler: none];
+        }
+    }
+
+    /// What a page posted to `webkit.messageHandlers.forgorBrowser` (NOTIFY_SCRIPT, or the page
+    /// itself: nothing here trusts it). Only the top frame's, named by WebKit's own origin.
+    fn page_said(tab: &str, message: &AnyObject) {
+        // SAFETY: WKScriptMessage's public body, frameInfo and webView; WKFrameInfo's public
+        // isMainFrame and securityOrigin; an NSString's length and description (itself).
+        let (text, site, web) = unsafe {
+            let body: Option<Retained<AnyObject>> = msg_send![message, body];
+            let Some(body) = body else { return };
+            let is_text: bool = msg_send![&*body, isKindOfClass: class!(NSString)];
+            if !is_text {
+                return;
+            }
+            let length: usize = msg_send![&*body, length];
+            if length > MAX_MESSAGE {
+                return;
+            }
+            let text: Retained<NSString> = msg_send![&*body, description];
+            let frame: Option<Retained<AnyObject>> = msg_send![message, frameInfo];
+            let Some(frame) = frame else { return };
+            let main: bool = msg_send![&*frame, isMainFrame];
+            if !main {
+                return;
+            }
+            let origin: Option<Retained<AnyObject>> = msg_send![&*frame, securityOrigin];
+            let Some(origin) = origin else { return };
+            let web: Option<Retained<AnyObject>> = msg_send![message, webView];
+            (text.to_string(), origin_site(&origin), web)
+        };
+        if site.is_empty() {
+            return;
+        }
+        match page_message(&text) {
+            Some(Said::NotifyAsk) => {
+                let Some(web) = web else { return };
+                match notify_state(tab, &site) {
+                    "default" => {
+                        // Already asked for this site in this tab (the page loaded again): that answer reaches it.
+                        if lock(&ASKS).values().any(|a| a.tab == tab && a.kind == "notifications" && a.host == site) {
+                            return;
+                        }
+                        ask(tab, "notifications", site.clone(), "", "", false, Handler::Notify { web: Weak::from(&*web), host: site });
+                    }
+                    state => tell_page(&web, &site, state),
+                }
+            }
+            Some(Said::Notify { title, body, silent }) => {
+                if let (Some((title, body)), Some(app)) = (site_notifies(tab, &site, &title, &body), APP.get()) {
+                    crate::browser_view::emit_notify(app, tab, &site, title, body, silent);
+                }
+            }
+            None => {}
+        }
+    }
+
+    pub struct MessagesIvars {
+        tab: String,
+    }
+
+    define_class!(
+        /// Hears what a browser tab's page posts to `webkit.messageHandlers.forgorBrowser`.
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "ForgorBrowserMessages"]
+        #[ivars = MessagesIvars]
+        pub struct Messages;
+
+        impl Messages {
+            #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+            fn received(&self, _controller: &AnyObject, message: &AnyObject) {
+                page_said(&self.ivars().tab, message);
+            }
+        }
+    );
+
+    impl Messages {
+        fn new(mtm: MainThreadMarker, tab: &str) -> Retained<Self> {
+            let this = Self::alloc(mtm).set_ivars(MessagesIvars { tab: tab.to_string() });
+            // SAFETY: NSObject's init.
+            unsafe { msg_send![super(this), init] }
+        }
+    }
+
+    /// Gives the tab's pages their channel to Forgor (the controller keeps the handler).
+    fn listen(web: &AnyObject, mtm: MainThreadMarker, tab: &str) {
+        let Some(controller) = controller_of(web) else { return };
+        let (messages, name) = (Messages::new(mtm, tab), NSString::from_str(MESSAGES));
+        // SAFETY: WKUserContentController's public message handler methods. Removed first: a
+        // name added twice raises an Objective-C exception.
+        unsafe {
+            let () = msg_send![&*controller, removeScriptMessageHandlerForName: &*name];
+            let () = msg_send![&*controller, addScriptMessageHandler: &*messages, name: &*name];
+        }
+    }
+
+    /// Swaps the tab's notification script (put in when its webview was made) for `source`.
+    fn swap_notify_script(web: &AnyObject, source: &str) {
+        let Some(controller) = controller_of(web) else { return };
+        let marker = NSString::from_str(NOTIFY_MARKER);
+        // SAFETY: WKUserContentController's public userScripts / addUserScript: /
+        // removeAllUserScripts and WKUserScript's public source and initializer (0 = at document
+        // start); WebKit's private `_removeUserScript:` is checked first, and without it all
+        // user scripts go and the others are put back in their order.
+        unsafe {
+            let all: Retained<NSArray<AnyObject>> = msg_send![&*controller, userScripts];
+            // The list is live: copied before anything is removed.
+            let all: Vec<Retained<AnyObject>> = all.iter().collect();
+            let ours = |script: &AnyObject| -> bool {
+                let text: Option<Retained<NSString>> = msg_send![script, source];
+                text.is_some_and(|t| {
+                    let has: bool = msg_send![&*t, containsString: &*marker];
+                    has
+                })
+            };
+            let old: Vec<&Retained<AnyObject>> = all.iter().filter(|s| ours(s)).collect();
+            let can: bool = msg_send![&*controller, respondsToSelector: objc2::sel!(_removeUserScript:)];
+            if can {
+                for script in &old {
+                    let () = msg_send![&*controller, _removeUserScript: &***script];
+                }
+            } else if !old.is_empty() {
+                let () = msg_send![&*controller, removeAllUserScripts];
+                for script in all.iter().filter(|s| !ours(s)) {
+                    let () = msg_send![&*controller, addUserScript: &**script];
+                }
+            }
+            let source = NSString::from_str(source);
+            let script: objc2::rc::Allocated<AnyObject> = msg_send![class!(WKUserScript), alloc];
+            let script: Retained<AnyObject> = msg_send![script, initWithSource: &*source, injectionTime: 0isize, forMainFrameOnly: true];
+            let () = msg_send![&*controller, addUserScript: &*script];
+        }
+    }
+
+    /// The sites' choices changed (main thread): every tab's pages get them from now on, and
+    /// the page a tab shows now hears its site's.
+    pub fn refresh_notify() {
+        let tabs: Vec<(String, Retained<AnyObject>)> = PROXIES.with(|p| p.borrow().iter().filter_map(|(tab, installed)| installed.web.load().map(|web| (tab.clone(), web))).collect());
+        for (tab, web) in tabs {
+            // A private tab's script never changes (its sites are always told "denied").
+            if lock(&PRIVATE).contains(&tab) {
+                continue;
+            }
+            swap_notify_script(&web, &notify_script(false));
+            let site = page_site(&web);
+            if !site.is_empty() {
+                tell_page(&web, &site, notify_state(&tab, &site));
+            }
+        }
+    }
+
     pub struct ProxyIvars {
         tab: String,
         /// wry's delegate. Nothing it holds holds this proxy (WebKit's delegate references are
@@ -362,7 +857,7 @@ mod mac {
                     1 => "microphone",
                     _ => "camera-microphone",
                 };
-                ask(&self.ivars().tab, what, string(origin, "host"), "", "", false, Handler::Media(handler.copy()));
+                ask(&self.ivars().tab, what, origin_site(origin), "", "", false, Handler::Media(handler.copy()));
             }
 
             #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
@@ -559,6 +1054,13 @@ mod mac {
                 let () = msg_send![&*web, setUIDelegate: &*installed.ui.ivars().inner];
                 let () = msg_send![&*web, setNavigationDelegate: &*installed.nav.ivars().inner];
             }
+            if let Some(controller) = controller_of(&web) {
+                let name = NSString::from_str(MESSAGES);
+                // SAFETY: WKUserContentController's public removeScriptMessageHandlerForName:.
+                unsafe {
+                    let () = msg_send![&*controller, removeScriptMessageHandlerForName: &*name];
+                }
+            }
         }
     }
 
@@ -578,6 +1080,7 @@ mod mac {
             uninstall(tab);
             PROXIES.with(|p| p.borrow_mut().insert(tab.to_string(), Installed { web: Weak::from(web), ui: ui_proxy, nav: nav_proxy }));
         }
+        listen(web, mtm, tab);
         crate::adblock::attach(web, tab);
     }
 
@@ -743,8 +1246,12 @@ mod mac {
     }
 }
 
-/// A data record's name ("example.com") belongs to the host ("www.example.com").
+/// A data record's name ("example.com") belongs to the host ("www.example.com"; a port after it doesn't count).
 fn same_site(record: &str, host: &str) -> bool {
+    let host = match host.rsplit_once(':') {
+        Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => host,
+    };
     let (record, host) = (record.trim_start_matches('.').to_ascii_lowercase(), host.to_ascii_lowercase());
     !record.is_empty() && (host == record || host.ends_with(&format!(".{record}")))
 }
@@ -756,7 +1263,13 @@ pub(crate) fn set_app(app: &AppHandle) {
 }
 
 /// Puts Forgor's handlers in front of wry's (macOS; elsewhere WebKit/WebView2 keep their own).
-pub(crate) fn install(view: &Webview, tab: &str) {
+/// `private`: a private tab (its sites never notify).
+pub(crate) fn install(view: &Webview, tab: &str, private: bool) {
+    if private {
+        lock(&PRIVATE).insert(tab.to_string());
+    } else {
+        lock(&PRIVATE).remove(tab);
+    }
     #[cfg(target_os = "macos")]
     {
         let tab = tab.to_string();
@@ -776,6 +1289,8 @@ pub(crate) fn forget_tab(app: &AppHandle, tab: &str) {
     lock(&ERRORED).remove(tab);
     lock(&MUTED).remove(tab);
     lock(&CERT_FAILED).retain(|(t, _)| t != tab);
+    lock(&PRIVATE).remove(tab);
+    lock(&NOTIFIED).remove(tab);
     #[cfg(target_os = "macos")]
     {
         let tab = tab.to_string();
@@ -804,6 +1319,19 @@ pub(crate) fn trust(tab: &str, host: &str) -> Result<(), String> {
     }
     lock(&TRUSTED).insert(host.to_string());
     Ok(())
+}
+
+/// Which sites may show notifications, as the person chose (the main page keeps the choices
+/// and sends them all at start and on every change): pages are told, and only an allowed
+/// site's notifications get through.
+pub(crate) fn set_notify_choices(app: &AppHandle, choices: BTreeMap<String, String>) {
+    if !keep_notify_choices(choices) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let _ = app.run_on_main_thread(mac::refresh_notify);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
 }
 
 #[cfg(test)]
@@ -969,6 +1497,82 @@ mod tests {
         assert!(same_site("example.com", "example.com"));
         assert!(!same_site("example.com", "notexample.com"));
         assert!(!same_site("", "example.com"));
+        // The site info's "Clear site data" names the site with its port.
+        assert!(same_site("localhost", "localhost:3000"));
+        assert!(same_site("example.com", "dev.example.com:8443"));
+    }
+
+    #[test]
+    fn sites_are_named_like_their_pages_name_them() {
+        assert_eq!(site_of("https://mail.example.com/inbox?a=1"), "mail.example.com");
+        assert_eq!(site_of("http://localhost:3000/"), "localhost:3000");
+        // The protocol's own port isn't part of it (`location.host` leaves it out too).
+        assert_eq!(site_of("https://example.com:443/"), "example.com");
+        assert_eq!(site_of("http://[::1]:8080/x"), "[::1]:8080");
+        assert_eq!(site_of("about:blank"), "");
+        assert_eq!(site_of("nonsense"), "");
+    }
+
+    #[test]
+    fn only_allowed_sites_notify() {
+        let choices = |list: &[(&str, &str)]| -> BTreeMap<String, String> { list.iter().map(|(h, c)| (h.to_string(), c.to_string())).collect() };
+        // Everything about the sites' choices in one test: the list is shared.
+        assert!(keep_notify_choices(choices(&[("chat.example", "allow"), ("ads.example", "block"), ("odd.example", "maybe"), ("bad host", "allow"), ("__proto__", "allow")])));
+        // The same list again changes nothing (no scripts swapped).
+        assert!(!keep_notify_choices(choices(&[("chat.example", "allow"), ("ads.example", "block"), ("__proto__", "allow")])));
+        assert_eq!(notify_state("n1", "chat.example"), "granted");
+        assert_eq!(notify_state("n1", "ads.example"), "denied");
+        assert_eq!(notify_state("n1", "odd.example"), "default");
+        assert_eq!(notify_state("n1", "bad host"), "default");
+        assert_eq!(notify_state("n1", "new.example"), "default");
+
+        // What the page is told when it loads: the choices as pairs (a name like __proto__ is just a site).
+        let script = notify_script(false);
+        assert!(script.starts_with(NOTIFY_MARKER));
+        if cfg!(target_os = "macos") {
+            assert!(script.contains(r#"new Map([["__proto__","granted"],["ads.example","denied"],["chat.example","granted"]])"#), "{script}");
+            assert!(script.contains("const OFF = false;"));
+        }
+        // A private tab's pages hear "denied" and no site names.
+        let private = notify_script(true);
+        assert!(private.contains("new Map([])") && private.contains("const OFF = true;") && !private.contains("chat.example"));
+        assert!(!script.contains("__SITES__") && !script.contains("__OFF__") && !private.contains("__SITES__"));
+
+        // Allowed: it gets through, cleaned up. Blocked, not asked or in a private tab: never.
+        assert_eq!(site_notifies("n1", "chat.example", "  Bob\u{7}\n says ", "hi\tthere\n\nall"), Some(("Bob says".into(), "hi there all".into())));
+        assert_eq!(site_notifies("n1", "ads.example", "Buy", "now"), None);
+        assert_eq!(site_notifies("n1", "new.example", "Hello", ""), None);
+        lock(&PRIVATE).insert("n-private".into());
+        assert_eq!(notify_state("n-private", "chat.example"), "denied");
+        assert_eq!(site_notifies("n-private", "chat.example", "Hello", ""), None);
+        lock(&PRIVATE).remove("n-private");
+        // Nothing to show isn't a notification (and doesn't count towards the limit).
+        assert_eq!(site_notifies("n2", "chat.example", " \n ", ""), None);
+        // A few at a time per tab; another tab has its own count.
+        for i in 0..NOTIFY_LIMIT {
+            assert!(site_notifies("n2", "chat.example", &format!("Message {i}"), "").is_some());
+        }
+        assert_eq!(site_notifies("n2", "chat.example", "One too many", ""), None);
+        assert!(site_notifies("n3", "chat.example", "Another tab", "").is_some());
+        // Long text is cut.
+        let (title, body) = site_notifies("n4", "chat.example", &"t".repeat(500), &"b".repeat(5000)).unwrap();
+        assert_eq!((title.chars().count(), body.chars().count()), (MAX_TITLE, MAX_BODY));
+        for tab in ["n1", "n2", "n3", "n4"] {
+            lock(&NOTIFIED).remove(tab);
+        }
+    }
+
+    #[test]
+    fn a_page_can_only_say_what_is_listed() {
+        assert_eq!(page_message(r#"{"kind":"notify-ask"}"#), Some(Said::NotifyAsk));
+        assert_eq!(page_message(r#"{"kind":"notify","title":"Hi","body":"there","extra":1}"#), Some(Said::Notify { title: "Hi".into(), body: "there".into(), silent: false }));
+        assert_eq!(page_message(r#"{"kind":"notify","title":"Hi","silent":true}"#), Some(Said::Notify { title: "Hi".into(), body: String::new(), silent: true }));
+        assert_eq!(page_message(r#"{"kind":"notify"}"#), Some(Said::Notify { title: String::new(), body: String::new(), silent: false }));
+        for bad in [r#"{"kind":"shortcut","id":"close-tab"}"#, r#"{"kind":"notify","title":5}"#, r#"{"kind":"notify","silent":"yes"}"#, r#"{"title":"Hi"}"#, "notify", "", "[]", "null"] {
+            assert_eq!(page_message(bad), None, "{bad}");
+        }
+        let long = format!(r#"{{"kind":"notify","title":"{}"}}"#, "x".repeat(MAX_MESSAGE));
+        assert_eq!(page_message(&long), None);
     }
 
     #[test]

@@ -79,11 +79,14 @@ async function saveHistory(entries: HistoryEntry[]) {
   await ctx().sql.execute(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [HISTORY_KEY, JSON.stringify(entries)]);
 }
 
+/** Keeps history ids apart when several come in within the same millisecond (a web page showing three at once). */
+let recorded = 0;
+
 /** Adds them to the history; returns their history ids. */
 async function record(source: string, kind: string, items: (DesktopNotification & { id?: string; open?: NotificationTarget })[]): Promise<string[]> {
   await loadNotificationHistory();
   const at = new Date().toISOString();
-  const added = items.map((i, n) => ({ id: `${source}:${kind}:${i.id ?? n}:${at}`, source, kind, title: i.title, body: i.body, at, open: i.open, read: false }));
+  const added = items.map((i, n) => ({ id: `${source}:${kind}:${i.id ?? n}:${at}:${++recorded}`, source, kind, title: i.title, body: i.body, at, open: i.open, read: false }));
   await saveHistory(capHistory([...[...added].reverse(), ...useNotificationHistory.getState().entries]));
   return added.map((e) => e.id);
 }

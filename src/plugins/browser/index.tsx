@@ -8,7 +8,7 @@ import { BrowserSettings } from "./BrowserSettings";
 import { FavouritesDialog, LibraryPage, SECTIONS, sectionOf } from "./LibraryPage";
 import { FolderDialog } from "./FolderDialog";
 import { ClearDataDialog } from "./ClearDataDialog";
-import { LIBRARY, PAGE, PLUGIN, frontTab, newPrivateTab, newTab, openClearData, openLibrary, openStar, searchBrowser, startBrowser, tabToShow, toggleFavouritesBar, useBrowser } from "./state";
+import { LIBRARY, PAGE, PLUGIN, SITE_NOTIFICATION, frontTab, newPrivateTab, newTab, openClearData, openLibrary, openStar, searchBrowser, startBrowser, tabToShow, toggleFavouritesBar, useBrowser, useBrowserWorkSubject } from "./state";
 
 /**
  * Browser (plugin id `browser`): web pages in Forgor's tabs. Every browser tab
@@ -24,7 +24,7 @@ function BrowserNavItem() {
 export const browserPlugin: Plugin = {
   id: PLUGIN,
   name: "Browser",
-  description: "Web pages in Forgor's tabs: an address bar that also searches and suggests, favourites with a bar and folders, history, import from Chrome, Safari and Zen, most visited sites on the new tab page, back and forward with their page lists, find on the page, downloads, zoom per site, tablet, phone and responsive widths, the Web Inspector, private tabs, page dialogs and sign-in prompts, camera and microphone asked per site, error pages, and clearing browsing data. It has its own logins (not your other browser's), and works in split views and windows of their own like any tab.",
+  description: "Web pages in Forgor's tabs: an address bar that also searches and suggests, favourites with a bar and folders, history, import from Chrome, Safari and Zen, most visited sites on the new tab page, back and forward with their page lists, find on the page, downloads, zoom per site, tablet, phone and responsive widths, the Web Inspector, private tabs, page dialogs and sign-in prompts, camera, microphone and notifications asked per site, an ad blocker, error pages, and clearing browsing data. It has its own logins (not your other browser's), and works in split views and windows of their own like any tab.",
   version: "1.0.0",
   author: "Forgor",
   icon: Globe,
@@ -42,6 +42,8 @@ export const browserPlugin: Plugin = {
         return { label: title || fallbackTitle(url), icon: Globe, image: image || undefined };
       },
       component: BrowserPage,
+      // Time in a tab is logged per site; a private tab's isn't logged.
+      useWorkSubject: useBrowserWorkSubject,
       defaultParam: tabToShow,
       // The + right after the browser tab that's shown.
       newTab: { label: "New browser tab", run: () => void newTab() },
@@ -57,6 +59,7 @@ export const browserPlugin: Plugin = {
   searchResults: { title: "Browser", find: searchBrowser },
   hosts: [FavouritesDialog, FolderDialog, ClearDataDialog],
   settings: BrowserSettings,
+  notifications: [{ kind: SITE_NOTIFICATION, label: "Site notifications", hint: "What sites you allowed want to tell you, while their tab is open. Allow or block a site with the lock in its address bar." }],
   shortcuts: [
     { id: "new-tab", label: "New browser tab", keys: ["Mod+T"], run: () => void newTab() },
     {

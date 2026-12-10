@@ -2,10 +2,11 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Setting } from "../ui";
 import { ENGINES, type EngineId } from "./address";
-import { setBrowserSetting, useBrowser } from "./state";
+import { setBrowserSetting, setSitePermission, useBrowser } from "./state";
 import { AdblockSettings } from "./AdblockParts";
+import { notifySites } from "./siteNotifications";
 
-/** The Browser plugin's settings: the search engine, and whether web links clicked in Forgor open in it. */
+/** The Browser plugin's settings: the search engine, whether web links clicked in Forgor open in it, the ad blocker, and which sites may notify. */
 export function BrowserSettings() {
   const settings = useBrowser((s) => s.settings);
   return (
@@ -20,6 +21,55 @@ export function BrowserSettings() {
         <Switch checked={settings.openLinks} onCheckedChange={(v) => setBrowserSetting("openLinks", v)} aria-label="Open web links in Forgor" data-testid="browser-open-links" />
       </Setting>
       <AdblockSettings />
+      <NotifySites />
     </div>
+  );
+}
+
+/**
+ * Which sites may show notifications (the choice is made in the bar a site's
+ * question shows, or under the lock in its address bar): × asks again next time.
+ */
+function NotifySites() {
+  const permissions = useBrowser((s) => s.permissions);
+  const sites = notifySites(permissions);
+  const groups = [
+    { title: "Allowed", sites: sites.filter((s) => s.choice === "allow") },
+    { title: "Blocked", sites: sites.filter((s) => s.choice === "block") },
+  ].filter((g) => g.sites.length);
+  return (
+    <Setting
+      label="Site notifications"
+      hint="A site asks before it may notify you. An allowed site's notifications show as Forgor's own, with Forgor's sound, while its tab is open (a few at a time per tab). Sites in private tabs never notify."
+    >
+      {groups.length === 0 ? (
+        <p className="text-xs text-muted-foreground" data-testid="browser-notify-none">
+          No site has asked yet.
+        </p>
+      ) : (
+        <div className="space-y-2 text-xs" data-testid="browser-notify-sites">
+          {groups.map((g) => (
+            <div key={g.title}>
+              <div className="mb-1 font-medium text-muted-foreground">{g.title}</div>
+              <div className="flex flex-wrap gap-1">
+                {g.sites.map(({ site }) => (
+                  <button
+                    key={site}
+                    type="button"
+                    className="rounded-md bg-foreground/[0.05] px-1.5 py-0.5 hover:bg-foreground/[0.09]"
+                    onClick={() => setSitePermission(site, ["notifications"], null)}
+                    title="Forget this choice: the site asks again"
+                    data-testid="browser-notify-site"
+                    data-choice={g.title.toLowerCase()}
+                  >
+                    {site} ×
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Setting>
   );
 }

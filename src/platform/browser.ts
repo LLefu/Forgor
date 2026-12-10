@@ -25,7 +25,9 @@ export type BrowserEvent =
   /** The page asks the person something; answer with `answerBrowserAsk`. macOS only. */
   | { kind: "ask"; ask: BrowserAsk }
   /** The page agreed to close (after `tryCloseBrowserView`). */
-  | { kind: "closed"; tab: string };
+  | { kind: "closed"; tab: string }
+  /** A site the person allowed shows a notification (`host`: its site, with the port when it has one; `silent`: the site asked for no sound). macOS only. */
+  | { kind: "notify"; tab: string; host: string; title: string; body: string; silent?: boolean };
 
 /** Why a page didn't load. */
 export interface PageError {
@@ -38,7 +40,7 @@ export interface PageError {
   certificate: boolean;
 }
 
-export type AskKind = "alert" | "confirm" | "prompt" | "leave" | "auth" | "camera" | "microphone" | "camera-microphone";
+export type AskKind = "alert" | "confirm" | "prompt" | "leave" | "auth" | "camera" | "microphone" | "camera-microphone" | "notifications";
 
 /** A question a page asks (a dialog, a sign-in, the camera…). WebKit waits until it's answered. */
 export interface BrowserAsk {
@@ -176,6 +178,35 @@ export const fakeBrowser = {
     updates: 0,
     status: { supported: true, state: "off", updatedAt: null, rules: 0, advanced: 0, error: null } as AdblockStatus,
   },
+  /** The sites' notification choices Forgor sent last (site → allow / block). */
+  notifyChoices: {} as Record<string, "allow" | "block">,
+  /** When each tab's latest notifications came (a few at a time, like the desktop app). */
+  notified: {} as Record<string, number[]>,
+  /**
+   * As if the page in `tab` called `Notification.requestPermission()`: a site with a choice
+   * hears it right away ("granted" / "denied", also a private tab's "denied"), else the
+   * person is asked ("asked").
+   */
+  askNotifications(tab: string): "granted" | "denied" | "asked" {
+    const host = siteOf(fakeBrowser.pages[tab]?.url ?? "");
+    if (fakeBrowser.privateTabs.includes(tab)) return "denied";
+    const choice = fakeBrowser.notifyChoices[host];
+    if (choice) return choice === "allow" ? "granted" : "denied";
+    if (!fakeBrowser.asks.some((a) => a.tab === tab && a.kind === "notifications" && a.host === host)) fakeBrowser.ask(tab, "notifications", { host });
+    return "asked";
+  },
+  /** As if the page in `tab` showed a notification: true when it got through (an allowed site, not a private tab, a few per tab at a time). `silent`: the site asked for no sound. */
+  notify(tab: string, title: string, body = "", silent = false): boolean {
+    const host = siteOf(fakeBrowser.pages[tab]?.url ?? "");
+    if (!host || fakeBrowser.privateTabs.includes(tab) || fakeBrowser.notifyChoices[host] !== "allow") return false;
+    const now = Date.now();
+    const times = (fakeBrowser.notified[tab] ??= []).filter((at) => now - at < 10_000);
+    fakeBrowser.notified[tab] = times;
+    if (times.length >= 3) return false;
+    times.push(now);
+    emit({ kind: "notify", tab, host, title, body, silent });
+    return true;
+  },
   /** As if the page in `tab` had `n` requests blocked. */
   block(tab: string, n: number) {
     const p = fakeBrowser.pages[tab];
@@ -225,6 +256,15 @@ export async function browserImport(id: string, favourites: boolean, history: bo
 export async function browserImportOpenAccess(): Promise<void> {
   if (isTauri()) return call("browser_import_open_access");
   fakeBrowser.accessOpened++;
+}
+
+/** A page's site as it names it (`location.host`). */
+function siteOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
 }
 
 function titleOf(url: string): string {
@@ -393,6 +433,16 @@ export async function clearBrowserData(since: number, cookies: boolean, cache: b
 export async function clearBrowserSite(host: string): Promise<void> {
   if (isTauri()) return call("browser_data_clear_site", { host });
   fakeBrowser.clearedSites.push(host);
+}
+
+/**
+ * Which sites may show notifications (site → the person's choice), all of them, at start and
+ * on every change: pages hear their site's, and only an allowed site's notifications arrive
+ * (as `notify` events).
+ */
+export async function setBrowserNotifyChoices(choices: Record<string, "allow" | "block">): Promise<void> {
+  if (isTauri()) return call("browser_notify_permissions", { choices });
+  fakeBrowser.notifyChoices = choices;
 }
 
 export function onBrowserEvent(fn: (e: BrowserEvent) => void): () => void {
