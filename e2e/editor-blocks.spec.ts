@@ -127,6 +127,54 @@ test("Notion-style typing: off, > makes a quote; on, \" makes a quote and > a to
   expect(await file(page, "Notion")).toContain("<summary>Folded</summary>");
 });
 
+test("Backspace at the start of a list item: a plain line first, then it joins the line above", async ({ page }) => {
+  await noteWith(page, "Lists", "- one\n- two\n- three\n\nBetween\n\n- [ ] task\n- [ ] more");
+  await editor(page).locator("li", { hasText: "two" }).locator("p").click();
+  await page.keyboard.press(lineStart);
+  await page.keyboard.press("Backspace");
+  // Not inside the list any more: a line of its own between two lists
+  await expect(editor(page).locator(".ProseMirror > p", { hasText: "two" })).toHaveCount(1);
+  await expect.poll(() => file(page, "Lists")).toMatch(/[-*] one\n+two\n+[-*] three/);
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("|");
+  await expect(editor(page).locator("li", { hasText: "one|two" })).toHaveCount(1);
+  await expect.poll(() => file(page, "Lists")).toMatch(/[-*] one\|two\n+[-*] three/);
+
+  // Checkbox items too
+  await editor(page).locator("li", { hasText: "more" }).locator("p").click();
+  await page.keyboard.press(lineStart);
+  await page.keyboard.press("Backspace");
+  await expect(editor(page).locator(".ProseMirror > p", { hasText: "more" })).toHaveCount(1);
+  await page.keyboard.press("Backspace");
+  await expect(editor(page).locator("li", { hasText: "taskmore" })).toHaveCount(1);
+});
+
+test("Notion-style typing: [] makes a checkbox, - [] > turn list items and toggle titles into each other", async ({ page }) => {
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-tab-shortcuts").click();
+  await page.getByTestId("notion-typing").click();
+  await expect(page.getByTestId("notion-typing")).toBeChecked();
+
+  await noteWith(page, "Kinds", "");
+  await editor(page).locator(".ProseMirror").click();
+  await page.keyboard.type("[] Call Jan", { delay: 20 });
+  await expect.poll(() => file(page, "Kinds")).toMatch(/[-*] \[ \] Call Jan \^t-/);
+
+  await noteWith(page, "Kinds2", "- Bullet");
+  await editor(page).locator("li", { hasText: "Bullet" }).locator("p").click();
+  await page.keyboard.press(lineStart);
+  await page.keyboard.type("> ", { delay: 20 });
+  await expect(editor(page).locator(".toggle-summary")).toHaveText("Bullet");
+  // An open toggle's content has its background element
+  await expect(editor(page).locator(".toggle-block[data-open] > .toggle-body")).toHaveCount(1);
+  await page.keyboard.type("[ ] ", { delay: 20 });
+  await expect(editor(page).locator(".toggle-block")).toHaveCount(0);
+  await expect.poll(() => file(page, "Kinds2")).toMatch(/[-*] \[ \] Bullet/);
+  // One undo step: the toggle again, with what was typed (the space never went in)
+  await page.keyboard.press(`${mod}+z`);
+  await expect(editor(page).locator(".toggle-summary")).toHaveText("[ ]Bullet");
+});
+
 test("turn into from the drag handle: heading, list, toggle and back, as one undo step", async ({ page }) => {
   await noteWith(page, "Turn", "First line\n\nSecond line");
   const first = editor(page).locator("p", { hasText: "First line" });

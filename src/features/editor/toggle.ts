@@ -142,7 +142,31 @@ export const toggleView = $view(toggleSchema.node, () => (initial, view, getPos)
   arrow.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
   const body = document.createElement("div");
   body.className = "toggle-content";
-  dom.append(arrow, body);
+  // The open toggle's content sits on a soft background (editor.css `.toggle-body`), so it's
+  // clear where typing goes. Title and content share one contentDOM, so the background is an
+  // element of its own that starts below the title (measured: a long title wraps).
+  const bg = document.createElement("div");
+  bg.className = "toggle-body";
+  bg.contentEditable = "false";
+  bg.setAttribute("aria-hidden", "true");
+  dom.append(arrow, bg, body);
+  let watched: Element | null = null;
+  let observer: ResizeObserver | null = null;
+  const measure = () => {
+    if (watched instanceof HTMLElement) bg.style.setProperty("--toggle-title-height", `${watched.offsetTop + watched.offsetHeight}px`);
+  };
+  // After ProseMirror has drawn the title (also when it draws a new one); in the title's own window.
+  const watch = () => {
+    const title = body.firstElementChild;
+    if (!title || title === watched) return;
+    observer?.disconnect();
+    watched = title;
+    const RO = (title.ownerDocument.defaultView as (Window & typeof globalThis) | null)?.ResizeObserver ?? globalThis.ResizeObserver;
+    if (!RO) return measure();
+    observer = new RO(measure);
+    observer.observe(title);
+  };
+  queueMicrotask(watch);
   const show = () => {
     dom.toggleAttribute("data-open", !!node.attrs.open);
     arrow.setAttribute("aria-expanded", String(!!node.attrs.open));
@@ -161,9 +185,11 @@ export const toggleView = $view(toggleSchema.node, () => (initial, view, getPos)
       if (next.type !== node.type) return false;
       node = next;
       show();
+      queueMicrotask(watch);
       return true;
     },
-    ignoreMutation: (m) => m.target === arrow || arrow.contains(m.target as Node),
+    destroy: () => observer?.disconnect(),
+    ignoreMutation: (m) => m.target === bg || m.target === arrow || arrow.contains(m.target as Node),
     stopEvent: (e) => e.target === arrow || arrow.contains(e.target as Node),
   };
 });

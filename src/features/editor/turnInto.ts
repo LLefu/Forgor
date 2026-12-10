@@ -141,10 +141,11 @@ function withoutMarker(para: ProseNode): ProseNode {
 
 /**
  * Turn the block into `kind`. A todo line that stops being one loses its
- * marker (the todo itself is the caller's business). Returns the transaction,
- * or null when nothing changes.
+ * marker (the todo itself is the caller's business), unless `keepMarker`
+ * (Backspace at a checkbox's start: typing "[] " again links it back).
+ * Returns the transaction, or null when nothing changes.
  */
-export function turnInto(state: EditorState, block: Block, kind: BlockKind): Transaction | null {
+export function turnInto(state: EditorState, block: Block, kind: BlockKind, opts: { keepMarker?: boolean } = {}): Transaction | null {
   const current = kindOf(block, state);
   if (!current || current === kind) return null;
   const { schema } = state;
@@ -159,14 +160,14 @@ export function turnInto(state: EditorState, block: Block, kind: BlockKind): Tra
     // Bullet ↔ todo in a bullet list: only the checkbox changes.
     if (list.type.name === "bullet_list" && (kind === "todo" || kind === "bullet")) {
       tr.setNodeMarkup(pos, undefined, { ...node.attrs, checked: kind === "todo" ? false : null });
-      if (kind === "bullet" && node.firstChild && node.firstChild.isTextblock) {
+      if (kind === "bullet" && !opts.keepMarker && node.firstChild && node.firstChild.isTextblock) {
         const para = node.firstChild;
         tr.replaceWith(pos + 1, pos + 1 + para.nodeSize, withoutMarker(para));
       }
       return tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 2)));
     }
     let blocks = blocksOf(node, schema);
-    if (kind !== "todo" && blocks[0]?.isTextblock) blocks = [withoutMarker(blocks[0]), ...blocks.slice(1)];
+    if (kind !== "todo" && !opts.keepMarker && blocks[0]?.isTextblock) blocks = [withoutMarker(blocks[0]), ...blocks.slice(1)];
     const index = $pos.index();
     const before: ProseNode[] = [];
     const after: ProseNode[] = [];

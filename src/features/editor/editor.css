@@ -399,6 +399,32 @@ body.resizing-media * {
 .note-editor .milkdown .toggle-block:not([data-open]) > .toggle-content > :not(.toggle-summary) {
   display: none;
 }
+/* An open toggle's content sits on a soft background, so it's clear where typing goes.
+   `.toggle-body` is its own element (toggle.ts) starting below the title: theme packs can
+   restyle it. --toggle-title-height is measured; z-index -1 keeps it under the text
+   (`isolation` on the block). */
+.note-editor .milkdown .toggle-block {
+  isolation: isolate;
+}
+.note-editor .milkdown .toggle-block > .toggle-body {
+  position: absolute;
+  z-index: -1;
+  top: calc(var(--toggle-title-height, 1.75em) + 2px);
+  bottom: 0;
+  left: 18px;
+  right: -8px;
+  margin: 0;
+  padding: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
+  pointer-events: none;
+}
+.note-editor .milkdown .toggle-block:not([data-open]) > .toggle-body {
+  display: none;
+}
+.note-editor .milkdown .toggle-block[data-open] > .toggle-content {
+  padding-bottom: 4px;
+}
 
 /* Long lists of short items flow into columns when there is room (listColumns.ts). */
 .note-editor .milkdown .list-columns {

@@ -46,6 +46,7 @@ import { underline, underlineSchema, runToggleUnderline } from "./underline";
 import { styledCaret } from "./styledCaret";
 import { insertToggle, toggle, toggleKeydown } from "./toggle";
 import { notionTyping } from "./typing";
+import { listKeydown } from "./listKeys";
 import { listColumns } from "./listColumns";
 import { linkedTodo, targetsFor, turnInto, type Block, type BlockKind } from "./turnInto";
 import { BlockMenu, type BlockMenuState } from "./BlockMenu";
@@ -510,13 +511,13 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
     const doc = el.ownerDocument;
     doc.addEventListener("click", onHandleClick);
 
-    // Toggle keys, before ProseMirror and Crepe's plugins (which take Backspace first).
+    // Toggle and list keys, before ProseMirror and Crepe's plugins (which take Backspace first).
     const onKeydown = (e: KeyboardEvent) => {
       if (!crepeRef.current || e.defaultPrevented) return;
       const view = crepe.editor.action((c) => c.get(editorViewCtx));
       // ProseMirror only reads a moved cursor (⌘← …) when it handles the key itself: catch up first, as it does.
       (view as unknown as { domObserver?: { flush?: () => void } }).domObserver?.flush?.();
-      if (toggleKeydown(view, e)) e.stopPropagation();
+      if (toggleKeydown(view, e) || listKeydown(view, e)) e.stopPropagation();
     };
     el.addEventListener("keydown", onKeydown, true);
 
