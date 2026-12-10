@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { MAIN_WINDOW, useUI, windowOfGroup, type AppWindow } from "./store";
+import { MAIN_WINDOW, onWindowReveal, useUI, type AppWindow } from "./store";
 import { WindowContext } from "./windowContext";
-import { allDocuments, joinWindow } from "./allWindows";
+import { allDocuments, joinWindow, onAllWindows } from "./allWindows";
 import { showError } from "@/components/Toasts";
 import { isTauri } from "@/platform/env";
 import { closeWindow, focusWindow, listenWindowEvents, openWindow, pointerOutsideWindows, setWindowZoom, watchDragRelease } from "@/platform/windows";
@@ -257,14 +257,13 @@ function useWindowEvents() {
       }),
     [],
   );
+  // Something was shown in another window than the one in use (store.ts `onWindowReveal`): bring it to the front.
+  // Not only when it lacks focus by the page's account: a window behind another one could still say it has it.
   useEffect(
     () =>
-      useUI.subscribe((s, prev) => {
-        if (s.activeGroup === prev.activeGroup) return;
-        const id = windowOfGroup(s.windows, s.activeGroup);
-        if (id === windowOfGroup(prev.windows, prev.activeGroup)) return;
+      onWindowReveal((id) => {
         const win = id === MAIN_WINDOW ? window : natives.get(id)?.win;
-        if (!win || win.closed || win.document.hasFocus()) return;
+        if (!win || win.closed) return;
         void focusWindow(id, win).catch(() => {});
       }),
     [],
@@ -297,25 +296,48 @@ export function useHostWindow(): string {
 }
 
 /** The tab drag whose release is watched (desktop macOS): moved to a new window at the release, before `dragend`. */
-let tabDrag: { tabIds: string[]; moved: boolean; stop: (() => void) | null } | null = null;
+let tabDrag: { tabIds: string[]; moved: boolean; dropped: boolean; stop: (() => void) | null; offDrop: () => void } | null = null;
+
+/**
+ * How long a release outside every window waits for a drop before the tabs get a window of their own.
+ * The release comes from Rust (its watcher sees the button go up) and the page's `drop` at about the
+ * same moment, in either order; a drop means the pointer was over a Forgor window after all.
+ */
+export const DROP_GRACE = 150;
+
+/** Whether a watched tab drag's release makes a new window (pure, windows.test.ts). */
+export function releaseMakesWindow(r: { outside: boolean; dropped: boolean; current: boolean; tabsOpen: boolean }): boolean {
+  return r.outside && !r.dropped && r.current && r.tabsOpen;
+}
 
 /** Starts watching a drag of tabs (one, or a whole tab group) for its release outside every window (see `watchDragRelease`). */
 export function watchTabDrag(tabIds: string[], onMoved?: () => void) {
   tabDrag?.stop?.();
-  const drag = { tabIds, moved: false, stop: null as (() => void) | null };
+  tabDrag?.offDrop();
+  // A drop anywhere in Forgor (capture: some drop targets stop the event) means it landed in a window.
+  const offDrop = onAllWindows("drop", () => (drag.dropped = true), true);
+  const drag = { tabIds, moved: false, dropped: false, stop: null as (() => void) | null, offDrop };
   tabDrag = drag;
-  void watchDragRelease((outside) => {
-    if (tabDrag !== drag || !outside || !useUI.getState().tabs.some((t) => tabIds.includes(t.id))) return;
+  const decide = (outside: boolean) => {
+    offDrop();
+    const ok = releaseMakesWindow({ outside, dropped: drag.dropped, current: tabDrag === drag, tabsOpen: useUI.getState().tabs.some((t) => tabIds.includes(t.id)) });
+    if (!ok) return;
     drag.moved = true;
     useUI.getState().moveTabsToNewWindow(tabIds, { atCursor: true });
     // The dragged tab left its bar, so its dragend never reaches a window listener.
     onMoved?.();
-  })
+  };
+  void watchDragRelease((outside) => (outside ? setTimeout(() => decide(outside), DROP_GRACE) : decide(false)))
     .then((stop) => {
       if (tabDrag === drag) drag.stop = stop;
       else stop?.();
+      // Not watched here (browser build, Windows): `dragend` decides.
+      if (!stop) offDrop();
     })
-    .catch(showError);
+    .catch((e) => {
+      offDrop();
+      showError(e);
+    });
 }
 
 /** The drag ended (`dragend`): whether its release already moved the tabs. */
@@ -325,6 +347,7 @@ export function endTabDrag(tabIds: string[]): boolean {
   tabDrag = null;
   // The release event may still be on its way when something took the drop: stop listening.
   if (!drag.moved) drag.stop?.();
+  drag.offDrop();
   return drag.moved;
 }
 

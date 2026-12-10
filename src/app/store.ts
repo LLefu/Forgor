@@ -533,8 +533,34 @@ export function addCloseGuard(guard: CloseGuard): () => void {
   return () => closeGuards.delete(guard);
 }
 
+/**
+ * Bringing a window to the front (app/windows.tsx does it): something was shown in a
+ * window other than the one in use (a notification, the search popup, a link opening a
+ * tab that lives in a window of its own). The user clicking or focusing a window
+ * (`focusWindow`) never asks: a late focus event of the window just left put it back
+ * over the one that had just been brought up. Several asks in one go come out as one.
+ */
+const revealers = new Set<(windowId: string) => void>();
+let revealing: string | null = null;
+export function onWindowReveal(fn: (windowId: string) => void): () => void {
+  revealers.add(fn);
+  return () => revealers.delete(fn);
+}
+function reveal(windowId: string) {
+  const first = revealing === null;
+  revealing = windowId;
+  if (!first) return;
+  queueMicrotask(() => {
+    const id = revealing;
+    revealing = null;
+    if (id !== null) for (const fn of revealers) fn(id);
+  });
+}
+
 export const useUI = create<UIState>((set, get) => {
-  const commit = (saved: Saved) => {
+  /** `quiet`: the user focused that window themselves (it's in front already). */
+  const commit = (saved: Saved, opts?: { quiet?: boolean }) => {
+    const before = windowOfGroup(get().windows, get().activeGroup);
     const next = tidy({ windows: get().windows, ...saved });
     const win = windowOfGroup(next.windows, next.activeGroup);
     const alive = new Set([MAIN_WINDOW, ...next.windows.map((w) => w.id)]);
@@ -548,6 +574,12 @@ export const useUI = create<UIState>((set, get) => {
       ...(gone(get().panelWindow) ? { panelWindow: MAIN_WINDOW } : {}),
     });
     saveTabs(next);
+    if (!opts?.quiet && win !== before) reveal(win);
+  };
+  /** After showing a view: its window comes to the front when it isn't the one in use (also when the active split view was there already). */
+  const revealShown = () => {
+    const win = windowOfGroup(get().windows, get().activeGroup);
+    if (win !== get().currentWindow) reveal(win);
   };
   const snapshot = (): Saved & { windows: AppWindow[] } => {
     const { groups, layout, activeGroup, windows } = get();
@@ -572,6 +604,10 @@ export const useUI = create<UIState>((set, get) => {
    * tab for a preview open, otherwise in a new tab after its shown tab.
    */
   const navigate = (v: View, preview = false) => {
+    show(v, preview);
+    revealShown();
+  };
+  const show = (v: View, preview: boolean) => {
     const { groups, activeGroup, layout } = get();
     for (const g of groups) {
       const tab = g.tabs.find((t) => sameView(t.view, v));
@@ -734,7 +770,7 @@ export const useUI = create<UIState>((set, get) => {
       const cur = get().view;
       if (cur && sameView(cur, v)) {
         if (!preview) get().pinView(v);
-        return;
+        return revealShown();
       }
       set({ back: cur ? [...get().back.slice(-50), cur] : get().back, forward: [] });
       navigate(v, preview);
@@ -816,6 +852,7 @@ export const useUI = create<UIState>((set, get) => {
       history(get().view);
       const s = snapshot();
       commit({ ...s, activeGroup: group.id, groups: update(s.groups, group.id, (g) => ({ ...g, activeTab: id })) });
+      revealShown();
     },
     focusGroup: (id) => {
       if (id === get().activeGroup || !get().groups.some((g) => g.id === id)) return;
@@ -882,7 +919,7 @@ export const useUI = create<UIState>((set, get) => {
       if (windowOfGroup(s.windows, s.activeGroup) === id) return;
       const ids = groupIds(layoutOfWindow(s, id));
       const group = ids.includes(s.windowGroups[id]) ? s.windowGroups[id] : ids[0];
-      if (group) commit({ ...snapshot(), activeGroup: group });
+      if (group) commit({ ...snapshot(), activeGroup: group }, { quiet: true });
     },
     moveTabToNewWindow: (tabId, opts) => get().moveTabsToNewWindow([tabId], opts),
     moveTabsToNewWindow: (ids, opts) => {
@@ -894,7 +931,8 @@ export const useUI = create<UIState>((set, get) => {
       const groups = [...takeOut(s.groups, ids), fresh];
       const win: AppWindow = { id: newId(), layout: { kind: "group", id: fresh.id }, ...(opts?.atCursor ? { atCursor: true as const } : {}) };
       set({ currentWindow: win.id });
-      commit({ ...s, groups, windows: [...s.windows, win], activeGroup: fresh.id });
+      // A new window opens in front by itself.
+      commit({ ...s, groups, windows: [...s.windows, win], activeGroup: fresh.id }, { quiet: true });
     },
     setBundleCollapsed: (groupId, bundle, collapsed) => {
       const s = snapshot();
@@ -941,9 +979,9 @@ export const useUI = create<UIState>((set, get) => {
       if (!tab) return;
       if (windowId === null) return get().moveTabToNewWindow(tab.id);
       const group = get().groups.find((g) => g.tabs.some((t) => t.id === tab.id));
-      if (group && windowOfGroup(get().windows, group.id) === windowId) return get().focusWindow(windowId);
-      get().moveTabToWindow(tab.id, windowId);
+      if (group && windowOfGroup(get().windows, group.id) !== windowId) get().moveTabToWindow(tab.id, windowId);
       get().focusWindow(windowId);
+      reveal(windowId);
     },
     closeWindow: (id) => {
       const s = snapshot();
