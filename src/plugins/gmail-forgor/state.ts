@@ -106,8 +106,15 @@ const MAX_THREADS = 200;
 /**
  * One look at an account's mailbox since its last one: the new mail
  * (oldest first) and the threads it shows as items that left the Primary inbox.
+ * `all`: every item's thread is checked, not only the ones the history names (the safety net
+ * every few minutes: an archive the history didn't report would otherwise stay an item for good).
  */
-export async function lookAt(account: Account, threads: MailThread[], gmail: GmailApi = api): Promise<{ historyId: string; fresh: GmailMessage[]; gone: string[] }> {
+export async function lookAt(
+  account: Account,
+  threads: MailThread[],
+  gmail: GmailApi = api,
+  o: { all?: boolean } = {},
+): Promise<{ historyId: string; fresh: GmailMessage[]; gone: string[] }> {
   const h = await gmail.history(account.email, account.historyId);
   const mine = threads.filter((t) => t.email === account.email);
   const known = new Set(mine.flatMap((t) => t.messageIds));
@@ -124,7 +131,7 @@ export async function lookAt(account: Account, threads: MailThread[], gmail: Gma
     }
   }
   // Too long since the last look: Gmail can't say what changed, so every item is checked.
-  const touched = new Set(h.expired ? mine.map((t) => t.threadId) : h.touched);
+  const touched = new Set(h.expired || o.all ? mine.map((t) => t.threadId) : h.touched);
   const newThreads = new Set(fresh.map((m) => m.threadId));
   const gone: string[] = [];
   for (const t of mine) {
@@ -236,8 +243,15 @@ function setProblem(email: string, problem: { message: string; signedOut: boolea
   useGmail.setState({ problems });
 }
 
-async function lookAtAccount(account: Account) {
-  const { fresh, gone, historyId } = await lookAt(account, useGmail.getState().threads);
+/** When each account's items were last all checked (`FULL_EVERY`). */
+const checkedAll = new Map<string, number>();
+/** How often every item's thread is checked again, whatever the history says. */
+const FULL_EVERY = 5 * 60_000;
+
+async function lookAtAccount(account: Account, full: boolean) {
+  const all = full || Date.now() - (checkedAll.get(account.email) ?? 0) >= FULL_EVERY;
+  const { fresh, gone, historyId } = await lookAt(account, useGmail.getState().threads, api, { all });
+  if (all) checkedAll.set(account.email, Date.now());
   const entries = new Map<string, string>();
   if (fresh.length) {
     const ids = await notifyMany(
@@ -265,25 +279,40 @@ async function lookAtAccount(account: Account) {
   if (fresh.length || dropped.length || historyId !== account.historyId) await save();
 }
 
-/** Looks at every connected account now. */
-export function checkGmail(): Promise<void> {
-  return inTurn(async () => {
-    await load();
-    await followGoogleAccounts();
-    for (const account of useGmail.getState().accounts) {
-      try {
-        if (!account.historyId) await startHistory(account.email);
-        else await lookAtAccount(account);
-        setProblem(account.email, null);
-      } catch (e) {
-        setProblem(account.email, problemOf(e));
-        console.warn(`Gmail Forgor: couldn't look at ${account.email}`, e);
-      }
-    }
-    // Starred / labelled threads as todos (only when the user turned it on).
-    const fine = useGmail.getState().accounts.map((a) => a.email).filter((e) => !useGmail.getState().problems[e]);
-    await gmailTodoPass(fine).catch((e) => console.warn("Gmail Forgor: todo sync failed", e));
+let waiting: { full: boolean; done: Promise<void> } | null = null;
+
+/**
+ * Looks at every connected account now. `full`: every item's thread is checked too (the refresh
+ * button, showing the Gmail tab); otherwise that happens every 5 minutes.
+ */
+export function checkGmail(o: { full?: boolean } = {}): Promise<void> {
+  // A look already waiting its turn covers this one (focus, tab and timer at once make one look).
+  if (waiting && (waiting.full || !o.full)) return waiting.done;
+  const entry: { full: boolean; done: Promise<void> } = { full: !!o.full, done: Promise.resolve() };
+  waiting = entry;
+  entry.done = inTurn(async () => {
+    if (waiting === entry) waiting = null;
+    await look(entry.full);
   });
+  return entry.done;
+}
+
+async function look(full: boolean) {
+  await load();
+  await followGoogleAccounts();
+  for (const account of useGmail.getState().accounts) {
+    try {
+      if (!account.historyId) await startHistory(account.email);
+      else await lookAtAccount(account, full);
+      setProblem(account.email, null);
+    } catch (e) {
+      setProblem(account.email, problemOf(e));
+      console.warn(`Gmail Forgor: couldn't look at ${account.email}`, e);
+    }
+  }
+  // Starred / labelled threads as todos (only when the user turned it on).
+  const fine = useGmail.getState().accounts.map((a) => a.email).filter((e) => !useGmail.getState().problems[e]);
+  await gmailTodoPass(fine).catch((e) => console.warn("Gmail Forgor: todo sync failed", e));
 }
 
 /** Why a look failed, for the settings and the page's bar. A 403: this sign-in doesn't allow reading mail yet. */
@@ -372,8 +401,19 @@ export function startGmailSync(): () => void {
     if (Date.now() - last > 10_000) look();
   };
   window.addEventListener("focus", onFocus);
-  fakeGmail.check = checkGmail;
-  const stopRefresh = onRefresh(PLUGIN, checkGmail);
+  // The Gmail tab shown: what's in Gmail now (archived elsewhere, read, moved), all items checked.
+  const isGmailTab = (v: { kind: string; plugin?: string; page?: string } | null | undefined) => v?.kind === "plugin" && v.plugin === PLUGIN && v.page === "main";
+  let onTab = isGmailTab(useUI.getState().view);
+  const stopTab = useUI.subscribe((s) => {
+    const now = isGmailTab(s.view);
+    if (now && !onTab && Date.now() - last > 5_000) {
+      last = Date.now();
+      void checkGmail({ full: true });
+    }
+    onTab = now;
+  });
+  fakeGmail.check = () => checkGmail({ full: true });
+  const stopRefresh = onRefresh(PLUGIN, () => checkGmail({ full: true }));
   // Reading mail, and taking stars off while todos are on: asked for at every Google sign-in.
   const stopNeeds = registerGoogleNeeds(PLUGIN, () => (useGmailTodos.getState().mode !== "off" ? ["mail", "modify"] : ["mail"]));
   // An account added or removed in another Google plugin.
@@ -383,6 +423,7 @@ export function startGmailSync(): () => void {
   const stopTodos = startGmailTodos({ accounts: () => useGmail.getState().accounts.map((a) => a.email), check: () => void checkGmail() });
   return () => {
     stopTodos();
+    stopTab();
     stopRefresh();
     stopNeeds();
     stopFollow();

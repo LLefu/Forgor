@@ -23,6 +23,8 @@ export interface CalEvent {
   link: string | null;
   /** You said no. */
   declined: boolean;
+  /** You said yes or maybe in this account (another account's "no" doesn't decline it then). Missing from older builds. */
+  accepted?: boolean;
 }
 
 /** Errors that mean the account hasn't allowed Forgor to read its calendar yet. */

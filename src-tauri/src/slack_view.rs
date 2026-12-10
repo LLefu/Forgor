@@ -1018,6 +1018,8 @@ struct Permalink {
     channel: String,
     /// The thread the message is in (a reply's link carries `thread_ts`).
     thread: Option<String>,
+    /// The message itself (`p<seconds><microseconds>` as Slack's `ts`, `1796655457.822869`).
+    message: Option<String>,
 }
 
 impl Permalink {
@@ -1040,13 +1042,27 @@ impl Permalink {
         }
         let ts = |s: &str| s.len() >= 7 && s.len() <= 20 && s.chars().all(|c| c.is_ascii_digit() || c == '.') && s.matches('.').count() == 1;
         let thread = url.query_pairs().find(|(k, _)| k == "thread_ts").map(|(_, v)| v.into_owned()).filter(|v| ts(v));
-        if let Some(m) = message {
-            // p + seconds and microseconds without the dot: only checked, the channel or thread is what opens.
-            if !(m.len() > 7 && m.starts_with('p') && m[1..].chars().all(|c| c.is_ascii_digit())) {
-                return None;
+        // p + seconds and microseconds without the dot.
+        let message = match message {
+            Some(m) if m.len() > 7 && m.len() <= 21 && m.starts_with('p') && m[1..].chars().all(|c| c.is_ascii_digit()) => {
+                let digits = &m[1..];
+                Some(format!("{}.{}", &digits[..digits.len() - 6], &digits[digits.len() - 6..]))
             }
+            Some(_) => return None,
+            None => None,
+        };
+        Some(Permalink { host: host.to_string(), channel: channel.to_string(), thread, message })
+    }
+
+    /// Where in the client it opens: a reply's thread, else the message itself in the thread pane
+    /// (Slack shows any message there, with or without replies: the exact message, next to its
+    /// channel), else the channel. Up to Slack Forgor 1.3.0 the message was only checked and the
+    /// channel opened at its newest messages, so "Open" on a todo never showed the message.
+    fn route(&self) -> String {
+        match self.thread.as_deref().or(self.message.as_deref()) {
+            Some(ts) => format!("/{}/thread/{}-{}", self.channel, self.channel, ts),
+            None => format!("/{}", self.channel),
         }
-        Some(Permalink { host: host.to_string(), channel: channel.to_string(), thread })
     }
 
     /// Opens it in Slack's client: the team from the page's own sign-in list (`localConfig_v2`, by the
@@ -1054,7 +1070,6 @@ impl Permalink {
     /// Not signed in to that workspace (or not on Slack's client page): the client's start.
     fn script(&self) -> String {
         let q = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into());
-        let thread = self.thread.as_deref().map(|t| format!("/thread/{}-{}", self.channel, t)).unwrap_or_default();
         format!(
             r#"(() => {{
   const host = {host}, rest = {rest};
@@ -1074,7 +1089,7 @@ impl Permalink {
   }} else location.href = "https://app.slack.com" + path;
 }})();"#,
             host = q(&self.host),
-            rest = q(&format!("/{}{}", self.channel, thread)),
+            rest = q(&self.route()),
         )
     }
 }
@@ -1314,15 +1329,19 @@ mod tests {
         use super::Permalink;
         let parse = |u: &str| Permalink::parse(&url::Url::parse(u).unwrap());
         let link = parse("https://bikkelhart.slack.com/archives/C062WJ43PS6/p1796655457822869").unwrap();
-        assert_eq!(link, Permalink { host: "bikkelhart.slack.com".into(), channel: "C062WJ43PS6".into(), thread: None });
-        assert!(link.script().contains(r#""/C062WJ43PS6""#));
+        assert_eq!(
+            link,
+            Permalink { host: "bikkelhart.slack.com".into(), channel: "C062WJ43PS6".into(), thread: None, message: Some("1796655457.822869".into()) }
+        );
+        // The message itself opens (in the thread pane, next to its channel).
+        assert!(link.script().contains(r#""/C062WJ43PS6/thread/C062WJ43PS6-1796655457.822869""#));
         // A reply: its thread opens.
         let reply = parse("https://bikkelhart.slack.com/archives/C1/p1796655457822869?thread_ts=1796655400.000100&cid=C1").unwrap();
         assert_eq!(reply.thread.as_deref(), Some("1796655400.000100"));
         assert!(reply.script().contains(r#""/C1/thread/C1-1796655400.000100""#));
         // A DM and a plain channel link.
         assert!(parse("https://bikkelhart.slack.com/archives/D0123ABC/p1796655457822869").is_some());
-        assert!(parse("https://bikkelhart.slack.com/archives/C1").is_some());
+        assert_eq!(parse("https://bikkelhart.slack.com/archives/C1").unwrap().route(), "/C1");
         // Not message links: they load as before.
         for u in [
             "https://app.slack.com/client/T1/C1",

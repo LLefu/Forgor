@@ -546,12 +546,15 @@ const THEME_SCRIPT: &str = r##"
 ((theme) => {
   if (window.top !== window || location.origin !== "https://mail.google.com") return;
   const KEY = "forgor:theme", VARS = "forgor-theme", RULES = "forgor-theme-rules", COPY = "forgor-theme-copy-", COMPOSE = "forgor-theme-compose", ICONS = "forgor-theme-icons";
+  // Compose and reply editors: what's in them is what gets sent.
+  const EDITOR = '[contenteditable="true"]';
   try {
     if (theme === undefined) theme = JSON.parse(localStorage.getItem(KEY) || "null");
     else if (theme) localStorage.setItem(KEY, JSON.stringify(theme));
     else localStorage.removeItem(KEY);
   } catch {}
   const st = window.__forgorTheme || (window.__forgorTheme = { observer: null, timer: 0, sheets: -1, key: "" });
+  if (!st.ownVars) st.ownVars = new Map();
   st.theme = theme;
 
   const NAMED = { white: "#ffffff", black: "#000000" };
@@ -648,6 +651,45 @@ const THEME_SCRIPT: &str = r##"
   // was made with and the sheet's rule count: Gmail loads stylesheets as you open things, and
   // walking all of them again on every new one (tens of thousands of rules) held up the
   // click that loaded it. Only new or changed sheets are walked now.
+  // Nothing of the theme may change the computed styles inside a compose or reply editor: WebKit
+  // writes computed colors into the HTML (pasting, joining lines, lists, quoting), and Gmail sends
+  // that HTML. A recolored (light) text color there went out as white text. So every copied rule
+  // gets `:where(:not(editor, editor *))` (no extra specificity, so the cascade among copies holds),
+  // before a pseudo-element when it has one, and the editor shows dark through a filter instead
+  // (`editorCss`), which WebKit never writes into the content.
+  const NOT_EDITOR = ":where(:not(" + EDITOR + ", " + EDITOR.split(", ").map((e) => e + " *").join(", ") + "))";
+  // Top-level parts of a selector list (commas inside :is(…), [a="b,c"] or strings don't split).
+  const scan = (sel, at) => {
+    let depth = 0, quote = null;
+    for (let i = 0; i < sel.length; i++) {
+      const c = sel[i];
+      if (quote) { if (c === "\\") i++; else if (c === quote) quote = null; continue; }
+      if (c === '"' || c === "'") quote = c;
+      else if (c === "\\") i++;
+      else if (c === "(" || c === "[") depth++;
+      else if (c === ")" || c === "]") depth--;
+      else if (depth === 0 && at(sel, i)) return i;
+    }
+    return -1;
+  };
+  const PSEUDO_ELEMENT = /^(?:::|:(?:before|after|first-line|first-letter)(?![\w-]))/i;
+  const outsideEditors = (selector) => {
+    const parts = [];
+    let rest = selector;
+    for (;;) {
+      const i = scan(rest, (x, j) => x[j] === ",");
+      parts.push(i < 0 ? rest : rest.slice(0, i));
+      if (i < 0) break;
+      rest = rest.slice(i + 1);
+    }
+    return parts
+      .map((part) => {
+        part = part.trim();
+        const p = scan(part, (x, j) => x[j] === ":" && PSEUDO_ELEMENT.test(x.slice(j)));
+        return p < 0 ? part + NOT_EDITOR : part.slice(0, p) + NOT_EDITOR + part.slice(p);
+      })
+      .join(",");
+  };
   const buildSheet = (sheet, F, material) => {
     const filters = new Set();
     const out = [];
@@ -685,7 +727,17 @@ const THEME_SCRIPT: &str = r##"
           // later `.l.n{background:transparent}`, and a recolored copy alone would win over it.
           if (changed || !custom) decls += name + ":" + next + (r.style.getPropertyPriority(name) ? " !important" : "") + ";";
         }
-        if (decls) out.push(wrap(r.selectorText + "{" + decls + "}"));
+        if (decls) out.push(wrap(outsideEditors(r.selectorText) + "{" + decls + "}"));
+        // Gmail's own value of a Material color variable: editors get it back (`editorCss`).
+        if (r.selectorText === ":root" || r.selectorText === "html" || r.selectorText === "body") {
+          for (let i = 0; i < r.style.length; i++) {
+            const name = r.style[i];
+            if (name.startsWith("--gm3-") && !st.ownVars.has(name)) {
+              const val = r.style.getPropertyValue(name).trim();
+              if (rgba(val)) st.ownVars.set(name, val);
+            }
+          }
+        }
       }
     };
     walk(sheet.cssRules, (body) => body);
@@ -739,19 +791,25 @@ const THEME_SCRIPT: &str = r##"
   // would sit on Forgor's dark background. Like dark-mode readers: dark text on a see-through
   // background gets Forgor's text color; parts of the mail with their own background (banners,
   // newsletters) keep their colors, since they were designed together. Undone in light mode or off.
+  // Never an inline style (up to Gmail Forgor 1.2.0 it was `style="color:… !important"`): Gmail
+  // quotes a mail's HTML in a reply or forward, and the copy went out with Forgor's light text.
+  // A bare marker attribute + a rule in our own sheet (`mailCss`), which applies to mail being
+  // read only; markers that reach an editor anyway are taken out again (`compose`).
+  const MARK = "data-forgor-dark";
   const lum = (v) => (0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]) / 255;
-  const fixMail = (el, fg) => {
+  const inEditor = (el) => !!(el.closest && el.closest(EDITOR)) || el.isContentEditable;
+  const fixMail = (el) => {
     const cs = getComputedStyle(el);
     const bg = rgba(cs.backgroundColor);
     if ((bg && bg[3] > 0.5) || (cs.backgroundImage && cs.backgroundImage !== "none")) return;
-    const c = rgba(cs.color);
-    if (c && lum(c) < 0.45 && !el.hasAttribute("data-forgor-color")) {
-      el.setAttribute("data-forgor-color", el.style.getPropertyValue("color") + "|" + el.style.getPropertyPriority("color"));
-      el.style.setProperty("color", fg, "important");
-    }
-    for (const kid of el.children) fixMail(kid, fg);
+    // Its own color, not ours: marked ones are measured without the rule (`data-forgor-dark` = dark).
+    const c = el.hasAttribute(MARK) ? null : rgba(cs.color);
+    if (c && lum(c) < 0.45) el.setAttribute(MARK, "");
+    for (const kid of el.children) fixMail(kid);
   };
   const unfixMail = () => {
+    for (const el of document.querySelectorAll("[" + MARK + "]")) el.removeAttribute(MARK);
+    // Older Forgor's inline colors (a page that was themed before an update): put back.
     for (const el of document.querySelectorAll("[data-forgor-color]")) {
       const [value, prio] = el.getAttribute("data-forgor-color").split("|");
       el.removeAttribute("data-forgor-color");
@@ -764,45 +822,73 @@ const THEME_SCRIPT: &str = r##"
     const fg = t && t.mode === "dark" && t.colors && t.colors.fg;
     if (!fg) return;
     for (const m of document.querySelectorAll(".a3s")) {
+      if (inEditor(m)) continue;
       // Again when the mail changes (quoted text shown, images loaded).
       const sig = String(m.childElementCount) + ":" + m.textContent.length;
       if (m.getAttribute("data-forgor-mail") === sig) continue;
       m.setAttribute("data-forgor-mail", sig);
-      fixMail(m, fg);
+      fixMail(m);
     }
   };
 
-  // Compose (and replies): the editor holds what will be sent, so nothing is changed in it.
-  // Its dark inline colors (a signature's `color:rgb(8,31,44)`, `<font color=#000000>`) and white
-  // backgrounds are overridden by rules matching those attributes' own text instead.
-  const ED = '[g_editable="true"] ';
-  const q = (x) => x.replace(/["\\]/g, "\\$&");
-  const composeCss = (fg) => {
-    const rules = new Set();
-    for (const el of document.querySelectorAll(ED + "[style], " + ED + "font[color]")) {
-      const fc = el.tagName === "FONT" && el.getAttribute("color");
-      const v = fc && rgba(fc);
-      if (v && lum(v) < 0.45) rules.add(ED + 'font[color="' + q(fc) + '"]{color:' + fg + "!important}");
-      const style = el.getAttribute("style") || "";
-      for (const m of style.matchAll(/(?:^|;)\s*((background-color|background|color)\s*:\s*([^;]+))/gi)) {
-        const c = rgba(m[3].replace(/!important/i, ""));
-        if (!c) continue;
-        const sel = ED + '[style*="' + q(m[1].trim()) + '"]';
-        if (m[2].toLowerCase() === "color") { if (lum(c) < 0.45) rules.add(sel + "{color:" + fg + "!important}"); }
-        else if (c[3] > 0.5 && lum(c) > 0.85) rules.add(sel + "{background-color:transparent!important}");
-      }
-    }
-    return [...rules].join("\n");
+  // Dark mode's own rules: marked mail text (never inside an editor), and the editors. An editor
+  // keeps Gmail's light-mode computed colors exactly (copies skip it, Material variables and the
+  // color scheme are Gmail's own again there), so whatever WebKit writes into its HTML is what
+  // Gmail itself would write; it's shown dark by inverting it (`filter`, not a color: WebKit never
+  // copies a filter into the content), pictures inverted back.
+  const INVERT = "invert(1) hue-rotate(180deg)";
+  const darkCss = (fg) => {
+    const ownVars = [...st.ownVars].map(([k, v]) => k + ":" + v + " !important;").join("");
+    const editors = EDITOR.split(", ");
+    return (
+      ".a3s[" + MARK + "], .a3s [" + MARK + "]:not(" + editors.map((e) => e + " *").join(", ") + "){color:" + fg + "!important}\n" +
+      editors.join(",") + "{color-scheme:light!important;" + ownVars + "filter:" + INVERT + "}\n" +
+      editors.flatMap((e) => ["img", "video", "picture", "canvas", "iframe"].map((t) => e + " " + t)).join(",") + "{filter:" + INVERT + "}"
+    );
   };
   const compose = () => {
     const t = st.theme;
     const fg = t && t.mode === "dark" && t.colors && t.colors.fg;
-    const text = fg ? composeCss(fg) : "";
     let el = document.getElementById(COMPOSE);
-    if (!text) { if (el) el.remove(); return; }
+    if (!fg) { if (el) el.remove(); return; }
+    // Our markers that reached an editor (a quoted mail) leave it: they'd go out with the mail.
+    for (const e of document.querySelectorAll(EDITOR.split(", ").map((x) => x + " [" + MARK + "], " + x + " [data-forgor-mail]").join(", "))) {
+      e.removeAttribute(MARK);
+      e.removeAttribute("data-forgor-mail");
+    }
+    const text = darkCss(fg);
     el = styleEl(COMPOSE);
     if (el.textContent !== text) el.textContent = text;
   };
+  // Copying (or dragging) from a mail being read: WebKit puts the computed, recolored (light)
+  // colors in the clipboard, and pasted into a compose window they'd go out as white text. In
+  // dark mode the clipboard gets the selection's own HTML instead, without our markers.
+  const cleanTransfer = (e, data) => {
+    const t = st.theme;
+    if (!t || t.mode !== "dark" || !data) return;
+    const sel = getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+    const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+    const focus = sel.focusNode && (sel.focusNode.nodeType === 1 ? sel.focusNode : sel.focusNode.parentElement);
+    if (!node || !focus || inEditor(node) || inEditor(focus)) return;
+    const box = document.createElement("div");
+    for (let i = 0; i < sel.rangeCount; i++) box.append(sel.getRangeAt(i).cloneContents());
+    for (const el of box.querySelectorAll("[" + MARK + "], [data-forgor-mail], [data-forgor-color]")) {
+      el.removeAttribute(MARK);
+      el.removeAttribute("data-forgor-mail");
+      el.removeAttribute("data-forgor-color");
+    }
+    try {
+      data.setData("text/html", box.innerHTML);
+      data.setData("text/plain", sel.toString());
+      if (e.type === "copy") e.preventDefault();
+    } catch (_) {}
+  };
+  if (!st.copyHook) {
+    st.copyHook = true;
+    document.addEventListener("copy", (e) => cleanTransfer(e, e.clipboardData), true);
+    document.addEventListener("dragstart", (e) => { if (e.target && e.target.nodeType === 3) cleanTransfer(e, e.dataTransfer); }, true);
+  }
 
   // The icon filters: one per color, `sRGB` so the color comes out exactly; alpha = the picture's.
   const icons = (colors) => {

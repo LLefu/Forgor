@@ -99,6 +99,17 @@ describe("lookAt", () => {
     const r = await lookAt({ email: ME, historyId: "1" }, [thread("f1"), thread("f2"), thread("f3", { email: "other@example.com" })], api);
     expect(r.gone).toEqual(["f1"]);
   });
+
+  it("checks every thread when asked to (the safety net), even ones the history didn't name", async () => {
+    // Archived in another client, but the history said nothing about it.
+    const { api, asked } = fakeApi({ historyId: "9", expired: false, added: [], touched: [] }, [], { f1: ["UNREAD"] });
+    const quiet = await lookAt({ email: ME, historyId: "1" }, [thread("f1"), thread("f2")], api);
+    expect(quiet.gone).toEqual([]);
+    expect(asked).toEqual([]);
+    const all = await lookAt({ email: ME, historyId: "1" }, [thread("f1"), thread("f2")], api, { all: true });
+    expect(all.gone).toEqual(["f1"]);
+    expect(asked).toEqual(["thread f1", "thread f2"]);
+  });
 });
 
 describe("applyLook", () => {

@@ -29,6 +29,9 @@ pub struct CalEvent {
     link: Option<String>,
     /// You said no.
     declined: bool,
+    /// You said yes (or maybe) in this calendar: another account's "no" to the same meeting
+    /// doesn't make it declined.
+    accepted: bool,
 }
 
 /// Errors starting with this: the account's sign-in doesn't allow reading the calendar yet.
@@ -50,36 +53,86 @@ pub(crate) fn meet_link(s: &str) -> Option<String> {
     ok.then(|| format!("https://meet.google.com/{code}"))
 }
 
-/// A Teams or Zoom meeting link: `teams.microsoft.com/l/meetup-join/…`, `teams.live.com/meet/…`,
-/// `<anything>.zoom.us/j/<digits>` or `/my/<name>`. https only, no user or port, at most 1000 characters.
+/// A Teams or Zoom meeting link. Teams: `teams.microsoft.com/l/meetup-join/…`, the newer
+/// `teams.microsoft.com/meet/<id>?p=…`, `teams.cloud.microsoft/meet/…` and `teams.live.com/meet/…`
+/// (also `/l/meetup-join/`). Zoom: `zoom.us` / `zoom.com` / `zoomgov.com` or one subdomain of them,
+/// `/j/<digits>`, `/w/<digits>`, `/s/<digits>`, `/my/<name>` or `/wc/join/<digits>`. A link wrapped in
+/// Outlook's Safe Links (`*.safelinks.protection.outlook.com/?url=…`) or Google's redirect
+/// (`www.google.com/url?q=…`) is unwrapped first. https only, no user or port, at most 1000 characters.
 pub(crate) fn call_link(s: &str) -> Option<String> {
-    if s.len() > 1000 {
+    call_link_at(s, 0)
+}
+
+fn call_link_at(s: &str, depth: u8) -> Option<String> {
+    if s.len() > 4000 {
         return None;
     }
     let url = url::Url::parse(s).ok()?;
     if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
         return None;
     }
-    let host = url.host_str()?;
-    let path = url.path();
-    let teams = (host == "teams.microsoft.com" && path.starts_with("/l/meetup-join/")) || (host == "teams.live.com" && path.starts_with("/meet/"));
-    let zoom_host = host == "zoom.us" || (host.ends_with(".zoom.us") && host.matches('.').count() == 2);
-    let zoom = zoom_host && {
-        let mut parts = path.trim_start_matches('/').split('/');
-        match (parts.next(), parts.next()) {
-            (Some("j" | "w"), Some(id)) => !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()),
-            (Some("my"), Some(name)) => !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_'),
-            _ => false,
-        }
+    let host = url.host_str()?.to_ascii_lowercase();
+    // A wrapper around the real link: unwrapped (a wrapped wrapper too, twice at most).
+    let wrapped = if host.ends_with(".safelinks.protection.outlook.com") {
+        Some("url")
+    } else if (host == "www.google.com" || host == "google.com") && url.path() == "/url" {
+        Some("q")
+    } else {
+        None
     };
+    if let Some(key) = wrapped {
+        if depth >= 2 {
+            return None;
+        }
+        let inner = url.query_pairs().find(|(k, _)| k == key)?.1.into_owned();
+        return call_link_at(inner.trim(), depth + 1);
+    }
+    if s.len() > 1000 {
+        return None;
+    }
+    let mut parts = url.path().trim_start_matches('/').split('/');
+    let (first, second, third) = (parts.next().unwrap_or(""), parts.next(), parts.next());
+    let teams_host = matches!(
+        host.as_str(),
+        "teams.microsoft.com" | "teams.cloud.microsoft" | "teams.live.com" | "gov.teams.microsoft.us" | "dod.teams.microsoft.us"
+    );
+    let teams = teams_host
+        && match (first, second) {
+            ("l", Some("meetup-join")) => third.is_some_and(|t| !t.is_empty()),
+            ("meet", Some(id)) => third.is_none() && !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()),
+            _ => false,
+        };
+    let zoom_host = ["zoom.us", "zoom.com", "zoomgov.com"].iter().any(|d| {
+        host == *d || host.strip_suffix(d).and_then(|sub| sub.strip_suffix('.')).is_some_and(|sub| !sub.is_empty() && !sub.contains('.'))
+    });
+    let digits = |id: Option<&str>| id.is_some_and(|id| !id.is_empty() && id.len() <= 20 && id.chars().all(|c| c.is_ascii_digit()));
+    let zoom = zoom_host
+        && match first {
+            "j" | "w" | "s" => digits(second),
+            "my" => second.is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')),
+            "wc" => (second == Some("join") && digits(third)) || (digits(second) && matches!(third, Some("join" | "start"))),
+            _ => false,
+        };
     (teams || zoom).then(|| url.to_string())
 }
 
-/// The first Teams or Zoom link in some text (an event's location or description, plain or HTML).
+/// The first Teams or Zoom link in some text (an event's location or description, plain or HTML:
+/// links in `href="…"`, `&amp;` for `&`, `&lt;https://…&gt;` as Outlook writes them).
 fn call_link_in(text: &str) -> Option<String> {
+    let text = text
+        .replace("&amp;", "&")
+        .replace("&#38;", "&")
+        .replace("&lt;", " ")
+        .replace("&gt;", " ")
+        .replace("&quot;", " ")
+        .replace("&#34;", " ")
+        .replace("&#39;", " ")
+        .replace("&nbsp;", " ");
     text.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '(' | ')' | '[' | ']'))
-        .map(|w| w.trim_end_matches(['.', ',', ';']).replace("&amp;", "&"))
-        .find_map(|w| call_link(&w))
+        .filter_map(|w| w.find("https://").map(|i| &w[i..]))
+        // "Join:https://…" or "href=https://…": from where the address starts.
+        .map(|w| w.trim_end_matches(['.', ',', ';', ':', '!']))
+        .find_map(call_link)
 }
 
 /// The event's own page in Google Calendar (Google gives `www.google.com/calendar/event?eid=…`).
@@ -114,25 +167,29 @@ fn events_of(v: &serde_json::Value) -> Vec<CalEvent> {
                     .filter(|p| p.get("entryPointType").and_then(|t| t.as_str()) == Some("video"))
                     .find_map(|p| p.get("uri").and_then(|u| u.as_str()).and_then(meet_link))
             });
-        // Teams or Zoom: the video entry (a Calendar add-on), else a link in the location or the description.
+        // Teams or Zoom: a conference add-on's entry (the video one first: Microsoft's and Zoom's
+        // add-ons put the meeting link there), else a link in the location or the description.
         let call = if meet.is_some() {
             None
         } else {
-            e.pointer("/conferenceData/entryPoints")
-                .and_then(|p| p.as_array())
-                .into_iter()
-                .flatten()
-                .filter(|p| p.get("entryPointType").and_then(|t| t.as_str()) == Some("video"))
+            let entries: Vec<&serde_json::Value> = e.pointer("/conferenceData/entryPoints").and_then(|p| p.as_array()).into_iter().flatten().collect();
+            let video = |p: &&&serde_json::Value| p.get("entryPointType").and_then(|t| t.as_str()) == Some("video");
+            entries
+                .iter()
+                .filter(video)
+                .chain(entries.iter().filter(|p| !video(p)))
                 .find_map(|p| p.get("uri").and_then(|u| u.as_str()).and_then(call_link))
                 .or_else(|| e.get("location").and_then(|v| v.as_str()).and_then(call_link_in))
                 .or_else(|| e.get("description").and_then(|v| v.as_str()).and_then(call_link_in))
         };
-        let declined = e
+        // This calendar's own entry among the guests ("self"): its answer.
+        let me = e
             .get("attendees")
             .and_then(|a| a.as_array())
             .into_iter()
             .flatten()
-            .any(|a| a.get("self").and_then(|s| s.as_bool()) == Some(true) && a.get("responseStatus").and_then(|r| r.as_str()) == Some("declined"));
+            .find(|a| a.get("self").and_then(|s| s.as_bool()) == Some(true));
+        let declined = me.is_some_and(|a| a.get("responseStatus").and_then(|r| r.as_str()) == Some("declined"));
         let title = clean(e.get("summary"), 200);
         out.push(CalEvent {
             id: id.into(),
@@ -143,6 +200,7 @@ fn events_of(v: &serde_json::Value) -> Vec<CalEvent> {
             call,
             link: e.get("htmlLink").and_then(|v| v.as_str()).and_then(calendar_link),
             declined,
+            accepted: me.is_some_and(|a| matches!(a.get("responseStatus").and_then(|r| r.as_str()), Some("accepted" | "tentative"))),
         });
         if out.len() >= 100 {
             break;
@@ -174,7 +232,9 @@ pub async fn gcal_events(webview: tauri::Webview, email: String, from: u64, to: 
         "https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=100&timeMin={}&timeMax={}&fields={}",
         enc(&min),
         enc(&max),
-        enc("items(id,status,summary,start,end,hangoutLink,conferenceData/entryPoints,htmlLink,attendees(self,responseStatus))")
+        // `location` and `description` only to find a Teams/Zoom link in (never sent on). Up to 2.1.1
+        // they weren't asked for, so an Outlook invitation's Teams link was never found.
+        enc("items(id,status,summary,start,end,hangoutLink,conferenceData(entryPoints(entryPointType,uri),conferenceSolution/name),location,description,htmlLink,attendees(self,responseStatus))")
     );
     match get_url(&email, &url).await {
         Ok(Got::Json(v)) => Ok(events_of(&v)),
@@ -262,5 +322,83 @@ mod tests {
         assert_eq!(events[1].meet.as_deref(), Some("https://meet.google.com/xyz-abcd-efg"));
         assert_eq!(events[2].title, "(no title)");
         assert!(events[2].declined && !events[0].declined);
+    }
+
+    #[test]
+    fn newer_teams_links_and_zoom_variants() {
+        for good in [
+            "https://teams.microsoft.com/meet/38425678901234?p=AbCdEfGh123",
+            "https://teams.cloud.microsoft/meet/38425678901234?p=xyz",
+            "https://teams.live.com/meet/9384756",
+            "https://teams.live.com/l/meetup-join/19%3ameeting_x%40thread.v2/0",
+            "https://us02web.zoom.us/j/81234567890?pwd=abc",
+            "https://zoom.us/w/81234567890",
+            "https://zoom.us/wc/join/81234567890",
+            "https://company.zoom.com/j/81234567890",
+            "https://agency.zoomgov.com/j/1612345678",
+        ] {
+            assert!(call_link(good).is_some(), "{good}");
+        }
+        for bad in [
+            "https://teams.microsoft.com/meet/",
+            "https://teams.microsoft.com/meet/abc/def?p=1",
+            "https://teams.microsoft.com/v2/",
+            "https://zoom.us/wc/join/abc",
+            "https://evilzoom.us/j/123",
+            "https://zoom.us.evil.com/j/123",
+        ] {
+            assert!(call_link(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn wrapped_links_are_unwrapped() {
+        let inner = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0?context=%7b%22Tid%22%3a%221%22%7d";
+        let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
+        let safe = format!("https://eur02.safelinks.protection.outlook.com/?url={}&data=05%7C01&sdata=abc&reserved=0", enc(inner));
+        assert_eq!(call_link(&safe).as_deref(), Some(inner));
+        let google = format!("https://www.google.com/url?q={}&sa=D&source=calendar&ust=1&usg=x", enc("https://bikkelhart.zoom.us/j/81234567890?pwd=abc"));
+        assert_eq!(call_link(&google).as_deref(), Some("https://bikkelhart.zoom.us/j/81234567890?pwd=abc"));
+        // A wrapper around anything else is nothing.
+        assert!(call_link(&format!("https://eur02.safelinks.protection.outlook.com/?url={}", enc("https://evil.com/l/meetup-join/x"))).is_none());
+        assert!(call_link("https://www.google.com/url?q=javascript:alert(1)").is_none());
+        // In an Outlook invitation's HTML, with &amp; between the parameters.
+        let html = format!(r#"<a href="{}">Join the meeting now</a>"#, safe.replace('&', "&amp;"));
+        assert_eq!(call_link_in(&html).as_deref(), Some(inner));
+    }
+
+    #[test]
+    fn links_in_text_as_invitations_write_them() {
+        let link = "https://teams.microsoft.com/meet/38425678901234?p=AbCdEf";
+        for text in [
+            format!("Microsoft Teams meeting\nJoin: {link}\nMeeting ID: 384 256 789 012 34"),
+            format!("Deelnemen:{link}"),
+            format!("Click here &lt;{link}&gt; to join"),
+            format!("<p>Join:&nbsp;<a href='{link}'>{link}</a></p>"),
+            format!("({link})."),
+        ] {
+            assert_eq!(call_link_in(&text).as_deref(), Some(link), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_teams_add_on_and_an_outlook_invitation() {
+        let v = serde_json::json!({ "items": [
+            // Microsoft's Calendar add-on: a conference without a Meet link.
+            { "id": "t1", "summary": "Bikkelhart & Lucanet | IT issues", "start": { "dateTime": "2026-12-08T10:00:00+01:00" }, "end": { "dateTime": "2026-12-08T11:00:00+01:00" },
+              "conferenceData": { "conferenceSolution": { "name": "Microsoft Teams" },
+                "entryPoints": [{ "entryPointType": "more", "uri": "https://example.com/more" }, { "entryPointType": "video", "uri": "https://teams.microsoft.com/meet/38425678901234?p=x" }] } },
+            // An invitation from Outlook: the link in the HTML description, behind Safe Links.
+            { "id": "t2", "summary": "Lucanet", "start": { "dateTime": "2026-12-08T12:00:00+01:00" }, "end": { "dateTime": "2026-12-08T13:00:00+01:00" },
+              "location": "Microsoft Teams-vergadering",
+              "description": "<div>Deelnemen: <a href=\"https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fteams.microsoft.com%2Fl%2Fmeetup-join%2F19%253ameeting_y%2540thread.v2%2F0&amp;data=05\">Nu deelnemen</a></div>",
+              "attendees": [{ "self": true, "responseStatus": "tentative" }] },
+            { "id": "t3", "summary": "Unanswered", "start": { "dateTime": "2026-12-08T14:00:00+01:00" }, "end": { "dateTime": "2026-12-08T15:00:00+01:00" },
+              "attendees": [{ "self": true, "responseStatus": "needsAction" }] }
+        ]});
+        let events = events_of(&v);
+        assert_eq!(events[0].call.as_deref(), Some("https://teams.microsoft.com/meet/38425678901234?p=x"));
+        assert_eq!(events[1].call.as_deref(), Some("https://teams.microsoft.com/l/meetup-join/19%3ameeting_y%40thread.v2/0"));
+        assert!(!events[0].accepted && events[1].accepted && !events[1].declined && !events[2].accepted && !events[2].declined);
     }
 }

@@ -12,13 +12,45 @@ describe("meeting bar", () => {
     expect(to).toBe(new Date(2026, 11, 9).getTime());
   });
 
-  it("merges accounts: declined ones out, the same call once, by start", () => {
+  it("merges accounts: the same call once, by start; declined ones stay, marked", () => {
     const list = mergeMeetings({
       "me@bh.nl": [ev("retro", at(14), at(15)), ev("standup", at(9, 30), at(9, 45), { meet: "https://meet.google.com/abc" }), ev("lunch", at(12), at(13), { declined: true })],
       "me@client.nl": [ev("standup2", at(9, 30), at(9, 45), { meet: "https://meet.google.com/abc" })],
     });
-    expect(list.map((m) => m.id)).toEqual(["standup", "retro"]);
+    expect(list.map((m) => [m.id, m.declined])).toEqual([
+      ["standup", false],
+      ["lunch", true],
+      ["retro", false],
+    ]);
     expect(list[0].email).toBe("me@bh.nl");
+  });
+
+  it("a no in one account declines the meeting unless another said yes; the copy you said yes with is kept", () => {
+    const meet = "https://meet.google.com/abc";
+    // Declined in one account, accepted in the other: you go (with the other account's copy).
+    const going = mergeMeetings({
+      "me@bh.nl": [ev("a", at(10), at(11), { meet, declined: true })],
+      "me@client.nl": [ev("b", at(10), at(11), { meet, accepted: true })],
+    });
+    expect(going.map((m) => [m.id, m.email, m.declined])).toEqual([["b", "me@client.nl", false]]);
+    // Declined in one, never answered in the other (an invitation to both accounts): declined.
+    const no = mergeMeetings({
+      "me@client.nl": [ev("b", at(10), at(11), { meet })],
+      "me@bh.nl": [ev("a", at(10), at(11), { meet, declined: true })],
+    });
+    expect(no.map((m) => [m.id, m.declined])).toEqual([["b", true]]);
+  });
+
+  it("the bar prefers a meeting you go to; a declined one only when nothing else is left, never red", () => {
+    const meet = "https://meet.google.com/abc";
+    const list = mergeMeetings({ a: [ev("skip", at(10), at(11), { meet, declined: true }), ev("next", at(10, 30), at(11)), ev("late", at(16), at(17), { declined: true })] });
+    // A declined meeting going on, one you go to coming: the coming one.
+    expect(barMeeting(list, at(10, 5))).toEqual({ meeting: list.find((m) => m.id === "next"), now: false });
+    // Only declined ones left: shown, but plain (no red, no Join on the bar).
+    expect(barMeeting(list, at(15))?.meeting.id).toBe("late");
+    const skip = list.find((m) => m.id === "skip")!;
+    expect(barMeeting([skip], at(10, 5))).toEqual({ meeting: skip, now: true });
+    expect(barState({ meeting: skip, now: true }, { inCall: false, joined: [], now: at(10, 5) })).toEqual({ live: null, join: null });
   });
 
   it("shows the meeting going on, else the next one; nothing after the last", () => {

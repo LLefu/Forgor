@@ -342,17 +342,35 @@ fn labels(v: Option<&serde_json::Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The threads any change in one page of history.list was about.
+/// The threads any change in one page of history.list was about: the record's `messages` and
+/// every change-type list (`labelsRemoved` is an archive, `messagesDeleted` a deletion). Google's
+/// docs advise the change-type lists over `messages`; up to Gmail Forgor 1.2.0 only `messages` was
+/// read, and a thread archived elsewhere could stay an item.
 fn touched_in(page: &serde_json::Value, out: &mut Vec<String>) {
+    let mut add = |m: &serde_json::Value| {
+        if let Some(t) = m.get("threadId").and_then(|v| v.as_str()).filter(|s| valid_id(s)) {
+            if out.len() < 5000 && !out.iter().any(|x| x == t) {
+                out.push(t.into());
+            }
+        }
+    };
     for record in page.get("history").and_then(|v| v.as_array()).into_iter().flatten() {
         for m in record.get("messages").and_then(|v| v.as_array()).into_iter().flatten() {
-            if let Some(t) = m.get("threadId").and_then(|v| v.as_str()).filter(|s| valid_id(s)) {
-                if out.len() < 5000 && !out.iter().any(|x| x == t) {
-                    out.push(t.into());
+            add(m);
+        }
+        for kind in ["messagesAdded", "messagesDeleted", "labelsAdded", "labelsRemoved"] {
+            for change in record.get(kind).and_then(|v| v.as_array()).into_iter().flatten() {
+                if let Some(m) = change.get("message") {
+                    add(m);
                 }
             }
         }
     }
+}
+
+/// The id of the last record in one page of history.list (where a look cut short carries on).
+fn last_record(page: &serde_json::Value) -> Option<String> {
+    page.get("history")?.as_array()?.iter().rev().find_map(|r| r.get("id").and_then(|v| v.as_str()).filter(|h| valid_history(h)).map(str::to_string))
 }
 
 /// The new messages in one page of history.list.
@@ -382,6 +400,7 @@ pub async fn gmail_history(webview: tauri::Webview, email: String, start: String
     let mut touched = vec![];
     let mut page_token: Option<String> = None;
     let mut history_id = start.clone();
+    let mut last: Option<String> = None;
     for _ in 0..10 {
         let mut path = format!("/history?startHistoryId={start}&maxResults=500");
         if let Some(t) = &page_token {
@@ -399,9 +418,17 @@ pub async fn gmail_history(webview: tauri::Webview, email: String, start: String
         }
         added.extend(added_in(&page));
         touched_in(&page, &mut touched);
+        last = last_record(&page).or(last);
         page_token = page.get("nextPageToken").and_then(|v| v.as_str()).map(str::to_string);
         if page_token.is_none() {
             break;
+        }
+    }
+    // Cut short (more than 10 pages): the next look carries on after the last record read, not
+    // from the mailbox's current id (that skipped the rest, archives included).
+    if page_token.is_some() {
+        if let Some(last) = last {
+            history_id = last;
         }
     }
     Ok(History { history_id, added, touched, expired: false })
@@ -698,6 +725,16 @@ mod tests {
         let mut touched = vec![];
         touched_in(&serde_json::json!({ "history": [{ "messages": [{ "id": "a1", "threadId": "f1" }, { "id": "a2", "threadId": "f1" }, { "id": "x", "threadId": "../" }] }, { "messages": [{ "id": "c3", "threadId": "f2" }] }] }), &mut touched);
         assert_eq!(touched, vec!["f1".to_string(), "f2".to_string()]);
+        // An archive (INBOX taken off) and a deletion count, also without `messages`.
+        let mut touched = vec![];
+        let page = serde_json::json!({ "history": [
+            { "id": "11", "labelsRemoved": [{ "message": { "id": "m1", "threadId": "a1" }, "labelIds": ["INBOX"] }] },
+            { "id": "12", "messagesDeleted": [{ "message": { "id": "m2", "threadId": "b2" } }] },
+            { "id": "13", "labelsAdded": [{ "message": { "id": "m3", "threadId": "c3" }, "labelIds": ["TRASH"] }] }
+        ] });
+        touched_in(&page, &mut touched);
+        assert_eq!(touched, vec!["a1".to_string(), "b2".to_string(), "c3".to_string()]);
+        assert_eq!(last_record(&page).as_deref(), Some("13"));
     }
 
     #[test]

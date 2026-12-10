@@ -98,6 +98,10 @@ export async function recheckAllow() {
 }
 
 const EVERY = 5 * 60_000;
+const CALENDAR_EVERY = 60_000;
+
+const isCalendarTab = (v: { kind: string; plugin?: string; page?: string } | null | undefined) =>
+  v?.kind === "plugin" && v.plugin === PLUGIN && v.page === "main";
 /** How long after leaving a call its tab closes (a call that reconnects keeps it). */
 export const LEAVE_WAIT = 2_000;
 
@@ -125,7 +129,11 @@ export function startCalendar(): () => void {
     void readToday();
   };
   const first = setTimeout(read, 1_500);
-  const timer = setInterval(read, EVERY);
+  // Every 5 minutes; every minute while the Calendar tab is in front (an answer given there, like
+  // declining a meeting, shows on the bar soon instead of up to 5 minutes later).
+  const timer = setInterval(() => {
+    if (Date.now() - last >= EVERY - 1_000 || isCalendarTab(useUI.getState().view)) read();
+  }, CALENDAR_EVERY);
   const onFocus = () => {
     if (Date.now() - last > 60_000) read();
   };
@@ -136,6 +144,15 @@ export function startCalendar(): () => void {
     window.removeEventListener("focus", onFocus);
     fakeCalendar.check = null;
   });
+  // Leaving the Calendar tab: read again (you may have answered an invitation there).
+  let onCalendar = isCalendarTab(useUI.getState().view);
+  stops.push(
+    useUI.subscribe((s) => {
+      const now = isCalendarTab(s.view);
+      if (onCalendar && !now && Date.now() - last > 5_000) read();
+      onCalendar = now;
+    }),
+  );
   // An account added or removed (here or in Gmail Forgor).
   stops.push(useGoogle.subscribe((s, before) => s.accounts !== before.accounts && void readToday()));
 

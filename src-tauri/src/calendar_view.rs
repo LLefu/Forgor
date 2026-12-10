@@ -52,6 +52,54 @@ const PAGE_SCRIPT: &str = r#"
   }
   Object.freeze(ForgorNotification);
   Object.defineProperty(window, "Notification", { get: () => ForgorNotification, set() {}, configurable: false, enumerable: true });
+  // Calendar's "Join with Google Meet" can open an empty window first and only then send it to the
+  // call (Closure's goog.window.open: `window.open("")`, then `location.href = …` or, without a
+  // referrer, `document.write('<meta http-equiv="refresh" content="0; url=…">')`). Forgor never
+  // makes that empty window (Rust's on_new_window sees about:blank and refuses it), so window.open
+  // returned null, Calendar's next line threw and the button did nothing. Here an empty open gets a
+  // stand-in whose address, once given, goes to a real window.open, which Rust sends to the Meet tab
+  // (or the browser).
+  if (location.origin === "https://calendar.google.com") {
+    const open = window.open;
+    const unescape = (s) => s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+    window.open = function (url, target, features) {
+      const empty = url === undefined || url === null || String(url) === "" || String(url) === "about:blank";
+      if (!empty) return open.apply(window, arguments);
+      let sent = false;
+      const go = (to) => {
+        if (sent || to === undefined || to === null) return;
+        const href = String(to);
+        if (!href || href === "about:blank") return;
+        sent = true;
+        try { open.call(window, new URL(href, location.href).href, "_blank"); } catch (_) {}
+      };
+      const loc = {
+        assign: go,
+        replace: go,
+        reload() {},
+        get href() { return "about:blank"; },
+        set href(to) { go(to); },
+        toString() { return "about:blank"; },
+      };
+      const write = (...parts) => {
+        const html = parts.join("");
+        const m = /http-equiv\s*=\s*["']?refresh[^>]*content\s*=\s*["']?\s*\d*\s*;?\s*url\s*=\s*([^"'>\s]+)/i.exec(html);
+        if (m) go(unescape(m[1]));
+      };
+      const stand = {
+        closed: false,
+        opener: null,
+        close() { stand.closed = true; },
+        focus() {},
+        blur() {},
+        postMessage() {},
+        document: { write, writeln: write, open() { return stand.document; }, close() {} },
+        get location() { return loc; },
+        set location(to) { go(to); },
+      };
+      return stand;
+    };
+  }
   const ALWAYS = ["microphone", "camera"];
   if (navigator.permissions && navigator.permissions.query) {
     const query = navigator.permissions.query.bind(navigator.permissions);
@@ -245,10 +293,71 @@ fn go_back(view: &Webview, home: &str) {
     let _ = view.eval(format!("history.length > 1 ? history.back() : location.replace({})", serde_json::to_string(home).unwrap_or_default()));
 }
 
+/// A Meet link, also behind Google's redirect (`www.google.com/url?q=…`), an account chooser or
+/// sign-in (`accounts.google.com/…?continue=…`) or Outlook's Safe Links; with the Google account it
+/// asks for (`authuser`: a number or an address), so the call opens in that account.
+pub(crate) fn meet_in(s: &str) -> Option<(String, Option<String>)> {
+    meet_in_at(s, 0)
+}
+
+fn meet_in_at(s: &str, depth: u8) -> Option<(String, Option<String>)> {
+    if s.len() > 4000 {
+        return None;
+    }
+    let url = Url::parse(s).ok()?;
+    if let Some(link) = meet_link(s) {
+        let user = url.query_pairs().find(|(k, _)| k == "authuser").map(|(_, v)| v.into_owned()).filter(|v| {
+            (!v.is_empty() && v.len() <= 2 && v.chars().all(|c| c.is_ascii_digit())) || crate::gmail::valid_email(v)
+        });
+        return Some((link, user));
+    }
+    if depth >= 3 || url.scheme() != "https" {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    let keys: &[&str] = if (host == "www.google.com" || host == "google.com") && url.path() == "/url" {
+        &["q", "url"]
+    } else if host == "accounts.google.com" {
+        &["continue"]
+    } else if host.ends_with(".safelinks.protection.outlook.com") {
+        &["url"]
+    } else {
+        return None;
+    };
+    let inner = url.query_pairs().find(|(k, _)| keys.contains(&k.as_ref()))?.1.into_owned();
+    meet_in_at(inner.trim(), depth + 1)
+}
+
+/// The account each call was opened with from Calendar's page (Meet code → `authuser`), so
+/// `meet_view_open` (which gets the plain link back from the page) opens it in that account.
+static MEET_ACCOUNTS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// A Meet link from Calendar's page: remembered with its account, then the Meet tab opens it.
+fn to_meet_tab(app: &AppHandle, meet: (String, Option<String>)) {
+    let (link, user) = meet;
+    if let Some(user) = user {
+        let mut accounts = MEET_ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+        accounts.retain(|(l, _)| *l != link);
+        accounts.push((link.clone(), user));
+        let over = accounts.len().saturating_sub(20);
+        accounts.drain(..over);
+    }
+    let _ = app.emit_to("main", "calendar://event", CalendarEvent::Meet { url: link });
+}
+
+/// The address the Meet tab loads for a call: with the account Calendar asked for, when known.
+fn meet_address(link: &str) -> String {
+    let accounts = MEET_ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    match accounts.iter().rev().find(|(l, _)| l == link) {
+        Some((_, user)) => format!("{link}?authuser={}", url::form_urlencoded::byte_serialize(user.as_bytes()).collect::<String>()),
+        None => link.to_string(),
+    }
+}
+
 /// The Calendar tab's page: a Meet link goes to the Meet tab, any other site to the browser.
 fn keep_calendar(app: &AppHandle, view: &Webview, url: &Url) {
-    if let Some(meet) = meet_link(url.as_str()) {
-        let _ = app.emit_to("main", "calendar://event", CalendarEvent::Meet { url: meet });
+    if let Some(meet) = meet_in(url.as_str()) {
+        to_meet_tab(app, meet);
         go_back(view, CALENDAR_HOME);
         return;
     }
@@ -276,10 +385,8 @@ fn keep_meet(app: &AppHandle, view: &Webview, url: &Url) {
 fn navigation_allowed(app: &AppHandle, from: &str, url: &Url) -> bool {
     // A middle-clicked link: a Meet link goes to the Meet tab, like "Join with Google Meet".
     if let Some(asked) = crate::middle_click::asked(url) {
-        match asked.as_ref().and_then(|link| meet_link(link.as_str())) {
-            Some(meet) => {
-                let _ = app.emit_to("main", "calendar://event", CalendarEvent::Meet { url: meet });
-            }
+        match asked.as_ref().and_then(|link| meet_in(link.as_str())) {
+            Some(meet) => to_meet_tab(app, meet),
             None => {
                 if let Some(link) = asked {
                     crate::middle_click::pass(app, from, &link);
@@ -335,12 +442,13 @@ fn ensure_calendar(app: &AppHandle) -> Result<Webview, String> {
         })
         .on_navigation(move |url| navigation_allowed(&nav_app, CALENDAR, url))
         .on_download(crate::downloads::handler(app.clone(), "Google Calendar"))
-        // "Join with Google Meet" opens a new window: the Meet tab instead. Anything else: the browser.
+        // "Join with Google Meet" opens a new window: the Meet tab instead (also through Google's
+        // redirect or account chooser). An empty one (about:blank) is refused: the page script hands
+        // its address to a second window.open. Anything else: the browser.
         .on_new_window(move |url, _| {
-            match meet_link(url.as_str()) {
-                Some(meet) => {
-                    let _ = popup_app.emit_to("main", "calendar://event", CalendarEvent::Meet { url: meet });
-                }
+            match meet_in(url.as_str()) {
+                Some(meet) => to_meet_tab(&popup_app, meet),
+                None if url.scheme() == "about" => {}
                 None => open_outside(&popup_app, &url),
             }
             tauri::webview::NewWindowResponse::Deny
@@ -583,13 +691,14 @@ pub async fn calendar_view_open(app: AppHandle, webview: Webview, url: String) -
 pub async fn meet_view_open(app: AppHandle, webview: Webview, url: String) -> Result<(), String> {
     only_main(&webview)?;
     let url = meet_link(&url).ok_or("Not a Google Meet link.")?;
-    let (view, made) = ensure_meet(&app, &url)?;
+    let address = meet_address(&url);
+    let (view, made) = ensure_meet(&app, &address)?;
     if made {
         return Ok(());
     }
     let same = crate::windows::url_of(&view).is_some_and(|u| meet_link(u.as_str()).as_deref() == Some(url.as_str()));
     if !same {
-        view.navigate(url.parse().map_err(|e: url::ParseError| e.to_string())?).map_err(|e| e.to_string())?;
+        view.navigate(address.parse().map_err(|e: url::ParseError| e.to_string())?).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -645,5 +754,44 @@ mod tests {
         assert_eq!(page_allowed(&u("https://drive.google.com/x"), "calendar.google.com", false), (false, false));
         assert_eq!(page_allowed(&u("https://meet.google.com/abc-defg-hij"), "calendar.google.com", false), (false, false));
         assert!(PASSED_SHORTCUTS.contains(&"close-tab"));
+    }
+
+    #[test]
+    fn meet_links_from_calendar_in_every_shape() {
+        let m = |s: &str| meet_in(s);
+        let code = "https://meet.google.com/abc-defg-hij".to_string();
+        assert_eq!(m("https://meet.google.com/abc-defg-hij"), Some((code.clone(), None)));
+        // Calendar's own Join link carries the account and its tracking parameters.
+        assert_eq!(m("https://meet.google.com/abc-defg-hij?authuser=1&hs=122&ijlm=1765"), Some((code.clone(), Some("1".into()))));
+        assert_eq!(m("https://meet.google.com/abc-defg-hij?authuser=me%40bikkelhart.nl"), Some((code.clone(), Some("me@bikkelhart.nl".into()))));
+        assert_eq!(m("https://meet.google.com/abc-defg-hij?authuser=%22%3E%3Cscript"), Some((code.clone(), None)));
+        // Through Google's redirect, the account chooser and Safe Links.
+        assert_eq!(m("https://www.google.com/url?q=https%3A%2F%2Fmeet.google.com%2Fabc-defg-hij%3Fauthuser%3D0&sa=D&source=calendar"), Some((code.clone(), Some("0".into()))));
+        assert_eq!(m("https://accounts.google.com/AccountChooser?continue=https://meet.google.com/abc-defg-hij%3Fhs%3D122&authuser=0"), Some((code.clone(), None)));
+        assert_eq!(m("https://accounts.google.com/ServiceLogin?service=meet&continue=https%3A%2F%2Fmeet.google.com%2Fabc-defg-hij"), Some((code.clone(), None)));
+        assert_eq!(m("https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fmeet.google.com%2Fabc-defg-hij&data=x"), Some((code.clone(), None)));
+        for bad in [
+            "about:blank",
+            "https://meet.google.com/",
+            "https://www.google.com/url?q=https%3A%2F%2Fevil.com%2Fabc",
+            "https://evil.com/url?q=https%3A%2F%2Fmeet.google.com%2Fabc-defg-hij",
+            "http://www.google.com/url?q=https%3A%2F%2Fmeet.google.com%2Fabc-defg-hij",
+            "https://calendar.google.com/calendar/u/0/r",
+        ] {
+            assert_eq!(m(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_meet_tab_opens_a_call_in_its_account() {
+        let app_less = |link: &str, user: Option<&str>| {
+            let mut accounts = MEET_ACCOUNTS.lock().unwrap();
+            if let Some(user) = user {
+                accounts.push((link.to_string(), user.to_string()));
+            }
+        };
+        app_less("https://meet.google.com/xyz-abcd-efg", Some("me@bikkelhart.nl"));
+        assert_eq!(meet_address("https://meet.google.com/xyz-abcd-efg"), "https://meet.google.com/xyz-abcd-efg?authuser=me%40bikkelhart.nl");
+        assert_eq!(meet_address("https://meet.google.com/qqq-qqqq-qqq"), "https://meet.google.com/qqq-qqqq-qqq");
     }
 }
