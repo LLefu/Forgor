@@ -6,6 +6,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 ## Unreleased
 
 ### Changed
+- **New app icon**: an F made of the window's own panels (sidebar, top bar, a card), frosted glass with a soft light behind each one and the sidebar's three dots, in Forgor's new look.
 - macOS builds are for Apple Silicon Macs only: Intel Macs are no longer supported.
 
 ## 2.2.0 (2026-12-10)
