@@ -137,7 +137,7 @@ export function OfferButton({ id }: { id: string }) {
   return (
     <div className="border-b-2 border-dashed border-[#283040]/25 p-3">
       <CommandButton
-        label={offered ? "Offered" : "Offer for trade"}
+        label={offered ? "Offered" : "Offer"}
         color="#38a848"
         disabled={offered || sending}
         onClick={() => {
@@ -146,7 +146,7 @@ export function OfferButton({ id }: { id: string }) {
             .catch((e: unknown) => showError(e, "Trade"))
             .finally(() => setSending(false));
         }}
-        className="h-11 w-full text-center"
+        className="min-h-11 w-full text-center"
         data-testid="trade-offer"
       />
     </div>
