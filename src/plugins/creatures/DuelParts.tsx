@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { Swords } from "lucide-react";
+import { ArrowLeftRight, Swords } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { showError } from "@/components/Toasts";
-import { confirmDialog } from "@/components/ConfirmDialog";
 import { BattleDriverContext, BattleView, type BattleDriver } from "./BattleView";
 import { useBattle } from "./battleState";
 import { CommandButton, DeviceCase, Plate, pixelBox } from "./PixelUi";
 import { PENDING_FOR, answerChallenge, cancelChallenge, challenge, closeDuel, duelChoose, useDuelBattle, useDuels } from "./duelState";
 import { usePlayers } from "./players";
 import { useCreatures } from "./state";
-import type { Presence } from "@/platform/creatureDuels";
+import type { Presence, SessionKind } from "@/platform/creatureDuels";
+import { TradeScreen } from "./TradeParts";
+import { useTrade } from "./tradeState";
 
 /**
  * Duels on the Creatures page: a challenge to you (Accept / Decline), yours waiting for an answer
@@ -18,7 +19,9 @@ import type { Presence } from "@/platform/creatureDuels";
  */
 export function DuelArea() {
   const { incoming, outgoing, duel } = useDuels();
+  const trading = useTrade((s) => !!s.session);
   if (duel) return <DuelScreen />;
+  if (trading) return <TradeScreen />;
   if (incoming) return <Incoming />;
   if (outgoing) return <Outgoing />;
   return null;
@@ -36,13 +39,14 @@ function useLeft(createdAt: string) {
   return Math.max(0, Math.ceil((Date.parse(createdAt) + PENDING_FOR - now) / 1000));
 }
 
-function Banner({ children, testId }: { children: React.ReactNode; testId: string }) {
+function Banner({ children, testId, kind }: { children: React.ReactNode; testId: string; kind: SessionKind }) {
+  const Icon = kind === "trade" ? ArrowLeftRight : Swords;
   return (
-    <DeviceCase lights data-testid={testId}>
+    <DeviceCase lights data-testid={testId} data-kind={kind}>
       <div className="mb-3 flex h-[26px] items-center">
         <Plate>
           <span className="flex items-center gap-1.5">
-            <Swords className="size-3.5" strokeWidth={2.5} /> Duel
+            <Icon className="size-3.5" strokeWidth={2.5} /> {kind === "trade" ? "Trade" : "Duel"}
           </span>
         </Plate>
       </div>
@@ -65,9 +69,9 @@ function Incoming() {
       .finally(() => setBusy(false));
   };
   return (
-    <Banner testId="duel-incoming">
+    <Banner testId="duel-incoming" kind={row.kind}>
       <span className="min-w-0 flex-1">
-        <b>{name}</b> challenges you to a duel! <span className="text-[14px] opacity-70">({left}s)</span>
+        <b>{name}</b> {row.kind === "trade" ? "wants to trade with you!" : "challenges you to a duel!"} <span className="text-[14px] opacity-70">({left}s)</span>
         {battling && <span className="block text-[14px] opacity-70">Finish your battle first.</span>}
       </span>
       <CommandButton label="Accept" color="#38a848" disabled={busy || battling} onClick={() => answer(true)} className="h-11 w-32" data-testid="duel-accept" />
@@ -80,7 +84,7 @@ function Outgoing() {
   const row = useDuels((s) => s.outgoing)!;
   const left = useLeft(row.createdAt);
   return (
-    <Banner testId="duel-outgoing">
+    <Banner testId="duel-outgoing" kind={row.kind}>
       <span className="min-w-0 flex-1">
         Waiting for <b>{nameOf(row.opponent)}</b> to answer… <span className="text-[14px] opacity-70">({left}s)</span>
       </span>
@@ -98,8 +102,8 @@ function DuelScreen() {
       move: (slot) => duelChoose({ move: slot }),
       switchTo: (id) => duelChoose({ switchTo: id }),
       throwBall: () => {},
-      run: () =>
-        void confirmDialog({ title: "Forfeit the duel?", message: `${duel.foe.name} wins.`, confirmLabel: "Forfeit", destructive: true }).then((ok) => ok && duelChoose("forfeit")),
+      // BattleView asks first, in its own text box.
+      run: () => duelChoose("forfeit"),
       close: closeDuel,
       duel: { foe: duel.foe.name },
     }),
@@ -146,11 +150,13 @@ export function ChallengeButton({ player }: { player: string }) {
   const me = useCreatures((s) => s.trainer?.id);
   const ready = useDuels((s) => s.ready);
   const status = useDuels((s) => s.presence[player]);
-  const busy = useDuels((s) => !!(s.duel || s.outgoing || s.incoming));
+  const waiting = useDuels((s) => !!(s.duel || s.outgoing || s.incoming));
+  const trading = useTrade((s) => !!s.session);
+  const busy = waiting || trading;
   const battling = useBattle((s) => !!s.battle && !s.finished);
   const [sending, setSending] = useState(false);
   if (player === me) return null;
-  const why = !ready ? "Connecting…" : !status ? "Not in Forgor right now" : battling ? "Finish your battle first" : busy ? "You're already in a duel or have a challenge waiting" : null;
+  const why = !ready ? "Connecting…" : !status ? "Not in Forgor right now" : battling ? "Finish your battle first" : busy ? "You're already in a duel or a trade, or have a request waiting" : null;
   return (
     <div className="space-y-1">
       <CommandButton

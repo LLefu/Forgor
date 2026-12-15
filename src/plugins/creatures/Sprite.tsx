@@ -88,7 +88,8 @@ export function useSpriteBounds(url: string | null): SpriteBounds | null | undef
 // ── The picture ─────────────────────────────────────────────────────────────
 
 /**
- * A creature's picture; the fallback egg when there's none or it doesn't load.
+ * A creature's picture; the fallback egg when there's none (null, "") or it doesn't load; nothing
+ * while its address is still loading (undefined).
  *
  * Pixel art is drawn with hard pixels only when it's shown at least twice its own size: shrunk (a
  * 96 px sprite in a 48 px key) nearest-neighbour drops every other pixel and looked broken, and
@@ -156,6 +157,9 @@ export function Sprite({
       data-fallback={missing || undefined}
     />
   );
+
+  // Still loading (undefined, unlike null = no picture): an empty space of the same size, not the egg.
+  if (src === undefined) return <span className={cn("block shrink-0", className)} aria-hidden data-loading />;
 
   if (!trim) return img(undefined, size?.nw ? size.w / size.nw : null, cn("object-contain", className));
 

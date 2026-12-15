@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryVault, SqlJsDriver } from "@/platform/memory";
 import { setCtx } from "./context";
 import { migrate } from "./schema";
-import { addOwned, firstFreePc, flattenPc, lastUsedBox, listOwned, moveOwned, splitPc,
+import { addOwned, tradeOwned, firstFreePc, flattenPc, lastUsedBox, listOwned, moveOwned, splitPc,
   updateOwned, setNickname, type OwnedCreature } from "./creatures";
 
 beforeEach(async () => {
@@ -40,6 +40,20 @@ const creature = (id: string): OwnedCreature => ({
 const where = async () => Object.fromEntries((await listOwned()).map((c) => [c.id, c.at.place === "team" ? `t${c.at.slot}` : `b${c.at.box}:${c.at.slot}`]));
 
 describe("the game's save", () => {
+  it("trades: the arrival takes the given creature's place; a known id gets a new one", async () => {
+    for (let i = 0; i < 3; i++) await addOwned(creature(`c${i}`));
+    expect(await tradeOwned("c1", { ...creature("in"), nickname: "New" })).toEqual({ place: "team", slot: 1 });
+    expect(await where()).toEqual({ c0: "t0", in: "t1", c2: "t2" });
+    // The given one is gone already: the first free place.
+    await tradeOwned("gone", creature("in2"));
+    expect((await where()).in2).toBe("t3");
+    // An id the save has: it gets a new one.
+    await tradeOwned("c0", creature("c2"));
+    const owned = await listOwned();
+    expect(owned).toHaveLength(4);
+    expect(owned[0].id).not.toBe("c2");
+  });
+
   it("keeps everything a creature owns", async () => {
     await addOwned(creature("a"));
     await setNickname("a", "  Sparky ");

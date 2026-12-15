@@ -5,7 +5,7 @@ import type { BattleState, MoveChoice, Side } from "./battle/engine";
 import { act, closeBattle, skipAhead, useBattle, type BallShown, type BattleStore } from "./battleState";
 import { EntryHover, useEntryByName } from "./DexEntries";
 import { levelProgress } from "./game/rules";
-import { LearnMove } from "./LearnMove";
+import { LearnMove, TextBox, YesNo } from "./LearnMove";
 import { CommandButton, GenderMark, INK, InfoButton, MoreArrow, PIXEL_FONT, PixelBar, PixelStatus, pixelBox, typeColor } from "./PixelUi";
 import { idOf, useCreatureSprites, usePokemonById, useResource, useSave, useSpeciesById } from "./shared";
 import { showDexEntry, showOwned } from "./state";
@@ -65,7 +65,7 @@ const useDriver = () => useContext(BattleDriverContext);
  * moves with their PP and type, BAG the balls, TEAM your creatures. While a
  * turn plays the text box takes the whole width (click it to skip ahead).
  */
-type Menu = "main" | "fight" | "bag" | "team";
+type Menu = "main" | "fight" | "bag" | "team" | "forfeit";
 
 const SKY = "linear-gradient(180deg, #b8e0f8 0%, #d8f0f8 38%, #e8f4e0 56%, #b0dc90 56%, #98d078 78%, #88c068 100%)";
 
@@ -416,6 +416,11 @@ export function BattleView() {
               <BackButton onClick={() => setMenu("main")} />
             </div>
           </div>
+        ) : shownMenu === "forfeit" && duel ? (
+          // Asked in the text box, like the games ask anything: Yes forfeits, No (or Esc) goes back.
+          <TextBox menu={<YesNo testId="forfeit" onAnswer={(yes) => (yes ? driver.run() : setMenu("main"))} />}>
+            Forfeit the duel? {duel.foe} wins.
+          </TextBox>
         ) : shownMenu === "team" ? (
           // All six in the menu panel at once: three across, two down (a two-column list had to scroll).
           <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(8rem,11rem)] gap-2.5" data-testid="battle-team">
@@ -436,7 +441,7 @@ export function BattleView() {
               <CommandButton label="Fight" color="#e04838" onClick={() => setMenu("fight")} data-testid="battle-fight" />
               <CommandButton label="Bag" color="#e8a020" disabled={!!duel} title={duel ? "No items in duels" : undefined} onClick={() => setMenu("bag")} data-testid="battle-bag" />
               <CommandButton label="Team" color="#38a848" disabled={!canSwitch} onClick={() => setMenu("team")} data-testid="battle-switch" />
-              <CommandButton label={duel ? "Forfeit" : "Run"} color="#3878e0" onClick={driver.run} data-testid="battle-run" />
+              <CommandButton label={duel ? "Forfeit" : "Run"} color="#3878e0" onClick={duel ? () => setMenu("forfeit") : driver.run} data-testid="battle-run" />
             </div>
           </div>
         )}

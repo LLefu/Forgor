@@ -180,6 +180,27 @@ export const lastUsedBox = (owned: PlacedCreature[]) => Math.max(-1, ...owned.fl
 /** Saves a new creature in the first free place; returns where it went. */
 export async function addOwned(c: OwnedCreature): Promise<Placement> {
   const at = firstFree(await listOwned());
+  await insertAt(c, at);
+  return at;
+}
+
+/**
+ * A trade: `give` leaves the save and `receive` takes its place (its team slot or PC slot, like the
+ * games). When `give` is gone already, `receive` goes to the first free place. A creature with an id
+ * already in the save gets a new one. Returns where it went.
+ */
+export async function tradeOwned(give: string, receive: OwnedCreature): Promise<Placement> {
+  const owned = await listOwned();
+  const old = owned.find((c) => c.id === give);
+  const rest = owned.filter((c) => c.id !== give);
+  const c = rest.some((x) => x.id === receive.id) ? { ...receive, id: crypto.randomUUID() } : receive;
+  if (old) await ctx().sql.execute(`DELETE FROM game_creatures WHERE id = ?`, [give]);
+  const at = old?.at ?? firstFree(rest);
+  await insertAt(c, at);
+  return at;
+}
+
+async function insertAt(c: OwnedCreature, at: Placement) {
   await ctx().sql.execute(
     `INSERT INTO game_creatures (id, species_id, pokemon_id, nickname, level, xp, nature, ability, gender, shiny, ivs, evs, moves, hp, status, size, friendship, ball, form_id, hidden_ability, ot_id, ot_name, ot_number, caught_at, origin, place, box, slot)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -214,7 +235,6 @@ export async function addOwned(c: OwnedCreature): Promise<Placement> {
       at.slot,
     ],
   );
-  return at;
 }
 
 /** Writes back what a battle, a level-up, an evolution or healing changes. */

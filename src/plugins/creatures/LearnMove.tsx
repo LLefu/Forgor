@@ -16,7 +16,7 @@ import { english, title } from "./shared";
 type Step = "ask" | "pick" | "giveUp";
 
 /** The games' text box. */
-function TextBox({ children, menu }: { children: React.ReactNode; menu?: React.ReactNode }) {
+export function TextBox({ children, menu }: { children: React.ReactNode; menu?: React.ReactNode }) {
   return (
     <div className="flex h-full items-end gap-3">
       <div className={cn(pixelBox, "h-full flex-1 overflow-y-auto px-4 py-2.5 text-[18px] leading-[1.45]")} data-testid="learn-text">
@@ -27,8 +27,8 @@ function TextBox({ children, menu }: { children: React.ReactNode; menu?: React.R
   );
 }
 
-/** A small Yes/No menu with the games' ▸ cursor; ↑/↓ move it, Enter picks. */
-function YesNo({ onAnswer }: { onAnswer: (yes: boolean) => void }) {
+/** A small Yes/No menu with the games' ▸ cursor; ↑/↓ move it, Enter picks, Esc = No. `testId`: the buttons' prefix. */
+export function YesNo({ onAnswer, testId = "learn" }: { onAnswer: (yes: boolean) => void; testId?: string }) {
   const [at, setAt] = useState(0);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -53,7 +53,7 @@ function YesNo({ onAnswer }: { onAnswer: (yes: boolean) => void }) {
           onMouseEnter={() => setAt(i)}
           onClick={() => onAnswer(i === 0)}
           className="flex w-full items-center gap-2 px-3 py-0.5 text-left"
-          data-testid={i === 0 ? "learn-yes" : "learn-no"}
+          data-testid={`${testId}-${i === 0 ? "yes" : "no"}`}
         >
           <Cursor on={at === i} />
           {label}

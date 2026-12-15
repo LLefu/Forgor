@@ -1,4 +1,4 @@
-import { isTauri } from "./env";
+import { isTauri, liveInBrowser } from "./env";
 import { STORE_KEY, STORE_URL } from "./store";
 
 /**
@@ -43,7 +43,7 @@ export interface PlayersApi {
 
 let api: PlayersApi | null = null;
 export function playersApi(): PlayersApi {
-  api ??= isTauri() ? realPlayers() : fakePlayers;
+  api ??= isTauri() || liveInBrowser() ? realPlayers() : fakePlayers;
   return api;
 }
 

@@ -6,7 +6,8 @@ import type { Dex } from "./dex/client";
 import type { Nature, Pokemon, Species } from "./dex/format";
 import type { BattleState, Fighter, SavedBattle, Side, WildBattle } from "./battle/engine";
 import type { Step } from "./battle/log";
-import { addEffort, evolutionAt, movesLearnedBetween, movesOnEvolving, xpGained } from "./game/battleRules";
+import { addEffort, evolutionAt, movesLearnedBetween, movesOnEvolving, tradeEvolution, xpGained } from "./game/battleRules";
+import { isOutsider } from "./game/trade";
 import { MAX_LEVEL, MAX_MOVES, levelForXp, statsOf, xpForLevel, type KnownMove, type OwnedCreature } from "./game/rules";
 import { endEncounter, saveCurrentWild, useEncounters } from "./encounterState";
 import { countBattle, syncPlayer } from "./players";
@@ -309,11 +310,13 @@ async function reward(dex: Dex, defeated: Pokemon, defeatedLevel: number, partic
   for (const c of team) {
     const f = await fighterOf(dex, c);
     const name = c.nickname || f.species.names.find((n) => n.language.name === "en")?.name || f.species.name;
-    const gained = xpGained({ baseExperience: defeated.base_experience ?? 0, defeatedLevel, level: c.level, splitBetween: team.length });
+    // From another trainer (traded): 1.5×, and the games say it's boosted.
+    const outsider = isOutsider(c, useCreatures.getState().trainer?.id);
+    const gained = xpGained({ baseExperience: defeated.base_experience ?? 0, defeatedLevel, level: c.level, splitBetween: team.length, outsider });
     const next: PlacedCreature = { ...c, evs: addEffort(c.evs, defeated) };
     if (gained > 0) {
       next.xp = c.xp + gained;
-      await say(`${name} gained ${gained} Exp. Points!`);
+      await say(`${name} gained ${outsider ? "a boosted " : ""}${gained} Exp. Points!`);
     }
     await grow(dex, next, f, name, say);
   }
@@ -423,6 +426,26 @@ async function evolve(dex: Dex, c: PlacedCreature, f: Fighter, into: { name: str
   c.hp = Math.max(0, c.hp + statsOf(pokemon, c, f.nature).hp - oldMax);
   const shown = c.nickname || newName;
   for (const move of movesOnEvolving(pokemon, c.level, c.moves.map((m) => m.name))) c.moves = await learn(dex, pokemon, c, move, shown, say);
+}
+
+/**
+ * After a trade: the creature that arrived evolves if its species does by trading (for anyone, or
+ * for `partner`, the species it was traded for), with the games' evolution screen. Returns whether it did.
+ */
+export async function evolveTraded(id: string, partner: string | null, say: (line: string) => Promise<void>): Promise<boolean> {
+  const c = (await listOwned()).find((x) => x.id === id);
+  if (!c) return false;
+  const dex = currentDex();
+  const f = await fighterOf(dex, c);
+  const chain = f.species.evolution_chain ? await dex.follow("evolution-chain", f.species.evolution_chain).catch(() => null) : null;
+  const into = chain ? tradeEvolution(chain.chain, f.species.name, partner) : null;
+  if (!into) return false;
+  const before = c.speciesId;
+  const name = c.nickname || f.species.names.find((n) => n.language.name === "en")?.name || f.species.name;
+  await evolve(dex, c, f, into, name, say);
+  await updateOwned(c);
+  await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
+  return c.speciesId !== before;
 }
 
 /**

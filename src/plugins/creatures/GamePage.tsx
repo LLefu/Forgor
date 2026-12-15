@@ -17,6 +17,8 @@ import { STARTER_LEVEL, STARTER_SPECIES } from "./game/starters";
 import { genTitle } from "./dexInfo";
 import { DexPanel } from "./DexPanel";
 import { DuelArea } from "./DuelParts";
+import { OfferButton } from "./TradeParts";
+import { inTrade, useTrade } from "./tradeState";
 import { useDuels } from "./duelState";
 import { PlayerPanel, PlayersLayer, DevicePlayersButton, usePlayersLayer } from "./PlayerList";
 import { Dex, useDexLayer } from "./Dex";
@@ -172,7 +174,9 @@ function StarterChoice() {
                     onClick={() => void choose(picked)}
                     data-testid="starter-choose"
                   />
-                  <span className="text-[12px] text-(--dev-muted)">You can&apos;t choose again.</span>
+                  <span className="text-[12px] text-(--dev-muted)">
+                    {!trainer && !cleanTrainerName(trainerName) ? "Type your trainer name first." : "You can't choose again."}
+                  </span>
                 </div>
                 <DexPanel link={{ id: picked.id }} onSelect={(id) => openDex({ species: id })} full />
               </div>
@@ -291,11 +295,13 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
   const playersOpen = useCreatures((s) => s.playersOpen);
   const layer = useDexLayer();
   const playersLayer = usePlayersLayer();
-  const locked = useTeamLocked();
+  const locked = useLocked();
+  const trading = useTrade((s) => !!s.session);
+  const viewing = useTrade((s) => (s.viewing && s.session?.theirs ? s.session : null));
 
   // Not mid-battle (the battle's TEAM menu switches), nor while a wild creature is out (no lining up a counter after a look).
   const move = (id: string, to: Placement) =>
-    (inBattle() || teamLocked() ? Promise.resolve() : moveOwned(id, to))
+    (inBattle() || teamLocked() || inTrade() ? Promise.resolve() : moveOwned(id, to))
       .catch((e: unknown) => showError(e, "Couldn't move it"))
       .finally(() => void refreshSave());
 
@@ -317,7 +323,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
           <div className="empty:hidden">
             {/* A duel (or a challenge) goes where the wild encounter does; the encounter waits meanwhile. */}
             <DuelArea />
-            {!dueling && <EncounterCard />}
+            {!dueling && !trading && <EncounterCard />}
           </div>
           {/* The Dex slides up over the team and PC (mid-battle, where they aren't shown, it's a block of its own under the battle). */}
           <div className="relative">
@@ -336,7 +342,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
                 Team · {team.length}/{TEAM_SIZE}
               </Plate>
               {locked && (
-                <span className="ml-2 flex items-center gap-1 text-[12px] font-semibold text-white/85" title={LOCKED_WHY} data-testid="team-locked">
+                <span className="ml-2 flex items-center gap-1 text-[12px] font-semibold text-white/85" title={locked} data-testid="team-locked">
                   <Lock className="size-3.5" aria-hidden />
                   Locked
                 </span>
@@ -371,11 +377,16 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
         <aside className={ASIDE} data-testid="creatures-aside">
           <DeviceCase lights className="flex min-h-0 flex-1 flex-col">
             <div className="mb-3 flex items-center gap-2">
-              <Plate className="min-w-0 flex-1">{dexOpen ? "Dex" : playersOpen ? "Player" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
+              <Plate className="min-w-0 flex-1">{dexOpen ? "Dex" : playersOpen ? "Player" : viewing ? "Their offer" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
               <DevicePlayersButton />
               <DeviceDexButton />
               {/* The Dex button closes the Dex itself; × is for a Dex entry. */}
-              {!dexOpen && !playersOpen && peek && (
+              {!dexOpen && !playersOpen && viewing && (
+                <SquareButton title="Close" aria-label="Close" onClick={() => useTrade.setState({ viewing: false })} data-testid="creatures-aside-close">
+                  <X className="size-3.5" />
+                </SquareButton>
+              )}
+              {!dexOpen && !playersOpen && !viewing && peek && (
                 <SquareButton title="Close" aria-label="Close" onClick={closeAside} data-testid="creatures-aside-close">
                   <X className="size-3.5" />
                 </SquareButton>
@@ -390,6 +401,11 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
               <PaperScreen>
                 <PlayerPanel />
               </PaperScreen>
+            ) : viewing?.theirs ? (
+              // The other player's offer, its whole summary (the games show it before you say yes).
+              <PaperScreen>
+                <CreatureDetail key={viewing.theirs.event} creature={{ ...viewing.theirs.creature, at: { place: "team", slot: 0 } }} foreign />
+              </PaperScreen>
             ) : peek ? (
               // A wild creature's entry in the device's look, battle facts first (DexPanel).
               <PaperScreen>
@@ -397,6 +413,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
               </PaperScreen>
             ) : (
               <PaperScreen>
+                {current && <OfferButton id={current.id} />}
                 {current ? <CreatureDetail key={current.id} creature={current} /> : <NothingPicked />}
               </PaperScreen>
             )}
@@ -476,11 +493,19 @@ function Slot({ at, onDrop, testId, className, children }: { at: Placement; onDr
 }
 
 const LOCKED_WHY = "A wild creature is here: your team stays as it is until you fight it or let it go";
+const TRADING_WHY = "You're trading: your team and PC stay as they are until the trade is over";
+
+/** Why the team and PC can't be rearranged now (a wild creature is out, or a trade), else null. */
+function useLocked(): string | null {
+  const wild = useTeamLocked();
+  const trading = useTrade((s) => s.session?.phase === "choosing" || s.session?.phase === "trading");
+  return wild ? LOCKED_WHY : trading ? TRADING_WHY : null;
+}
 
 /** Drag a creature to another slot; not while a wild creature is out. */
 function useDragProps(c: PlacedCreature) {
-  const locked = useTeamLocked();
-  return locked ? { draggable: false, title: LOCKED_WHY } : dragProps(c);
+  const locked = useLocked();
+  return locked ? { draggable: false, title: locked } : dragProps(c);
 }
 
 const dragProps = (c: PlacedCreature) => ({
@@ -716,7 +741,8 @@ const STAT_LABEL: Record<(typeof STAT_NAMES)[number], string> = {
   speed: "Speed",
 };
 
-function CreatureDetail({ creature: c }: { creature: PlacedCreature }) {
+/** `foreign`: another player's creature (a trade offer): read-only. */
+function CreatureDetail({ creature: c, foreign }: { creature: PlacedCreature; foreign?: boolean }) {
   const species = useSpeciesById(c.speciesId);
   const mon = usePokemonById(c.pokemonId);
   const growth = useResource("growth-rate", species.data?.growth_rate);
@@ -777,6 +803,9 @@ function CreatureDetail({ creature: c }: { creature: PlacedCreature }) {
                 data-testid="creature-nickname"
               />
             ) : (
+              foreign ? (
+                <span data-testid="creature-rename">{shownName(c, species.data)}</span>
+              ) : (
               <button
                 onClick={() => setEditing(true)}
                 title="Rename"
@@ -786,6 +815,7 @@ function CreatureDetail({ creature: c }: { creature: PlacedCreature }) {
                 {shownName(c, species.data)}
                 <Pencil className="size-3.5 text-(--dev-muted) opacity-0 group-hover/name:opacity-100" aria-hidden />
               </button>
+              )
             )}
             <GenderMark gender={c.gender} />
             {c.shiny && <Sparkles className="size-4 text-amber-500" aria-label="Shiny" />}
@@ -809,7 +839,7 @@ function CreatureDetail({ creature: c }: { creature: PlacedCreature }) {
         {/* Moving (team, PC, boxes) is a drag; no buttons for it here (the user's call). */}
         <CommandButton label="Open in Dex" color="#e86838" className={SMALL_COMMAND} onClick={() => openDex({ species: c.speciesId })} data-testid="creature-open-dex" />
         {/* Temporary, dev builds only: to try levelling up and evolving without battles. */}
-        {import.meta.env.DEV && (
+        {import.meta.env.DEV && !foreign && (
           <CommandButton label="Lv. +1" color="#48a058" className={SMALL_COMMAND} onClick={() => void levelUpForTesting(c.id)} title="Dev only: one level up" data-testid="creature-level-up" />
         )}
       </div>

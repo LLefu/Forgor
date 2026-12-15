@@ -33,7 +33,7 @@ export const creaturesPlugin: Plugin = {
     const stops = [startEncounters(), startCollection(), startPlayers(), startDuels()];
     return () => stops.forEach((stop) => stop());
   },
-  notifications: [{ kind: "duel", label: "Duel challenges", hint: "Another player challenges you to a duel." }],
+  notifications: [{ kind: "duel", label: "Duel challenges", hint: "Another player challenges you to a duel." }, { kind: "trade", label: "Trade requests", hint: "Another player wants to trade with you." }],
   settings: CreaturesSettings,
   remoteQueries: [PLUGIN],
   pages: {

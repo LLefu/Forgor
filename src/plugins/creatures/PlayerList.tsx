@@ -7,6 +7,7 @@ import { closePlayers, loadPlayers, openPlayers, usePlayers } from "./players";
 import { trainerNumber } from "./trainer";
 import { SlideLayer } from "./Dex";
 import { ChallengeButton, PresenceDot } from "./DuelParts";
+import { TradeRequestButton } from "./TradeParts";
 import { useDuels } from "./duelState";
 import { DEVICE, GenderMark, Plate, SquareButton } from "./PixelUi";
 import { Sprite } from "./Sprite";
@@ -185,6 +186,7 @@ export function PlayerPanel() {
         <div className="text-[13px] text-(--dev-muted)">ID {trainerNumber(player.number)}</div>
       </div>
       <ChallengeButton player={player.id} />
+      <TradeRequestButton player={player.id} />
       {best ? (
         <div className="text-center">
           <div className="mx-auto aspect-square w-full max-w-48">

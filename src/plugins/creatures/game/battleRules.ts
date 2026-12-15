@@ -59,14 +59,20 @@ export interface XpInput {
   level: number;
   /** How many of your creatures fought and are still standing: they split it. */
   splitBetween: number;
+  /** Someone else is its original trainer (traded to you): 1.5× like the games' outsiders. */
+  outsider?: boolean;
 }
+
+/** The games' boost for a creature whose original trainer is someone else. */
+export const OUTSIDER_BOOST = 1.5;
 
 /** Experience for one creature that fought, Gen VII+ scaled formula. */
 export function xpGained(x: XpInput): number {
   if (x.level >= MAX_LEVEL || x.baseExperience <= 0) return 0;
   const s = Math.max(1, x.splitBetween);
   const scale = ((2 * x.defeatedLevel + 10) / (x.defeatedLevel + x.level + 10)) ** 2.5;
-  return Math.floor(((x.baseExperience * x.defeatedLevel) / 5) * (1 / s) * scale + 1);
+  const base = Math.floor(((x.baseExperience * x.defeatedLevel) / 5) * (1 / s) * scale + 1);
+  return x.outsider ? Math.floor(base * OUTSIDER_BOOST) : base;
 }
 
 /** Effort values after defeating a creature that yields these (PokeAPI `stats[].effort`). */
@@ -155,6 +161,26 @@ export function evolutionAt(chain: ChainLink, speciesName: string, c: EvolveChec
       if (d.known_move_type && !c.moveTypes.includes(d.known_move_type.name)) continue;
       const others = d.item ?? d.held_item ?? d.location ?? d.min_beauty ?? d.min_affection ?? d.party_species ?? d.party_type ?? d.relative_physical_stats ?? d.trade_species;
       if (others !== null || d.needs_overworld_rain || d.turn_upside_down) continue;
+      return next.species;
+    }
+  }
+  return null;
+}
+
+/**
+ * What it evolves into by being traded, if anything (PokeAPI trigger `trade`): plain trade
+ * evolutions, and those for one particular partner (`trade_species`: the creature it was traded for,
+ * like the games' snail-and-beetle pair). Ones that need a held item don't happen: there are no held
+ * items yet. `partner` = the species name of the creature it was traded for.
+ */
+export function tradeEvolution(chain: ChainLink, speciesName: string, partner: string | null): NamedRef | null {
+  const link = findLink(chain, speciesName);
+  if (!link) return null;
+  for (const next of link.evolves_to) {
+    for (const d of next.evolution_details) {
+      if (d.trigger.name !== "trade") continue;
+      if (d.held_item) continue;
+      if (d.trade_species && d.trade_species.name !== partner) continue;
       return next.species;
     }
   }

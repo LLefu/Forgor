@@ -12,3 +12,43 @@ export async function player(db: ReturnType<typeof admin>, req: Request, id: unk
   if (!key || !given || (await sha256(given)) !== key.key_hash) throw new Refused(403, "This player belongs to another computer.");
   return playerId;
 }
+
+const int = (v: unknown, min: number, max: number) => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+const text = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
+const STATS = ["hp", "attack", "defense", "special-attack", "special-defense", "speed"];
+const statsOk = (s: unknown, max: number, total: number) => {
+  if (!s || typeof s !== "object") return false;
+  const o = s as Record<string, unknown>;
+  return STATS.every((k) => int(o[k], 0, max)) && STATS.reduce((a, k) => a + (o[k] as number), 0) <= total;
+};
+
+/** A creature offered in a trade could be in a save (the game checks the same: game/trade.ts#checkCreature). */
+export function creatureOk(v: unknown): boolean {
+  if (!v || typeof v !== "object") return false;
+  const c = v as Record<string, unknown>;
+  const t = c.trainer as Record<string, unknown> | null;
+  const moves = c.moves;
+  return (
+    typeof c.id === "string" &&
+    UUID.test(c.id.toLowerCase()) &&
+    int(c.speciesId, 1, 100_000) &&
+    int(c.pokemonId, 1, 1_000_000) &&
+    int(c.level, 1, 100) &&
+    int(c.xp, 0, 10_000_000) &&
+    text(c.nature, 40) &&
+    text(c.ability, 60) &&
+    statsOk(c.ivs, 31, 186) &&
+    statsOk(c.evs, 252, 510) &&
+    Array.isArray(moves) &&
+    moves.length >= 1 &&
+    moves.length <= 4 &&
+    moves.every((m) => m && typeof m === "object" && text((m as { name?: unknown }).name, 60)) &&
+    int(c.hp, 0, 10_000) &&
+    int(c.size, 0, 255) &&
+    int(c.friendship, 0, 255) &&
+    !!t &&
+    typeof t.id === "string" &&
+    UUID.test(t.id.toLowerCase()) &&
+    text(t.name, 12)
+  );
+}

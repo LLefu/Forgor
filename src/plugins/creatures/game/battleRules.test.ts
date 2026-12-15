@@ -12,6 +12,7 @@ import {
   healStep,
   movesLearnedBetween,
   throwBall,
+  tradeEvolution,
   xpGained,
 } from "./battleRules";
 import { seededRng, type StatBlock } from "./rules";
@@ -123,6 +124,52 @@ describe("growing", () => {
     const noTime = { ...chain, evolves_to: chain.evolves_to.slice(2) };
     expect(evolutionAt(noTime, "base", { ...c, friendship: 160, moveTypes: ["fairy"] })?.name).toBe("by-fairy");
     expect(evolutionAt(noTime, "base", { ...c, friendship: 255 })).toBeNull();
+  });
+});
+
+describe("trading", () => {
+  const detail = (d: Partial<EvolutionDetail>): EvolutionDetail => ({
+    trigger: { name: "trade", url: "" },
+    item: null,
+    gender: null,
+    held_item: null,
+    known_move: null,
+    known_move_type: null,
+    location: null,
+    min_level: null,
+    min_happiness: null,
+    min_beauty: null,
+    min_affection: null,
+    needs_overworld_rain: false,
+    party_species: null,
+    party_type: null,
+    relative_physical_stats: null,
+    time_of_day: "",
+    trade_species: null,
+    turn_upside_down: false,
+    ...d,
+  });
+  const line = (from: string, into: string, d: Partial<EvolutionDetail>) => ({
+    is_baby: false,
+    species: { name: from, url: "" },
+    evolution_details: [],
+    evolves_to: [{ is_baby: false, species: { name: into, url: "" }, evolution_details: [detail(d)], evolves_to: [] }],
+  });
+
+  it("evolves by trading, for a particular partner, never by a held item (none exist yet)", () => {
+    expect(tradeEvolution(line("rocky", "boulder", {}), "rocky", "anyone")?.name).toBe("boulder");
+    expect(tradeEvolution(line("rocky", "boulder", {}), "boulder", "anyone")).toBeNull();
+    const pair = line("snail", "knight", { trade_species: { name: "beetle", url: "" } });
+    expect(tradeEvolution(pair, "snail", "beetle")?.name).toBe("knight");
+    expect(tradeEvolution(pair, "snail", "rocky")).toBeNull();
+    expect(tradeEvolution(line("scaly", "shiny", { held_item: { name: "prism-scale", url: "" } }), "scaly", "x")).toBeNull();
+    // A level-up evolution isn't a trade one.
+    expect(tradeEvolution(line("kit", "fox", { trigger: { name: "level-up", url: "" }, min_level: 16 }), "kit", "x")).toBeNull();
+  });
+
+  it("gives creatures from another trainer 1.5× experience", () => {
+    const x = { baseExperience: 64, defeatedLevel: 10, level: 10, splitBetween: 1 };
+    expect(xpGained({ ...x, outsider: true })).toBe(Math.floor(xpGained(x) * 1.5));
   });
 });
 

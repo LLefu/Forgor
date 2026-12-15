@@ -5,8 +5,13 @@
 //   send      { duel, kind, body }   → { id }     (team / choice: the one challenged; turn: the challenger, who runs the battle)
 //   end       { duel, winner }       → { ok }     (winner "challenger" | "opponent" | null: see below)
 // A duel changes nothing in anyone's save; the winner's duels_won goes up by one.
+//
+// Trades use the same sessions (`kind: "trade"`, from challenge { …, kind }): both players send
+// offers (a creature) and yeses (confirm { yes, mine, theirs }: the two offers' event ids), then
+//   trade-end { duel, complete }     → { ok }     (complete: only once both said yes to the latest
+//                                                  two offers; done = each game swaps; else cancelled)
 import { admin, caller, json, limit, Refused, serve } from "../_shared/store.ts";
-import { player, UUID } from "../_shared/creatures.ts";
+import { creatureOk, player, UUID } from "../_shared/creatures.ts";
 
 const PENDING_FOR = 2 * 60_000;
 /** An active duel nobody sent anything in for this long is over (someone closed Forgor). */
@@ -16,6 +21,7 @@ const MAX_BODY = 100_000;
 type Db = ReturnType<typeof admin>;
 interface Duel {
   id: string;
+  kind: string;
   challenger: string;
   opponent: string;
   status: string;
@@ -28,7 +34,8 @@ const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 /** Pending ones past their time expire, silent active ones end without a winner; old turns go. */
 async function tidy(db: Db) {
   await db.from("creature_duels").update({ status: "expired", updated_at: new Date().toISOString() }).eq("status", "pending").lt("created_at", ago(PENDING_FOR));
-  await db.from("creature_duels").update({ status: "done", updated_at: new Date().toISOString() }).eq("status", "active").lt("updated_at", ago(IDLE_FOR));
+  await db.from("creature_duels").update({ status: "done", updated_at: new Date().toISOString() }).eq("status", "active").eq("kind", "duel").lt("updated_at", ago(IDLE_FOR));
+  await db.from("creature_duels").update({ status: "cancelled", updated_at: new Date().toISOString() }).eq("status", "active").eq("kind", "trade").lt("updated_at", ago(IDLE_FOR));
   const { data: old } = await db.from("creature_duels").select("id").neq("status", "active").neq("status", "pending").lt("updated_at", ago(2 * 86_400_000)).limit(200);
   if (old?.length) await db.from("creature_duel_events").delete().in("duel_id", old.map((d) => d.id));
 }
@@ -46,6 +53,21 @@ async function setStatus(db: Db, duel: Duel, from: string, status: string, extra
   if (!data?.length) throw new Refused(409, "That duel has moved on.");
 }
 
+/** Both players said yes to each one's latest offer (the game's game/trade.ts#agreement, the same way). */
+function agreed(events: { id: number; sender: string; kind: string; body: Record<string, unknown> }[], a: string, b: string) {
+  const offer = new Map<string, number>();
+  const confirm = new Map<string, Record<string, unknown>>();
+  for (const e of events) {
+    if (e.kind === "offer") offer.set(e.sender, e.id);
+    if (e.kind === "confirm") confirm.set(e.sender, e.body);
+  }
+  const fits = (me: string, them: string) => {
+    const c = confirm.get(me);
+    return !!c && c.yes === true && c.mine === offer.get(me) && c.theirs === offer.get(them);
+  };
+  return offer.has(a) && offer.has(b) && fits(a, b) && fits(b, a);
+}
+
 serve(async (req) => {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const db = admin();
@@ -60,15 +82,16 @@ serve(async (req) => {
       const { data: them } = await db.from("creature_players").select("id").eq("id", opponent).maybeSingle();
       if (!them) throw new Refused(404, "That player isn't in the list.");
       const api = typeof body.api === "string" ? body.api.slice(0, 300) : "";
+      const kind = body.kind === "trade" ? "trade" : "duel";
       const { data: busy } = await db
         .from("creature_duels")
         .select("id")
         .in("status", ["pending", "active"])
         .or(`challenger.in.(${me},${opponent}),opponent.in.(${me},${opponent})`)
         .limit(1);
-      if (busy?.length) throw new Refused(409, "One of you is already in a duel or has a challenge waiting.");
+      if (busy?.length) throw new Refused(409, "One of you is already in a duel or a trade, or has a request waiting.");
       await limit(db, `duel-challenge:${me}`, 600, 20, "That's a lot of challenges. Try again in a few minutes.");
-      const { data, error } = await db.from("creature_duels").insert({ challenger: me, opponent, api }).select("*").single();
+      const { data, error } = await db.from("creature_duels").insert({ challenger: me, opponent, api, kind }).select("*").single();
       if (error) throw error;
       return json({ duel: data }, 201);
     }
@@ -94,7 +117,13 @@ serve(async (req) => {
       const kind = body.kind;
       const host = duel.challenger === me;
       if (!host && duel.opponent !== me) throw new Refused(403, "That isn't your duel.");
-      if (kind === "turn" ? !host : kind === "team" || kind === "choice" ? host : true) throw new Refused(400, "That can't be sent.");
+      if (duel.kind === "trade") {
+        // Either player sends offers and yeses.
+        if (kind !== "offer" && kind !== "confirm") throw new Refused(400, "That can't be sent.");
+        const b = body.body as Record<string, unknown> | null;
+        if (kind === "offer" && !creatureOk(b?.creature)) throw new Refused(400, "That creature can't be traded.");
+        if (kind === "confirm" && (typeof b?.yes !== "boolean" || !Number.isInteger(b?.mine) || !Number.isInteger(b?.theirs))) throw new Refused(400, "Yes or no?");
+      } else if (kind === "turn" ? !host : kind === "team" || kind === "choice" ? host : true) throw new Refused(400, "That can't be sent.");
       if (!body.body || typeof body.body !== "object") throw new Refused(400, "Nothing to send.");
       if (JSON.stringify(body.body).length > MAX_BODY) throw new Refused(413, "That's too much to send.");
       const { data, error } = await db.from("creature_duel_events").insert({ duel_id: duel.id, sender: me, kind, body: body.body }).select("id").single();
@@ -105,6 +134,7 @@ serve(async (req) => {
     case "end": {
       const duel = await duelOf(db, body.duel);
       if (duel.challenger !== me && duel.opponent !== me) throw new Refused(403, "That isn't your duel.");
+      if (duel.kind === "trade") throw new Refused(400, "That's a trade.");
       if (duel.status === "done") return json({ ok: true });
       const named = body.winner === "challenger" ? duel.challenger : body.winner === "opponent" ? duel.opponent : null;
       // The challenger runs the battle and says who won; the one challenged can only give up (the
@@ -115,6 +145,20 @@ serve(async (req) => {
         const { data: p } = await db.from("creature_players").select("duels_won").eq("id", named).single();
         await db.from("creature_players").update({ duels_won: (p?.duels_won ?? 0) + 1 }).eq("id", named);
       }
+      return json({ ok: true });
+    }
+    case "trade-end": {
+      const duel = await duelOf(db, body.duel);
+      if (duel.challenger !== me && duel.opponent !== me) throw new Refused(403, "That isn't your trade.");
+      if (duel.kind !== "trade") throw new Refused(400, "That's a duel.");
+      const complete = body.complete === true;
+      if (duel.status === (complete ? "done" : "cancelled")) return json({ ok: true });
+      if (complete) {
+        const { data: events, error } = await db.from("creature_duel_events").select("id, sender, kind, body").eq("duel_id", duel.id).order("id");
+        if (error) throw error;
+        if (!agreed(events ?? [], duel.challenger, duel.opponent)) throw new Refused(409, "You haven't both said yes to these two yet.");
+      }
+      await setStatus(db, duel, "active", complete ? "done" : "cancelled");
       return json({ ok: true });
     }
     default:

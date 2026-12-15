@@ -898,7 +898,11 @@ test("Creatures: accepting a challenge; the challenger's game sends each turn; f
   // Forfeiting: confirmed, then Misty's game ends it.
   if ((await battle.getAttribute("data-phase")) === "choose") {
     await page.getByTestId("battle-run").click();
-    await page.getByRole("button", { name: "Forfeit" }).click();
+    await expect(page.getByTestId("learn-text")).toContainText("Forfeit the duel? Misty wins.");
+    await page.getByTestId("forfeit-no").click();
+    await expect(page.getByTestId("battle-fight")).toBeVisible();
+    await page.getByTestId("battle-run").click();
+    await page.getByTestId("forfeit-yes").click();
     await expect.poll(() => page.evaluate((duel) => (window as unknown as Wn).__wn.fakeDuels.eventsOf(duel).at(-1).body, duelId)).toEqual({ forfeit: true });
     await page.evaluate(
       ({ duel, misty }) => {
@@ -916,4 +920,96 @@ test("Creatures: accepting a challenge; the challenger's game sends each turn; f
   await expect(page.getByTestId("battle-done")).toBeEnabled();
   await page.getByTestId("battle-done").click();
   await expect(page.getByTestId("duel")).toHaveCount(0);
+});
+
+test("Creatures: trading with another player, the games' way", async ({ page }) => {
+  await duelSetup(page);
+  await page.evaluate(() => localStorage.setItem("forgor.creatures.fast", "1"));
+  const before = await page.evaluate(async () => (await import("/src/data/creatures.ts")).listOwned());
+  const mine = before[0];
+  // Misty's two creatures (made the game's way, hers as their trainer).
+  const offers = await page.evaluate(async (misty) => {
+    const { makeCreature } = await import("/src/plugins/creatures/game/create.ts");
+    const { dexFor, useCreatures } = await import("/src/plugins/creatures/state.ts");
+    const dex = dexFor(useCreatures.getState().api);
+    const trainer = { id: misty, name: "Misty", number: 42 };
+    return [
+      { ...(await makeCreature(dex, 4, 7, "wild")), trainer, friendship: 200, nickname: "Bubbles" },
+      { ...(await makeCreature(dex, 2, 9, "wild")), trainer, friendship: 200 },
+    ];
+  }, MISTY);
+
+  // Misty asks: a notification and a banner, like a duel challenge.
+  const me = await page.evaluate(async () => (await import("/src/plugins/creatures/state.ts")).useCreatures.getState().trainer!.id);
+  const trade = await page.evaluate(({ from, to }) => (window as unknown as Wn).__wn.fakeDuels.challengeAs(from, to, "trade").id as string, { from: MISTY, to: me });
+  await expect(page.getByTestId("duel-incoming")).toContainText("Misty wants to trade with you!");
+  await expect.poll(() => page.evaluate(() => (window as unknown as Wn).__wn.notifications.sent().map((n: { body: string }) => n.body))).toContain("Misty wants to trade with you!");
+  await page.getByTestId("duel-accept").click();
+  const screen = page.getByTestId("trade");
+  await expect(screen).toHaveAttribute("data-phase", "choosing");
+  // The team stays to pick from, but can't be rearranged.
+  await expect(page.getByTestId("team-locked")).toBeVisible();
+
+  // You offer your starter from its panel.
+  // (A click on the creature already shown unselects it.)
+  await page.getByTestId("team-card").first().click();
+  if (!(await page.getByTestId("creature-detail").isVisible())) await page.getByTestId("team-card").first().click();
+  await page.getByTestId("trade-offer").click();
+  await expect(page.getByTestId("trade-mine")).toHaveAttribute("data-offered", "true");
+  await expect(page.getByTestId("trade-go")).toBeDisabled();
+
+  // Misty offers; you can see its whole summary.
+  const send = (kind: string, body: unknown) => page.evaluate(({ kind, body, trade, misty }) => (window as unknown as Wn).__wn.fakeDuels.sendAs(misty, trade, kind, body) as number, { kind, body, trade, misty: MISTY });
+  const offer1 = await send("offer", { creature: offers[0] });
+  await expect(page.getByTestId("trade-theirs")).toContainText("Bubbles");
+  await page.getByTestId("trade-theirs-info").click();
+  await expect(page.getByTestId("creature-trainer")).toContainText("Misty");
+  await page.getByTestId("creatures-aside-close").click();
+
+  // Trade? Yes, in the text box.
+  await page.getByTestId("trade-go").click();
+  await expect(page.getByTestId("trade-text")).toContainText("Trade");
+  await expect(page.getByTestId("trade-text")).toContainText("for Misty's Bubbles?");
+  await page.getByTestId("trade-yes").click();
+  await expect(page.getByTestId("trade-mine-yes")).toBeVisible();
+  const myOffer = await page.evaluate(({ trade, me }) => (window as unknown as Wn).__wn.fakeDuels.eventsOf(trade).find((e: { kind: string; sender: string }) => e.kind === "offer" && e.sender === me)?.id as number, { trade, me });
+
+  // Misty changes her pick: both are asked again.
+  const offer2 = await send("offer", { creature: offers[1] });
+  expect(offer2).toBeGreaterThan(offer1);
+  await expect(page.getByTestId("trade-mine-yes")).toHaveCount(0);
+  await page.getByTestId("trade-go").click();
+  await page.getByTestId("trade-yes").click();
+  await expect(page.getByTestId("trade-mine-yes")).toBeVisible();
+  await send("confirm", { yes: true, mine: offer2, theirs: myOffer });
+
+  // Both said yes: it goes through, and her creature takes your starter's place.
+  await expect(screen).toHaveAttribute("data-phase", "done");
+  await expect(page.getByTestId("trade-text")).toContainText("Take good care of");
+  await expect.poll(() => page.evaluate((trade) => (window as unknown as Wn).__wn.fakeDuels.duels().find((d: { id: string }) => d.id === trade).status, trade)).toBe("done");
+  const after = await page.evaluate(async () => (await import("/src/data/creatures.ts")).listOwned());
+  expect(after).toHaveLength(1);
+  expect(after[0].id).toBe(offers[1].id);
+  expect(after[0].at).toEqual(mine.at);
+  expect(after[0].trainer?.name).toBe("Misty");
+  // Its friendship starts again at its species' base value.
+  expect(after[0].friendship).not.toBe(200);
+  await page.getByTestId("trade-done").click();
+  await expect(screen).toHaveCount(0);
+  await expect(page.getByTestId("team-locked")).toHaveCount(0);
+});
+
+test("Creatures: asking another player to trade; they decline", async ({ page }) => {
+  await duelSetup(page);
+  await page.getByTestId("open-players").click();
+  await page.getByTestId("player-row").filter({ hasText: "Misty" }).click();
+  await page.getByTestId("player-trade").click();
+  await expect(page.getByTestId("duel-outgoing")).toHaveAttribute("data-kind", "trade");
+  await page.evaluate((misty) => {
+    const f = (window as unknown as Wn).__wn.fakeDuels;
+    const d = f.duels().find((x: { status: string }) => x.status === "pending");
+    f.answerAs(misty, d.id, false);
+  }, MISTY);
+  await expect(page.getByTestId("duel-outgoing")).toHaveCount(0);
+  await expect(page.getByText("Misty declined your request.")).toBeVisible();
 });

@@ -9,8 +9,10 @@ import type { BattleState } from "./battle/engine";
 import type { DuelBattle, DuelChoice } from "./battle/duel";
 import { emptyBattle, ended, fighterOf, inBattle, play, showFinal, stopSkipping, type BattleUi } from "./battleState";
 import { PLUGIN, dexFor, useCreatures } from "./state";
+import { teamLocked } from "./encounterState";
 import { playerKey, syncPlayer, usePlayers } from "./players";
 import { pluginView } from "../host";
+import { beginTrade, onTradeEvent, onTradeRow, pollTrade, recoverTrades, tradeRunning, useTrade } from "./tradeState";
 
 /**
  * Duels between players (multiplayer, step 2; the user's design, Dec 2026). You challenge someone
@@ -62,7 +64,7 @@ let finishing = false;
 const notified = new Set<string>();
 /** Events are handled one after another (Realtime and polling may both bring one). */
 let queue: Promise<unknown> = Promise.resolve();
-const inTurn = (fn: () => Promise<unknown>) => (queue = queue.then(fn).catch((e: unknown) => showError(e, "Duel")));
+export const inTurn = (fn: () => Promise<unknown>) => (queue = queue.then(fn).catch((e: unknown) => showError(e, "Duel")));
 
 const myStatus = (): Presence => {
   const v = useUI.getState().view;
@@ -72,7 +74,10 @@ const myStatus = (): Presence => {
 /** Which creature data you play with: both players need the same (the API's address, "" = the starter set). */
 export const apiId = () => useCreatures.getState().api.base.trim();
 
-async function nameOf(id: string): Promise<string> {
+/** The connection, for trades (tradeState.ts shares it). */
+export const link = () => ({ me, live });
+
+export async function nameOf(id: string): Promise<string> {
   const known = usePlayers.getState().players?.find((p) => p.id === id);
   if (known) return known.name;
   const list = await playersApi().list().catch(() => []);
@@ -122,17 +127,22 @@ export function startDuels(): () => void {
     me = null;
     engine = null;
     useDuels.setState({ ready: false, presence: {}, incoming: null, outgoing: null, duel: null });
+    useTrade.setState({ session: null, viewing: false });
     useDuelBattle.setState(emptyBattle());
   };
 }
 
-/** Left over from before a restart: your waiting challenge is withdrawn, a duel that was going on ends. */
+/**
+ * Left over from before a restart: your waiting request is withdrawn, a duel or trade that was going
+ * on ends, and a trade that went through but wasn't swapped here yet is swapped now.
+ */
 async function tidyUp() {
   if (!me) return;
   for (const d of await duelsApi().mine(me.id).catch(() => [])) {
     if (d.status === "pending" && d.challenger === me.id) await duelsApi().cancel(me, d.id).catch(() => {});
-    if (d.status === "active") await duelsApi().end(me, d.id, null).catch(() => {});
+    if (d.status === "active") await (d.kind === "trade" ? duelsApi().endTrade(me, d.id, false) : duelsApi().end(me, d.id, null)).catch(() => {});
   }
+  await recoverTrades().catch((e: unknown) => console.warn("[creatures] couldn't finish an earlier trade", e));
 }
 
 /** Polling, next to Realtime: challenges to you and answers to yours. */
@@ -152,6 +162,7 @@ async function checkLobby() {
 }
 
 async function pollDuel() {
+  if (tradeRunning()) return pollTrade();
   const d = useDuels.getState().duel;
   if (!d || !me) return;
   const events = await duelsApi().events(d.row.id, lastEvent).catch(() => []);
@@ -162,13 +173,14 @@ async function pollDuel() {
 
 // ── Challenges ──────────────────────────────────────────────────────────────
 
-export async function challenge(opponent: string) {
+/** Asks another player for a duel, or (`kind` "trade") to trade. */
+export async function challenge(opponent: string, kind: "duel" | "trade" = "duel") {
   if (!me) throw new Error("Duels aren't connected yet.");
   if (inBattle()) throw new Error("Finish your battle first.");
-  const s = useDuels.getState();
-  if (s.duel || s.outgoing || s.incoming) throw new Error("You're already in a duel or have a challenge waiting.");
+  if (kind === "trade" && teamLocked()) throw new Error("A wild creature is out: fight it or let it go first.");
+  if (busyLinking()) throw new Error("You're already in a duel or a trade, or have a request waiting.");
   if (!(await listOwned()).some((c) => c.at.place === "team")) throw new Error("You need a team first.");
-  const row = await duelsApi().challenge(me, opponent, apiId());
+  const row = await duelsApi().challenge(me, opponent, apiId(), kind);
   useDuels.setState({ outgoing: row });
 }
 
@@ -185,21 +197,23 @@ export async function answerChallenge(accept: boolean) {
   dismissNotice(`duel:${row.id}`);
   if (accept) {
     if (inBattle()) throw new Error("Finish your battle first.");
+    if (row.kind === "trade" && teamLocked()) throw new Error("A wild creature is out: fight it or let it go first.");
     if (row.api !== apiId()) {
       await duelsApi().answer(me, row.id, false).catch(() => {});
       useDuels.setState({ incoming: null });
-      throw new Error("You play with different creature data (Creatures settings → API), so you can't duel.");
+      throw new Error(`You play with different creature data (Creatures settings → API), so you can't ${row.kind === "trade" ? "trade" : "duel"}.`);
     }
   }
   useDuels.setState({ incoming: null });
   await duelsApi().answer(me, row.id, accept);
-  if (accept) await beginDuel({ ...row, status: "active" }, "guest");
+  if (accept) await (row.kind === "trade" ? beginTrade({ ...row, status: "active" }) : beginDuel({ ...row, status: "active" }, "guest"));
 }
 
 // ── What comes in ───────────────────────────────────────────────────────────
 
 async function onDuel(row: DuelRow) {
   if (!me) return;
+  if (useTrade.getState().session?.row.id === row.id) return onTradeRow(row);
   const s = useDuels.getState();
   const running = s.duel?.row.id === row.id ? s.duel : null;
   if (running) {
@@ -209,13 +223,16 @@ async function onDuel(row: DuelRow) {
     return;
   }
   if (row.opponent === me.id) {
-    if (row.status === "pending" && !s.duel && Date.parse(row.createdAt) > Date.now() - PENDING_FOR) {
+    if (row.status === "pending" && !s.duel && !tradeRunning() && Date.parse(row.createdAt) > Date.now() - PENDING_FOR) {
       if (s.incoming?.id !== row.id) useDuels.setState({ incoming: row });
       if (!notified.has(row.id)) {
         notified.add(row.id);
         const name = await nameOf(row.challenger);
-        void notify(PLUGIN, "duel", { title: "Duel challenge", body: `${name} challenges you to a duel!`, open: { page: "game" } });
-        showNotice("Duel challenge", `${name} challenges you to a duel!`, {
+        const trade = row.kind === "trade";
+        const title = trade ? "Trade request" : "Duel challenge";
+        const body = trade ? `${name} wants to trade with you!` : `${name} challenges you to a duel!`;
+        void notify(PLUGIN, row.kind, { title, body, open: { page: "game" } });
+        showNotice(title, body, {
           key: `duel:${row.id}`,
           duration: PENDING_FOR,
           action: { label: "Show", run: () => useUI.getState().setView(pluginView(PLUGIN, "game")) },
@@ -230,17 +247,20 @@ async function onDuel(row: DuelRow) {
   if (row.challenger === me.id && s.outgoing?.id === row.id) {
     if (row.status === "active") {
       useDuels.setState({ outgoing: null });
-      await beginDuel(row, "host");
+      await (row.kind === "trade" ? beginTrade(row) : beginDuel(row, "host"));
     } else if (row.status !== "pending") {
       useDuels.setState({ outgoing: null });
       const name = await nameOf(row.opponent);
-      if (row.status === "declined") showNotice("Duel", `${name} declined your challenge.`);
-      if (row.status === "expired") showNotice("Duel", `${name} didn't answer your challenge.`);
+      const what = row.kind === "trade" ? "Trade" : "Duel";
+      const asked = row.kind === "trade" ? "request" : "challenge";
+      if (row.status === "declined") showNotice(what, `${name} declined your ${asked}.`);
+      if (row.status === "expired") showNotice(what, `${name} didn't answer your ${asked}.`);
     }
   }
 }
 
 async function onEvent(e: DuelEvent) {
+  if (useTrade.getState().session?.row.id === e.duelId) return onTradeEvent(e);
   const d = useDuels.getState().duel;
   if (!d || !me || e.duelId !== d.row.id || e.id <= lastEvent || e.sender === me.id) return;
   lastEvent = e.id;
@@ -426,6 +446,12 @@ export function closeDuel() {
   live?.watch(null);
   useDuels.setState({ duel: null });
   useDuelBattle.setState(emptyBattle());
+}
+
+/** In a duel or a trade, or a request waits (yours or someone's): one at a time. */
+export function busyLinking() {
+  const s = useDuels.getState();
+  return !!(s.duel || s.outgoing || s.incoming || tradeRunning());
 }
 
 /** A duel is going on (the team and PC are hidden for it, wild battles wait). */
