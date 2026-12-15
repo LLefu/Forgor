@@ -1,44 +1,84 @@
 import { useEffect, useRef } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { BACK, FRONT, Tuft, reduced, rustle } from "./GrassBanner";
+import { PIXEL_FONT } from "./PixelUi";
+
+/** Pixel size of the sidebar's tufts (the banner uses 4). */
+const PX = 2;
+/** Enough tufts for any sidebar width; the strip clips the rest. */
+const ROW = 64;
 
 /**
- * A tuft of tall grass: it shakes a few times when something arrives
- * (`shakeKey` changes, and when it first shows), then stays still.
+ * The sidebar's strip of tall grass while wild creatures wait: the banner's
+ * pixel tufts, small and across the sidebar's width. It rustles a few times
+ * when something arrives (`shakeKey` changes, and when it first shows), then
+ * only now and then, a single tuft. A click opens the encounter.
  */
 export function Grass({ count, shakeKey, onClick, compact }: { count: number; shakeKey: number; onClick: () => void; compact?: boolean }) {
-  const ref = useRef<SVGSVGElement>(null);
+  const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const el = ref.current;
-    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const shake = [0, -9, 8, -7, 6, -4, 3, 0].map((deg) => ({ transform: `rotate(${deg}deg)` }));
-    const run = el.animate(shake, { duration: 700, iterations: 3, easing: "ease-in-out", delay: 150 });
-    return () => run.cancel();
+    if (!el || reduced()) return;
+    const one = (leaves: number) => {
+      const box = el.getBoundingClientRect();
+      const tufts = [...el.querySelectorAll<HTMLElement>("[data-front-tuft]")].filter((t) => t.getBoundingClientRect().right <= box.right);
+      if (tufts.length) rustle(tufts[Math.floor(Math.random() * tufts.length)], el, { px: PX, leaves });
+    };
+    const arrival = [150, 700, 1250].map((ms) => window.setTimeout(() => one(4), ms));
+    const idle = window.setInterval(() => one(2), 7000);
+    return () => {
+      arrival.forEach(window.clearTimeout);
+      window.clearInterval(idle);
+    };
   }, [shakeKey]);
   const label = count === 1 ? "Something is moving in the grass" : `${count} wild creatures are waiting in the grass`;
   return (
     <Tooltip content={label} side="right">
-      <button onClick={onClick} aria-label={label} className={cn("relative grid shrink-0 place-items-center rounded-md hover:bg-foreground/[0.05]", compact ? "size-9" : "h-11 w-14")} data-testid="creatures-grass">
-        <svg ref={ref} viewBox="0 0 56 40" className={cn("origin-bottom", compact ? "h-6 w-8" : "h-9 w-12")} aria-hidden>
-          {/* back blades */}
-          <path d="M6 40 C8 28 6 18 2 10 C10 18 14 28 14 40 Z" fill="#3f8f3a" />
-          <path d="M20 40 C20 26 24 14 30 4 C28 16 28 28 28 40 Z" fill="#3f8f3a" />
-          <path d="M36 40 C38 28 42 18 52 10 C46 20 44 30 44 40 Z" fill="#3f8f3a" />
-          {/* front blades */}
-          <path d="M12 40 C12 30 10 22 6 16 C14 22 20 30 20 40 Z" fill="#5cb54f" />
-          <path d="M24 40 C26 30 30 22 38 14 C34 24 32 32 32 40 Z" fill="#5cb54f" />
-          <path d="M30 40 C30 32 26 24 18 18 C28 22 36 30 38 40 Z" fill="#4ea443" />
-          <path d="M42 40 C44 32 48 26 54 22 C50 28 50 34 50 40 Z" fill="#5cb54f" />
-          {/* highlights */}
-          <path d="M23 36 C24 28 26 20 29 12" stroke="#8fd77f" strokeWidth="1.2" fill="none" strokeLinecap="round" />
-          <path d="M44 36 C45 31 48 27 51 24" stroke="#8fd77f" strokeWidth="1.2" fill="none" strokeLinecap="round" />
-        </svg>
-        {count > 1 && (
-          <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-foreground px-1 text-[10px] font-semibold tabular-nums text-background" data-testid="creatures-grass-count">
-            {count}
-          </span>
-        )}
+      <button
+        ref={ref}
+        onClick={onClick}
+        aria-label={label}
+        className={cn("relative block shrink-0 overflow-x-clip rounded-md hover:bg-foreground/[0.05]", compact ? "size-9" : "h-8 w-full")}
+        data-testid="creatures-grass"
+      >
+        {/* back row, offset half a tuft */}
+        <span className="absolute bottom-[5px] flex opacity-90" style={{ left: -5 * PX }} aria-hidden>
+          {Array.from({ length: ROW }, (_, i) => (
+            <Tuft key={i} colors={BACK} shape={i + 1} px={PX} />
+          ))}
+        </span>
+        <span className="absolute bottom-0 left-0 flex items-end" aria-hidden>
+          {Array.from({ length: ROW }, (_, i) => (
+            <span key={i} data-front-tuft className="block" style={{ marginTop: (i * 7) % 3 === 0 ? 0 : PX }}>
+              <Tuft colors={FRONT} shape={i % 3 === 1 ? 1 : 0} px={PX} />
+            </span>
+          ))}
+        </span>
+        <Count count={count} compact={compact} />
       </button>
     </Tooltip>
+  );
+}
+
+/** A small pixel "!" chip, with the number when more than one waits. */
+function Count({ count, compact }: { count: number; compact?: boolean }) {
+  return (
+    <span
+      className={cn(
+        "absolute z-10 flex items-center gap-1 border-2 border-[#283040] bg-[#f8f8f0] px-1 text-[12px] font-semibold leading-[14px] text-[#283040] shadow-[2px_2px_0_0_rgba(16,20,32,0.3)]",
+        compact ? "-right-0.5 -top-0.5" : "right-1.5 top-1/2 -translate-y-1/2",
+      )}
+      style={PIXEL_FONT}
+    >
+      <svg viewBox="0 0 3 7" className="h-[10px] w-[5px]" shapeRendering="crispEdges" aria-hidden>
+        <path d="M0 0h3v4h-3zM0 5h3v2h-3z" fill="#e04838" />
+      </svg>
+      {count > 1 && (
+        <span className="tabular-nums" data-testid="creatures-grass-count">
+          {count}
+        </span>
+      )}
+    </span>
   );
 }

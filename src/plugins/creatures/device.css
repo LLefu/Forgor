@@ -1,0 +1,49 @@
+/* Digits from Jersey 10 (OFL): Pixelify Sans' 5 reads as an S, its 3 and 8 alike. Only 0–9, so
+   the letters stay Pixelify. Declared for every weight so bold text doesn't get a fake bold. */
+@font-face {
+  font-family: "Forgor Pixel Digits";
+  src: url("@fontsource/jersey-10/files/jersey-10-latin-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+  size-adjust: 118%;
+}
+
+/* The device's surfaces (team, PC, side panel). Dark mode keeps the gadget but dims the light
+   screens and the paper, which were glaring white in a dark Forgor. The battle keeps its own. */
+.pixel-device {
+  --dev-case: #d83a4a;
+  --dev-screen: #9adcef;
+  --dev-key: #5cc8e8;
+  --dev-key-active: #b8f2ff;
+  /* A Dex key you've only seen: unlit (grey) next to the bright caught ones. */
+  --dev-key-seen: #8ea2ae;
+  --dev-paper: #f8f8f0;
+  --dev-paper-hover: #ffffff;
+  --dev-paper-active: #fff4c8;
+  --dev-paper-line: #c8d0e0;
+  --dev-text: #283040;
+  --dev-muted: #606878;
+  --dev-field: #ffffff;
+  --dev-field-hover: #eef6fa;
+  --dev-empty: #88cfe4;
+  --dev-empty-line: #4a98b4;
+}
+
+.dark .pixel-device {
+  --dev-case: #b0303f;
+  --dev-screen: #1d4d63;
+  --dev-key: #2f8fb2;
+  --dev-key-active: #56c0e4;
+  --dev-key-seen: #4a5e6a;
+  --dev-paper: #262e48;
+  --dev-paper-hover: #303a58;
+  --dev-paper-active: #4a4128;
+  --dev-paper-line: #36405e;
+  --dev-text: #e6eaf2;
+  --dev-muted: #a0a8bc;
+  --dev-field: #1e2540;
+  --dev-field-hover: #2a3352;
+  --dev-empty: #183e52;
+  --dev-empty-line: #34728e;
+}

@@ -1,7 +1,8 @@
+import type { Trainer } from "@/data/creatures";
 import { create } from "zustand";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { queryClient } from "@/app/queries";
-import { DEFAULT_BOX_SIZE, clampBoxSize, listOwned, resizeBoxes } from "@/data/creatures";
+import { flattenPc, splitPc } from "@/data/creatures";
 import { buildDex } from "./dex/build";
 import { createDex, httpSource, limitSource, memorySource, normalizeBase, type Dex } from "./dex/client";
 import { STARTER, STARTER_BASE, STARTER_SPRITES } from "./dex/starter";
@@ -24,7 +25,7 @@ export type DexSection = "creatures" | "moves" | "abilities" | "natures";
  * `section`: which list the Dex shows; `entry`: the move, ability or nature open
  * there (its name). `selected`: the Dex's species; `generation`: the Dex's filter (a generation's
  * id as text, "none", or null = all). `mine`: the owned creature open on the
- * Team page; `box`: the PC box shown there; `boxSize`: slots per PC box (plugin storage `boxSize`).
+ * Team page.
  */
 export const useCreatures = create<{
   loaded: boolean;
@@ -34,8 +35,19 @@ export const useCreatures = create<{
   selected: number | null;
   generation: string | null;
   mine: string | null;
+  /** The PC box shown on the Creatures page. */
   box: number;
-  boxSize: number;
+  /** A Dex entry shown in the Creatures page's side panel instead of `mine` (a wild creature's). */
+  peek: { url: string; id: number } | null;
+  /** The side panel shown during a battle (it's hidden there until a name box's info button opens it). */
+  asideOpen: boolean;
+  /** The Dex, slid up over the team and PC on the Creatures page; its pick shows in the side panel. */
+  dexOpen: boolean;
+  /** Dev builds only: show the starter screen over an existing save (choosing there adds nothing, it just ends the preview). */
+  starterPreview: boolean;
+  /** You as a trainer (trainer.ts); null until you've chosen a name. */
+  trainer: Trainer | null;
+  trainerLoaded: boolean;
 }>(() => ({
   loaded: false,
   api: DEFAULT,
@@ -45,21 +57,43 @@ export const useCreatures = create<{
   generation: null,
   mine: null,
   box: 0,
-  boxSize: DEFAULT_BOX_SIZE,
+  peek: null,
+  asideOpen: false,
+  dexOpen: false,
+  starterPreview: false,
+  trainer: null,
+  trainerLoaded: false,
 }));
+
+/** Your creature in the Creatures page's side panel. */
+export const showOwned = (id: string) => useCreatures.setState({ mine: id, peek: null, asideOpen: true, dexOpen: false });
+/** A species' Dex entry in the side panel (a wild creature's), from its species link. */
+export const showDexEntry = (link: { url: string; id: number }) => useCreatures.setState({ peek: link, asideOpen: true, dexOpen: false });
+export const closeAside = () => useCreatures.setState({ peek: null, asideOpen: false });
 
 let loading: Promise<void> | null = null;
 export function loadCreatures() {
-  loading ??= Promise.all([getPluginValue<Partial<ApiSettings>>(PLUGIN, "api", DEFAULT), getPluginValue<number | null>(PLUGIN, "boxSize", null)]).then(async ([saved, size]) => {
-    if (size === null) {
-      // Saves from before the setting had boxes of 30.
-      if ((await listOwned()).some((c) => c.at.place === "box")) await resizeBoxes(30, DEFAULT_BOX_SIZE);
-      await setPluginValue(PLUGIN, "boxSize", DEFAULT_BOX_SIZE);
+  loading ??= Promise.all([
+    getPluginValue<Partial<ApiSettings>>(PLUGIN, "api", DEFAULT),
+    getPluginValue<number | null>(PLUGIN, "boxSize", null),
+    getPluginValue<boolean>(PLUGIN, "pcFlat", false),
+    getPluginValue<boolean>(PLUGIN, "pcBoxes", false),
+  ]).then(async ([saved, size, flat, boxed]) => {
+    if (!flat) {
+      // The PC first had boxes: of the size the player set, else 30 (before that setting). Made one list…
+      await flattenPc(typeof size === "number" && size > 0 ? size : 30);
+      await setPluginValue(PLUGIN, "pcFlat", true);
     }
+    if (!boxed) {
+      // …and since Dec 2026 named boxes of 30 again: the list is split into them, in order.
+      await splitPc();
+      await setPluginValue(PLUGIN, "pcBoxes", true);
+    }
+    if (!flat || !boxed) await queryClient.invalidateQueries({ queryKey: ["creatures-save"] });
+    await import("./trainer").then((m) => m.loadTrainer());
     useCreatures.setState({
       loaded: true,
       api: { base: typeof saved.base === "string" ? saved.base : "", staticFiles: saved.staticFiles === true },
-      boxSize: clampBoxSize(size ?? DEFAULT_BOX_SIZE),
     });
   });
   return loading;
@@ -71,17 +105,6 @@ export async function setApi(change: Partial<ApiSettings>) {
   useCreatures.setState({ api, selected: null, generation: null, entry: null });
   await setPluginValue(PLUGIN, "api", api);
   await queryClient.invalidateQueries({ queryKey: [PLUGIN] });
-}
-
-/** Slots per PC box: the PC is laid out again in boxes of the new size, in the same order. */
-export async function setBoxSize(n: number) {
-  const from = useCreatures.getState().boxSize;
-  const to = clampBoxSize(n);
-  if (to === from) return;
-  await resizeBoxes(from, to);
-  await setPluginValue(PLUGIN, "boxSize", to);
-  useCreatures.setState({ boxSize: to, box: 0 });
-  await queryClient.invalidateQueries({ queryKey: ["creatures-save"] });
 }
 
 const dexes = new Map<string, Dex>();
@@ -105,13 +128,3 @@ export const useDexKey = () => {
   const api = useCreatures((s) => s.api);
   return [PLUGIN, api.base || "starter", api.staticFiles] as const;
 };
-
-/** Whether a picture loads (images can't be HEAD-requested across sites, but they can be loaded). */
-export const imageExists = (address: string) =>
-  new Promise<boolean>((done) => {
-    const img = new Image();
-    const timer = setTimeout(() => done(false), 15_000);
-    img.onload = () => (clearTimeout(timer), done(true));
-    img.onerror = () => (clearTimeout(timer), done(false));
-    img.src = address;
-  });

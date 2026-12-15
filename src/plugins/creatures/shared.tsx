@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
-import type { NamedRef, Species } from "./dex/format";
+import type { NamedRef, PokemonForm, Species } from "./dex/format";
+import { creatureSprites, type FourSprites } from "./game/pictures";
+export { creatureArtwork, creatureSprites } from "./game/pictures";
 import { queryClient } from "@/app/queries";
 import { useUI } from "@/app/store";
 import { pluginView } from "../host";
-import { listOwned, type OwnedCreature } from "@/data/creatures";
+import { claimUnowned, listOwned, type OwnedCreature } from "@/data/creatures";
 import { PLUGIN, useCreatures, useDex, useDexKey, type DexSection } from "./state";
 
 export const idOf = (url: string) => Number(url.replace(/\/(index\.json)?$/, "").split("/").pop());
@@ -65,8 +67,34 @@ export function usePokemonById(id: number | undefined) {
 
 export const SAVE_KEY = ["creatures-save"];
 /** Your creatures (team first), shared by the Team page and the sidebar. */
-export const useSave = () => useQuery({ queryKey: SAVE_KEY, queryFn: listOwned });
+export const useSave = () =>
+  useQuery({
+    queryKey: SAVE_KEY,
+    queryFn: async () => {
+      // New creatures without a trainer yet (added for testing, or before you had a name) become yours.
+      const trainer = useCreatures.getState().trainer;
+      if (trainer) await claimUnowned(trainer);
+      return listOwned();
+    },
+  });
 export const refreshSave = () => queryClient.invalidateQueries({ queryKey: SAVE_KEY });
+
+export function useFormById(id: number | null | undefined) {
+  const dex = useDex();
+  const key = useDexKey();
+  const loaded = useCreatures((s) => s.loaded);
+  return useQuery({ queryKey: [...key, "pokemon-form", "id", id], queryFn: () => dex.get("pokemon-form", id!), enabled: loaded && id != null, staleTime: Infinity, retry: false });
+}
+
+/** A creature's pictures (female, form), from the API: shiny or not is the caller's pick (`spriteOf`). */
+export function useCreatureSprites(c: Pick<OwnedCreature, "pokemonId" | "formId" | "gender"> | null | undefined): (FourSprites & { form: PokemonForm["sprites"] | null }) | undefined {
+  const mon = usePokemonById(c?.pokemonId);
+  const form = useFormById(c?.formId);
+  const s = mon.data?.sprites;
+  if (!s || !c) return undefined;
+  const f = form.data && !form.data.is_default && form.data.sprites.front_default ? form.data.sprites : null;
+  return { ...creatureSprites(s, c.gender, f), form: f };
+}
 
 /** An owned creature's small picture: the shiny one when it is shiny. */
 export const spriteOf = (shiny: boolean, sprites: { front_default: string | null; front_shiny: string | null } | undefined) =>
@@ -80,13 +108,23 @@ export const shownName = (c: Pick<OwnedCreature, "nickname" | "speciesId">, spec
 /** An entry in the Dex: a creature (species number), or a move, ability or nature by name. */
 export type DexTarget = { species: number } | { section: Exclude<DexSection, "creatures">; name: string };
 
-/** Shows an entry in the Dex (the page itself, when it is already open). */
+/**
+ * Shows an entry in the Dex: it slides up over the team and PC (if it isn't up already) and the
+ * entry shows in the side panel (also mid-battle, where that panel is hidden until opened).
+ */
 export function showInDex(target: DexTarget) {
-  useCreatures.setState("species" in target ? { section: "creatures", selected: target.species, generation: null } : { section: target.section, entry: target.name });
+  useCreatures.setState({
+    ...("species" in target ? { section: "creatures" as const, selected: target.species, generation: null } : { section: target.section, entry: target.name }),
+    dexOpen: true,
+    asideOpen: true,
+  });
 }
 
-/** Opens the Dex in this tab (Back returns), on an entry when given. */
+/** Opens the Dex on the Creatures page (shown where it is, else in a tab), on an entry when given. */
 export function openDex(target?: DexTarget) {
   if (target) showInDex(target);
-  useUI.getState().openInTab(pluginView(PLUGIN, "dex"));
+  else useCreatures.setState({ dexOpen: true });
+  useUI.getState().setView(pluginView(PLUGIN, "game"));
 }
+
+export const closeDex = () => useCreatures.setState({ dexOpen: false });

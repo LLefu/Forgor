@@ -105,7 +105,7 @@ const spriteSet = object({
   other: optional(
     object({
       "official-artwork": optional(object({ front_default: spriteUrl, front_shiny: optional(spriteUrl) })),
-      home: optional(object({ front_default: spriteUrl, front_shiny: optional(spriteUrl) })),
+      home: optional(object({ front_default: spriteUrl, front_shiny: optional(spriteUrl), front_female: optional(spriteUrl), front_shiny_female: optional(spriteUrl) })),
       showdown: optional(object({ front_default: spriteUrl, back_default: optional(spriteUrl) })),
       dream_world: optional(object({ front_default: spriteUrl })),
     }),
@@ -145,6 +145,25 @@ export const pokemon = object({
   past_stats: optional(loose),
 });
 export type Pokemon = Out<typeof pokemon>;
+
+/** A form of a variety (letters, colours, patterns…); the default form looks like its variety. */
+export const pokemonForm = object({
+  id: int,
+  name: str,
+  order: int,
+  form_order: int,
+  is_default: bool,
+  is_battle_only: bool,
+  is_mega: bool,
+  form_name: str,
+  pokemon: ref,
+  sprites: object({ front_default: spriteUrl, back_default: spriteUrl, front_shiny: spriteUrl, back_shiny: spriteUrl }),
+  types: optional(loose),
+  version_group: nullable(ref),
+  names: list(name),
+  form_names: list(name),
+});
+export type PokemonForm = Out<typeof pokemonForm>;
 
 export const species = object({
   id: int,
@@ -381,6 +400,7 @@ export const language = object({ id: int, name: str, official: bool, iso639: str
 export const RESOURCES = {
   pokemon,
   "pokemon-species": species,
+  "pokemon-form": pokemonForm,
   "evolution-chain": evolutionChain,
   move,
   type,

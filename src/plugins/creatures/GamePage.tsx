@@ -1,46 +1,54 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownToLine, ArrowUpToLine, BookOpen, ChevronLeft, ChevronRight, Plus, Sparkles } from "lucide-react";
-import { PageHeader } from "@/features/todos/TodosPage";
+import { BookOpen, Lock, Pencil, Sparkles, X } from "lucide-react";
 import { LoadError } from "@/components/LoadError";
-import { confirmDialog } from "@/components/ConfirmDialog";
 import { showError } from "@/components/Toasts";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { MAX_BOX_SIZE, MIN_BOX_SIZE, TEAM_SIZE, addOwned, listOwned, moveOwned, setNickname, type PlacedCreature, type Placement } from "@/data/creatures";
+import { BOX_SIZE, MAX_FRIENDSHIP, TEAM_SIZE, addOwned, listOwned, moveOwned, setNickname, type PlacedCreature, type Placement } from "@/data/creatures";
 import { DexError } from "./dex/client";
+import { PC_GAP, fitBox, type BoxFit } from "./game/pcFit";
+import { boxList, loadBoxNames, useBoxNames } from "./boxes";
+import { BoxDrops, BoxPicker, DRAG_TYPE, NewBoxButton, useDragging } from "./BoxParts";
 import type { Species } from "./dex/format";
 import { makeCreature } from "./game/create";
-import { STAT_NAMES, cryptoRng, levelProgress, natureMultiplier, randomInt, statsOf, xpForLevel, MAX_LEVEL, pick } from "./game/rules";
+import { MAX_TRAINER_NAME, becomeTrainer, cleanTrainerName, trainerNumber } from "./trainer";
+import { STAT_NAMES, ballLabel, friendshipLabel, levelProgress, measure, natureMultiplier, sizeLabel, statsOf, xpForLevel, MAX_LEVEL } from "./game/rules";
 import { STARTER_LEVEL, STARTER_SPECIES } from "./game/starters";
-import { genTitle } from "./DexPage";
-import { EntryHover, useEntryByName } from "./DexEntries";
-import { TypeChip, english, number, refreshSave, openDex, shownName, speciesName, spriteOf, title, usePokemonById, useResource, useSave, useSpeciesById } from "./shared";
-import { loadCreatures, setBoxSize, useCreatures, useDex, useDexKey } from "./state";
+import { genTitle } from "./dexInfo";
+import { DexPanel } from "./DexPanel";
+import { Dex, useDexLayer } from "./Dex";
+import { EntryHover, EntryPanel, useEntryByName } from "./DexEntries";
+import { english, number, refreshSave, openDex, closeDex, shownName, speciesName, creatureArtwork, spriteOf, title, useCreatureSprites, useFormById, usePokemonById, useResource, useSave, useSpeciesById } from "./shared";
+import { closeAside, loadCreatures, useCreatures, useDex, useDexKey } from "./state";
 import { Sprite } from "./Sprite";
-import { inBattle, useBattle } from "./battleState";
+import { inBattle, levelUpForTesting, useBattle } from "./battleState";
+import { EvolutionLayer } from "./Evolution";
+import { teamLocked, useTeamLocked } from "./encounterState";
 import { EncounterCard } from "./EncounterCard";
-import { StatusChip } from "./BattleView";
+import { CommandButton, DEVICE, DeviceCase, GenderMark, PixelBar, PixelStatus, PixelTag, Plate, SquareButton, devicePaper, typeColor, HEADING, SMALL_COMMAND } from "./PixelUi";
+import { BallIcon } from "./Ball";
 
 /**
  * The Team page: your team (6) and the PC (boxes of 30). With nothing saved yet
  * it is the starter choice. Moving is HTML5 drag & drop between slots.
  */
 
-const DRAG_TYPE = "application/x-forgor-creature";
 
 
 export function GamePage() {
   const { loaded } = useCreatures();
   useEffect(() => void loadCreatures(), []);
   const save = useSave();
+  const preview = useCreatures((s) => import.meta.env.DEV && s.starterPreview);
+  const askName = useCreatures((s) => s.trainerLoaded && !s.trainer);
 
   if (save.error) return <LoadError error={save.error} onRetry={() => save.refetch()} className="p-8" />;
   if (!save.data || !loaded) return <div className="p-8 text-sm text-muted-foreground">Loading your save…</div>;
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="game-page">
-      {save.data.length ? <TeamAndPc owned={save.data} /> : <StarterChoice />}
+    <div className="relative flex h-full min-h-0 flex-col" data-testid="game-page">
+      {save.data.length && !preview ? <TeamAndPc owned={save.data} /> : <StarterChoice />}
+      {/* A save from before trainers: your name, once. (A new save asks for it with the starter.) */}
+      {askName && save.data.length > 0 && !preview && <TrainerPrompt />}
     </div>
   );
 }
@@ -51,6 +59,7 @@ function StarterChoice() {
   const dex = useDex();
   const key = useDexKey();
   const [choosing, setChoosing] = useState(false);
+  const layer = useDexLayer();
   // Numbers the API doesn't have are left out; anything else that fails shows.
   const starters = useQuery({
     queryKey: [...key, "starters"],
@@ -78,14 +87,21 @@ function StarterChoice() {
     return [...out.values()];
   }, [starters.data]);
 
+  // A click shows a starter in the side panel; its Choose button there makes it yours (no dialog: you've just looked at it).
+  const [picked, setPicked] = useState<Species | null>(null);
+  const dexOpen = useCreatures((s) => s.dexOpen);
+  const trainer = useCreatures((s) => s.trainer);
+  const [trainerName, setTrainerName] = useState("");
   const choose = async (s: Species) => {
-    const name = speciesName(s);
-    if (!(await confirmDialog({ title: `Choose ${name}?`, message: `${name} joins your team at level ${STARTER_LEVEL}. You can't choose again.`, confirmLabel: `Choose ${name}` }))) return;
+    // A dev preview over an existing save: nothing is added.
+    if (useCreatures.getState().starterPreview) return useCreatures.setState({ starterPreview: false });
     setChoosing(true);
     try {
       const c = await makeCreature(dex, s.id, STARTER_LEVEL, "starter");
       if ((await listOwned()).length) return; // chosen meanwhile (another window)
-      await addOwned(c, useCreatures.getState().boxSize);
+      // Your name goes with your starter: it's its original trainer, and every creature's after it.
+      c.trainer = await becomeTrainer(trainerName);
+      await addOwned(c);
       useCreatures.setState({ mine: c.id, box: 0 });
     } catch (e) {
       showError(e, "Couldn't choose that starter");
@@ -95,57 +111,159 @@ function StarterChoice() {
     }
   };
 
+  // The same gadget as the team view: the starters as keys on the casing's dark screen (the Dex slides up over it), the side panel beside it.
   return (
-    <>
-      <PageHeader title="Choose your first creature" subtitle={`It joins your team at level ${STARTER_LEVEL}.`}>
-        <DexButton />
-      </PageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto border-t px-8 py-6" data-testid="starter-choice">
-        {starters.isPending && <p className="text-sm text-muted-foreground">Loading the starters…</p>}
-        {starters.error && <LoadError error={starters.error} onRetry={() => starters.refetch()} />}
-        {starters.data && !starters.data.length && (
-          <p className="text-sm text-muted-foreground">The API has none of the starter numbers ({STARTER_SPECIES.join(", ")}).</p>
-        )}
-        {/* Generations side by side as far as the width goes, their starters spread over each one's column. */}
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,27rem),1fr))] gap-x-6 gap-y-6">
-          {groups.map((g) => (
-            <section key={g.generation.url}>
-              {groups.length > 1 && <GenerationLabel link={g.generation} />}
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3">
-                {g.species.map((s) => (
-                  <StarterCard key={s.id} species={s} disabled={choosing} onChoose={() => void choose(s)} />
-                ))}
+    <div className="flex min-h-0 flex-1 overflow-x-auto">
+      <div className="flex min-w-[380px] flex-1 flex-col px-6 pb-[20px] pt-4">
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {layer.mounted && <Dex cover leaving={!layer.open} onGone={layer.gone} />}
+          <DeviceCase lights className="flex min-h-0 flex-1 flex-col" data-testid="starter-choice">
+            <div className="mb-3 flex h-[26px] items-center gap-2">
+              <Plate className="shrink-0 whitespace-nowrap">Choose your first creature</Plate>
+              <span className="min-w-0 truncate text-[13px] text-white/85">It joins your team at level {STARTER_LEVEL}</span>
+            </div>
+            <div
+              className="min-h-0 flex-1 overflow-y-auto border-[3px] border-[#283040] p-2"
+              style={{ background: DEVICE.screenDark, boxShadow: "inset 3px 3px 0 rgba(0,0,0,0.35)" }}
+            >
+              {starters.isPending && <p className="p-2 text-[14px] text-[#a8f0ff]">Loading the starters…</p>}
+              {starters.error && <LoadError error={starters.error} onRetry={() => starters.refetch()} />}
+              {starters.data && !starters.data.length && (
+                <p className="p-2 text-[14px] text-[#a8f0ff]">The API has none of the starter numbers ({STARTER_SPECIES.join(", ")}).</p>
+              )}
+              {/* Generations side by side as far as the width goes (a generation's three starters in a row), wrapping below. */}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,430px),1fr))] gap-x-4 gap-y-3">
+              {groups.map((g) => (
+                <section key={g.generation.url}>
+                  {groups.length > 1 && <GenerationLabel link={g.generation} />}
+                  <div className="grid grid-cols-3 gap-2">
+                    {g.species.map((s) => (
+                      <StarterCard key={s.id} species={s} active={picked?.id === s.id} onClick={() => setPicked((p) => (p?.id === s.id ? null : s))} />
+                    ))}
+                  </div>
+                </section>
+              ))}
               </div>
-            </section>
-          ))}
+            </div>
+          </DeviceCase>
         </div>
       </div>
-    </>
+      <aside className={ASIDE} data-testid="creatures-aside">
+        <DeviceCase lights className="flex min-h-0 flex-1 flex-col">
+          <div className="mb-3 flex items-center gap-2">
+            <Plate className="min-w-0 flex-1">{dexOpen ? "Dex" : "Starter"}</Plate>
+            <DeviceDexButton />
+          </div>
+          <PaperScreen>
+            {dexOpen ? (
+              <DexPick />
+            ) : picked ? (
+              <div key={picked.id}>
+                <div className="flex flex-col items-center gap-1.5 border-b-2 border-dashed border-[#283040]/25 p-4 text-center">
+                  {!trainer && <TrainerNameField value={trainerName} onChange={setTrainerName} onEnter={() => void choose(picked)} />}
+                  <CommandButton
+                    label={`Choose ${speciesName(picked)}`}
+                    color="#e86838"
+                    className="px-4 py-1.5 text-center text-[16px]"
+                    disabled={choosing || (!trainer && !cleanTrainerName(trainerName))}
+                    onClick={() => void choose(picked)}
+                    data-testid="starter-choose"
+                  />
+                  <span className="text-[12px] text-(--dev-muted)">You can&apos;t choose again.</span>
+                </div>
+                <DexPanel link={{ id: picked.id }} onSelect={(id) => openDex({ species: id })} full />
+              </div>
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-(--dev-text)" data-testid="starter-empty">
+                <BallIcon className="size-12" />
+                <div className="text-[20px] font-semibold">Pick a starter</div>
+                <p className="text-[13px] text-(--dev-muted)">See what it can do here, then choose it.</p>
+              </div>
+            )}
+          </PaperScreen>
+        </DeviceCase>
+      </aside>
+    </div>
+  );
+}
+
+/** Your trainer name: asked with your starter (or once for saves from before trainers). It can't change later. */
+function TrainerNameField({ value, onChange, onEnter }: { value: string; onChange: (v: string) => void; onEnter: () => void }) {
+  return (
+    <label className="mb-1 flex w-full max-w-60 flex-col items-center gap-1 text-[13px] text-(--dev-muted)">
+      Your name, as a trainer
+      <input
+        value={value}
+        maxLength={MAX_TRAINER_NAME}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && cleanTrainerName(value)) onEnter();
+        }}
+        placeholder="Name"
+        className="h-8 w-full border-2 border-[#283040] bg-(--dev-field) px-2 text-center text-[17px] text-(--dev-text) outline-none placeholder:text-(--dev-muted) focus:border-[#5880c8]"
+        data-testid="trainer-name"
+      />
+    </label>
+  );
+}
+
+/** Saves from before trainers: asked once, over the Creatures page. */
+function TrainerPrompt() {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const go = () => {
+    if (!cleanTrainerName(name) || busy) return;
+    setBusy(true);
+    becomeTrainer(name)
+      .catch((e: unknown) => showError(e, "Couldn't save your name"))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="absolute inset-0 z-50 grid place-items-center bg-black/40 p-6" data-testid="trainer-prompt">
+      <DeviceCase lights className="w-full max-w-sm">
+        <Plate className="mb-3">Trainer</Plate>
+        <div className={cn(devicePaper, "flex flex-col items-center gap-3 p-5 text-center text-(--dev-text)")}>
+          <BallIcon className="size-10" />
+          <p className="text-[15px] leading-snug">What&apos;s your name? Your creatures keep it as their original trainer, also when you trade them.</p>
+          <TrainerNameField value={name} onChange={setName} onEnter={go} />
+          <CommandButton label="OK" color="#e86838" className="px-6 py-1.5 text-[16px]" disabled={busy || !cleanTrainerName(name)} onClick={go} data-testid="trainer-ok" />
+        </div>
+      </DeviceCase>
+    </div>
   );
 }
 
 function GenerationLabel({ link }: { link: { url: string } }) {
   const g = useResource("generation", link);
-  return <h3 className="mb-2 text-xs font-medium text-muted-foreground">{g.data ? genTitle(g.data) : " "}</h3>;
+  return <h3 className="mb-2 px-1 text-[13px] uppercase tracking-wide text-[#a8f0ff]">{g.data ? genTitle(g.data) : "\u00a0"}</h3>;
 }
 
-function StarterCard({ species, disabled, onChoose }: { species: Species; disabled: boolean; onChoose: () => void }) {
+/** A starter as a key on the dark screen, like the Dex's: picture, name, types (no number: the user's call). */
+function StarterCard({ species, active, onClick }: { species: Species; active: boolean; onClick: () => void }) {
   const variety = species.varieties.find((v) => v.is_default) ?? species.varieties[0];
   const mon = useResource("pokemon", variety?.pokemon);
-  const art = mon.data && (mon.data.sprites.other?.["official-artwork"]?.front_default ?? mon.data.sprites.front_default);
   return (
     <button
-      onClick={onChoose}
-      disabled={disabled}
-      className="flex min-w-0 flex-col items-center gap-2 rounded-xl p-3 shadow-raised transition-colors hover:bg-foreground/[0.04] disabled:opacity-60"
+      onClick={onClick}
+      aria-current={active || undefined}
+      className="relative flex min-w-0 flex-col items-center gap-1 border-2 border-[#283040] p-2 text-[#283040] after:pointer-events-none after:absolute after:inset-0 after:bg-white/0 hover:after:bg-white/15"
+      style={
+        active
+          ? { background: "var(--dev-key-active)", boxShadow: "inset 0 0 0 3px #f8c030, inset 0 6px 0 rgba(0,0,0,0.18)" }
+          : { background: DEVICE.key, boxShadow: "inset 0 3px 0 rgba(255,255,255,0.35), inset 0 -4px 0 rgba(0,0,0,0.2)" }
+      }
+      data-active={active || undefined}
       data-testid="starter-card"
     >
-      <Sprite src={art} alt={species.name} smooth className="aspect-square w-full max-w-36" />
-      <div className="text-center">
-        <div className="text-[11px] text-muted-foreground">{number(species.id)}</div>
-        <div className="font-medium">{speciesName(species)}</div>
-      </div>
-      <div className="flex gap-1">{mon.data?.types.map((t) => <TypeChip key={t.type.name} name={t.type.name} small />)}</div>
+      <Sprite src={mon.data?.sprites.front_default} alt={species.name} trim className="size-24" />
+      <span className="max-w-full truncate text-[15px] font-semibold leading-tight">{speciesName(species)}</span>
+      <span className="flex flex-wrap justify-center gap-1">
+        {mon.data?.types.map((t) => (
+          <PixelTag key={t.type.name} color={typeColor(t.type.name)}>
+            {t.type.name}
+          </PixelTag>
+        ))}
+      </span>
     </button>
   );
 }
@@ -153,87 +271,158 @@ function StarterCard({ species, disabled, onChoose }: { species: Species; disabl
 // ── Team and PC ─────────────────────────────────────────────────────────────
 
 function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
-  const { mine, box, boxSize } = useCreatures();
+  const mine = useCreatures((s) => s.mine);
   const team = owned.filter((c) => c.at.place === "team");
-  const inBoxes = owned.filter((c) => c.at.place === "box");
-  // Boxes up to the highest one in use, and one more once that one is full.
-  const highest = Math.max(0, ...inBoxes.map((c) => (c.at.place === "box" ? c.at.box : 0)));
-  const boxCount = highest + 1 + (inBoxes.filter((c) => c.at.place === "box" && c.at.box === highest).length >= boxSize ? 1 : 0);
-  const shownBox = Math.min(box, boxCount - 1);
-  const current = owned.find((c) => c.id === mine) ?? team[0] ?? null;
-  const select = (id: string) => useCreatures.setState({ mine: id });
-  // A battle takes the whole page, like the games' battle screen.
+  // A battle takes the team and PC's place (the side panel stays); it shows the creature that's out.
   const fighting = useBattle((s) => !!s.battle);
+  const fighter = useBattle((s) => s.state?.me.id ?? null);
+  // Nothing picked = the side panel's "Select a creature" screen (no default pick).
+  const current = owned.find((c) => c.id === (fighting && fighter ? fighter : mine)) ?? null;
+  // Clicking the shown creature again unselects it (back to "Select a creature"); from a Dex peek it shows it.
+  const select = (id: string) => useCreatures.setState((s) => ({ mine: s.mine === id && !s.peek ? null : id, peek: null }));
+  const peek = useCreatures((s) => s.peek);
+  const dexOpen = useCreatures((s) => s.dexOpen);
+  const layer = useDexLayer();
+  const locked = useTeamLocked();
 
+  // Not mid-battle (the battle's TEAM menu switches), nor while a wild creature is out (no lining up a counter after a look).
   const move = (id: string, to: Placement) =>
-    (inBattle() ? Promise.resolve() : moveOwned(id, to, boxSize))
+    (inBattle() || teamLocked() ? Promise.resolve() : moveOwned(id, to))
       .catch((e: unknown) => showError(e, "Couldn't move it"))
       .finally(() => void refreshSave());
 
+  // State, not a ref: the list is made again after every battle (it isn't shown during one), and the sprite size must follow the new one.
+  const [teamList, setTeamList] = useState<HTMLDivElement | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const columns = useRef<HTMLDivElement>(null);
+  const heights = useHeights(scroller, columns, !fighting);
+  const cardSprite = useCardSprite(teamList);
   return (
     <>
-      <PageHeader title="Creatures" subtitle={`${owned.length} ${owned.length === 1 ? "creature" : "creatures"}`}>
-        <div className="flex gap-2">
-          {import.meta.env.DEV && !fighting && <AddRandom />}
-          <DexButton />
-        </div>
-      </PageHeader>
-      <div className="flex min-h-0 flex-1 border-t">
-        <div className="@container min-w-0 flex-1 space-y-6 overflow-y-auto px-6 py-4" data-remember-scroll>
-          <EncounterCard />
+      {/* No page header (the user's call): the Dex button is at the top of the side panel. */}
+      <div className="flex min-h-0 flex-1 overflow-x-auto">
+        {/* The evolution screen covers this side (team and PC, or the battle that just ended), not the side panel. */}
+        <div className="relative flex min-w-[380px] flex-1">
+        <EvolutionLayer />
+        <div ref={scroller} className="@container/page min-w-0 flex-1 space-y-6 overflow-y-auto px-6 py-4" data-remember-scroll>
+          {/* A wrapper that stays: the team/PC heights watch it, and the banner, wild card and battle inside it are each new elements. */}
+          <div className="empty:hidden">
+            <EncounterCard />
+          </div>
+          {/* The Dex slides up over the team and PC (mid-battle, where they aren't shown, it's a block of its own under the battle). */}
+          <div className="relative">
+          {layer.mounted && <Dex cover={!fighting} leaving={!layer.open} onGone={layer.gone} />}
           {/* Your team and PC can't be touched mid-battle: switching happens in the battle's own TEAM menu. */}
           {!fighting && (
-          <>
-          <section>
-            <h3 className="mb-2 text-xs font-medium text-muted-foreground">
-              Team · {team.length}/{TEAM_SIZE}
-            </h3>
-            <div className="grid grid-cols-2 gap-2 @lg:grid-cols-3 @4xl:grid-cols-6" data-testid="team">
+          // The team and PC in a gadget's red casing. Wide: the team as a column on the left, the PC beside it. Narrow: the team on top.
+          <DeviceCase lights data-testid="creatures-device">
+          <div ref={columns} className="grid items-start gap-4 @xl/page:grid-cols-[minmax(0,232px)_minmax(0,1fr)]">
+          <section className="flex flex-col @xl/page:sticky @xl/page:top-0" style={heights.team ? { height: heights.team } : undefined}>
+            {/* As tall as the PC's header (its arrows), so both screens start on one line. */}
+            <div className="mb-3 flex h-[26px] items-center">
+              <Plate>
+                Team · {team.length}/{TEAM_SIZE}
+              </Plate>
+              {locked && (
+                <span className="ml-2 flex items-center gap-1 text-[12px] font-semibold text-white/85" title={LOCKED_WHY} data-testid="team-locked">
+                  <Lock className="size-3.5" aria-hidden />
+                  Locked
+                </span>
+              )}
+            </div>
+            {/* As a column it's exactly as tall as the page shows, in six equal rows: tall rows get big pictures. A light screen framed like the PC's. */}
+            <div
+              ref={setTeamList}
+              className="grid grid-cols-2 gap-2 border-[3px] border-[#283040] p-2 @md/page:grid-cols-3 @xl/page:flex-1 @xl/page:grid-cols-1 @xl/page:min-h-0 @xl/page:[grid-template-rows:repeat(6,minmax(0,1fr))]"
+              style={{ background: DEVICE.screen, boxShadow: "inset 3px 3px 0 rgba(0,0,0,0.12)" }}
+              data-testid="team"
+            >
               {Array.from({ length: TEAM_SIZE }, (_, slot) => {
                 const c = team[slot];
                 return (
-                  <Slot key={slot} at={{ place: "team", slot }} onDrop={move} testId="team-slot" className="h-16">
-                    {c && <TeamCard creature={c} active={c.id === current?.id} onClick={() => select(c.id)} />}
+                  <Slot key={slot} at={{ place: "team", slot }} onDrop={move} testId="team-slot" className="min-h-[124px] @xl/page:min-h-0">
+                    {c && <TeamCard creature={c} active={c.id === current?.id} onClick={() => select(c.id)} sprite={cardSprite} />}
                   </Slot>
                 );
               })}
             </div>
           </section>
-          <section>
-            <div className="mb-2 flex items-center gap-1">
-              <h3 className="text-xs font-medium text-muted-foreground">PC</h3>
-              <BoxSizeInput />
-              <div className="ml-auto flex items-center gap-1" data-testid="pc-nav">
-                <Button size="icon" variant="ghost" className="size-6" disabled={shownBox === 0} onClick={() => useCreatures.setState({ box: shownBox - 1 })} aria-label="Previous box">
-                  <ChevronLeft className="size-3.5" />
-                </Button>
-                <span className="min-w-14 text-center text-xs" data-testid="pc-box-name">
-                  Box {shownBox + 1}
-                </span>
-                <Button size="icon" variant="ghost" className="size-6" disabled={shownBox >= boxCount - 1} onClick={() => useCreatures.setState({ box: shownBox + 1 })} aria-label="Next box">
-                  <ChevronRight className="size-3.5" />
-                </Button>
-              </div>
-            </div>
-            <div className="grid grid-cols-6 gap-1.5 rounded-xl bg-foreground/[0.03] p-2 @4xl:grid-cols-10" data-testid="pc-box">
-              {Array.from({ length: boxSize }, (_, slot) => {
-                const c = inBoxes.find((x) => x.at.place === "box" && x.at.box === shownBox && x.at.slot === slot);
-                return (
-                  <Slot key={slot} at={{ place: "box", box: shownBox, slot }} onDrop={move} testId="pc-slot" className="aspect-square">
-                    {c && <BoxCard creature={c} active={c.id === current?.id} onClick={() => select(c.id)} />}
-                  </Slot>
-                );
-              })}
-            </div>
-          </section>
-          </>
+          <PcSection owned={owned} height={heights.pc} current={current?.id ?? null} onSelect={select} onMove={move} />
+          </div>
+          </DeviceCase>
           )}
+          </div>
         </div>
-        <aside className={cn("w-[360px] shrink-0 overflow-y-auto border-l max-lg:w-[300px]", fighting && "hidden")} data-remember-scroll>
-          {current ? <CreatureDetail key={current.id} creature={current} owned={owned} onMove={move} /> : null}
+        </div>
+        {/* The gadget's other half: the creature picked (in a battle the one that's out), or a Dex entry. Always there, battles too. */}
+        {/* The casing fits the page's height; only its screen scrolls (a device doesn't scroll its case). */}
+        <aside className={ASIDE} data-testid="creatures-aside">
+          <DeviceCase lights className="flex min-h-0 flex-1 flex-col">
+            <div className="mb-3 flex items-center gap-2">
+              <Plate className="min-w-0 flex-1">{dexOpen ? "Dex" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
+              <DeviceDexButton />
+              {/* The Dex button closes the Dex itself; × is for a Dex entry. */}
+              {!dexOpen && peek && (
+                <SquareButton title="Close" aria-label="Close" onClick={closeAside} data-testid="creatures-aside-close">
+                  <X className="size-3.5" />
+                </SquareButton>
+              )}
+            </div>
+            {dexOpen ? (
+              // What's picked in the Dex: a creature, or a move, ability or nature.
+              <PaperScreen>
+                <DexPick />
+              </PaperScreen>
+            ) : peek ? (
+              // A wild creature's entry in the device's look, battle facts first (DexPanel).
+              <PaperScreen>
+                <DexPanel key={peek.id} link={peek} onSelect={(id) => openDex({ species: id })} full />
+              </PaperScreen>
+            ) : (
+              <PaperScreen>
+                {current ? <CreatureDetail key={current.id} creature={current} /> : <NothingPicked />}
+              </PaperScreen>
+            )}
+          </DeviceCase>
         </aside>
       </div>
     </>
+  );
+}
+
+/**
+ * The side panel's paper screen: its content scrolls, the casing around it doesn't, and inside its
+ * frame (the light inner line), not over it.
+ */
+/**
+ * The side panel: a third of the page, between 260 and 360 px (a fixed 360 squeezed the team and
+ * PC, or the battle, to a sliver in a narrow window). Below both minimums the page scrolls sideways.
+ */
+const ASIDE = "flex w-[34%] min-w-[260px] max-w-[360px] shrink-0 flex-col pb-[20px] pr-3 pt-4";
+
+function PaperScreen({ children }: { children: React.ReactNode }) {
+  return (
+    <div className={cn(devicePaper, "flex min-h-0 flex-1 flex-col p-[3px]")}>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-remember-scroll>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** The side panel while the Dex is up: its pick. */
+function DexPick() {
+  const section = useCreatures((s) => s.section);
+  const selected = useCreatures((s) => s.selected);
+  const entry = useCreatures((s) => s.entry);
+  if (section === "creatures" && selected !== null) return <DexPanel key={selected} link={{ id: selected }} onSelect={(id) => useCreatures.setState({ selected: id })} />;
+  if (section !== "creatures" && entry) return <EntryPanel key={`${section} ${entry}`} section={section} name={entry} />;
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-(--dev-text)" data-testid="dex-empty">
+      <BallIcon className="size-10" />
+      <p className="text-[18px] font-semibold">Pick an entry</p>
+      <p className="text-[13px] text-(--dev-muted)">Everything the game&apos;s data says about it shows here.</p>
+    </div>
   );
 }
 
@@ -242,7 +431,12 @@ function Slot({ at, onDrop, testId, className, children }: { at: Placement; onDr
   const [over, setOver] = useState(false);
   return (
     <div
-      className={cn("rounded-lg", !children && "bg-foreground/[0.03] ring-1 ring-inset ring-foreground/[0.06]", over && "ring-2 ring-primary/60", className)}
+      className={cn(
+        // Empty: a dent in the team's screen, or an unlit key on the PC's.
+        !children && (at.place === "team" ? "border-2 border-dashed border-(--dev-empty-line) bg-(--dev-empty)" : "border-2 border-[#34487a] bg-[#26345c]"),
+        over && "outline outline-[3px] outline-[#f8c030]",
+        className,
+      )}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
         e.preventDefault();
@@ -264,37 +458,205 @@ function Slot({ at, onDrop, testId, className, children }: { at: Placement; onDr
   );
 }
 
+const LOCKED_WHY = "A wild creature is here: your team stays as it is until you fight it or let it go";
+
+/** Drag a creature to another slot; not while a wild creature is out. */
+function useDragProps(c: PlacedCreature) {
+  const locked = useTeamLocked();
+  return locked ? { draggable: false, title: LOCKED_WHY } : dragProps(c);
+}
+
 const dragProps = (c: PlacedCreature) => ({
   draggable: true,
   onDragStart: (e: React.DragEvent) => {
     e.dataTransfer.setData(DRAG_TYPE, c.id);
     e.dataTransfer.effectAllowed = "move";
+    // Later: the box select only shows a frame after the drag picture was taken.
+    requestAnimationFrame(() => useDragging.setState({ id: c.id }));
   },
+  onDragEnd: () => useDragging.setState({ id: null }),
 });
 
-function TeamCard({ creature: c, active, onClick }: { creature: PlacedCreature; active: boolean; onClick: () => void }) {
+/**
+ * The team column and the PC are exactly as tall as the page shows: the scroll
+ * area's height less its padding and whatever is above them (the grass banner).
+ * Wide layout: both, the team stays put (sticky). Narrow (team on top): only the
+ * PC, a screen's height of its own.
+ */
+function useHeights(scroller: React.RefObject<HTMLDivElement | null>, columns: React.RefObject<HTMLDivElement | null>, shown: boolean) {
+  const [heights, setHeights] = useState<{ team: number | null; pc: number | null }>({ team: null, pc: null });
+  useEffect(() => {
+    const box = scroller.current;
+    const grid = columns.current;
+    if (!box || !grid || !shown) return;
+    const measure = () => {
+      const style = getComputedStyle(box);
+      const pad = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      const beside = getComputedStyle(grid).gridTemplateColumns.split(" ").length === 2;
+      const above = grid.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - parseFloat(style.paddingTop);
+      const fits = Math.max(240, Math.floor(box.clientHeight - pad - above - CASE_BOTTOM));
+      const next = beside ? { team: fits, pc: fits } : { team: null, pc: Math.max(240, Math.floor(box.clientHeight - pad)) };
+      setHeights((old) => (old.team === next.team && old.pc === next.pc ? old : next));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    for (const el of box.children) watch.observe(el);
+    return () => watch.disconnect();
+  }, [scroller, columns, shown]);
+  return heights;
+}
+
+/** Under the team and PC: the casing's padding, outline and shadow. */
+const CASE_BOTTOM = 19;
+
+/** The PC grid's padding. */
+const PC_PAD = 8;
+
+/**
+ * The PC: named boxes of `BOX_SIZE` slots (the user's design, Dec 2026). + adds a box, the select
+ * shows another. A box's slots fill its area: the columns × rows of 30 closest to square, stretched
+ * to the edges (`fitBox`).
+ */
+function PcSection({ owned, height, current, onSelect, onMove }: { owned: PlacedCreature[]; height: number | null; current: string | null; onSelect: (id: string) => void; onMove: (id: string, to: Placement) => void }) {
+  const area = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<BoxFit>({ cols: 6, rows: 5 });
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const measure = () => {
+      const next = fitBox(el.clientWidth - PC_PAD * 2, el.clientHeight - PC_PAD * 2, BOX_SIZE);
+      if (next) setFit((old) => (old.cols === next.cols && old.rows === next.rows ? old : next));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
+  const names = useBoxNames((s) => s.names);
+  useEffect(() => void loadBoxNames(), []);
+  const boxes = boxList(names, owned);
+  const box = Math.min(useCreatures((s) => s.box), boxes.length - 1);
+  const inBox = owned.filter((c) => c.at.place === "box" && c.at.box === box);
+  const inPc = owned.filter((c) => c.at.place === "box").length;
+  const dragging = useDragging((s) => s.id !== null);
+
+  // Picking a creature in the PC elsewhere (the sidebar, the detail panel) shows its box.
+  const mine = useCreatures((s) => s.mine);
+  const minePlace = owned.find((c) => c.id === mine)?.at;
+  const mineBox = minePlace?.place === "box" ? minePlace.box : null;
+  useEffect(() => {
+    if (mineBox !== null) useCreatures.setState({ box: mineBox });
+  }, [mineBox]);
+
+  return (
+    <section className="flex min-w-0 flex-col" style={height ? { height } : undefined} data-testid="pc">
+      <div className="mb-3 flex h-[26px] items-center gap-1.5">
+        <NewBoxButton boxes={boxes} owned={owned} />
+        {/* While a creature is dragged the boxes are drop targets (another box is reached that way). */}
+        {dragging ? <BoxDrops boxes={boxes} owned={owned} shown={box} onMove={onMove} /> : <BoxPicker boxes={boxes} owned={owned} shown={box} />}
+        <Plate className="ml-auto shrink-0" title={`${inPc} in the PC`}>
+          PC · {inPc}
+        </Plate>
+      </div>
+      {/* A dark screen; its slots are keys, lit where a creature sits. */}
+      <div
+        ref={area}
+        className="min-h-0 flex-1 overflow-hidden border-[3px] border-[#283040]"
+        style={{ background: DEVICE.screenDark, boxShadow: "inset 3px 3px 0 rgba(0,0,0,0.35)" }}
+      >
+        <div
+          className="grid h-full"
+          style={{
+            padding: PC_PAD,
+            gap: PC_GAP,
+            gridTemplateColumns: `repeat(${fit.cols}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${fit.rows}, minmax(0, 1fr))`,
+          }}
+          data-testid="pc-box"
+        >
+          {Array.from({ length: BOX_SIZE }, (_, slot) => {
+            const c = inBox.find((x) => x.at.slot === slot);
+            return (
+              <Slot key={`${box}:${slot}`} at={{ place: "box", box, slot }} onDrop={onMove} testId="pc-slot">
+                {c && <BoxCard creature={c} active={c.id === current} onClick={() => onSelect(c.id)} />}
+              </Slot>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Room for the name row under the picture plus the card's padding. */
+const CARD_TEXT = 36;
+/** Room beside the picture: the HP bar on the left, its gap and the card's padding. */
+const CARD_SIDE = 30;
+/** The picture when the row has no room to spare (and in the narrow layout). */
+const SMALL_SPRITE = 72;
+
+/**
+ * The team as a column is as tall as the PC beside it: each card's picture is
+ * as big as its row allows (the text always goes under it). Null when it isn't a column.
+ */
+function useCardSprite(el: HTMLDivElement | null): number | null {
+  const [size, setSize] = useState<number | null>(null);
+  useEffect(() => {
+    if (!el) return;
+    const measure = () => {
+      const card = el.firstElementChild?.getBoundingClientRect();
+      const oneColumn = getComputedStyle(el).gridTemplateColumns.split(" ").length === 1;
+      if (!card || !oneColumn) return setSize(null);
+      setSize(Math.max(24, Math.floor(Math.min(card.height - CARD_TEXT, card.width - CARD_SIDE))));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [el]);
+  return size;
+}
+
+/** A team member: the HP bar upright on the left, the picture as big as the card allows, name + level under it. */
+function TeamCard({ creature: c, active, onClick, sprite }: { creature: PlacedCreature; active: boolean; onClick: () => void; sprite: number | null }) {
+  const size = sprite ?? SMALL_SPRITE;
   const species = useSpeciesById(c.speciesId);
   const mon = usePokemonById(c.pokemonId);
+  const sprites = useCreatureSprites(c);
   const maxHp = mon.data ? statsOf(mon.data, c).hp : null;
+  const name = shownName(c, species.data);
+  const drag = useDragProps(c);
   return (
     <button
-      {...dragProps(c)}
+      {...drag}
       onClick={onClick}
-      className={cn("flex size-full items-center gap-2 rounded-lg px-2 text-left shadow-raised", active ? "bg-foreground/[0.07]" : "hover:bg-foreground/[0.04]")}
+      className={cn(
+        "flex size-full items-stretch gap-1.5 border-2 border-[#283040] p-1.5 text-(--dev-text) shadow-[2px_2px_0_0_rgba(16,20,32,0.3)]",
+        active ? "bg-(--dev-paper-active) outline outline-[3px] outline-[#f8c030]" : "bg-(--dev-paper) hover:bg-(--dev-paper-hover)",
+      )}
       data-testid="team-card"
       data-fainted={c.hp <= 0 || undefined}
     >
-      <Sprite src={spriteOf(c.shiny, mon.data?.sprites)} alt={c.nickname ?? species.data?.name ?? ""} className={cn("size-12 shrink-0", c.hp <= 0 && "opacity-40 grayscale")} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1 truncate text-[13px] font-medium" data-testid="creature-name">
-          {shownName(c, species.data)}
-          {c.shiny && <Sparkles className="size-3 shrink-0 text-amber-500" aria-label="Shiny" />}
+      <PixelBar vertical value={maxHp ? c.hp / maxHp : 0} kind="hp" className={cn("shrink-0", maxHp === null && "invisible")} />
+      <div className="flex min-w-0 flex-1 flex-col items-center justify-between gap-0.5">
+        <div className="relative grid min-h-0 w-full flex-1 place-items-center">
+          <div data-testid="team-sprite" style={{ width: size, height: size }}>
+            <Sprite src={spriteOf(c.shiny, sprites)} alt={c.nickname ?? species.data?.name ?? ""} trim className={cn("size-full", c.hp <= 0 && "opacity-40 grayscale")} />
+          </div>
+          <span className="absolute right-0 top-0">
+            <PixelStatus status={c.hp <= 0 ? "fnt" : c.status} />
+          </span>
         </div>
-        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          Lv. {c.level}
-          {c.hp <= 0 ? <span className="rounded bg-red-500/15 px-1 text-[10px] font-semibold text-red-700 dark:text-red-300">FNT</span> : <StatusChip status={c.status} />}
+        <div className="flex w-full min-w-0 items-baseline justify-center gap-1.5" title={name}>
+          <span className="flex min-w-0 items-center gap-1 text-[15px] font-semibold" data-testid="creature-name">
+            <span className="truncate">{name}</span>
+            <GenderMark gender={c.gender} px={1.5} />
+            {c.shiny && <Sparkles className="size-3.5 shrink-0 text-amber-500" aria-label="Shiny" />}
+          </span>
+          <span className="shrink-0 text-[13px] text-(--dev-muted)">Lv. {c.level}</span>
         </div>
-        {maxHp !== null && <Bar value={c.hp / maxHp} className="mt-1" tone="hp" />}
       </div>
     </button>
   );
@@ -302,30 +664,29 @@ function TeamCard({ creature: c, active, onClick }: { creature: PlacedCreature; 
 
 function BoxCard({ creature: c, active, onClick }: { creature: PlacedCreature; active: boolean; onClick: () => void }) {
   const species = useSpeciesById(c.speciesId);
-  const mon = usePokemonById(c.pokemonId);
+  const sprites = useCreatureSprites(c);
   const name = shownName(c, species.data);
+  const drag = useDragProps(c);
   return (
     <button
-      {...dragProps(c)}
       onClick={onClick}
       title={`${name} · Lv. ${c.level}`}
-      className={cn("grid size-full place-items-center rounded-lg", active ? "bg-foreground/[0.09]" : "hover:bg-foreground/[0.05]")}
+      {...drag}
+      className="grid size-full place-items-center border-2 border-[#283040] relative after:pointer-events-none after:absolute after:inset-0 after:bg-white/0 hover:after:bg-white/15"
+      style={
+        active
+          ? // A key pressed in and lit: brighter, shaded at the top, with a yellow frame inside its own border.
+            { background: "var(--dev-key-active)", boxShadow: "inset 0 0 0 3px #f8c030, inset 0 6px 0 rgba(0,0,0,0.18)" }
+          : { background: DEVICE.key, boxShadow: "inset 0 3px 0 rgba(255,255,255,0.35), inset 0 -4px 0 rgba(0,0,0,0.2)" }
+      }
+      data-active={active || undefined}
       data-testid="box-card"
     >
-      <Sprite src={spriteOf(c.shiny, mon.data?.sprites)} alt={name} className="size-[80%]" />
+      <Sprite src={spriteOf(c.shiny, sprites)} alt={name} trim className="size-[76%]" />
     </button>
   );
 }
 
-function Bar({ value, tone, className }: { value: number; tone: "hp" | "xp"; className?: string }) {
-  const v = Math.max(0, Math.min(1, value));
-  const color = tone === "xp" ? "bg-sky-500" : v > 0.5 ? "bg-emerald-500" : v > 0.2 ? "bg-amber-500" : "bg-red-500";
-  return (
-    <div className={cn("h-1.5 overflow-hidden rounded-full bg-foreground/[0.08]", className)}>
-      <div className={cn("h-full rounded-full", color)} style={{ width: `${v * 100}%` }} />
-    </div>
-  );
-}
 
 // ── One creature ────────────────────────────────────────────────────────────
 
@@ -338,16 +699,19 @@ const STAT_LABEL: Record<(typeof STAT_NAMES)[number], string> = {
   speed: "Speed",
 };
 
-function CreatureDetail({ creature: c, owned, onMove }: { creature: PlacedCreature; owned: PlacedCreature[]; onMove: (id: string, to: Placement) => Promise<void> }) {
+function CreatureDetail({ creature: c }: { creature: PlacedCreature }) {
   const species = useSpeciesById(c.speciesId);
   const mon = usePokemonById(c.pokemonId);
   const growth = useResource("growth-rate", species.data?.growth_rate);
   const nature = useEntryByName("natures", c.nature);
   const ability = useResource("ability", p_ability(mon.data, c.ability));
+  const sprites = useCreatureSprites(c);
+  const form = useFormById(c.formId);
+  const formName = form.data && !form.data.is_default ? (english(form.data.form_names)?.name ?? title(form.data.form_name || form.data.name)) : null;
   const [nick, setNick] = useState(c.nickname ?? "");
+  const [editing, setEditing] = useState(false);
   const p = mon.data;
   const stats = p ? statsOf(p, c, nature.data) : null;
-  const team = owned.filter((x) => x.at.place === "team");
 
   const saveNick = () => {
     if ((nick.trim() || null) === c.nickname) return;
@@ -355,90 +719,108 @@ function CreatureDetail({ creature: c, owned, onMove }: { creature: PlacedCreatu
       .catch((e: unknown) => showError(e, "Couldn't rename it"))
       .finally(() => void refreshSave());
   };
-  const toPc = () => {
-    const boxSize = useCreatures.getState().boxSize;
-    const taken = new Set(owned.flatMap((x) => (x.at.place === "box" ? [`${x.at.box}:${x.at.slot}`] : [])));
-    for (let i = 0; ; i++) {
-      const box = Math.floor(i / boxSize);
-      const slot = i % boxSize;
-      if (!taken.has(`${box}:${slot}`)) return void onMove(c.id, { place: "box", box, slot }).then(() => useCreatures.setState({ box }));
-    }
-  };
+  // Into the box on show if it has room, else the next one that has.
 
-  const art = p && (c.shiny ? (p.sprites.front_shiny ?? p.sprites.front_default) : (p.sprites.other?.["official-artwork"]?.front_default ?? p.sprites.front_default));
+  // The artwork (shiny / female where there is one); a form of its own has none: its sprite then.
+  const art = p ? creatureArtwork(p.sprites, c, sprites?.form) : null;
   const toNext = growth.data && c.level < MAX_LEVEL ? xpForLevel(growth.data, c.level + 1) - c.xp : null;
 
   return (
-    <div className="space-y-5 p-5" data-testid="creature-detail">
+    <div className="space-y-4 p-4 text-(--dev-text)" data-testid="creature-detail">
       <div className="flex flex-col items-center gap-2 text-center">
-        <Sprite src={art} alt={species.data?.name ?? ""} smooth={!c.shiny} className="size-36" />
+        {/* The whole width of the panel: the artwork is the point of this screen. */}
+        <div className="grid w-full place-items-center border-[3px] border-[#283040] p-2" style={{ background: DEVICE.screen, boxShadow: "inset 3px 3px 0 rgba(0,0,0,0.12)" }}>
+          <Sprite src={art?.src} alt={species.data?.name ?? ""} smooth={!art?.pixel} className="aspect-square w-full max-w-60" />
+        </div>
         <div>
-          <div className="flex items-center justify-center gap-1.5 text-lg font-semibold" data-testid="creature-detail-name">
-            {shownName(c, species.data)}
-            {c.gender && <span className={c.gender === "female" ? "text-pink-500" : "text-sky-500"}>{c.gender === "female" ? "♀" : "♂"}</span>}
+          <div className="flex items-center justify-center gap-1.5 text-[20px] font-semibold" data-testid="creature-detail-name">
+            {/* The name is the nickname field: click it to rename (empty = the species' name again). */}
+            {editing ? (
+              <input
+                autoFocus
+                value={nick}
+                maxLength={24}
+                placeholder={species.data ? speciesName(species.data) : ""}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => setNick(e.target.value)}
+                onBlur={() => {
+                  saveNick();
+                  setEditing(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setNick(c.nickname ?? "");
+                    setEditing(false);
+                  }
+                }}
+                aria-label="Nickname"
+                className="h-8 w-48 border-2 border-[#5880c8] bg-(--dev-field) px-2 text-center text-[18px] text-(--dev-text) outline-none placeholder:text-(--dev-muted)"
+                data-testid="creature-nickname"
+              />
+            ) : (
+              <button
+                onClick={() => setEditing(true)}
+                title="Rename"
+                className="group/name flex items-center gap-1 border-b-2 border-dashed border-transparent hover:border-(--dev-muted)"
+                data-testid="creature-rename"
+              >
+                {shownName(c, species.data)}
+                <Pencil className="size-3.5 text-(--dev-muted) opacity-0 group-hover/name:opacity-100" aria-hidden />
+              </button>
+            )}
+            <GenderMark gender={c.gender} />
             {c.shiny && <Sparkles className="size-4 text-amber-500" aria-label="Shiny" />}
           </div>
-          <div className="text-xs text-muted-foreground">
+          <div className="text-[13px] text-(--dev-muted)">
             {c.nickname && species.data ? `${speciesName(species.data)} · ` : ""}
             {number(c.speciesId)} · Lv. {c.level}
+            {formName && ` · ${formName}`}
           </div>
         </div>
-        <div className="flex gap-1">{p?.types.map((t) => <TypeChip key={t.type.name} name={t.type.name} />)}</div>
+        <div className="flex gap-1">
+          {p?.types.map((t) => (
+            <PixelTag key={t.type.name} color={typeColor(t.type.name)} testId="type-chip">
+              {t.type.name}
+            </PixelTag>
+          ))}
+        </div>
       </div>
 
       <div className="flex flex-wrap justify-center gap-2">
-        {c.at.place === "team" ? (
-          <Button size="sm" variant="outline" className="h-7" onClick={toPc} disabled={team.length <= 1} title={team.length <= 1 ? "Your team needs at least one creature" : undefined} data-testid="creature-to-pc">
-            <ArrowDownToLine className="size-3.5" /> Move to PC
-          </Button>
-        ) : (
-          <Button size="sm" variant="outline" className="h-7" onClick={() => void onMove(c.id, { place: "team", slot: TEAM_SIZE })} disabled={team.length >= TEAM_SIZE} title={team.length >= TEAM_SIZE ? "Your team is full" : undefined} data-testid="creature-to-team">
-            <ArrowUpToLine className="size-3.5" /> Add to team
-          </Button>
+        {/* Moving (team, PC, boxes) is a drag; no buttons for it here (the user's call). */}
+        <CommandButton label="Open in Dex" color="#e86838" className={SMALL_COMMAND} onClick={() => openDex({ species: c.speciesId })} data-testid="creature-open-dex" />
+        {/* Temporary, dev builds only: to try levelling up and evolving without battles. */}
+        {import.meta.env.DEV && (
+          <CommandButton label="Lv. +1" color="#48a058" className={SMALL_COMMAND} onClick={() => void levelUpForTesting(c.id)} title="Dev only: one level up" data-testid="creature-level-up" />
         )}
-        <Button size="sm" variant="outline" className="h-7" onClick={() => openDex({ species: c.speciesId })} data-testid="creature-open-dex">
-          <BookOpen className="size-3.5" /> Open in Dex
-        </Button>
       </div>
-
-      <label className="block space-y-1">
-        <span className="text-xs font-medium text-muted-foreground">Nickname</span>
-        <Input
-          value={nick}
-          maxLength={24}
-          placeholder={species.data ? speciesName(species.data) : ""}
-          onChange={(e) => setNick(e.target.value)}
-          onBlur={saveNick}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          className="h-8 text-[13px]"
-          data-testid="creature-nickname"
-        />
-      </label>
 
       <div className="space-y-2">
         <div>
-          <div className="mb-1 flex justify-between text-xs">
-            <span className="font-medium text-muted-foreground">HP</span>
+          <div className="mb-1 flex justify-between text-[13px]">
+            <span className={HEADING}>HP</span>
             <span className="flex items-center gap-1.5" data-testid="creature-hp">
-              <StatusChip status={c.status} />
+              <PixelStatus status={c.status} />
               {stats ? `${c.hp} / ${stats.hp}` : c.hp}
             </span>
           </div>
-          {stats && <Bar value={c.hp / stats.hp} tone="hp" />}
+          {stats && <PixelBar value={c.hp / stats.hp} kind="hp" />}
         </div>
         <div>
-          <div className="mb-1 flex justify-between text-xs">
-            <span className="font-medium text-muted-foreground">Experience</span>
+          <div className="mb-1 flex justify-between text-[13px]">
+            <span className={HEADING}>Experience</span>
             <span>{toNext !== null ? `${toNext} to Lv. ${c.level + 1}` : c.xp}</span>
           </div>
-          {growth.data && <Bar value={levelProgress(growth.data, c.xp)} tone="xp" />}
+          {growth.data && <PixelBar value={levelProgress(growth.data, c.xp)} kind="exp" />}
         </div>
       </div>
 
       <section>
-        <h4 className="mb-1.5 text-xs font-medium text-muted-foreground">Stats</h4>
-        <table className="w-full text-xs tabular-nums" data-testid="creature-stats">
-          <thead className="text-muted-foreground">
+        <h4 className={cn(HEADING, "mb-1.5")}>Stats</h4>
+        <table className="w-full text-[13px] tabular-nums" data-testid="creature-stats">
+          <thead className="text-(--dev-muted)">
             <tr>
               <th className="py-0.5 text-left font-normal" />
               <th className="text-right font-normal">Base</th>
@@ -458,7 +840,7 @@ function CreatureDetail({ creature: c, owned, onMove }: { creature: PlacedCreatu
                     {mult > 1 && <span className="ml-1 text-emerald-600" title="Raised by its nature">▲</span>}
                     {mult < 1 && <span className="ml-1 text-red-500" title="Lowered by its nature">▼</span>}
                   </td>
-                  <td className="text-right text-muted-foreground">{base ?? "–"}</td>
+                  <td className="text-right text-(--dev-muted)">{base ?? "–"}</td>
                   <td className="text-right">{c.ivs[s]}</td>
                   <td className="text-right">{c.evs[s]}</td>
                   <td className="text-right font-medium">{stats ? stats[s] : "–"}</td>
@@ -470,30 +852,68 @@ function CreatureDetail({ creature: c, owned, onMove }: { creature: PlacedCreatu
       </section>
 
       <section>
-        <h4 className="mb-1.5 text-xs font-medium text-muted-foreground">Moves</h4>
+        <h4 className={cn(HEADING, "mb-1.5")}>Moves</h4>
         <div className="space-y-1" data-testid="creature-moves">
-          {c.moves.length ? c.moves.map((m) => <MoveRow key={m.name} move={m} link={p?.moves.find((x) => x.move.name === m.name)?.move} />) : <p className="text-xs text-muted-foreground">No moves.</p>}
+          {c.moves.length ? c.moves.map((m) => <MoveRow key={m.name} move={m} link={p?.moves.find((x) => x.move.name === m.name)?.move} />) : <p className="text-[13px] text-(--dev-muted)">No moves.</p>}
         </div>
       </section>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-        <dt className="text-muted-foreground">Ability</dt>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px]">
+        <dt className="text-(--dev-muted)">Ability</dt>
         <dd>
-          <EntryHover section="abilities" name={c.ability}>
+          <EntryHover section="abilities" name={c.ability} pixel="device">
             <DexLink onClick={() => openDex({ section: "abilities", name: c.ability })} testId="creature-ability">
               {ability.data ? (english(ability.data.names)?.name ?? title(c.ability)) : title(c.ability)}
             </DexLink>
           </EntryHover>
+          {c.hiddenAbility && (
+            <span className="ml-1.5 align-middle">
+              <PixelTag color="#7058a8" testId="creature-hidden-ability">
+                Hidden
+              </PixelTag>
+            </span>
+          )}
         </dd>
-        <dt className="text-muted-foreground">Nature</dt>
+        <dt className="text-(--dev-muted)">Nature</dt>
         <dd>
-          <EntryHover section="natures" name={c.nature}>
+          <EntryHover section="natures" name={c.nature} pixel="device">
             <DexLink onClick={() => openDex({ section: "natures", name: c.nature })} testId="creature-nature">
               {nature.data ? (english(nature.data.names)?.name ?? title(c.nature)) : title(c.nature)}
             </DexLink>
           </EntryHover>
         </dd>
-        <dt className="text-muted-foreground">{c.origin === "starter" ? "Chosen" : "Caught"}</dt>
+        {p && (
+          <>
+            <dt className="text-(--dev-muted)">Size</dt>
+            <dd data-testid="creature-size">
+              {sizeLabel(c.size)} · {measure(p, c.size).height} m · {measure(p, c.size).weight} kg
+            </dd>
+          </>
+        )}
+        <dt className="text-(--dev-muted)">Friendship</dt>
+        <dd data-testid="creature-friendship" title={`${c.friendship} / ${MAX_FRIENDSHIP}`}>
+          {friendshipLabel(c.friendship)}
+        </dd>
+        {formName && (
+          <>
+            <dt className="text-(--dev-muted)">Form</dt>
+            <dd data-testid="creature-form">{formName}</dd>
+          </>
+        )}
+        {c.trainer && (
+          <>
+            <dt className="text-(--dev-muted)">Trainer</dt>
+            <dd data-testid="creature-trainer">
+              {c.trainer.name} · ID {trainerNumber(c.trainer.number)}
+            </dd>
+          </>
+        )}
+        <dt className="text-(--dev-muted)">Ball</dt>
+        <dd className="flex items-center gap-1.5" data-testid="creature-ball">
+          <BallIcon className="size-4 shrink-0" />
+          {ballLabel(c.ball)}
+        </dd>
+        <dt className="text-(--dev-muted)">{c.origin === "starter" ? "Chosen" : "Caught"}</dt>
         <dd>{new Date(c.caughtAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</dd>
       </dl>
     </div>
@@ -504,15 +924,15 @@ function MoveRow({ move, link }: { move: { name: string; pp: number; maxPp: numb
   const m = useResource("move", link);
   const name = m.data ? (english(m.data.names)?.name ?? title(move.name)) : title(move.name);
   return (
-    <EntryHover section="moves" name={move.name}>
+    <EntryHover section="moves" name={move.name} pixel="device">
       <button
         onClick={() => openDex({ section: "moves", name: move.name })}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs shadow-raised hover:bg-foreground/[0.04]"
+        className="flex w-full items-center gap-2 border-2 border-[#283040] bg-(--dev-field) px-2 py-1 text-left text-[13px] hover:bg-(--dev-field-hover)"
         data-testid="creature-move"
       >
         <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-        {m.data && <TypeChip name={m.data.type.name} small />}
-        <span className="w-12 text-right tabular-nums text-muted-foreground">
+        {m.data && <PixelTag color={typeColor(m.data.type.name)}>{m.data.type.name}</PixelTag>}
+        <span className="w-12 text-right tabular-nums text-(--dev-muted)">
           {move.pp}/{move.maxPp}
         </span>
       </button>
@@ -525,71 +945,39 @@ const p_ability = (p: { abilities: { ability: { name: string; url: string } | nu
 
 function DexLink({ onClick, testId, children, ...rest }: { onClick: () => void; testId: string; children: React.ReactNode } & React.ComponentProps<"button">) {
   return (
-    <button {...rest} onClick={onClick} className="text-left underline decoration-foreground/20 underline-offset-2 hover:decoration-foreground" data-testid={testId}>
+    <button {...rest} onClick={onClick} className="text-left underline decoration-current/30 underline-offset-2 hover:decoration-current" data-testid={testId}>
       {children}
     </button>
   );
 }
 
+/** The side panel when no creature is picked. */
+function NothingPicked() {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-(--dev-text)" data-testid="creature-empty">
+      <BallIcon className="size-12 opacity-50 grayscale" />
+      <div className="text-[20px] font-semibold">Select a creature</div>
+      <p className="text-[13px] text-(--dev-muted)">Pick one from your team or the PC to see it here.</p>
+    </div>
+  );
+}
+
+
 /** Slots per PC box (the PC keeps its order when it changes). */
-function BoxSizeInput() {
-  const boxSize = useCreatures((s) => s.boxSize);
-  const [draft, setDraft] = useState(String(boxSize));
-  useEffect(() => setDraft(String(boxSize)), [boxSize]);
-  const save = () => {
-    const n = Number(draft);
-    if (!draft.trim() || !Number.isFinite(n)) return setDraft(String(boxSize));
-    setBoxSize(n).catch((e: unknown) => showError(e, "Couldn't change the box size"));
-    setDraft(String(Math.max(MIN_BOX_SIZE, Math.min(MAX_BOX_SIZE, Math.round(n)))));
-  };
+/** The Dex button at the top of the side panel, in the device's look: opens and closes the Dex. */
+function DeviceDexButton() {
+  const open = useCreatures((s) => s.dexOpen);
   return (
-    <label className="ml-3 flex items-center gap-1.5 text-xs text-muted-foreground" title={`${MIN_BOX_SIZE}–${MAX_BOX_SIZE}`}>
-      Slots per box
-      <Input
-        type="number"
-        min={MIN_BOX_SIZE}
-        max={MAX_BOX_SIZE}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        className="h-6 w-16 px-1.5 text-xs"
-        data-testid="pc-box-size"
-      />
-    </label>
+    <SquareButton
+      title={open ? "Close the Dex" : "Open the Dex"}
+      aria-pressed={open}
+      onClick={() => (open ? closeDex() : openDex())}
+      // Dark text on the yellow in both modes (the device's text colour is light in dark mode).
+      className={cn("w-auto gap-1 px-2 text-[13px] uppercase tracking-wide", open && "bg-[#f8c030] text-[#283040] hover:bg-[#f8d050]")}
+      data-testid="open-dex"
+    >
+      <BookOpen className="size-3.5" strokeWidth={2.5} /> Dex
+    </SquareButton>
   );
 }
 
-function DexButton() {
-  return (
-    <Button size="sm" variant="outline" className="h-7" onClick={() => openDex()} data-testid="open-dex">
-      <BookOpen className="size-3.5" /> Dex
-    </Button>
-  );
-}
-
-/** Dev builds only, until encounters exist: a random creature from the API, to fill the PC. */
-function AddRandom() {
-  const dex = useDex();
-  const [busy, setBusy] = useState(false);
-  const add = async () => {
-    setBusy(true);
-    try {
-      const list = await dex.all("pokemon-species");
-      if (!list.length) throw new Error("The API has no creatures.");
-      const id = Number(pick(cryptoRng, list).url.replace(/\/(index\.json)?$/, "").split("/").pop());
-      const c = await makeCreature(dex, id, randomInt(cryptoRng, 2, 30), "debug");
-      await addOwned(c, useCreatures.getState().boxSize);
-    } catch (e) {
-      showError(e, "Couldn't add a creature");
-    } finally {
-      setBusy(false);
-      void refreshSave();
-    }
-  };
-  return (
-    <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => void add()} data-testid="game-add-random">
-      <Plus className="size-3.5" /> Add random creature
-    </Button>
-  );
-}

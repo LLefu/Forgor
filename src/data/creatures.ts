@@ -2,8 +2,8 @@ import { ctx } from "./context";
 
 /**
  * The Creatures game's save (`game_creatures`, schema v15): the creatures you
- * own and where they are, your team (up to 6, in order) or a PC box (as many
- * slots as the player picked, `DEFAULT_BOX_SIZE` to begin with). Only what is a creature's own is kept; what its species is comes from
+ * own and where they are, your team (up to 6, in order) or the PC (one list,
+ * no boxes). Only what is a creature's own is kept; what its species is comes from
  * the game's API. Writes don't call emitChange; the game refreshes its own
  * ["creatures-save"] query.
  */
@@ -15,6 +15,15 @@ export interface KnownMove {
   name: string;
   pp: number;
   maxPp: number;
+}
+
+/** A creature's original trainer: who first had it (for trading: it stays with the creature). */
+export interface Trainer {
+  /** Global (a UUID): tells trainers with the same name apart. */
+  id: string;
+  name: string;
+  /** The ID number shown, like the games' (six digits). */
+  number: number;
 }
 
 export interface OwnedCreature {
@@ -37,16 +46,36 @@ export interface OwnedCreature {
   hp: number;
   /** A lasting status (Showdown's ids: brn, par, slp, frz, psn, tox), null = none. Schema v16. */
   status: string | null;
+  /** Its size, 0–255 like the games' scale (0 = the smallest, 255 = the biggest): height and weight follow it. Schema v17. */
+  size: number;
+  /** Friendship, 0–255 like the games: starts at the species' `base_happiness`, grows while it leads the team. Schema v18. */
+  friendship: number;
+  /** The ball it lives in: an item name as PokeAPI has them ("poke-ball"). Schema v18. */
+  ball: string;
+  /**
+   * In the hidden ability's slot (PokeAPI `is_hidden`, slot 3). A species without a hidden ability
+   * then uses its normal one, and gets the hidden one if it evolves into a species that has one. Schema v19.
+   */
+  hiddenAbility: boolean;
+  /** Its original trainer; null only until `claimUnowned` gives creatures from before trainers to you. Schema v20. */
+  trainer: Trainer | null;
+  /** Its form (PokeAPI `pokemon-form` id) when not its variety's default one; null = the default. Schema v18. */
+  formId: number | null;
   caughtAt: string;
   origin: "starter" | "wild" | "debug";
 }
 
 export const TEAM_SIZE = 6;
-export const DEFAULT_BOX_SIZE = 60;
-export const MIN_BOX_SIZE = 6;
-export const MAX_BOX_SIZE = 240;
-export const clampBoxSize = (n: number) => Math.max(MIN_BOX_SIZE, Math.min(MAX_BOX_SIZE, Math.round(Number.isFinite(n) ? n : DEFAULT_BOX_SIZE)));
-
+/** The ball every creature is in so far (PokeAPI's item name). */
+export const DEFAULT_BALL = "poke-ball";
+export const MAX_FRIENDSHIP = 255;
+/** Slots in a PC box. */
+export const BOX_SIZE = 30;
+/**
+ * Where a creature is: a team slot, or a slot in a PC box. Boxes are numbered from 0 (the "Main
+ * box"); their names live with the plugin. A box without creatures is simply empty here.
+ * (Saves from when the PC was one list are split into boxes by `splitPc`.)
+ */
 export type Placement = { place: "team"; slot: number } | { place: "box"; box: number; slot: number };
 export type PlacedCreature = OwnedCreature & { at: Placement };
 
@@ -66,6 +95,14 @@ interface Row {
   moves: string;
   hp: number;
   status: string | null;
+  size: number | null;
+  friendship: number | null;
+  ball: string | null;
+  form_id: number | null;
+  hidden_ability: number | null;
+  ot_id: string | null;
+  ot_name: string | null;
+  ot_number: number | null;
   caught_at: string;
   origin: string;
   place: string;
@@ -98,6 +135,13 @@ const fromRow = (r: Row): PlacedCreature => ({
   moves: json(r.moves, []),
   hp: r.hp,
   status: r.status ?? null,
+  size: r.size ?? 128,
+  // Null only until `fillFriendship` has given old ones their species' starting value.
+  friendship: r.friendship ?? 0,
+  ball: r.ball || DEFAULT_BALL,
+  formId: r.form_id ?? null,
+  hiddenAbility: !!r.hidden_ability,
+  trainer: r.ot_id ? { id: r.ot_id, name: r.ot_name ?? "", number: r.ot_number ?? 0 } : null,
   caughtAt: r.caught_at,
   origin: r.origin === "starter" || r.origin === "wild" ? r.origin : "debug",
   at: r.place === "team" ? { place: "team", slot: r.slot } : { place: "box", box: r.box ?? 0, slot: r.slot },
@@ -112,24 +156,33 @@ export async function listOwned(): Promise<PlacedCreature[]> {
 const setPlace = (id: string, at: Placement) =>
   ctx().sql.execute(`UPDATE game_creatures SET place = ?, box = ?, slot = ? WHERE id = ?`, [at.place, at.place === "box" ? at.box : null, at.slot, id]);
 
-/** The first free place: the team while it has room, else the first empty box slot. */
-export function firstFree(owned: PlacedCreature[], boxSize = DEFAULT_BOX_SIZE): Placement {
+/** The first free place: the team while it has room, else the first empty PC slot. */
+export function firstFree(owned: PlacedCreature[]): Placement {
   const team = owned.filter((c) => c.at.place === "team").length;
   if (team < TEAM_SIZE) return { place: "team", slot: team };
-  const taken = new Set(owned.flatMap((c) => (c.at.place === "box" ? [`${c.at.box}:${c.at.slot}`] : [])));
-  for (let i = 0; ; i++) {
-    const box = Math.floor(i / boxSize);
-    const slot = i % boxSize;
-    if (!taken.has(`${box}:${slot}`)) return { place: "box", box, slot };
-  }
+  return firstFreePc(owned);
 }
 
+/**
+ * The first empty PC slot, from `from` (a box) on: the first box with room. Past the last box in
+ * use that's a new box, which the plugin names when it shows it.
+ */
+export function firstFreePc(owned: PlacedCreature[], from = 0): Placement & { place: "box" } {
+  const taken = new Set(owned.flatMap((c) => (c.at.place === "box" ? [c.at.box * BOX_SIZE + c.at.slot] : [])));
+  let i = Math.max(0, from) * BOX_SIZE;
+  while (taken.has(i)) i++;
+  return { place: "box", box: Math.floor(i / BOX_SIZE), slot: i % BOX_SIZE };
+}
+
+/** The highest box with a creature in it (-1 when the PC is empty). */
+export const lastUsedBox = (owned: PlacedCreature[]) => Math.max(-1, ...owned.flatMap((c) => (c.at.place === "box" ? [c.at.box] : [])));
+
 /** Saves a new creature in the first free place; returns where it went. */
-export async function addOwned(c: OwnedCreature, boxSize = DEFAULT_BOX_SIZE): Promise<Placement> {
-  const at = firstFree(await listOwned(), boxSize);
+export async function addOwned(c: OwnedCreature): Promise<Placement> {
+  const at = firstFree(await listOwned());
   await ctx().sql.execute(
-    `INSERT INTO game_creatures (id, species_id, pokemon_id, nickname, level, xp, nature, ability, gender, shiny, ivs, evs, moves, hp, status, caught_at, origin, place, box, slot)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO game_creatures (id, species_id, pokemon_id, nickname, level, xp, nature, ability, gender, shiny, ivs, evs, moves, hp, status, size, friendship, ball, form_id, hidden_ability, ot_id, ot_name, ot_number, caught_at, origin, place, box, slot)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       c.id,
       c.speciesId,
@@ -146,6 +199,14 @@ export async function addOwned(c: OwnedCreature, boxSize = DEFAULT_BOX_SIZE): Pr
       JSON.stringify(c.moves),
       c.hp,
       c.status,
+      c.size,
+      c.friendship ?? null,
+      c.ball || DEFAULT_BALL,
+      c.formId ?? null,
+      c.hiddenAbility ? 1 : 0,
+      c.trainer?.id ?? null,
+      c.trainer?.name ?? null,
+      c.trainer?.number ?? null,
       c.caughtAt,
       c.origin,
       at.place,
@@ -157,11 +218,34 @@ export async function addOwned(c: OwnedCreature, boxSize = DEFAULT_BOX_SIZE): Pr
 }
 
 /** Writes back what a battle, a level-up, an evolution or healing changes. */
-export async function updateOwned(c: Pick<OwnedCreature, "id" | "speciesId" | "pokemonId" | "level" | "xp" | "ability" | "evs" | "moves" | "hp" | "status">) {
+export async function updateOwned(c: Pick<OwnedCreature, "id" | "speciesId" | "pokemonId" | "formId" | "level" | "xp" | "ability" | "evs" | "moves" | "hp" | "status">) {
   await ctx().sql.execute(
-    `UPDATE game_creatures SET species_id = ?, pokemon_id = ?, level = ?, xp = ?, ability = ?, evs = ?, moves = ?, hp = ?, status = ? WHERE id = ?`,
-    [c.speciesId, c.pokemonId, c.level, c.xp, c.ability, JSON.stringify(c.evs), JSON.stringify(c.moves), c.hp, c.status, c.id],
+    `UPDATE game_creatures SET species_id = ?, pokemon_id = ?, form_id = ?, level = ?, xp = ?, ability = ?, evs = ?, moves = ?, hp = ?, status = ? WHERE id = ?`,
+    [c.speciesId, c.pokemonId, c.formId, c.level, c.xp, c.ability, JSON.stringify(c.evs), JSON.stringify(c.moves), c.hp, c.status, c.id],
   );
+}
+
+/** Creatures without an original trainer (from before trainers, or added for testing) become this trainer's. */
+export async function claimUnowned(t: Trainer): Promise<number> {
+  const rows = await ctx().sql.select<{ n: number }>(`SELECT COUNT(*) AS n FROM game_creatures WHERE ot_id IS NULL`);
+  if (rows[0]?.n) await ctx().sql.execute(`UPDATE game_creatures SET ot_id = ?, ot_name = ?, ot_number = ? WHERE ot_id IS NULL`, [t.id, t.name, t.number]);
+  return rows[0]?.n ?? 0;
+}
+
+/** Sets a creature's friendship (held to 0–255). */
+export async function setFriendship(id: string, friendship: number) {
+  const f = Math.max(0, Math.min(MAX_FRIENDSHIP, Math.round(friendship)));
+  await ctx().sql.execute(`UPDATE game_creatures SET friendship = ? WHERE id = ?`, [f, id]);
+}
+
+/**
+ * Creatures saved before friendship existed (schema v18 leaves it null) get their species' starting
+ * value, once. `startOf` reads it from the API. Returns how many were filled.
+ */
+export async function fillFriendship(startOf: (speciesId: number) => Promise<number>): Promise<number> {
+  const rows = await ctx().sql.select<{ id: string; species_id: number }>(`SELECT id, species_id FROM game_creatures WHERE friendship IS NULL`);
+  for (const r of rows) await setFriendship(r.id, await startOf(r.species_id));
+  return rows.length;
 }
 
 export async function setNickname(id: string, nickname: string | null) {
@@ -176,17 +260,18 @@ async function compactTeam() {
 }
 
 /**
- * Moves a creature to a team slot or a box slot. Onto another creature: the two
+ * Moves a creature to a team slot or a PC position. Onto another creature: the two
  * swap. A team slot past the last member = the end of the team. The team keeps
  * at least one creature. Throws the reason when it can't.
  */
-export async function moveOwned(id: string, to: Placement, boxSize = DEFAULT_BOX_SIZE): Promise<void> {
+export async function moveOwned(id: string, to: Placement): Promise<void> {
   const owned = await listOwned();
   const me = owned.find((c) => c.id === id);
   if (!me) throw new Error("That creature isn't in your save any more.");
   const team = owned.filter((c) => c.at.place === "team");
-  if (to.place === "box" && (to.slot < 0 || to.slot >= boxSize || to.box < 0)) throw new Error("That box slot doesn't exist.");
-  const same = (a: Placement, b: Placement) => a.place === b.place && a.slot === b.slot && (a.place === "team" || (b.place === "box" && a.box === b.box));
+  if (to.place === "box" && (!Number.isInteger(to.box) || to.box < 0 || !Number.isInteger(to.slot) || to.slot < 0 || to.slot >= BOX_SIZE))
+    throw new Error("That PC slot doesn't exist.");
+  const same = (a: Placement, b: Placement) => a.place === b.place && a.slot === b.slot && (a.place === "team" || a.box === (b as typeof a).box);
   if (same(me.at, to)) return;
 
   if (to.place === "team" && to.slot >= team.length) {
@@ -213,15 +298,18 @@ export async function moveOwned(id: string, to: Placement, boxSize = DEFAULT_BOX
 }
 
 /**
- * A new number of slots per box: the PC keeps its order (box by box, slot by
- * slot) and is laid out again in boxes of the new size, gaps included.
+ * Saves from when the PC had boxes (`boxSize` slots each): every box position
+ * becomes its place in one list (box × size + slot), so the order and gaps stay.
  */
-export async function resizeBoxes(from: number, to: number): Promise<void> {
-  if (from === to) return;
-  for (const c of await listOwned()) {
-    if (c.at.place !== "box") continue;
-    const i = c.at.box * from + c.at.slot;
-    const at: Placement = { place: "box", box: Math.floor(i / to), slot: i % to };
-    if (at.box !== c.at.box || at.slot !== c.at.slot) await setPlace(c.id, at);
-  }
+export async function flattenPc(boxSize: number): Promise<void> {
+  await ctx().sql.execute(`UPDATE game_creatures SET slot = box * ? + slot, box = 0 WHERE place = 'box' AND box > 0`, [boxSize]);
+}
+
+/**
+ * Saves from when the PC was one list (Dec 2026): position n goes to box n ÷ BOX_SIZE, so the
+ * order and gaps stay.
+ */
+export async function splitPc(): Promise<void> {
+  // Only positions past the first box move, so running it again changes nothing.
+  await ctx().sql.execute(`UPDATE game_creatures SET box = box + slot / ?, slot = slot % ? WHERE place = 'box' AND slot >= ?`, [BOX_SIZE, BOX_SIZE, BOX_SIZE]);
 }

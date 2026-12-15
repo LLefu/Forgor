@@ -1,7 +1,8 @@
-// Checks an API before anyone plays: reads every species (or a sample) and
-// follows every link the game uses, reporting what's missing or broken.
-// Pointed at pokeapi.co it proves our reading of the format matches the
-// original (the manual compat test); pointed at your API it checks yours.
+// Reads every species (or a sample) and follows every link the game uses,
+// reporting what's missing or broken. Tests only (the in-app "Check data" button
+// was removed, Dec 2026, the user's choice): it checks the built-in starter set,
+// and pointed at pokeapi.co it proves our reading of the format matches the
+// original (the manual compat test).
 
 import { DexError, type Dex } from "./client.ts";
 import type { ChainLink, Kind, NamedRef, Pokemon } from "./format.ts";

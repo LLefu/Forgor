@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryVault, SqlJsDriver } from "@/platform/memory";
 import { setCtx } from "./context";
 import { migrate } from "./schema";
-import { addOwned, listOwned, moveOwned, resizeBoxes,
+import { addOwned, firstFreePc, flattenPc, lastUsedBox, listOwned, moveOwned, splitPc,
   updateOwned, setNickname, type OwnedCreature } from "./creatures";
 
 beforeEach(async () => {
@@ -28,6 +28,12 @@ const creature = (id: string): OwnedCreature => ({
   moves: [{ name: "tackle", pp: 35, maxPp: 35 }],
   hp: 20,
   status: null,
+  size: 128,
+  friendship: 70,
+  ball: "poke-ball",
+  formId: null,
+  hiddenAbility: false,
+  trainer: { id: "t1", name: "Ash", number: 123 },
   caughtAt: "2026-12-15T10:00:00.000Z",
   origin: "starter",
 });
@@ -41,7 +47,7 @@ describe("the game's save", () => {
     expect(a).toEqual({ ...creature("a"), nickname: "Sparky", at: { place: "team", slot: 0 } });
   });
 
-  it("fills the team first, then the boxes", async () => {
+  it("fills the team first, then the PC", async () => {
     for (let i = 0; i < 8; i++) await addOwned(creature(`c${i}`));
     expect(await where()).toEqual({ c0: "t0", c1: "t1", c2: "t2", c3: "t3", c4: "t4", c5: "t5", c6: "b0:0", c7: "b0:1" });
   });
@@ -50,18 +56,18 @@ describe("the game's save", () => {
     for (let i = 0; i < 3; i++) await addOwned(creature(`c${i}`));
     await moveOwned("c0", { place: "box", box: 0, slot: 4 });
     expect(await where()).toEqual({ c1: "t0", c2: "t1", c0: "b0:4" });
-    // Box → team slot taken: they swap.
+    // PC → team slot taken: they swap.
     await moveOwned("c0", { place: "team", slot: 0 });
     expect(await where()).toEqual({ c0: "t0", c2: "t1", c1: "b0:4" });
-    // Box → past the end of the team: joins at the end.
+    // PC → past the end of the team: joins at the end.
     await moveOwned("c1", { place: "team", slot: 5 });
     expect(await where()).toEqual({ c0: "t0", c2: "t1", c1: "t2" });
     // Within the team: reorders.
     await moveOwned("c1", { place: "team", slot: 0 });
     expect(await where()).toEqual({ c1: "t0", c0: "t1", c2: "t2" });
-    // To another box.
-    await moveOwned("c2", { place: "box", box: 2, slot: 29 });
-    expect(await where()).toEqual({ c1: "t0", c0: "t1", c2: "b2:29" });
+    // Into another box.
+    await moveOwned("c2", { place: "box", box: 3, slot: 29 });
+    expect(await where()).toEqual({ c1: "t0", c0: "t1", c2: "b3:29" });
   });
 
   it("keeps at least one creature on the team and no more than six", async () => {
@@ -69,19 +75,48 @@ describe("the game's save", () => {
     await expect(moveOwned("only", { place: "box", box: 0, slot: 0 })).rejects.toThrow(/at least one/);
     for (let i = 0; i < 6; i++) await addOwned(creature(`c${i}`));
     await expect(moveOwned("c5", { place: "team", slot: 6 })).rejects.toThrow(/full/);
-    await expect(moveOwned("c5", { place: "box", box: 0, slot: 60 })).rejects.toThrow(/doesn't exist/);
-    await expect(moveOwned("c5", { place: "box", box: 0, slot: 10 }, 10)).rejects.toThrow(/doesn't exist/);
+    await expect(moveOwned("c5", { place: "box", box: 0, slot: -1 })).rejects.toThrow(/doesn't exist/);
+    await expect(moveOwned("c5", { place: "box", box: 0, slot: 30 })).rejects.toThrow(/doesn't exist/);
+    await expect(moveOwned("c5", { place: "box", box: -1, slot: 0 })).rejects.toThrow(/doesn't exist/);
   });
 
-  it("boxes of the size picked, and the PC keeps its order when that changes", async () => {
-    for (let i = 0; i < 9; i++) await addOwned(creature(`c${i}`), 2);
-    expect(await where()).toMatchObject({ c6: "b0:0", c7: "b0:1", c8: "b1:0" });
-    await moveOwned("c8", { place: "box", box: 3, slot: 1 }, 2);
-    // Boxes of 2 → 3: positions 0, 1 and 7 become box 0 slots 0–1 and box 2 slot 1.
-    await resizeBoxes(2, 3);
-    expect(await where()).toMatchObject({ c6: "b0:0", c7: "b0:1", c8: "b2:1" });
-    await resizeBoxes(3, 60);
-    expect(await where()).toMatchObject({ c6: "b0:0", c7: "b0:1", c8: "b0:7" });
+  it("PC boxes: free slots fill the gaps first, a full box goes on in the next", async () => {
+    for (let i = 0; i < 9; i++) await addOwned(creature(`c${i}`));
+    await moveOwned("c7", { place: "box", box: 1, slot: 10 });
+    expect(await where()).toMatchObject({ c6: "b0:0", c7: "b1:10", c8: "b0:2" });
+    let owned = await listOwned();
+    expect(firstFreePc(owned)).toEqual({ place: "box", box: 0, slot: 1 });
+    expect(firstFreePc(owned, 1)).toEqual({ place: "box", box: 1, slot: 0 });
+    expect(lastUsedBox(owned)).toBe(1);
+    await addOwned(creature("c9"));
+    expect(await where()).toMatchObject({ c9: "b0:1" });
+    // Box 0 full: the next one goes in box 1.
+    for (let i = 10; i < 38; i++) await addOwned(creature(`c${i}`));
+    owned = await listOwned();
+    expect(owned.filter((c) => c.at.place === "box" && c.at.box === 0)).toHaveLength(30);
+    expect(await where()).toMatchObject({ c37: "b1:0" });
+  });
+
+  it("splits a save from when the PC was one list into boxes of 30, keeping the order", async () => {
+    for (let i = 0; i < 9; i++) await addOwned(creature(`c${i}`));
+    const { ctx } = await import("./context");
+    await ctx().sql.execute(`UPDATE game_creatures SET box = 0, slot = 33 WHERE id = 'c7'`);
+    await ctx().sql.execute(`UPDATE game_creatures SET box = 0, slot = 60 WHERE id = 'c8'`);
+    await splitPc();
+    expect(await where()).toMatchObject({ c6: "b0:0", c7: "b1:3", c8: "b2:0" });
+    // Again: nothing changes.
+    await splitPc();
+    expect(await where()).toMatchObject({ c6: "b0:0", c7: "b1:3", c8: "b2:0" });
+  });
+
+  it("flattens a save from when the PC had boxes, keeping the order", async () => {
+    for (let i = 0; i < 9; i++) await addOwned(creature(`c${i}`));
+    // As an older version stored them, in boxes of 30.
+    const { ctx } = await import("./context");
+    await ctx().sql.execute(`UPDATE game_creatures SET box = 1, slot = 3 WHERE id = 'c7'`);
+    await ctx().sql.execute(`UPDATE game_creatures SET box = 2, slot = 0 WHERE id = 'c8'`);
+    await flattenPc(30);
+    expect(await where()).toMatchObject({ c6: "b0:0", c7: "b0:33", c8: "b0:60" });
   });
 
   it("writes back what a battle changes", async () => {

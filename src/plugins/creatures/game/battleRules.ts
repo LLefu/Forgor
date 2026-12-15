@@ -113,22 +113,48 @@ function findLink(link: ChainLink, name: string): ChainLink | null {
   return null;
 }
 
+/** What a level-up evolution may look at, besides the level. */
+export interface EvolveCheck {
+  level: number;
+  gender: OwnedCreature["gender"];
+  friendship: number;
+  /** Its moves' names and their types' names. */
+  moves: string[];
+  moveTypes: string[];
+  /** The hour now (0–23), for day / night / dusk evolutions. */
+  hour: number;
+}
+
+/** The games' times of day: day 6:00–17:59 (dusk is 17:00–17:59), night 18:00–5:59. */
+export function timeOfDayFits(wanted: string, hour: number): boolean {
+  if (!wanted) return true;
+  if (wanted === "day") return hour >= 6 && hour < 18;
+  if (wanted === "night") return hour >= 18 || hour < 6;
+  if (wanted === "dusk") return hour === 17;
+  return false;
+}
+
 /**
- * What it evolves into on reaching this level, if anything: a level-up
- * evolution whose only conditions are a level (and a gender). Evolutions by
- * friendship, items, trading, time of day… need parts of the game that don't
- * exist yet, so they don't happen.
+ * What it evolves into on levelling up, if anything: a level-up evolution whose conditions are all ones
+ * the game has: a level, friendship (`min_happiness`), a gender, the time of day, a known move or a
+ * move of a type. Evolutions by items, trading, affection, places… need parts of the game that don't
+ * exist yet, so they don't happen. One with none of level/friendship doesn't either.
  */
-export function evolutionAt(chain: ChainLink, speciesName: string, level: number, gender: OwnedCreature["gender"]): NamedRef | null {
+export function evolutionAt(chain: ChainLink, speciesName: string, c: EvolveCheck): NamedRef | null {
   const link = findLink(chain, speciesName);
   if (!link) return null;
   for (const next of link.evolves_to) {
     for (const d of next.evolution_details) {
-      if (d.trigger.name !== "level-up" || d.min_level === null || level < d.min_level) continue;
-      if (d.gender !== null && d.gender !== (gender === "female" ? 1 : gender === "male" ? 2 : 0)) continue;
-      const others =
-        d.item ?? d.held_item ?? d.known_move ?? d.known_move_type ?? d.location ?? d.min_happiness ?? d.min_beauty ?? d.min_affection ?? d.party_species ?? d.party_type ?? d.relative_physical_stats ?? d.trade_species;
-      if (others !== null || d.needs_overworld_rain || d.turn_upside_down || d.time_of_day) continue;
+      if (d.trigger.name !== "level-up") continue;
+      if (d.min_level === null && d.min_happiness === null) continue;
+      if (d.min_level !== null && c.level < d.min_level) continue;
+      if (d.min_happiness !== null && c.friendship < d.min_happiness) continue;
+      if (d.gender !== null && d.gender !== (c.gender === "female" ? 1 : c.gender === "male" ? 2 : 0)) continue;
+      if (!timeOfDayFits(d.time_of_day, c.hour)) continue;
+      if (d.known_move && !c.moves.includes(d.known_move.name)) continue;
+      if (d.known_move_type && !c.moveTypes.includes(d.known_move_type.name)) continue;
+      const others = d.item ?? d.held_item ?? d.location ?? d.min_beauty ?? d.min_affection ?? d.party_species ?? d.party_type ?? d.relative_physical_stats ?? d.trade_species;
+      if (others !== null || d.needs_overworld_rain || d.turn_upside_down) continue;
       return next.species;
     }
   }
@@ -192,6 +218,8 @@ export function throwBall(c: CatchInput, rng: Rng): CatchResult {
 
 /** Seconds of running time in which a creature heals from nothing to full (HP and PP; the status goes once full). */
 export const HEAL_FULL = 60 * 60;
+/** Seconds of running time per friendship point for the creature leading the team (on average): 5 minutes, so 70 → 160 takes about 7½ hours in front. */
+export const FRIENDSHIP_EVERY = 5 * 60;
 
 export function healStep(max: number, now: number, elapsedSec: number): number {
   if (now >= max || elapsedSec <= 0) return Math.min(now, max);

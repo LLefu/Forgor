@@ -1,3 +1,4 @@
+import { BALL_PIXELS, BallIcon, ballRects } from "./Ball";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { BattleState, MoveChoice, Side } from "./battle/engine";
@@ -5,10 +6,11 @@ import { act, closeBattle, skipAhead, useBattle, type BallShown } from "./battle
 import { EntryHover, useEntryByName } from "./DexEntries";
 import { levelProgress } from "./game/rules";
 import { LearnMove } from "./LearnMove";
-import { CommandButton, INK, MoreArrow, PIXEL_FONT, PixelBar, PixelStatus, pixelBox, typeColor } from "./PixelUi";
-import { usePokemonById, useResource, useSave, useSpeciesById } from "./shared";
+import { CommandButton, GenderMark, INK, InfoButton, MoreArrow, PIXEL_FONT, PixelBar, PixelStatus, pixelBox, typeColor } from "./PixelUi";
+import { idOf, useCreatureSprites, usePokemonById, useResource, useSave, useSpeciesById } from "./shared";
+import { showDexEntry, showOwned } from "./state";
 import { FALLBACK_SPRITE } from "./dex/sprites";
-import { Sprite } from "./Sprite";
+import { Sprite, useSpriteBounds } from "./Sprite";
 
 /* ---------- Small pieces the rest of the game uses too ---------- */
 
@@ -41,14 +43,17 @@ type Menu = "main" | "fight" | "bag" | "team";
 
 const SKY = "linear-gradient(180deg, #b8e0f8 0%, #d8f0f8 38%, #e8f4e0 56%, #b0dc90 56%, #98d078 78%, #88c068 100%)";
 
-function InfoBox({ side, testId, mine, exp }: { side: Side; testId: string; mine?: boolean; exp?: number }) {
+function InfoBox({ side, testId, mine, exp, onInfo }: { side: Side; testId: string; mine?: boolean; exp?: number; onInfo?: () => void }) {
   return (
-    <div className={cn(pixelBox, "w-[min(17rem,46%)] min-w-[11.5rem] px-3 pb-2 pt-1.5")} data-testid={testId}>
-      <div className="flex items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate text-[17px] font-semibold" data-testid={`${testId}-name`}>
+    // As wide as the name needs (never cut off), at least the games' box width. Pixels, not %: the wild box's container has no width (the screen is a fixed 768 px).
+    <div className={cn(pixelBox, "w-max min-w-[272px] max-w-[440px] px-3 pb-2 pt-1.5")} data-testid={testId}>
+      <div className="flex items-center gap-1.5">
+        {onInfo && <InfoButton label={mine ? "Show it in the side panel" : "Show its Dex entry"} onClick={onInfo} data-testid={`${testId}-info`} />}
+        <span className="min-w-0 flex-1 break-words text-[17px] font-semibold leading-5" data-testid={`${testId}-name`}>
           {side.name}
+          <GenderMark gender={side.gender} className="ml-1.5 align-[-1px]" />
         </span>
-        <span className="text-[15px]">Lv{side.level}</span>
+        <span className="shrink-0 pl-1 text-[15px]">Lv{side.level}</span>
       </div>
       <div className="mt-1 flex items-center gap-1.5">
         <span className="w-9 shrink-0">{side.fainted ? <PixelStatus status="fnt" /> : <PixelStatus status={side.status} />}</span>
@@ -81,47 +86,12 @@ function Patch({ className }: { className: string }) {
 }
 
 /** How much of a picture's height is empty below the creature (most sprites have room under their feet). */
-const footRooms = new Map<string, number>();
 const GUESS = 0.1;
 
-function useFootRoom(src: string | null | undefined) {
-  const url = src || FALLBACK_SPRITE;
-  const [room, setRoom] = useState(() => footRooms.get(url));
-  useEffect(() => {
-    const known = footRooms.get(url);
-    if (known !== undefined) return setRoom(known);
-    let live = true;
-    const done = (r: number) => {
-      footRooms.set(url, r);
-      if (live) setRoom(r);
-    };
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      try {
-        const w = img.naturalWidth;
-        const h = img.naturalHeight;
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx || !w || !h) return done(GUESS);
-        ctx.drawImage(img, 0, 0);
-        const data = ctx.getImageData(0, 0, w, h).data;
-        for (let y = h - 1; y >= 0; y--)
-          for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] > 24) return done(Math.min(0.5, (h - 1 - y) / h));
-        done(GUESS);
-      } catch {
-        done(GUESS); // a picture from a site without CORS can't be read: guess
-      }
-    };
-    img.onerror = () => done(GUESS);
-    img.src = url;
-    return () => {
-      live = false;
-    };
-  }, [url]);
-  return room ?? GUESS;
+export function useFootRoom(src: string | null | undefined) {
+  const b = useSpriteBounds(src || FALLBACK_SPRITE);
+  // undefined while reading; null = can't be read (no CORS): guess.
+  return b ? Math.min(0.5, (b.nh - b.y - b.h) / b.nh) : GUESS;
 }
 
 /** A creature standing on its patch of grass: its feet (the picture's lowest drawn row) on the patch's middle. */
@@ -169,7 +139,7 @@ function MoveButton({ move, disabled, onFocus }: { move: MoveChoice; disabled: b
       onMouseEnter={onFocus}
       onFocus={onFocus}
       onClick={() => void act((b) => b.move(move.slot))}
-      className="flex min-w-0 flex-col items-start border-[3px] border-[#283040] px-3 py-1.5 text-left text-white transition-[transform,filter] [text-shadow:2px_2px_0_rgba(0,0,0,0.35)] hover:brightness-110 active:translate-y-[2px] disabled:opacity-50"
+      className="flex min-w-0 flex-col items-start border-[3px] border-[#283040] px-3 py-1.5 text-left text-white [text-shadow:2px_2px_0_rgba(0,0,0,0.35)] hover:brightness-110 active:translate-y-[2px] disabled:opacity-50"
       style={{
         background: typeColor(type),
         boxShadow: "inset 0 3px 0 rgba(255,255,255,0.3), inset 0 -4px 0 rgba(0,0,0,0.2), 3px 3px 0 0 rgba(16,20,32,0.35)",
@@ -184,7 +154,7 @@ function MoveButton({ move, disabled, onFocus }: { move: MoveChoice; disabled: b
   );
   if (move.name === "struggle") return button;
   return (
-    <EntryHover section="moves" name={move.name} side="top">
+    <EntryHover section="moves" name={move.name} side="top" pixel="device" brief>
       {button}
     </EntryHover>
   );
@@ -199,7 +169,7 @@ function MoveInfo({ move }: { move: MoveChoice | undefined }) {
         <span className="tabular-nums">{move ? `${move.pp}/${move.maxPp}` : "–"}</span>
       </div>
       <div className="flex justify-between gap-2">
-        <span>TYPE/</span>
+        <span>TYPE</span>
         <span className="truncate uppercase">{d ? d.type.name : "–"}</span>
       </div>
     </div>
@@ -213,26 +183,29 @@ function BackButton({ onClick }: { onClick: () => void }) {
 function TeamMember({ member, disabled, onPick }: { member: BattleState["team"][number]; disabled: boolean; onPick: () => void }) {
   const save = useSave();
   const c = save.data?.find((x) => x.id === member.id);
-  const mon = usePokemonById(c?.pokemonId);
-  const sprite = mon.data?.sprites && ((c?.shiny && mon.data.sprites.front_shiny) || mon.data.sprites.front_default);
+  const pics = useCreatureSprites(c);
+  const sprite = pics && ((c?.shiny && pics.front_shiny) || pics.front_default);
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onPick}
-      className={cn(pixelBox, "flex items-center gap-2 px-2 py-1 text-left hover:bg-white disabled:opacity-60", member.active && "bg-[#e8f0d8]")}
+      title={`${member.name} · Lv${member.level} · ${member.hp}/${member.maxHp} HP`}
+      className={cn(pixelBox, "flex min-h-0 min-w-0 items-center gap-1.5 px-1.5 py-1 text-left hover:bg-white disabled:opacity-60", member.active && "bg-[#e8f0d8] disabled:opacity-100")}
       data-testid="battle-switch-to"
+      data-active={member.active || undefined}
     >
-      <Sprite src={sprite} alt={member.name} className="size-10 shrink-0 [image-rendering:pixelated]" />
+      {/* Trimmed to its drawn part (smooth when shrunk; pixelated at this size dropped every other pixel). */}
+      <Sprite src={sprite} alt={member.name} trim className="size-10 shrink-0" />
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate text-[16px] font-semibold">{member.name}</span>
-          <span className="text-[13px]">Lv{member.level}</span>
+        <div className="flex items-baseline gap-1">
+          <span className="min-w-0 flex-1 truncate text-[14px] font-semibold leading-tight">{member.name}</span>
+          <span className="shrink-0 text-[11px]">Lv{member.level}</span>
         </div>
-        <div className="flex items-center gap-1.5">
-          {member.fainted ? <PixelStatus status="fnt" /> : <PixelStatus status={member.status} />}
-          <PixelBar value={member.maxHp ? member.hp / member.maxHp : 0} kind="hp" className="h-[8px] flex-1" />
-          <span className="text-[12px] tabular-nums">
+        <PixelBar value={member.maxHp ? member.hp / member.maxHp : 0} kind="hp" className="mt-1 h-[7px]" />
+        <div className="mt-0.5 flex items-center justify-between gap-1 text-[11px] tabular-nums leading-none">
+          <span>{member.fainted ? <PixelStatus status="fnt" /> : <PixelStatus status={member.status} />}</span>
+          <span>
             {member.hp}/{member.maxHp}
           </span>
         </div>
@@ -270,8 +243,9 @@ export function BattleView() {
   });
   const meId = (shown?.me ?? state?.me)?.id;
   const mine = save.data?.find((c) => c.id === meId);
-  const meMon = usePokemonById(mine?.pokemonId);
   const wildMon = usePokemonById(wildPic?.pokemonId);
+  const mePics = useCreatureSprites(mine);
+  const wildPics = useCreatureSprites(wildPic);
   const exp = useExp(meId);
 
   // Both sides slide in when the battle starts.
@@ -291,8 +265,8 @@ export function BattleView() {
   const ball = shown?.ball ?? null;
   const phase = busy && state.phase === "switch" ? "choose" : state.phase;
   const ended = phase === "won" || phase === "lost" || phase === "ran" || phase === "caught";
-  const back = meMon.data?.sprites && ((mine?.shiny && meMon.data.sprites.back_shiny) || meMon.data.sprites.back_default);
-  const front = wildMon.data?.sprites && ((wildPic?.shiny && wildMon.data.sprites.front_shiny) || wildMon.data.sprites.front_default);
+  const back = mePics && ((mine?.shiny && mePics.back_shiny) || mePics.back_default);
+  const front = wildPics && ((wildPic?.shiny && wildPics.front_shiny) || wildPics.front_default);
   const canSwitch = state.team.some((t) => !t.active && !t.fainted);
   const choosing = !busy && !ended && !learning;
   const shownMenu: Menu = phase === "switch" ? "team" : menu;
@@ -319,22 +293,24 @@ export function BattleView() {
   );
 
   return (
+    // In the encounter's casing (EncounterCard), which it grows out of.
     <FitScreen>
     <section
-      className="relative w-[768px] overflow-hidden border-[3px] border-[#283040] bg-[#283040] shadow-[4px_4px_0_0_rgba(16,20,32,0.25)] [&_button]:cursor-pointer"
+      className="relative w-full overflow-hidden border-[3px] border-[#283040] bg-[#283040] shadow-[4px_4px_0_0_rgba(16,20,32,0.25)] [&_button]:cursor-pointer"
       style={{ ...PIXEL_FONT, color: INK }}
       data-testid="battle"
       data-phase={state.phase}
       data-busy={busy || undefined}
     >
-      <div ref={arena} className="relative h-[432px] overflow-hidden [container-type:size]" style={{ background: SKY }}>
+      {/* Sizes from the field's height (--field-h, set by FitScreen), not container units: WebKit applies FitScreen's zoom to cqh a second time (huge sprites). */}
+      <div ref={arena} className="relative h-(--field-h,432px) overflow-hidden" style={{ background: SKY }}>
         <Fighter
           side={wildSide}
           spot={wildSpot}
           src={front}
           alt={wild.name}
-          className="right-[6%] top-[50%] h-[15%] w-[min(38%,92cqh)]"
-          size="size-[50cqh]"
+          className="right-[6%] top-[50%] h-[15%] w-[min(38%,calc(var(--field-h,432px)*0.92))]"
+          size="size-[calc(var(--field-h,432px)*0.5)]"
           hidden={ball?.phase === "shake" || ball?.phase === "caught"}
           fainted={wild.fainted}
         />
@@ -343,15 +319,19 @@ export function BattleView() {
           spot={meSpot}
           src={back}
           alt={me.name}
-          className="bottom-[-8%] left-[2%] h-[22%] w-[min(46%,120cqh)]"
-          size="size-[68cqh]"
+          className="bottom-[-8%] left-[2%] h-[22%] w-[min(46%,calc(var(--field-h,432px)*1.2))]"
+          size="size-[calc(var(--field-h,432px)*0.68)]"
           fainted={me.fainted}
         />
         <div className="absolute left-[4%] top-[7%]">
-          <InfoBox side={wild} testId="battle-wild" />
+          <InfoBox
+            side={wild}
+            testId="battle-wild"
+            onInfo={wildMon.data ? () => wildMon.data && showDexEntry({ url: wildMon.data.species.url, id: idOf(wildMon.data.species.url) }) : undefined}
+          />
         </div>
         <div className="absolute bottom-[9%] right-[4%] flex w-full justify-end">
-          <InfoBox side={me} testId="battle-me" mine exp={exp} />
+          <InfoBox side={me} testId="battle-me" mine exp={exp} onInfo={mine ? () => showOwned(mine.id) : undefined} />
         </div>
         {ball && <CaptureBall ball={ball} arena={arena} from={meSpot} to={wildSpot} ground={wildSide} />}
       </div>
@@ -368,7 +348,7 @@ export function BattleView() {
             )}
           </div>
         ) : shownMenu === "fight" ? (
-          <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(9rem,13rem)] gap-2.5">
+          <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(13rem,17rem)] gap-2.5">
             <div className="grid grid-cols-2 grid-rows-2 gap-2">
               {state.moves.map((m, i) => (
                 <MoveButton key={m.slot} move={m} disabled={busy} onFocus={() => setFocus(i)} />
@@ -380,7 +360,7 @@ export function BattleView() {
             </div>
           </div>
         ) : shownMenu === "bag" ? (
-          <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(9rem,13rem)] gap-2.5">
+          <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(13rem,17rem)] gap-2.5">
             <div className={cn(pixelBox, "space-y-1 overflow-y-auto px-3 py-2")}>
               <button
                 type="button"
@@ -388,7 +368,7 @@ export function BattleView() {
                 className="group flex w-full items-center gap-2 px-1 py-1 text-left text-[18px] hover:bg-[#e8f0f8]"
                 data-testid="battle-catch"
               >
-                <BallIcon />
+                <BallIcon className="size-5 shrink-0" />
                 <span className="flex-1">Ball</span>
                 <span className="tabular-nums">×∞</span>
               </button>
@@ -399,14 +379,15 @@ export function BattleView() {
             </div>
           </div>
         ) : shownMenu === "team" ? (
-          <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(9rem,13rem)] gap-2.5">
-            <div className="grid auto-rows-[3.6rem] content-start gap-2 overflow-y-auto pr-0.5 [scrollbar-width:thin] grid-cols-2">
+          // All six in the menu panel at once: three across, two down (a two-column list had to scroll).
+          <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(8rem,11rem)] gap-2.5" data-testid="battle-team">
+            <div className="grid grid-cols-3 grid-rows-2 gap-2">
               {state.team.map((t) => (
                 <TeamMember key={t.id} member={t} disabled={busy || t.fainted || t.active} onPick={() => void act((b) => b.switchTo(t.id))} />
               ))}
             </div>
             <div className="flex flex-col gap-2">
-              <div className={cn(pixelBox, "flex-1 px-3 py-1.5 text-[16px] leading-snug")}>{phase === "switch" ? "Choose a creature to send out." : "Switch to which creature?"}</div>
+              <div className={cn(pixelBox, "flex-1 px-3 py-1.5 text-[15px] leading-snug")}>{phase === "switch" ? "Choose a creature to send out." : "Switch to which creature?"}</div>
               {phase !== "switch" && <BackButton onClick={() => setMenu("main")} />}
             </div>
           </div>
@@ -427,92 +408,74 @@ export function BattleView() {
   );
 }
 
-/** The battle screen's own size (16:9 field + the menu panel), scaled as one picture to fit the page. */
+/** The battle screen's own size (16:9 field + the menu panel), zoomed as one picture to fit the page. */
 const SCREEN_W = 768;
-const SCREEN_H = 3 + 432 + 148 + 3;
+/** The field's height at the screen's own size; it grows (to MAX_FIELD) when the window has height to spare. */
+const FIELD_H = 432;
+const MAX_FIELD = 640;
+const SCREEN_H = 3 + FIELD_H + 148 + 3;
+/** Below the screen: the casing's padding and border, and the page's own padding. */
+const FIT_BOTTOM = 3 + 12 + 16 + 8;
+/** Below this zoom (text too small) a narrow column gets a narrower screen instead, down to MIN_W. */
+const MIN_ZOOM = 0.85;
+const MIN_W = 560;
 
 function FitScreen({ children }: { children: React.ReactNode }) {
   const outer = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
+  const [fit, setFit] = useState({ zoom: 1, width: SCREEN_W, field: FIELD_H });
   useLayoutEffect(() => {
     const el = outer.current;
     if (!el) return;
-    const fit = () => {
-      // As big as the width allows, but the whole screen stays in the window.
-      const room = window.innerHeight - el.getBoundingClientRect().top - 24;
-      setScale(Math.max(0.5, Math.min(3, el.clientWidth / SCREEN_W, Math.max(room, 320) / SCREEN_H)));
+    const measure = () => {
+      // The whole screen (and the casing's bottom under it) stays in the window.
+      const room = Math.max(260, (el.ownerDocument.defaultView ?? window).innerHeight - el.getBoundingClientRect().top - FIT_BOTTOM);
+      const byHeight = room / SCREEN_H;
+      const byWidth = el.clientWidth / SCREEN_W;
+      let zoom: number;
+      let width = SCREEN_W;
+      if (byWidth >= MIN_ZOOM || byHeight <= byWidth) zoom = Math.max(0.4, Math.min(3, byWidth, byHeight));
+      else {
+        // A narrow column: lay the screen out narrower (down to MIN_W) rather than shrink its text below MIN_ZOOM.
+        zoom = Math.min(byHeight, MIN_ZOOM);
+        width = Math.max(MIN_W, Math.min(SCREEN_W, el.clientWidth / zoom));
+        zoom = el.clientWidth / width;
+      }
+      // Height left over (the width set the zoom): the field grows taller to use it, up to MAX_FIELD.
+      const field = Math.round(Math.min(MAX_FIELD, Math.max(FIELD_H, room / zoom - (SCREEN_H - FIELD_H))));
+      setFit({ zoom, width, field });
     };
-    fit();
-    const ro = new ResizeObserver(fit);
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     const win = el.ownerDocument.defaultView ?? window;
-    win.addEventListener("resize", fit);
+    win.addEventListener("resize", measure);
     return () => {
       ro.disconnect();
-      win.removeEventListener("resize", fit);
+      win.removeEventListener("resize", measure);
     };
   }, []);
+  // CSS zoom, not a transform: the screen is laid out again at its size, so text and pictures stay
+  // sharp (a scaled layer went blurry in WebKit until something in it changed).
   return (
-    <div ref={outer} className="w-full" style={{ height: SCREEN_H * scale }}>
-      <div className="origin-top-left" style={{ width: SCREEN_W, transform: `scale(${scale})`, marginLeft: `max(0px, calc((100% - ${SCREEN_W * scale}px) / 2))` }}>
+    <div ref={outer} className="w-full">
+      <div className="mx-auto" style={{ width: fit.width, zoom: fit.zoom, ["--field-h" as string]: `${fit.field}px` }}>
         {children}
       </div>
     </div>
   );
 }
 
-function BallIcon() {
-  return (
-    <svg viewBox="0 0 12 12" className="size-5 shrink-0" shapeRendering="crispEdges" aria-hidden>
-      <path d="M4 0h4v1h2v1h1v2h1v2H0V4h1V2h1V1h2z" fill="#e04838" />
-      <path d="M0 6h12v2h-1v2h-1v1H8v1H4v-1H2v-1H1V8H0z" fill="#f8f8f0" />
-      <path d="M4 0h4v1H4zM2 1h2v1H2zm6 0h2v1H8zM1 2h1v2H1zm9 0h1v2h-1zM0 4h1v4H0zm11 0h1v4h-1zM1 8h1v2H1zm9 0h1v2h-1zM2 10h2v1H2zm6 0h2v1H8zm-4 1h4v1H4zM1 6h3v1H1zm7 0h3v1H8z" fill="#283040" />
-      <path d="M4 5h4v3H4z" fill="#283040" />
-      <path d="M5 6h2v1H5z" fill="#f8f8f0" />
-    </svg>
-  );
-}
 
 type Spot = React.RefObject<HTMLDivElement | null>;
 
-/**
- * The ball as a 12×12 sprite, drawn at 4× like the creatures' pixel art
- * (our own drawing: red top, white bottom, dark band and button).
- * K outline, R red, r red shade, H highlight, W white, w white shade, B button.
- */
-const BALL_PIXELS = [
-  "....KKKK....",
-  "..KKRRRRKK..",
-  ".KRRHHRRRrK.",
-  ".KRHHRRRRrK.",
-  "KRRRKKKKRRrK",
-  "KKKKKBBKKKKK",
-  "KKKKKBBKKKKK",
-  "KWWWKKKKWWwK",
-  ".KWWWWWWWwK.",
-  ".KWWWWWWwwK.",
-  "..KKwwwwKK..",
-  "....KKKK....",
-];
-const BALL_COLORS: Record<string, string> = { K: "#283040", R: "#e04838", r: "#a82820", H: "#f8b8a8", W: "#f8f8f0", w: "#b8c0c8", B: "#f8f8f0" };
-const PX = 4;
+// The thrown ball: the 16×16 sprite at 1.5× (24 px; 48 was too big next to the creatures).
+const PX = 1.5;
 const BALL = BALL_PIXELS.length * PX;
 
 function BallSprite({ shut, svgRef }: { shut: boolean; svgRef: React.RefObject<SVGSVGElement | null> }) {
-  const rects: React.ReactNode[] = [];
-  BALL_PIXELS.forEach((row, y) => {
-    // One rect per run of the same colour in a row.
-    for (let x = 0; x < row.length; ) {
-      const c = row[x];
-      let end = x + 1;
-      while (end < row.length && row[end] === c) end++;
-      if (c !== ".") rects.push(<rect key={`${y}:${x}`} x={x} y={y} width={end - x} height={1} fill={c === "B" && shut ? "#f8d030" : BALL_COLORS[c]} />);
-      x = end;
-    }
-  });
   return (
-    <svg ref={svgRef} viewBox="0 0 12 12" width={BALL} height={BALL} shapeRendering="crispEdges" className="relative block origin-[50%_85%]" aria-label="Ball">
-      {rects}
+    <svg ref={svgRef} viewBox={`0 0 ${BALL_PIXELS.length} ${BALL_PIXELS.length}`} width={BALL} height={BALL} shapeRendering="crispEdges" className="relative block origin-[50%_85%]" aria-label="Ball">
+      {ballRects({ shut })}
     </svg>
   );
 }
@@ -562,7 +525,7 @@ function CaptureBall({ ball, arena, from, to, ground }: { ball: BallShown; arena
     // The screen is scaled to fit: measure in its own (unscaled) pixels.
     const k = box.width / (arena.current?.offsetWidth || box.width) || 1;
     const x = (b.left - box.left + b.width / 2) / k - BALL / 2;
-    const y = (g.top - box.top + g.height / 2) / k - BALL + 4;
+    const y = (g.top - box.top + g.height / 2) / k - BALL + 2;
     setPlace({ x, y, dx: (a.left - box.left + a.width / 2) / k - BALL / 2 - x, dy: (a.top - box.top + a.height / 2) / k - BALL / 2 - y });
   }, [arena, from, to, ground]);
   useEffect(() => {

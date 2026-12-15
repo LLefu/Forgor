@@ -24,7 +24,8 @@ async function stageOf(dex: Dex, s: Species): Promise<Stage> {
  * draw reads a species; the whole list is never read). None of that tier after
  * `MAX_TRIES`: the nearest tier seen.
  */
-export async function findWild(dex: Dex, teamLevels: number[], rng: Rng = cryptoRng): Promise<WildEncounter> {
+/** `hiddenChance`: the chance it's in its hidden ability's slot (from your streak, `hiddenChance` in encounters.ts). */
+export async function findWild(dex: Dex, teamLevels: number[], rng: Rng = cryptoRng, opts: { hiddenChance?: number } = {}): Promise<WildEncounter> {
   const all = (await dex.all("pokemon-species")).filter((r): r is NamedRef => !!r.name);
   if (!all.length) throw new Error("The API has no creatures.");
   const level = encounterLevel(teamLevels, rng);
@@ -53,5 +54,6 @@ export async function findWild(dex: Dex, teamLevels: number[], rng: Rng = crypto
     if (!nearest || Math.abs(t - wanted) < Math.abs(nearest.tier - wanted)) nearest = { species, tier: t };
   }
   if (!nearest) throw new Error("No creature in the API can appear in the wild (all legendary, or none at this level).");
-  return { creature: await makeCreature(dex, nearest.species.id, level, "wild", rng), tier: TIERS[nearest.tier] };
+  const hidden = rng() < (opts.hiddenChance ?? 0);
+  return { creature: await makeCreature(dex, nearest.species.id, level, "wild", rng, { hidden }), tier: TIERS[nearest.tier] };
 }

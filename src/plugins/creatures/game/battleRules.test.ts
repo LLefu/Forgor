@@ -1,3 +1,4 @@
+import type { EvolutionDetail } from "../dex/format";
 import { describe, expect, it } from "vitest";
 import { buildDex } from "../dex/build";
 import { createDex, memorySource } from "../dex/client";
@@ -65,12 +66,63 @@ describe("growing", () => {
     expect(movesLearnedBetween(emberkit, 7, 7, [])).toEqual([]);
   });
 
-  it("evolves by level only (other conditions don't happen yet)", async () => {
+  it("evolves by level", async () => {
     const species = await dex().get("pokemon-species", 1);
     const chain = await dex().follow("evolution-chain", species.evolution_chain!);
-    expect(evolutionAt(chain.chain, "emberkit", 15, "male")).toBeNull();
-    expect(evolutionAt(chain.chain, "emberkit", 16, "male")?.name).toBe("blazefox");
-    expect(evolutionAt(chain.chain, "blazefox", 50, "male")).toBeNull();
+    const at = (level: number) => ({ level, gender: "male" as const, friendship: 70, moves: [], moveTypes: [], hour: 12 });
+    expect(evolutionAt(chain.chain, "emberkit", at(15))).toBeNull();
+    expect(evolutionAt(chain.chain, "emberkit", at(16))?.name).toBe("blazefox");
+    expect(evolutionAt(chain.chain, "blazefox", at(50))).toBeNull();
+  });
+
+  it("evolves by friendship, time of day and a move's type; never by conditions the game doesn't have", () => {
+    const none: EvolutionDetail = {
+      trigger: { name: "level-up", url: "" },
+      item: null,
+      gender: null,
+      held_item: null,
+      known_move: null,
+      known_move_type: null,
+      location: null,
+      min_level: null,
+      min_happiness: null,
+      min_beauty: null,
+      min_affection: null,
+      needs_overworld_rain: false,
+      party_species: null,
+      party_type: null,
+      relative_physical_stats: null,
+      time_of_day: "",
+      trade_species: null,
+      turn_upside_down: false,
+    };
+    const link = (name: string, details: Partial<EvolutionDetail>[]) => ({
+      is_baby: false,
+      species: { name, url: "" },
+      evolution_details: details.map((d) => ({ ...none, ...d })),
+      evolves_to: [],
+    });
+    const chain = {
+      is_baby: false,
+      species: { name: "base", url: "" },
+      evolution_details: [],
+      evolves_to: [
+        link("by-day", [{ min_happiness: 160, time_of_day: "day" }]),
+        link("by-night", [{ min_happiness: 160, time_of_day: "night" }]),
+        link("by-fairy", [{ min_happiness: 160, known_move_type: { name: "fairy", url: "" } }]),
+        link("by-affection", [{ min_affection: 2 }]),
+        link("by-place", [{ min_happiness: 100, location: { name: "cave", url: "" } }]),
+      ],
+    };
+    const c = { level: 10, gender: null, friendship: 159, moves: ["tackle"], moveTypes: ["normal"], hour: 12 };
+    expect(evolutionAt(chain, "base", c)).toBeNull();
+    expect(evolutionAt(chain, "base", { ...c, friendship: 160 })?.name).toBe("by-day");
+    expect(evolutionAt(chain, "base", { ...c, friendship: 200, hour: 22 })?.name).toBe("by-night");
+    expect(evolutionAt(chain, "base", { ...c, friendship: 160, hour: 3, moveTypes: ["fairy"] })?.name).toBe("by-night");
+    // Night and the fairy line both fit: the first that fits wins, like the games' order.
+    const noTime = { ...chain, evolves_to: chain.evolves_to.slice(2) };
+    expect(evolutionAt(noTime, "base", { ...c, friendship: 160, moveTypes: ["fairy"] })?.name).toBe("by-fairy");
+    expect(evolutionAt(noTime, "base", { ...c, friendship: 255 })).toBeNull();
   });
 });
 

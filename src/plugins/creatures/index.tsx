@@ -1,12 +1,13 @@
-import { Egg, PawPrint } from "lucide-react";
 import { NavItem } from "@/components/NavItem";
+import { BallIcon } from "./Ball";
 import type { Plugin } from "../types";
 import { pluginView } from "../host";
 import { CreaturesSettings } from "./CreaturesSettings";
-import { DexPage } from "./DexPage";
+import { DexMoved } from "./Dex";
 import { GamePage } from "./GamePage";
 import { SidebarTeam } from "./SidebarTeam";
 import { startEncounters } from "./encounterState";
+import { startCollection } from "./collection";
 import { PLUGIN } from "./state";
 
 /**
@@ -19,18 +20,22 @@ import { PLUGIN } from "./state";
 export const creaturesPlugin: Plugin = {
   id: PLUGIN,
   name: "Creatures",
-  description: "A creature-collecting game driven by your work. For now: choose a starter, your team and PC, and the Dex listing every creature from the game's API (any API in PokeAPI's format, or the built-in starter set).",
+  description: "A creature-collecting game next to your work: wild creatures arrive at 8:45, 12:00 and 16:30 on workdays. Choose a starter, battle and catch them, keep a team and a PC, and browse the Dex of the game's API (any API in PokeAPI's format, or the built-in starter set).",
   version: "0.1.0",
   author: "Forgor",
-  icon: Egg,
+  icon: BallIcon,
   builtIn: true,
-  sidebar: () => <NavItem icon={PawPrint} label="Creatures" target={pluginView(PLUGIN, "game")} testId="nav-creatures" />,
+  sidebar: () => <NavItem icon={BallIcon} label="Creatures" target={pluginView(PLUGIN, "game")} testId="nav-creatures" />,
   sidebarShelf: SidebarTeam,
-  start: startEncounters,
+  start: () => {
+    const stops = [startEncounters(), startCollection()];
+    return () => stops.forEach((stop) => stop());
+  },
   settings: CreaturesSettings,
   remoteQueries: [PLUGIN],
   pages: {
-    game: { useTab: () => ({ label: "Creatures", icon: PawPrint }), component: () => <GamePage /> },
-    dex: { useTab: () => ({ label: "Dex", icon: Egg }), component: () => <DexPage /> },
+    game: { useTab: () => ({ label: "Creatures", icon: BallIcon }), component: () => <GamePage /> },
+    // The Dex was its own tab until Dec 2026; it slides up on the Creatures page now. A saved tab opens it there.
+    dex: { useTab: () => ({ label: "Dex", icon: BallIcon }), component: () => <DexMoved /> },
   },
 };

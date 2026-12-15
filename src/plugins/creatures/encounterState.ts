@@ -1,27 +1,32 @@
 import { create } from "zustand";
 import { useUI } from "@/app/store";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
-import { listOwned, updateOwned } from "@/data/creatures";
+import { MAX_FRIENDSHIP, fillFriendship, listOwned, setFriendship, updateOwned } from "@/data/creatures";
 import { queryClient } from "@/app/queries";
 import { presence } from "@/platform/presence";
 import { showError } from "@/components/Toasts";
 import { pluginView } from "../host";
-import { MAX_TICK_GAP, MAX_WAITING, advance, type Meter } from "./game/encounters";
-import { healStep } from "./game/battleRules";
+import { MAX_TICK_GAP, MAX_WAITING, collectDrops, hiddenChance, type Schedule } from "./game/encounters";
+import { FRIENDSHIP_EVERY, healStep } from "./game/battleRules";
+import { startingFriendship } from "./game/rules";
 import { findWild, type WildEncounter } from "./game/wild";
 import { PLUGIN, dexFor, loadCreatures, useCreatures } from "./state";
 import { SAVE_KEY } from "./shared";
 
 /**
- * The encounter meter and the encounters waiting (plugin storage `encounters`).
- * Runs in the main window while the plugin is on (`start`), in the background
- * too; counts once a minute, see game/encounters.ts for the rules. Waiting
- * encounters are only counted; the creature is found when one is opened (with
- * your team as it is then), and stays `current` until it is dealt with.
+ * The drops and the encounters waiting (plugin storage `encounters`). Checked in the main window
+ * while the plugin is on (`start`), at start and once a minute, also in the background; see
+ * game/encounters.ts for the rules. Waiting encounters are only counted; the creature is found when
+ * one is opened (with your team and streak as they are then), and stays `current` until it is
+ * dealt with.
  */
 
-interface Saved extends Meter {
+interface Saved extends Schedule {
   current: WildEncounter | null;
+  /** Wild creatures beaten or caught in a row (see `HIDDEN_STEPS`). */
+  streak: number;
+  /** A drop came during a battle: everyone is healed fully once it's over. */
+  healDue: boolean;
 }
 
 export const useEncounters = create<
@@ -32,7 +37,7 @@ export const useEncounters = create<
     /** Goes up when an encounter arrives: the grass shakes. */
     arrived: number;
   }
->(() => ({ loaded: false, seconds: 0, waiting: 0, current: null, opening: false, arrived: 0 }));
+>(() => ({ loaded: false, checkedTo: null, waiting: 0, current: null, streak: 0, healDue: false, opening: false, arrived: 0 }));
 
 const TICK = 60_000;
 
@@ -41,52 +46,85 @@ export function loadEncounters() {
   loading ??= getPluginValue<Partial<Saved> | null>(PLUGIN, "encounters", null).then((s) => {
     useEncounters.setState({
       loaded: true,
-      seconds: typeof s?.seconds === "number" && s.seconds >= 0 ? s.seconds : 0,
-      waiting: typeof s?.waiting === "number" && s.waiting >= 0 ? Math.floor(s.waiting) : 0,
+      // Saves from the hourly meter (`seconds`) have none: they start from now.
+      checkedTo: typeof s?.checkedTo === "string" ? s.checkedTo : null,
+      waiting: typeof s?.waiting === "number" && s.waiting >= 0 ? Math.min(MAX_WAITING, Math.floor(s.waiting)) : 0,
       current: s?.current && typeof s.current === "object" ? s.current : null,
+      streak: typeof s?.streak === "number" && s.streak >= 0 ? Math.floor(s.streak) : 0,
+      healDue: s?.healDue === true,
     });
   });
   return loading;
 }
 
 function save() {
-  const { seconds, waiting, current } = useEncounters.getState();
-  return setPluginValue(PLUGIN, "encounters", { seconds, waiting, current });
+  const { checkedTo, waiting, current, streak, healDue } = useEncounters.getState();
+  return setPluginValue(PLUGIN, "encounters", { checkedTo, waiting, current, streak, healDue });
 }
 
-/** Counts running time: the plugin's `start` (main window). */
+/** Hands out drops, heals and builds friendship: the plugin's `start` (main window). */
 export function startEncounters(): () => void {
   let last = Date.now();
   let stopped = false;
   let queue = Promise.resolve();
-  // The time is read when the timer fires; the counting runs one at a time.
+  // One at a time; the time since the last count is for healing and friendship only.
   const count = async (elapsed: number) => {
     await loadEncounters();
-    // Only once there's a team (a starter chosen).
-    if (!(await listOwned()).some((c) => c.at.place === "team")) return;
-    const locked = (await presence().catch(() => null))?.locked === true;
-    if (!locked && elapsed > 0 && elapsed <= MAX_TICK_GAP) await heal(elapsed).catch((e: unknown) => console.warn("[creatures] healing:", e));
+    if (stopped) return;
     const before = useEncounters.getState();
-    const after = advance(before, elapsed, locked);
-    if (stopped || (after.seconds === before.seconds && after.waiting === before.waiting)) return;
-    useEncounters.setState({ ...after, arrived: before.arrived + (after.waiting > before.waiting ? 1 : 0) });
+    // Only once there's a team (a starter chosen): until then the schedule just moves along.
+    const hasTeam = (await listOwned()).some((c) => c.at.place === "team");
+    const { schedule, drops } = collectDrops(before, new Date());
+    useEncounters.setState(
+      hasTeam
+        ? { ...schedule, healDue: before.healDue || drops > 0, arrived: before.arrived + (schedule.waiting > before.waiting ? 1 : 0) }
+        : { checkedTo: schedule.checkedTo },
+    );
+    if (useEncounters.getState().healDue) await healFully().catch((e: unknown) => console.warn("[creatures] healing:", e));
+    if (hasTeam) {
+      const locked = (await presence().catch(() => null))?.locked === true;
+      if (!locked && elapsed > 0 && elapsed <= MAX_TICK_GAP) {
+        await heal(elapsed).catch((e: unknown) => console.warn("[creatures] healing:", e));
+        await befriend(elapsed).catch((e: unknown) => console.warn("[creatures] friendship:", e));
+      }
+    }
     await save();
+  };
+  const run = (elapsed: number) => {
+    queue = queue.then(() => count(elapsed)).catch((e: unknown) => console.warn("[creatures] encounters:", e));
   };
   const timer = setInterval(() => {
     const now = Date.now();
     const elapsed = (now - last) / 1000;
     last = now;
-    queue = queue.then(() => count(elapsed)).catch((e: unknown) => console.warn("[creatures] encounter meter:", e));
+    run(elapsed);
   }, TICK);
-  void loadEncounters();
+  // Drops that came while Forgor was closed arrive right away.
+  run(0);
   return () => {
     stopped = true;
     clearInterval(timer);
   };
 }
 
+/** A drop heals everyone fully (HP, PP, status), like a visit to a healing centre. Waits until a battle is over. */
+async function healFully() {
+  const { inBattle, maxHpOf } = await import("./battleState");
+  if (inBattle()) return;
+  await loadCreatures();
+  const dex = dexFor(useCreatures.getState().api);
+  for (const c of await listOwned()) {
+    const hp = await maxHpOf(dex, c);
+    const moves = c.moves.map((m) => ({ ...m, pp: m.maxPp }));
+    if (hp === c.hp && c.status === null && moves.every((m, i) => m.pp === c.moves[i].pp)) continue;
+    await updateOwned({ ...c, hp, moves, status: null });
+  }
+  useEncounters.setState({ healDue: false });
+  await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
+}
+
 /**
- * Healing over running time (the same time that brings encounters): every
+ * Healing over running time (between drops, which heal fully): every
  * creature you own goes from nothing to full HP and PP in `HEAL_FULL`; its
  * status goes once its HP is full. Not during a battle.
  */
@@ -108,6 +146,21 @@ async function heal(elapsed: number) {
   if (changed) await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
 }
 
+/**
+ * Friendship over the same running time: the creature leading the team (slot 1) gains a point every
+ * `FRIENDSHIP_EVERY` seconds on average (a chance per tick, so nothing needs counting), up to 255.
+ * Creatures saved before friendship existed first get their species' starting value.
+ */
+async function befriend(elapsed: number) {
+  await loadCreatures();
+  const dex = dexFor(useCreatures.getState().api);
+  const filled = await fillFriendship(async (id) => startingFriendship(await dex.get("pokemon-species", id)));
+  const lead = (await listOwned()).find((c) => c.at.place === "team" && c.at.slot === 0);
+  const gain = lead && lead.friendship < MAX_FRIENDSHIP && Math.random() < elapsed / FRIENDSHIP_EVERY;
+  if (lead && gain) await setFriendship(lead.id, lead.friendship + 1);
+  if (filled || gain) await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
+}
+
 /** Opens the Creatures page on the waiting encounter (finding its creature first when needed). */
 export async function openEncounter() {
   useUI.getState().setView(pluginView(PLUGIN, "game"));
@@ -118,7 +171,7 @@ export async function openEncounter() {
   try {
     await loadCreatures();
     const team = (await listOwned()).filter((c) => c.at.place === "team");
-    const found = await findWild(dexFor(useCreatures.getState().api), team.map((c) => c.level));
+    const found = await findWild(dexFor(useCreatures.getState().api), team.map((c) => c.level), undefined, { hiddenChance: hiddenChance(s.streak) });
     useEncounters.setState((x) => ({ current: found, waiting: Math.max(0, x.waiting - 1) }));
     await save();
   } catch (e) {
@@ -128,7 +181,7 @@ export async function openEncounter() {
   }
 }
 
-/** For testing: an encounter waits right away (the grass shakes), as if an hour had passed. */
+/** For testing: an encounter waits right away (the grass shakes). */
 export async function spawnEncounter() {
   await loadEncounters();
   const s = useEncounters.getState();
@@ -145,8 +198,21 @@ export async function saveCurrentWild(state: { hp: number; status: string | null
   await save();
 }
 
-/** The wild creature leaves (for now the only way an encounter ends; battling comes next). */
-export async function endEncounter() {
-  useEncounters.setState({ current: null });
+/**
+ * The encounter is over. `streak`: "up" = beaten or caught, "reset" = let go or ran away,
+ * "keep" = a lost battle (the user's rule: a loss doesn't break the streak, it just doesn't count).
+ */
+export async function endEncounter(streak: "up" | "reset" | "keep") {
+  useEncounters.setState((s) => ({ current: null, streak: streak === "up" ? s.streak + 1 : streak === "reset" ? 0 : s.streak }));
   await save();
 }
+
+/**
+ * A wild creature is out (shown, or being looked for): your team and PC stay as they are until it's
+ * dealt with, or you could look at it first and then line up a hard counter.
+ */
+export const teamLocked = () => {
+  const s = useEncounters.getState();
+  return !!s.current || s.opening;
+};
+export const useTeamLocked = () => useEncounters((s) => !!s.current || s.opening);

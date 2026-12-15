@@ -2,33 +2,47 @@ import { describe, expect, it } from "vitest";
 import { buildDex } from "../dex/build";
 import { createDex, memorySource } from "../dex/client";
 import { STARTER, STARTER_BASE, STARTER_SPRITES } from "../dex/starter";
-import { ENCOUNTER_EVERY, MAX_WAITING, TIERS, advance, canAppearAt, catchRateTier, encounterLevel, evolvesAtLevel, rollTier, tierOf, type Tier } from "./encounters";
+import { DROP_SIZE, MAX_WAITING, TIERS, canAppearAt, collectDrops, dropsBetween, hiddenChance, catchRateTier, encounterLevel, evolvesAtLevel, rollTier, tierOf, type Tier } from "./encounters";
 import { seededRng } from "./rules";
 import { findWild } from "./wild";
 
 const dex = () => createDex({ base: STARTER_BASE, source: memorySource(buildDex(STARTER, { base: STARTER_BASE, spriteBase: STARTER_SPRITES })) });
 
-describe("the encounter meter", () => {
-  it("gives one encounter per hour of running time, added up across gaps", () => {
-    let m = { seconds: 0, waiting: 0 };
-    for (let i = 0; i < 59; i++) m = advance(m, 60, false);
-    expect(m).toEqual({ seconds: 59 * 60, waiting: 0 });
-    m = advance(m, 60, false);
-    expect(m).toEqual({ seconds: 0, waiting: 1 });
+describe("the drops", () => {
+  // Mon 15 Dec 2026 … (local time).
+  const at = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m);
+
+  it("come at 8:45, 12:00 and 16:30 on workdays", () => {
+    expect(dropsBetween(at(15, 0), at(15, 23, 59)).map((d) => [d.getHours(), d.getMinutes()])).toEqual([
+      [8, 45],
+      [12, 0],
+      [16, 30],
+    ]);
+    // A drop exactly at the last check was handed out then; one exactly now arrives.
+    expect(dropsBetween(at(15, 8, 45), at(15, 12))).toEqual([at(15, 12)]);
+    // Saturday and Sunday: none.
+    expect(dropsBetween(at(19, 0), at(20, 23))).toEqual([]);
   });
 
-  it("doesn't count while locked or across sleep", () => {
-    const m = { seconds: 100, waiting: 0 };
-    expect(advance(m, 60, true)).toEqual(m);
-    expect(advance(m, 60 * 60 * 8, false)).toEqual(m); // the lid was closed
-    expect(advance(m, -5, false)).toEqual(m); // the clock went back
+  it("hand out what passed while Forgor was closed, up to fifteen waiting", () => {
+    // Friday evening to Monday 9:00: Monday's first drop only.
+    expect(collectDrops({ checkedTo: at(18, 18).toISOString(), waiting: 2 }, at(21, 9))).toEqual({
+      schedule: { checkedTo: at(21, 9).toISOString(), waiting: 2 + DROP_SIZE },
+      drops: 1,
+    });
+    // A whole week away: still fifteen at most.
+    expect(collectDrops({ checkedTo: at(14, 7).toISOString(), waiting: 0 }, at(22, 17)).schedule.waiting).toBe(MAX_WAITING);
   });
 
-  it("keeps at most eight waiting, and stops while full", () => {
-    let m = { seconds: 0, waiting: MAX_WAITING - 1 };
-    m = advance({ ...m, seconds: ENCOUNTER_EVERY - 30 }, 60, false);
-    expect(m).toEqual({ seconds: 0, waiting: MAX_WAITING });
-    expect(advance(m, 60, false)).toEqual(m);
+  it("start from now on a new save, and don't go back when the clock does", () => {
+    expect(collectDrops({ checkedTo: null, waiting: 0 }, at(15, 17))).toEqual({ schedule: { checkedTo: at(15, 17).toISOString(), waiting: 0 }, drops: 0 });
+    expect(collectDrops({ checkedTo: at(15, 17).toISOString(), waiting: 3 }, at(15, 9)).drops).toBe(0);
+  });
+});
+
+describe("the streak", () => {
+  it("gives a chance of the hidden ability from 15 in a row, more every 15", () => {
+    expect([0, 14, 15, 29, 30, 44, 45, 300].map(hiddenChance)).toEqual([0, 0, 0.05, 0.05, 0.1, 0.1, 0.15, 0.15]);
   });
 });
 

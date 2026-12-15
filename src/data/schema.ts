@@ -198,6 +198,22 @@ export const MIGRATIONS: string[][] = [
   ],
   // v16: a creature's lasting status after a battle (burn, sleep…), null = none.
   [`ALTER TABLE game_creatures ADD COLUMN status TEXT`],
+  // v17: a creature's size (0–255, the games' scale: 0 = the smallest, 255 = the biggest). Old ones get one now, two dice like new ones.
+  [
+    `ALTER TABLE game_creatures ADD COLUMN size INTEGER`,
+    `UPDATE game_creatures SET size = abs(random() % 128) + abs(random() % 129) WHERE size IS NULL`,
+  ],
+  // v18: friendship (null until the plugin fills in the species' starting value), the ball (PokeAPI's item name) and the form (null = the default one).
+  [
+    `ALTER TABLE game_creatures ADD COLUMN friendship INTEGER`,
+    `ALTER TABLE game_creatures ADD COLUMN ball TEXT`,
+    `ALTER TABLE game_creatures ADD COLUMN form_id INTEGER`,
+    `UPDATE game_creatures SET ball = 'poke-ball' WHERE ball IS NULL`,
+  ],
+  // v19: whether a creature is in its hidden ability's slot (0/1).
+  [`ALTER TABLE game_creatures ADD COLUMN hidden_ability INTEGER NOT NULL DEFAULT 0`],
+  // v20: a creature's original trainer (the plugin's trainer: id, name, six-digit number), null until claimed.
+  [`ALTER TABLE game_creatures ADD COLUMN ot_id TEXT`, `ALTER TABLE game_creatures ADD COLUMN ot_name TEXT`, `ALTER TABLE game_creatures ADD COLUMN ot_number INTEGER`],
 ];
 
 export async function migrate(sql: SqlDriver): Promise<void> {

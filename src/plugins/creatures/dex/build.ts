@@ -500,6 +500,23 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
       past_abilities: [],
       past_stats: [],
     });
+    const sprites = creatureSprites(options.spriteBase, id, { female: false });
+    files.set(address("pokemon-form", c.name), {
+      id: idOf("pokemon-form", c.name),
+      name: c.name,
+      order: id,
+      form_order: 1,
+      is_default: true,
+      is_battle_only: false,
+      is_mega: false,
+      form_name: "",
+      pokemon: ref("pokemon", c.name),
+      sprites: { front_default: sprites.front_default, back_default: sprites.back_default, front_shiny: sprites.front_shiny, back_shiny: sprites.back_shiny },
+      types: c.types.map((t, i) => ({ slot: i + 1, type: ref("type", t) })),
+      version_group: versionGroup,
+      names: [],
+      form_names: [],
+    });
     const parent = parentOf.get(c.name);
     files.set(address("pokemon-species", c.name), {
       id: idOf("pokemon-species", c.name),

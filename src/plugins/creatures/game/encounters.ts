@@ -2,12 +2,12 @@ import type { ChainLink, Species } from "../dex/format";
 import { MAX_LEVEL, randomInt, type Rng } from "./rules";
 
 /**
- * Wild encounters (pure rules; the meter runs in state/encounters.ts).
+ * Wild encounters (pure rules; the schedule runs in encounterState.ts).
  *
- * When: one per full hour Forgor runs, counted in the background too, never
- * while the Mac sleeps or its screen is locked. The hour adds up across
- * sleeps and restarts. Up to `MAX_WAITING` wait for you; while that many wait
- * the meter stops.
+ * When (the user's design, Dec 2026): drops of `DROP_SIZE` at fixed times on workdays (Monday to
+ * Friday, the Mac's local time, `DROP_TIMES`). They always arrive: drops that passed while Forgor
+ * was closed are handed out when it next runs. Up to `MAX_WAITING` wait for you; past that a drop
+ * is lost.
  *
  * Which creature (PokéRogue's way, without a location): first a rarity tier is
  * rolled, then a creature of that tier is picked. A creature's tier comes from
@@ -16,29 +16,68 @@ import { MAX_LEVEL, randomInt, type Rng } from "./rules";
  * creatures only show up at the level they evolve at.
  */
 
-export const ENCOUNTER_EVERY = 60 * 60; // seconds of running time
-export const MAX_WAITING = 8;
-/** A longer gap between two counts means the computer slept: that time isn't counted. */
+/** The times of day a drop arrives, [hour, minute]. */
+export const DROP_TIMES: readonly (readonly [number, number])[] = [
+  [8, 45],
+  [12, 0],
+  [16, 30],
+];
+export const DROP_SIZE = 5;
+export const MAX_WAITING = 15;
+/** Monday to Friday (`Date.getDay()`). */
+const WORKDAYS = new Set([1, 2, 3, 4, 5]);
+/** Never looks further back than this for missed drops (more could never fit in `MAX_WAITING` anyway). */
+const LOOK_BACK_DAYS = 14;
+/** A longer gap between two counts means the computer slept: healing and friendship don't count that time. */
 export const MAX_TICK_GAP = 150;
 
-export interface Meter {
-  /** Running time towards the next encounter, in seconds. */
-  seconds: number;
+export interface Schedule {
+  /** Up to when drops have been handed out (an ISO time); null = never (a new or pre-drop save). */
+  checkedTo: string | null;
   /** Encounters waiting (not yet opened). */
   waiting: number;
 }
 
-/** Adds the time since the last count. Not while locked, asleep (a long gap) or full. */
-export function advance(m: Meter, elapsedSec: number, locked: boolean): Meter {
-  if (locked || !(elapsedSec > 0) || elapsedSec > MAX_TICK_GAP || m.waiting >= MAX_WAITING) return m;
-  let seconds = m.seconds + elapsedSec;
-  let waiting = m.waiting;
-  while (seconds >= ENCOUNTER_EVERY && waiting < MAX_WAITING) {
-    seconds -= ENCOUNTER_EVERY;
-    waiting++;
+/** The drop times after `from` up to and including `to`, oldest first. */
+export function dropsBetween(from: Date, to: Date): Date[] {
+  const out: Date[] = [];
+  if (!(to > from)) return out;
+  const start = new Date(Math.max(from.getTime(), to.getTime() - LOOK_BACK_DAYS * 86_400_000));
+  const day = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  for (; day <= to; day.setDate(day.getDate() + 1)) {
+    if (!WORKDAYS.has(day.getDay())) continue;
+    for (const [h, m] of DROP_TIMES) {
+      const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+      if (at > from && at <= to) out.push(at);
+    }
   }
-  return { seconds: waiting >= MAX_WAITING ? 0 : seconds, waiting };
+  return out;
 }
+
+/**
+ * Hands out the drops that came since the last check. A save without a last check starts now
+ * (nothing back-dated). Returns the new schedule and how many drops arrived.
+ */
+export function collectDrops(s: Schedule, now: Date): { schedule: Schedule; drops: number } {
+  const from = s.checkedTo ? new Date(s.checkedTo) : null;
+  const drops = from && !Number.isNaN(from.getTime()) ? dropsBetween(from, now).length : 0;
+  return { schedule: { checkedTo: now.toISOString(), waiting: Math.min(MAX_WAITING, s.waiting + drops * DROP_SIZE) }, drops };
+}
+
+/* ---------- Streak and hidden abilities ---------- */
+
+/**
+ * The streak: +1 for each wild creature beaten or caught, back to 0 when you let one go or run
+ * away; a lost battle changes nothing (the user's rules, Dec 2026). Like the games' SOS chains,
+ * a longer streak gives a wild creature a chance of its hidden ability, with the steps stretched
+ * to the drops: 15 a day, so a step per full day of encounters.
+ */
+export const HIDDEN_STEPS: readonly (readonly [number, number])[] = [
+  [45, 0.15],
+  [30, 0.1],
+  [15, 0.05],
+];
+export const hiddenChance = (streak: number) => HIDDEN_STEPS.find(([from]) => streak >= from)?.[1] ?? 0;
 
 export const TIERS = ["common", "uncommon", "rare", "super-rare", "ultra-rare"] as const;
 export type Tier = (typeof TIERS)[number];

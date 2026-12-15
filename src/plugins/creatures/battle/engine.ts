@@ -52,6 +52,7 @@ export interface Side {
   maxHp: number;
   status: Status | null;
   fainted: boolean;
+  gender?: "male" | "female" | null;
 }
 
 export interface BattleState {
@@ -289,7 +290,7 @@ export class WildBattle {
 
   private side(p: SimPokemon, f: Fighter): Side {
     const status = p.status && p.status !== ("fnt" as never) ? (p.status as Status) : null;
-    return { id: f.creature.id, name: fighterName(f), level: p.level, hp: p.hp, maxHp: p.maxhp, status, fainted: p.fainted || p.hp <= 0 };
+    return { id: f.creature.id, name: fighterName(f), level: p.level, hp: p.hp, maxHp: p.maxhp, status, fainted: p.fainted || p.hp <= 0, gender: f.creature.gender };
   }
 
   get phase(): Phase {

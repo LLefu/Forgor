@@ -3,7 +3,7 @@ import { buildDex } from "../dex/build";
 import { createDex, memorySource } from "../dex/client";
 import { STARTER, STARTER_BASE, STARTER_SPRITES } from "../dex/starter";
 import { makeCreature } from "./create";
-import { levelForXp, levelProgress, movesAtLevel, natureMultiplier, seededRng, statValue, statsOf, xpForLevel } from "./rules";
+import { MAX_SIZE, levelForXp, levelProgress, measure, movesAtLevel, natureMultiplier, seededRng, sizeFor, sizeLabel, statValue, statsOf, xpForLevel } from "./rules";
 
 const dex = () => createDex({ base: STARTER_BASE, source: memorySource(buildDex(STARTER, { base: STARTER_BASE, spriteBase: STARTER_SPRITES })) });
 
@@ -71,5 +71,36 @@ describe("a new creature", () => {
     expect({ ...a, id: "", caughtAt: "" }).toEqual({ ...b, id: "", caughtAt: "" });
     expect(a.ivs).not.toEqual(c.ivs);
     expect(a.id).not.toBe(b.id);
+  });
+});
+
+describe("size", () => {
+  it("is two dice: 0–255, mostly near the middle", () => {
+    const rng = seededRng(3);
+    const sizes = Array.from({ length: 2000 }, () => sizeFor(rng));
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_SIZE);
+    const middle = sizes.filter((s) => s >= 64 && s <= 191).length / sizes.length;
+    expect(middle).toBeGreaterThan(0.7);
+  });
+
+  it("scales height ×0.8–1.2 and weight with its square", () => {
+    const species = { height: 10, weight: 100 }; // 1 m, 10 kg
+    expect(measure(species, 0)).toEqual({ height: 0.8, weight: 6.4 });
+    expect(measure(species, MAX_SIZE)).toEqual({ height: 1.2, weight: 14.4 });
+    expect(measure(species, 999)).toEqual(measure(species, MAX_SIZE));
+    expect([0, 10, 128, 240, 255].map(sizeLabel)).toEqual(["Mini", "Small", "Average", "Big", "Jumbo"]);
+  });
+});
+
+describe("hidden ability", () => {
+  it("a creature in the hidden slot gets its species' hidden ability; others never do", async () => {
+    const hidden = await makeCreature(dex(), 1, 10, "wild", seededRng(1), { hidden: true });
+    expect(hidden).toMatchObject({ hiddenAbility: true, ability: "keen-eye" });
+    for (let i = 0; i < 20; i++) {
+      const plain = await makeCreature(dex(), 1, 10, "wild", seededRng(i));
+      expect(plain.hiddenAbility).toBe(false);
+      expect(plain.ability).not.toBe("keen-eye");
+    }
   });
 });

@@ -1,7 +1,7 @@
 // The game's rules for one creature: its stats, level, moves, and making a new
 // one. Pure: the API's data goes in, nothing is fetched or saved here.
 
-import type { OwnedCreature } from "@/data/creatures";
+import { DEFAULT_BALL, MAX_FRIENDSHIP, type OwnedCreature } from "@/data/creatures";
 import type { GrowthRate, Nature, Pokemon, Species } from "../dex/format";
 
 export const STAT_NAMES = ["hp", "attack", "defense", "special-attack", "special-defense", "speed"] as const;
@@ -124,6 +124,50 @@ export interface NewCreatureInput {
   rng?: Rng;
   now?: Date;
   id?: string;
+  /** Its form when not the variety's default one (PokeAPI `pokemon-form` id). */
+  formId?: number | null;
+  /** In the hidden ability's slot (a wild one with a streak): its hidden ability when the species has one. */
+  hidden?: boolean;
+}
+
+/** Friendship to start with: the species' `base_happiness`, held to 0–255 (an API may leave it out: 50, today's games' usual). */
+export const startingFriendship = (species: Pick<Species, "base_happiness">) =>
+  Math.max(0, Math.min(MAX_FRIENDSHIP, Math.round(species.base_happiness ?? 50)));
+
+/** How friendly it is, in words like the games' friendship checkers (the number is in the tooltip). */
+export function friendshipLabel(f: number): string {
+  if (f >= 255) return "Loves you very much";
+  if (f >= 200) return "Very friendly";
+  if (f >= 150) return "Quite friendly";
+  if (f >= 100) return "Friendly";
+  if (f >= 50) return "Getting used to you";
+  if (f >= 1) return "Wary of you";
+  return "Doesn't like you";
+}
+
+/** The ball's name to show: PokeAPI's item name with its accent ("poke-ball" → "Poké Ball"). */
+export const ballLabel = (ball: string) => ball.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bPoke\b/g, "Poké");
+
+/** The biggest size. Sizes are two dice added up, like the games' (so most are near the middle; 0 and 255 are rare). */
+export const MAX_SIZE = 255;
+export const sizeFor = (rng: Rng) => randomInt(rng, 0, 127) + randomInt(rng, 0, 128);
+
+/**
+ * Its own height (m) and weight (kg) from the species' (decimetres, hectograms) and its size:
+ * height ×0.8 at size 0 to ×1.2 at 255 (the games' range), weight with the square of that.
+ */
+export function measure(species: { height: number; weight: number }, size: number) {
+  const f = 0.8 + (0.4 * Math.max(0, Math.min(MAX_SIZE, size))) / MAX_SIZE;
+  return { height: Math.round(species.height * f * 10) / 100, weight: Math.round(species.weight * f * f) / 10 };
+}
+
+/** A word for the size, for the extremes and the ends of the range only (most are "Average"). */
+export function sizeLabel(size: number): string {
+  if (size <= 0) return "Mini";
+  if (size >= MAX_SIZE) return "Jumbo";
+  if (size < 32) return "Small";
+  if (size > 223) return "Big";
+  return "Average";
 }
 
 /** A brand new creature: random individual values, nature, ability and gender, a rare shiny, full HP. */
@@ -134,9 +178,11 @@ export function newCreature(input: NewCreatureInput): OwnedCreature {
   const evs = Object.fromEntries(STAT_NAMES.map((s) => [s, 0])) as StatBlock;
   const nature = input.natures.length ? pick(rng, input.natures) : null;
   const abilities = input.pokemon.abilities.filter((a) => !a.is_hidden && a.ability);
-  const ability = abilities.length ? pick(rng, abilities).ability!.name : (input.pokemon.abilities.find((a) => a.ability)?.ability?.name ?? "");
+  const hiddenOne = input.hidden ? input.pokemon.abilities.find((a) => a.is_hidden && a.ability)?.ability?.name : undefined;
+  const ability = hiddenOne ?? (abilities.length ? pick(rng, abilities).ability!.name : (input.pokemon.abilities.find((a) => a.ability)?.ability?.name ?? ""));
   const gender = genderFor(rng, input.species.gender_rate);
   const shiny = rng() < 1 / SHINY_ODDS;
+  const size = sizeFor(rng);
   const moves = movesAtLevel(input.pokemon, level).map((name) => {
     const pp = input.pp(name) ?? 10;
     return { name, pp, maxPp: pp };
@@ -158,6 +204,13 @@ export function newCreature(input: NewCreatureInput): OwnedCreature {
     moves,
     hp: stats.hp,
     status: null,
+    size,
+    friendship: startingFriendship(input.species),
+    ball: DEFAULT_BALL,
+    formId: input.formId ?? null,
+    hiddenAbility: !!input.hidden,
+    // Set when it becomes someone's (a starter chosen, a wild one caught).
+    trainer: null,
     caughtAt: (input.now ?? new Date()).toISOString(),
     origin: input.origin,
   };

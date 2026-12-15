@@ -1,6 +1,5 @@
 import { create } from "zustand";
-import { addOwned, listOwned, updateOwned, type PlacedCreature } from "@/data/creatures";
-import { confirmDialog } from "@/components/ConfirmDialog";
+import { DEFAULT_BALL, addOwned, listOwned, updateOwned, type PlacedCreature } from "@/data/creatures";
 import { showError } from "@/components/Toasts";
 import { queryClient } from "@/app/queries";
 import type { Dex } from "./dex/client";
@@ -8,9 +7,9 @@ import type { Nature, Pokemon, Species } from "./dex/format";
 import type { BattleState, Fighter, SavedBattle, Side, WildBattle } from "./battle/engine";
 import type { Step } from "./battle/log";
 import { addEffort, evolutionAt, movesLearnedBetween, movesOnEvolving, xpGained } from "./game/battleRules";
-import { MAX_MOVES, levelForXp, statsOf, type KnownMove, type OwnedCreature } from "./game/rules";
+import { MAX_LEVEL, MAX_MOVES, levelForXp, statsOf, xpForLevel, type KnownMove, type OwnedCreature } from "./game/rules";
 import { endEncounter, saveCurrentWild, useEncounters } from "./encounterState";
-import { SAVE_KEY } from "./shared";
+import { SAVE_KEY, creatureSprites, spriteOf } from "./shared";
 import { PLUGIN, dexFor, loadCreatures, useCreatures } from "./state";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 
@@ -33,11 +32,23 @@ export interface BattleUi {
   /** The rewards are done: the battle can be closed. */
   finished: boolean;
   /** The wild creature's picture (kept after the encounter ends, while the battle's end shows). */
-  wild: { pokemonId: number; shiny: boolean } | null;
+  wild: { pokemonId: number; formId: number | null; gender: OwnedCreature["gender"]; shiny: boolean } | null;
   /** What the page shows right now: the battle played back step by step, behind `state`. */
   shown: Shown | null;
   /** A creature with four moves wants to learn another: the battle card asks which to forget. */
   learning: LearnPrompt | null;
+  /** The evolution screen (after a battle, or a level-up elsewhere), like the games'. */
+  evolving: EvolvePrompt | null;
+}
+
+export interface EvolvePrompt {
+  /** The creature's shown name, and the species it becomes. */
+  name: string;
+  newName: string;
+  from: string | null;
+  to: string | null;
+  /** True = it evolved, false = stopped. Called once the screen is closed. */
+  resolve: (evolved: boolean) => void;
 }
 
 export interface LearnPrompt {
@@ -57,14 +68,14 @@ export interface Shown {
   ball: BallShown | null;
 }
 
-export const useBattle = create<BattleUi>(() => ({ battle: null, state: null, busy: false, after: [], finished: false, wild: null, shown: null, learning: null }));
+export const useBattle = create<BattleUi>(() => ({ battle: null, state: null, busy: false, after: [], finished: false, wild: null, shown: null, learning: null, evolving: null }));
 
 /**
  * How long each moment shows (ms), like the games' text speed. e2e tests set
  * localStorage `forgor.creatures.fast` to play battles without waiting.
  */
 const PACE = { text: 900, hp: 650, switchIn: 400, throw: 800, shake: 950, caught: 700, free: 500 };
-const fast = () => {
+export const fast = () => {
   try {
     return localStorage.getItem("forgor.creatures.fast") === "1";
   } catch {
@@ -164,7 +175,7 @@ export function resumeBattle() {
       const battle = WildBattle.resume(saved, { team: await Promise.all(saved.team.map((c) => fighterOf(dex, c))), wild: await fighterOf(dex, saved.wild) });
       const state = battle.state();
       if (useBattle.getState().battle) return;
-      useBattle.setState({ battle, state, after: [], finished: false, wild: { pokemonId: saved.wild.pokemonId, shiny: saved.wild.shiny }, shown: { me: state.me, wild: state.wild, log: state.log, ball: null } });
+      useBattle.setState({ battle, state, after: [], finished: false, wild: { pokemonId: saved.wild.pokemonId, formId: saved.wild.formId ?? null, gender: saved.wild.gender, shiny: saved.wild.shiny }, shown: { me: state.me, wild: state.wild, log: state.log, ball: null } });
     } catch (e) {
       console.warn("[creatures] couldn't pick the battle up again:", e);
       await setPluginValue(PLUGIN, "battle", null);
@@ -193,7 +204,7 @@ export async function startBattle() {
       caughtKinds: new Set(owned.map((c) => c.speciesId)).size,
     });
     const state = battle.state();
-    useBattle.setState({ battle, state, wild: { pokemonId: wild.creature.pokemonId, shiny: wild.creature.shiny }, shown: { me: state.me, wild: state.wild, log: [], ball: null } });
+    useBattle.setState({ battle, state, wild: { pokemonId: wild.creature.pokemonId, formId: wild.creature.formId ?? null, gender: wild.creature.gender, shiny: wild.creature.shiny }, shown: { me: state.me, wild: state.wild, log: [], ball: null } });
     skipping = false;
     await keep(battle);
     await play(state.steps, state);
@@ -255,15 +266,16 @@ async function settle(battle: WildBattle) {
       const dex = currentDex();
       const wildFighter = await fighterOf(dex, wild.creature);
       if (phase === "caught") {
-        const caught: OwnedCreature = { ...wild.creature, hp: out.wild.hp, status: out.wild.status, caughtAt: new Date().toISOString(), origin: "wild" };
-        const at = await addOwned(caught, useCreatures.getState().boxSize);
-        await say(at.place === "team" ? `${battle.state().wild.name} joined your team!` : `${battle.state().wild.name} was sent to box ${at.box + 1}.`);
+        // The ball it was caught with (one kind so far); a wild one saved before friendship existed gets it filled in later.
+        const caught: OwnedCreature = { ...wild.creature, hp: out.wild.hp, status: out.wild.status, ball: DEFAULT_BALL, formId: wild.creature.formId ?? null, trainer: useCreatures.getState().trainer, caughtAt: new Date().toISOString(), origin: "wild" };
+        const at = await addOwned(caught);
+        await say(at.place === "team" ? `${battle.state().wild.name} joined your team!` : `${battle.state().wild.name} was sent to the PC.`);
       }
       await reward(dex, wildFighter.pokemon, wild.creature.level, out.participants, say);
     }
-    if (phase === "lost") await say("Your team has fainted. It heals over time.");
+    if (phase === "lost") await say("Your team has fainted. It heals over time, and fully when the next creatures arrive.");
   } finally {
-    await endEncounter();
+    await endEncounter(phase === "won" || phase === "caught" ? "up" : phase === "ran" ? "reset" : "keep");
     await refresh();
     useBattle.setState({ finished: true });
   }
@@ -305,6 +317,8 @@ async function learn(dex: Dex, pokemon: Pokemon, c: OwnedCreature, move: string,
     await say(`${name} learned ${label(move)}!`);
     return [...c.moves, known];
   }
+  // Outside a battle (the dev level-up) there's no battle card to ask on: it doesn't learn it.
+  if (!useBattle.getState().battle) return c.moves;
   // The games' way: the battle card asks, then shows the moves to pick one to forget.
   const forget = await new Promise<string | null>((resolve) =>
     useBattle.setState({
@@ -342,7 +356,12 @@ async function grow(dex: Dex, c: PlacedCreature, f: Fighter, name: string, say: 
     await say(`${name} grew to Lv. ${level}!`);
     for (const move of movesLearnedBetween(f.pokemon, before, level, c.moves.map((m) => m.name))) c.moves = await learn(dex, f.pokemon, c, move, name, say);
     const chain = f.species.evolution_chain ? await dex.follow("evolution-chain", f.species.evolution_chain).catch(() => null) : null;
-    const into = chain ? evolutionAt(chain.chain, f.species.name, level, c.gender) : null;
+    // Through the creature's own move links: static APIs can't be read by name.
+    const links = c.moves.map((m) => f.pokemon.moves.find((x) => x.move.name === m.name)?.move);
+    const moveTypes = await Promise.all(links.map((l) => (l ? dex.follow("move", l).then((x) => x.type.name).catch(() => "") : "")));
+    const into = chain
+      ? evolutionAt(chain.chain, f.species.name, { level, gender: c.gender, friendship: c.friendship, moves: c.moves.map((m) => m.name), moveTypes, hour: new Date().getHours() })
+      : null;
     if (into) await evolve(dex, c, f, into, name, say);
   }
   await updateOwned(c);
@@ -351,25 +370,62 @@ async function grow(dex: Dex, c: PlacedCreature, f: Fighter, name: string, say: 
 async function evolve(dex: Dex, c: PlacedCreature, f: Fighter, into: { name: string; url: string }, name: string, say: (line: string) => Promise<void>) {
   const species: Species = await dex.follow("pokemon-species", into);
   const newName = species.names.find((n) => n.language.name === "en")?.name ?? species.name;
-  const go = await confirmDialog({ title: `What? ${name} is evolving!`, message: `${name} can evolve into ${newName}.`, confirmLabel: "Evolve", cancelLabel: "Stop it" });
-  if (!go) {
-    await say(`${name} did not evolve.`);
-    return;
-  }
   const variety = species.varieties.find((v) => v.is_default) ?? species.varieties[0];
   if (!variety) return;
   const pokemon = await dex.follow("pokemon", variety.pokemon);
+  // The games' evolution screen: it says what happens itself (evolved or stopped), so nothing goes in the battle's log.
+  const go = await new Promise<boolean>((resolve) =>
+    useBattle.setState({
+      evolving: {
+        name,
+        newName,
+        from: spriteOf(c.shiny, creatureSprites(f.pokemon.sprites, c.gender)) ?? null,
+        to: spriteOf(c.shiny, creatureSprites(pokemon.sprites, c.gender)) ?? null,
+        resolve: (evolved) => {
+          useBattle.setState({ evolving: null });
+          resolve(evolved);
+        },
+      },
+    }),
+  );
+  if (!go) return;
   const oldMax = statsOf(f.pokemon, c, f.nature).hp;
   // The same ability slot as before, like the games.
-  const slot = f.pokemon.abilities.find((a) => a.ability?.name === c.ability)?.slot;
-  const ability = pokemon.abilities.find((a) => a.slot === slot && a.ability)?.ability?.name ?? pokemon.abilities.find((a) => !a.is_hidden && a.ability)?.ability?.name ?? c.ability;
+  // In the hidden slot: the new species' hidden ability (even when the old one had none).
+  const slot = c.hiddenAbility ? null : f.pokemon.abilities.find((a) => a.ability?.name === c.ability && !a.is_hidden)?.slot;
+  const ability =
+    (c.hiddenAbility ? pokemon.abilities.find((a) => a.is_hidden && a.ability)?.ability?.name : pokemon.abilities.find((a) => a.slot === slot && a.ability)?.ability?.name) ??
+    pokemon.abilities.find((a) => !a.is_hidden && a.ability)?.ability?.name ??
+    c.ability;
   c.speciesId = species.id;
   c.pokemonId = pokemon.id;
+  c.formId = null;
   c.ability = ability;
   c.hp = Math.max(0, c.hp + statsOf(pokemon, c, f.nature).hp - oldMax);
-  await say(`Congratulations! Your ${name} evolved into ${newName}!`);
   const shown = c.nickname || newName;
   for (const move of movesOnEvolving(pokemon, c.level, c.moves.map((m) => m.name))) c.moves = await learn(dex, pokemon, c, move, shown, say);
+}
+
+/**
+ * Dev builds only (a button in the creature's panel, to try evolving): one level up, with what comes
+ * with it (moves with room for them, an evolution with its screen). Not while a battle runs.
+ */
+export async function levelUpForTesting(id: string) {
+  if (useBattle.getState().battle || useBattle.getState().evolving) return;
+  const c = (await listOwned()).find((x) => x.id === id);
+  if (!c) return;
+  try {
+    const dex = currentDex();
+    const f = await fighterOf(dex, c);
+    const growth = await dex.follow("growth-rate", f.species.growth_rate);
+    if (c.level >= MAX_LEVEL) return;
+    const name = c.nickname || f.species.names.find((n) => n.language.name === "en")?.name || f.species.name;
+    await grow(dex, { ...c, xp: Math.max(c.xp, xpForLevel(growth, c.level + 1)) }, f, name, async (line) => console.info(`[creatures] ${line}`));
+  } catch (e) {
+    showError(e, "Couldn't level it up");
+  } finally {
+    await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
+  }
 }
 
 /** Closes a finished battle. */
