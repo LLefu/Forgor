@@ -253,7 +253,7 @@ test("Team: choose a starter, then move creatures between the team and the PC", 
   await expect(page.getByTestId("dex-entry")).toContainText("Nature");
 });
 
-test("Creatures: the PC has named boxes of 30 that fill the screen; + adds one", async ({ page }) => {
+test("Creatures: the PC has named boxes of 60 that fill the screen; + adds one", async ({ page }) => {
   // Wide enough for the team column next to the PC, with the plugin panel open.
   await page.setViewportSize({ width: 1900, height: 880 });
   await page.goto("/");
@@ -266,10 +266,10 @@ test("Creatures: the PC has named boxes of 30 that fill the screen; + adds one",
   const slots = page.getByTestId("pc-slot");
   const boxed = page.getByTestId("box-card");
   const select = page.getByTestId("pc-box-select");
-  // Always 30 slots, filling the PC's screen to its edges.
-  await expect(slots).toHaveCount(30);
+  // Always 60 slots, filling the PC's screen to its edges.
+  await expect(slots).toHaveCount(60);
   await expect(boxed).toHaveCount(2);
-  await expect(select.locator("option")).toHaveText(["Main box · 2/30"]);
+  await expect(select.locator("option")).toHaveText(["Main box · 2/60"]);
   const height = async () => (await page.getByTestId("pc").boundingBox())!.height;
   await expect.poll(height).toBeLessThanOrEqual(page.viewportSize()!.height);
   const fill = async () => {
@@ -286,7 +286,7 @@ test("Creatures: the PC has named boxes of 30 that fill the screen; + adds one",
   await page.getByTestId("pc-box-name").fill("Water types");
   await page.getByTestId("pc-box-create").click();
   await expect(page.getByTestId("pc-new-box-dialog")).toHaveCount(0);
-  await expect(select.locator("option")).toHaveText(["Main box · 2/30", "Water types · 0/30"]);
+  await expect(select.locator("option")).toHaveText(["Main box · 2/60", "Water types · 0/60"]);
   await expect(select).toHaveValue("1");
   await expect(boxed).toHaveCount(0);
   // Back to the Main box with the select; dragging a creature turns the select into the boxes: drop on one to move it there.
@@ -297,12 +297,12 @@ test("Creatures: the PC has named boxes of 30 that fill the screen; + adds one",
   await page.mouse.down();
   await page.mouse.move(card.x + card.width / 2 + 20, card.y + card.height / 2 + 20, { steps: 4 });
   const drops = page.getByTestId("pc-box-drop");
-  await expect(drops).toHaveText(["Main box2/30", "Water types0/30"]);
+  await expect(drops).toHaveText(["Main box2/60", "Water types0/60"]);
   const target = (await drops.nth(1).boundingBox())!;
   await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 6 });
   await page.mouse.up();
   await expect(page.getByTestId("pc-box-drops")).toHaveCount(0);
-  await expect(select.locator("option")).toHaveText(["Main box · 1/30", "Water types · 1/30"]);
+  await expect(select.locator("option")).toHaveText(["Main box · 1/60", "Water types · 1/60"]);
   // Holding a dragged creature over a box opens it, to drop it in the slot you want.
   {
     const c = (await boxed.first().boundingBox())!;
@@ -324,14 +324,14 @@ test("Creatures: the PC has named boxes of 30 that fill the screen; + adds one",
   // Dragging within a box.
   await boxed.first().dragTo(slots.nth(29));
   await expect(slots.nth(29).getByTestId("box-card")).toHaveCount(1);
-  await expect(select.locator("option")).toHaveText(["Main box · 0/30", "Water types · 2/30"]);
+  await expect(select.locator("option")).toHaveText(["Main box · 0/60", "Water types · 2/60"]);
   // The names are saved (plugin storage).
   expect(await page.evaluate(async () => (await import("/src/data/pluginStorage.ts")).getPluginValue("creatures", "boxes", null))).toEqual(["Main box", "Water types"]);
 
-  // A shorter window: still all 30, still filling the screen.
+  // A shorter window: still all 60, still filling the screen.
   await page.setViewportSize({ width: 1900, height: 620 });
   await expect.poll(height).toBeLessThanOrEqual(620);
-  await expect(slots).toHaveCount(30);
+  await expect(slots).toHaveCount(60);
   await expect.poll(async () => (await fill()).bottom).toBeLessThan(12);
 });
 
@@ -528,8 +528,10 @@ test("Creatures: throwing balls until the wild creature is caught; it joins the 
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
   await openSettings(page);
-  // Several tries: a full-HP creature escapes the ball most of the time, and the team may faint first.
-  for (let round = 0; round < 6; round++) {
+  // Several tries: a full-HP creature escapes the ball most of the time, and the team may faint first
+  // (healed before every try, like a drop does).
+  for (let round = 0; round < 10; round++) {
+    await page.evaluate(async () => (await import("/src/plugins/creatures/encounterState.ts")).healFully());
     await page.getByTestId("creatures-spawn").click();
     await page.getByTestId("creatures-grass").click();
     if (!(await page.getByTestId("encounter-fight").isEnabled())) break;
@@ -546,11 +548,20 @@ test("Creatures: throwing balls until the wild creature is caught; it joins the 
     await page.getByTestId("battle-done").click();
     if (phase === "caught") {
       await expect(page.getByTestId("team-card")).toHaveCount(2);
+      // The player list counts it: a battle won and a creature caught.
+      await expect
+        .poll(() => page.evaluate(async () => {
+          const { useCreatures } = await import("/src/plugins/creatures/state.ts");
+          const w = window as unknown as { __wn: { fakePlayers: { get(id: string): { battlesWon: number; caught: number } | null } } };
+          const me = w.__wn.fakePlayers.get(useCreatures.getState().trainer!.id);
+          return me && { won: me.battlesWon >= 1, caught: me.caught >= 1 };
+        }))
+        .toEqual({ won: true, caught: true });
       return;
     }
     await openSettings(page);
   }
-  throw new Error("Never caught one in six encounters");
+  throw new Error("Never caught one in ten encounters");
 });
 
 test("Creatures: a creature with four moves asks which one to forget, like the games", async ({ page }) => {
@@ -674,4 +685,235 @@ test("Creatures: a save from before trainers asks your name once; your creatures
   // Asked once: it's saved (the browser build's data doesn't survive a reload, so read it back).
   const saved = await page.evaluate(async () => (await import("/src/data/pluginStorage.ts")).getPluginValue("creatures", "trainer", null));
   expect(saved).toMatchObject({ name: "Misty" });
+});
+
+test("Creatures: the player list shows every trainer with their stats and strongest creature", async ({ page }) => {
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await page.getByTestId("nav-creatures").click();
+  await page.getByTestId("starter-card").first().click();
+  await page.getByTestId("trainer-name").fill("Ash");
+  await page.getByRole("button", { name: /^Choose / }).click();
+  await expect(page.getByTestId("team-card")).toHaveCount(1);
+
+  // Someone else, as their computer would have uploaded them (species 4 is in the starter set).
+  await page.evaluate(() => {
+    const w = window as unknown as { __wn: { fakePlayers: { add(p: object): void } } };
+    w.__wn.fakePlayers.add({
+      id: "00000000-0000-4000-8000-000000000001",
+      name: "Misty",
+      number: 42,
+      battlesWon: 12,
+      duelsWon: 1,
+      caught: 9,
+      dexCaught: 3,
+      dexTotal: 6,
+      best: { speciesId: 4, pokemonId: 4, formId: null, gender: "female", shiny: false, level: 23, nickname: null },
+    });
+  });
+
+  await page.getByTestId("open-players").click();
+  await expect(page.getByTestId("players")).toBeVisible();
+  const rows = page.getByTestId("player-row");
+  await expect(rows).toHaveCount(2);
+  // Most battles won first; you're marked.
+  await expect(rows.first().getByTestId("player-name")).toHaveText("Misty");
+  await expect(rows.first().getByTestId("player-won")).toHaveText("12");
+  await expect(rows.first().getByTestId("player-dex")).toHaveText("50%");
+  await expect(rows.first().getByTestId("player-best-level")).toHaveText("Lv. 23");
+  await expect(rows.first().getByTestId("player-best-name")).not.toBeEmpty();
+  await expect(rows.nth(1)).toHaveAttribute("data-mine", "true");
+  await expect(rows.nth(1).getByTestId("player-name")).toContainText("Ash");
+  await expect(rows.nth(1).getByTestId("player-caught")).toHaveText("0");
+  await expect(rows.nth(1).getByTestId("player-best-level")).toHaveText("Lv. 5");
+
+  // A player shows in the side panel; the Dex and the list never show together.
+  await expect(page.getByTestId("player-empty")).toBeVisible();
+  await rows.first().click();
+  await expect(page.getByTestId("player-panel-name")).toHaveText("Misty");
+  await expect(page.getByTestId("player-panel")).toContainText("3 / 6 · 50%");
+  await page.getByTestId("open-dex").click();
+  await expect(page.getByTestId("dex-page")).toBeVisible();
+  await expect(page.getByTestId("players")).toHaveCount(0);
+  await page.getByTestId("open-players").click();
+  await expect(page.getByTestId("dex-page")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("players")).toHaveCount(0);
+});
+
+const MISTY = "00000000-0000-4000-8000-000000000002";
+type Wn = { __wn: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** Starts as Ash with a starter, with Misty in the list and online. */
+async function duelSetup(page: Page) {
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await page.getByTestId("nav-creatures").click();
+  await page.getByTestId("starter-card").first().click();
+  await page.getByTestId("trainer-name").fill("Ash");
+  await page.getByRole("button", { name: /^Choose / }).click();
+  await expect(page.getByTestId("team-card")).toHaveCount(1);
+  await page.evaluate((id) => {
+    const w = window as unknown as Wn;
+    w.__wn.fakePlayers.add({ id, name: "Misty", number: 42, battlesWon: 0, duelsWon: 0, caught: 0, dexCaught: 0, dexTotal: 6, best: null });
+    w.__wn.fakeDuels.online(id, "away");
+  }, MISTY);
+  await expect.poll(() => page.evaluate(async () => (await import("/src/plugins/creatures/duelState.ts")).useDuels.getState().ready)).toBe(true);
+}
+
+/** Misty's team, made the way the game makes creatures. */
+const mistyTeam = (page: Page) =>
+  page.evaluate(async () => {
+    const { makeCreature } = await import("/src/plugins/creatures/game/create.ts");
+    const { dexFor, useCreatures } = await import("/src/plugins/creatures/state.ts");
+    return [await makeCreature(dexFor(useCreatures.getState().api), 4, 5, "starter")];
+  });
+
+test("Creatures: challenging another player to a duel, which your game runs", async ({ page }) => {
+  await duelSetup(page);
+  await page.getByTestId("open-players").click();
+  const misty = page.getByTestId("player-row").filter({ hasText: "Misty" });
+  // Away: in Forgor, not on the Creatures page.
+  await expect(misty.getByTestId("player-presence")).toHaveAttribute("data-status", "away");
+  await page.evaluate((id) => (window as unknown as Wn).__wn.fakeDuels.online(id, "online"), MISTY);
+  await expect(misty.getByTestId("player-presence")).toHaveAttribute("data-status", "online");
+  // You're online yourself while on the Creatures page.
+  await expect.poll(() => page.evaluate(() => Object.values((window as unknown as Wn).__wn.fakeDuels.presence()))).toContain("online");
+  await misty.click();
+  await page.getByTestId("player-challenge").click();
+  await expect(page.getByTestId("duel-outgoing")).toContainText("Waiting for Misty");
+
+  // Misty accepts and sends her team; your game starts the battle.
+  const team = await mistyTeam(page);
+  const duelId = await page.evaluate(
+    ({ id, team }) => {
+      const f = (window as unknown as Wn).__wn.fakeDuels;
+      const d = f.duels().find((x: { status: string }) => x.status === "pending");
+      f.answerAs(id, d.id, true);
+      f.sendAs(id, d.id, "team", { name: "Misty", team });
+      return d.id as string;
+    },
+    { id: MISTY, team },
+  );
+  const battle = page.getByTestId("battle");
+  await expect(battle).toBeVisible();
+  await expect(page.getByTestId("battle-wild-name")).toContainText("Puddlepup");
+  await expect(page.getByTestId("battle-bag")).toBeDisabled();
+  await expect(page.getByTestId("battle-run")).toHaveText(/Forfeit/i);
+  // The team and PC aren't shown during a duel.
+  await expect(page.getByTestId("team")).toHaveCount(0);
+
+  // Misty's game: answers every turn it's sent, going through her moves (some only lower stats).
+  let mine = 0;
+  for (let i = 0; i < 120; i++) {
+    const phase = await battle.getAttribute("data-phase");
+    if (phase === "won" || phase === "lost" || phase === "over") break;
+    if (phase === "choose" && !(await battle.getAttribute("data-busy"))) {
+      await page.getByTestId("battle-fight").click();
+      const moves = page.getByTestId("battle-move");
+      const usable = await moves.evaluateAll((els) => els.flatMap((el, i) => ((el as HTMLButtonElement).disabled ? [] : [i])));
+      await moves.nth(usable[mine++ % usable.length]).click();
+    }
+    await page.evaluate(
+      ({ id, duel }) => {
+        const f = (window as unknown as Wn).__wn.fakeDuels;
+        const events = f.eventsOf(duel);
+        const turns = events.filter((e: { kind: string }) => e.kind === "turn");
+        const choices = events.filter((e: { kind: string }) => e.kind === "choice");
+        const last = turns.at(-1)?.body.state;
+        const lastTurn = turns.at(-1)?.id ?? 0;
+        const usable = (last?.moves ?? []).filter((m: { disabled: boolean; pp: number }) => !m.disabled && m.pp > 0);
+        if (last?.phase === "choose" && usable.length && !choices.some((c: { id: number }) => c.id > lastTurn))
+          f.sendAs(id, duel, "choice", { choice: { move: usable[turns.length % usable.length].slot } });
+      },
+      { id: MISTY, duel: duelId },
+    );
+    await page.waitForTimeout(100);
+  }
+  const end = await battle.getAttribute("data-phase");
+  expect(["won", "lost"]).toContain(end);
+  await expect(page.getByTestId("battle-log")).toContainText(end === "won" ? "You won the duel!" : "You lost the duel.");
+  // The server knows who won; Misty's side got the end too.
+  const row = await page.evaluate((duel) => (window as unknown as Wn).__wn.fakeDuels.duels().find((d: { id: string }) => d.id === duel), duelId);
+  expect(row.status).toBe("done");
+  expect(row.winner).toBe(end === "won" ? row.challenger : MISTY);
+  await page.getByTestId("battle-done").click();
+  await expect(page.getByTestId("team")).toBeVisible();
+  // Nothing of it went into the save: your starter is as it was.
+  await expect(page.getByTestId("team-card")).toHaveCount(1);
+});
+
+test("Creatures: accepting a challenge; the challenger's game sends each turn; forfeiting", async ({ page }) => {
+  await duelSetup(page);
+  const me = await page.evaluate(async () => (await import("/src/plugins/creatures/state.ts")).useCreatures.getState().trainer!.id);
+  const duelId = await page.evaluate(({ from, to }) => (window as unknown as Wn).__wn.fakeDuels.challengeAs(from, to).id as string, { from: MISTY, to: me });
+  await expect(page.getByTestId("duel-incoming")).toContainText("Misty challenges you to a duel!");
+  await expect.poll(() => page.evaluate(() => (window as unknown as Wn).__wn.notifications.sent().map((n: { body: string }) => n.body))).toContain("Misty challenges you to a duel!");
+  await page.getByTestId("duel-accept").click();
+  await expect(page.getByTestId("duel-starting")).toBeVisible();
+
+  // Misty's game (the test) runs the battle with the team you sent.
+  const yours = await page.evaluate((duel) => (window as unknown as Wn).__wn.fakeDuels.eventsOf(duel).find((e: { kind: string }) => e.kind === "team")?.body, duelId);
+  expect(yours.name).toBe("Ash");
+  expect(yours.team).toHaveLength(1);
+  const team = await mistyTeam(page);
+  await page.evaluate(
+    async ({ team, yours, duel, misty }) => {
+      const { DuelBattle } = await import("/src/plugins/creatures/battle/duel.ts");
+      const { fighterOf } = await import("/src/plugins/creatures/battleState.ts");
+      const { dexFor, useCreatures } = await import("/src/plugins/creatures/state.ts");
+      const dex = dexFor(useCreatures.getState().api);
+      const host = new DuelBattle({ name: "Misty", team: await Promise.all(team.map((c: never) => fighterOf(dex, c))) }, { name: "Ash", team: await Promise.all(yours.team.map((c: never) => fighterOf(dex, c))) });
+      const w = window as unknown as Wn & { host: typeof host; sent: number };
+      w.host = host;
+      const s = host.state("p2");
+      w.sent = s.steps.length;
+      w.__wn.fakeDuels.sendAs(misty, duel, "turn", { state: { ...s, log: [] } });
+    },
+    { team, yours, duel: duelId, misty: MISTY },
+  );
+  const battle = page.getByTestId("battle");
+  await expect(battle).toHaveAttribute("data-phase", "choose");
+  await expect(page.getByTestId("battle-log")).toContainText("Misty sent out Puddlepup!");
+
+  // One turn: your move goes to Misty's game, which runs it with hers and sends it back.
+  await page.getByTestId("battle-fight").click();
+  await page.getByTestId("battle-move").first().click();
+  await expect(battle).toHaveAttribute("data-phase", "wait");
+  await expect(page.getByTestId("battle-log")).toContainText("Waiting for Misty…");
+  await page.evaluate(
+    ({ duel, misty }) => {
+      const w = window as unknown as Wn & { host: { choose(s: string, c: unknown): void; state(s: string): { steps: unknown[] } }; sent: number };
+      const choice = w.__wn.fakeDuels.eventsOf(duel).filter((e: { kind: string }) => e.kind === "choice").at(-1).body;
+      w.host.choose("p2", choice.choice);
+      w.host.choose("p1", { move: 1 });
+      const s = w.host.state("p2");
+      w.__wn.fakeDuels.sendAs(misty, duel, "turn", { state: { ...s, steps: s.steps.slice(w.sent), log: [] } });
+      w.sent = s.steps.length;
+    },
+    { duel: duelId, misty: MISTY },
+  );
+  await expect(page.getByTestId("battle-log")).toContainText("The opposing Puddlepup");
+
+  // Forfeiting: confirmed, then Misty's game ends it.
+  if ((await battle.getAttribute("data-phase")) === "choose") {
+    await page.getByTestId("battle-run").click();
+    await page.getByRole("button", { name: "Forfeit" }).click();
+    await expect.poll(() => page.evaluate((duel) => (window as unknown as Wn).__wn.fakeDuels.eventsOf(duel).at(-1).body, duelId)).toEqual({ forfeit: true });
+    await page.evaluate(
+      ({ duel, misty }) => {
+        const w = window as unknown as Wn & { host: { forfeit(s: string): void; state(s: string): { steps: unknown[] } }; sent: number };
+        w.host.forfeit("p2");
+        const s = w.host.state("p2");
+        w.__wn.fakeDuels.sendAs(misty, duel, "turn", { state: { ...s, steps: s.steps.slice(w.sent), log: [] } });
+        w.__wn.fakeDuels.endAs(misty, duel, "challenger");
+      },
+      { duel: duelId, misty: MISTY },
+    );
+    await expect(battle).toHaveAttribute("data-phase", "lost");
+    await expect(page.getByTestId("battle-log")).toContainText("You forfeited the duel.");
+  }
+  await expect(page.getByTestId("battle-done")).toBeEnabled();
+  await page.getByTestId("battle-done").click();
+  await expect(page.getByTestId("duel")).toHaveCount(0);
 });

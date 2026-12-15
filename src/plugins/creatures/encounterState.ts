@@ -108,7 +108,7 @@ export function startEncounters(): () => void {
 }
 
 /** A drop heals everyone fully (HP, PP, status), like a visit to a healing centre. Waits until a battle is over. */
-async function healFully() {
+export async function healFully() {
   const { inBattle, maxHpOf } = await import("./battleState");
   if (inBattle()) return;
   await loadCreatures();

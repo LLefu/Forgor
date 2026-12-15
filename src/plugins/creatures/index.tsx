@@ -8,6 +8,8 @@ import { GamePage } from "./GamePage";
 import { SidebarTeam } from "./SidebarTeam";
 import { startEncounters } from "./encounterState";
 import { startCollection } from "./collection";
+import { startPlayers } from "./players";
+import { startDuels } from "./duelState";
 import { PLUGIN } from "./state";
 
 /**
@@ -28,9 +30,10 @@ export const creaturesPlugin: Plugin = {
   sidebar: () => <NavItem icon={BallIcon} label="Creatures" target={pluginView(PLUGIN, "game")} testId="nav-creatures" />,
   sidebarShelf: SidebarTeam,
   start: () => {
-    const stops = [startEncounters(), startCollection()];
+    const stops = [startEncounters(), startCollection(), startPlayers(), startDuels()];
     return () => stops.forEach((stop) => stop());
   },
+  notifications: [{ kind: "duel", label: "Duel challenges", hint: "Another player challenges you to a duel." }],
   settings: CreaturesSettings,
   remoteQueries: [PLUGIN],
   pages: {

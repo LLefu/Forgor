@@ -31,7 +31,8 @@ export interface BattleSetup {
   rng?: Rng;
 }
 
-export type Phase = "choose" | "switch" | "won" | "lost" | "ran" | "caught";
+/** `wait`: a duel waiting on the other player; `over`: a duel that ended without a winner (someone left). */
+export type Phase = "choose" | "switch" | "wait" | "won" | "lost" | "ran" | "caught" | "over";
 
 export interface MoveChoice {
   /** 1-based, as Showdown counts. */
@@ -53,6 +54,16 @@ export interface Side {
   status: Status | null;
   fainted: boolean;
   gender?: "male" | "female" | null;
+  /** A duel's other side: what to draw (the wild creature's is in the battle store). */
+  look?: Look;
+}
+
+/** What a creature looks like, for a picture: ids only, drawn from this computer's API. */
+export interface Look {
+  pokemonId: number;
+  formId: number | null;
+  gender: OwnedCreature["gender"];
+  shiny: boolean;
 }
 
 export interface BattleState {
@@ -95,10 +106,10 @@ export interface Outcome {
 }
 
 const STAY = "forgorstay";
-const STAT_IDS: Record<string, string> = { hp: "hp", attack: "atk", defense: "def", "special-attack": "spa", "special-defense": "spd", speed: "spe" };
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const speciesKey = (p: Pokemon) => `forgor${p.id}`;
-const englishName = (s: Species) => (s.names.find((n) => n.language.name === "en") ?? s.names[0])?.name;
+export const STAT_IDS: Record<string, string> = { hp: "hp", attack: "atk", defense: "def", "special-attack": "spa", "special-defense": "spd", speed: "spe" };
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+export const speciesKey = (p: Pokemon) => `forgor${p.id}`;
+export const englishName = (s: Species) => (s.names.find((n) => n.language.name === "en") ?? s.names[0])?.name;
 
 /** The display name: a nickname, else the species' English name. */
 export const fighterName = (f: Fighter) => (f.creature.nickname || englishName(f.species) || capital(f.species.name)).slice(0, 18);
@@ -123,7 +134,7 @@ function movesFor(f: Fighter): string[] {
   return f.creature.moves.map((m) => toID(m.name));
 }
 
-function speciesData(f: Fighter) {
+export function speciesData(f: Fighter) {
   const p = f.pokemon;
   const base = Object.fromEntries(STAT_NAMES.map((s) => [STAT_IDS[s], p.stats.find((x) => x.stat.name === s)?.base_stat ?? 1]));
   const abilities: Record<string, string> = { 0: abilityFor(f.creature.ability) };
@@ -140,10 +151,10 @@ function speciesData(f: Fighter) {
   };
 }
 
-function setOf(f: Fighter) {
+export function setOf(f: Fighter, name = fighterName(f)) {
   const c = f.creature;
   return {
-    name: fighterName(f),
+    name,
     species: speciesKey(f.pokemon),
     level: c.level,
     moves: movesFor(f),
@@ -162,9 +173,9 @@ function setOf(f: Fighter) {
  * The format is also put on Showdown's base dex: restoring a saved battle
  * (`Battle.fromJSON`) looks the format up there.
  */
-function modFor(fighters: Fighter[], format: string): ModdedDex {
+export function modFor(fighters: Fighter[], format: string, extraMoves = true): ModdedDex {
   const Pokedex = Object.fromEntries(fighters.map((f) => [speciesKey(f.pokemon), speciesData(f)]));
-  const Moves = {
+  const Moves = !extraMoves ? {} : {
     [STAY]: { num: -1001, name: "Stay", accuracy: true, basePower: 0, category: "Status", pp: 64, noPPBoosts: true, priority: 7, flags: {}, target: "self", type: "???", onTryMove: () => null },
   };
   const formats = [{ name: format, mod: "forgor", ruleset: [] }];
@@ -174,7 +185,7 @@ function modFor(fighters: Fighter[], format: string): ModdedDex {
 }
 
 /** The battle's own copy of a creature's state, set from the save. */
-function restore(p: SimPokemon, c: OwnedCreature) {
+export function restore(p: SimPokemon, c: OwnedCreature) {
   p.m.forgorId = c.id;
   for (const slot of p.moveSlots) {
     const known = c.moves.find((m) => toID(m.name) === slot.id);
@@ -245,7 +256,7 @@ export class WildBattle {
     const dex = modFor([...team, setup.wild], this.format);
     const seed = [0, 0, 0, 0].map(() => Math.floor(this.rng() * 0x10000)).join(",") as `${number},${string}`;
     this.battle = new Battle({ formatid: toID(this.format) as never, seed }, dex);
-    this.battle.setPlayer("p1", { name: "You", team: team.map(setOf) as never });
+    this.battle.setPlayer("p1", { name: "You", team: team.map((f) => setOf(f)) as never });
     this.battle.setPlayer("p2", { name: "Wild", team: [setOf(setup.wild)] as never });
     team.forEach((f, i) => restore(this.battle.p1.pokemon[i], f.creature));
     restore(this.battle.p2.pokemon[0], setup.wild.creature);

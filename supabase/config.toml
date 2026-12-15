@@ -11,3 +11,9 @@ verify_jwt = false
 
 [functions.plugin-report]
 verify_jwt = false
+
+[functions.creatures-player]
+verify_jwt = false
+
+[functions.creatures-duel]
+verify_jwt = false

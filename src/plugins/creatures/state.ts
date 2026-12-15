@@ -43,6 +43,10 @@ export const useCreatures = create<{
   asideOpen: boolean;
   /** The Dex, slid up over the team and PC on the Creatures page; its pick shows in the side panel. */
   dexOpen: boolean;
+  /** The player list (players.ts), slid up over the team and PC like the Dex; never both. */
+  playersOpen: boolean;
+  /** The player shown in the side panel while the list is up. */
+  player: string | null;
   /** Dev builds only: show the starter screen over an existing save (choosing there adds nothing, it just ends the preview). */
   starterPreview: boolean;
   /** You as a trainer (trainer.ts); null until you've chosen a name. */
@@ -60,15 +64,17 @@ export const useCreatures = create<{
   peek: null,
   asideOpen: false,
   dexOpen: false,
+  playersOpen: false,
+  player: null,
   starterPreview: false,
   trainer: null,
   trainerLoaded: false,
 }));
 
 /** Your creature in the Creatures page's side panel. */
-export const showOwned = (id: string) => useCreatures.setState({ mine: id, peek: null, asideOpen: true, dexOpen: false });
+export const showOwned = (id: string) => useCreatures.setState({ mine: id, peek: null, asideOpen: true, dexOpen: false, playersOpen: false });
 /** A species' Dex entry in the side panel (a wild creature's), from its species link. */
-export const showDexEntry = (link: { url: string; id: number }) => useCreatures.setState({ peek: link, asideOpen: true, dexOpen: false });
+export const showDexEntry = (link: { url: string; id: number }) => useCreatures.setState({ peek: link, asideOpen: true, dexOpen: false, playersOpen: false });
 export const closeAside = () => useCreatures.setState({ peek: null, asideOpen: false });
 
 let loading: Promise<void> | null = null;
@@ -85,7 +91,7 @@ export function loadCreatures() {
       await setPluginValue(PLUGIN, "pcFlat", true);
     }
     if (!boxed) {
-      // …and since Dec 2026 named boxes of 30 again: the list is split into them, in order.
+      // …and since Dec 2026 named boxes again (of 60 since 15 Dec; boxes made with 30 keep their creatures and get the rest empty): the list is split into them, in order.
       await splitPc();
       await setPluginValue(PLUGIN, "pcBoxes", true);
     }

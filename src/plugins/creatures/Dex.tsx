@@ -77,10 +77,39 @@ export function scrollIntoScreen(el: HTMLElement | null) {
  * where the team and PC aren't shown).
  */
 export function Dex({ cover, leaving = false, onGone }: { cover: boolean; leaving?: boolean; onGone?: () => void }) {
+  return (
+    <SlideLayer cover={cover} leaving={leaving} onGone={onGone} onEscape={closeDex} testId={leaving ? "dex-leaving" : "dex-page"}>
+      <DexBody />
+    </SlideLayer>
+  );
+}
+
+/**
+ * A screen that slides up over the team and PC (the Dex, the player list). `cover`: lying over them
+ * (absolute, their size); else a block of its own (mid-battle, where they aren't shown). Esc on the
+ * Creatures page runs `onEscape`.
+ */
+export function SlideLayer({
+  cover,
+  leaving = false,
+  onGone,
+  onEscape,
+  testId,
+  children,
+}: {
+  cover: boolean;
+  leaving?: boolean;
+  onGone?: () => void;
+  onEscape: () => void;
+  testId: string;
+  children: React.ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const first = useRef(true);
   const gone = useRef(onGone);
   gone.current = onGone;
+  const escape = useRef(onEscape);
+  escape.current = onEscape;
 
   // In on mount, out when it closes, back in when it opens again mid-slide (from where it is).
   useLayoutEffect(() => {
@@ -110,7 +139,7 @@ export function Dex({ cover, leaving = false, onGone }: { cover: boolean; leavin
       const view = useUI.getState().view;
       if (view?.kind !== "plugin" || view.plugin !== PLUGIN || view.page !== "game") return;
       e.preventDefault();
-      closeDex();
+      escape.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -118,10 +147,10 @@ export function Dex({ cover, leaving = false, onGone }: { cover: boolean; leavin
 
   return (
     // The outer box cuts it off at the bottom while it slides (the device under it has the same drop shadow).
-    <div className={cn("overflow-hidden", cover ? "absolute inset-0 z-20" : "relative h-[640px]", leaving && "pointer-events-none")} data-testid={leaving ? "dex-leaving" : "dex-page"} inert={leaving}>
+    <div className={cn("overflow-hidden", cover ? "absolute inset-0 z-20" : "relative h-[640px]", leaving && "pointer-events-none")} data-testid={testId} inert={leaving}>
       <div ref={ref} className="h-full will-change-transform">
         <DeviceCase lights className="flex h-full flex-col">
-          <DexBody />
+          {children}
         </DeviceCase>
       </div>
     </div>

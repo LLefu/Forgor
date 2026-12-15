@@ -4,7 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 export const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "apikey, authorization, content-type, x-publish-key, x-client-info",
+  "Access-Control-Allow-Headers": "apikey, authorization, content-type, x-publish-key, x-player-key, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 

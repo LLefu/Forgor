@@ -76,7 +76,7 @@ describe("the game's save", () => {
     for (let i = 0; i < 6; i++) await addOwned(creature(`c${i}`));
     await expect(moveOwned("c5", { place: "team", slot: 6 })).rejects.toThrow(/full/);
     await expect(moveOwned("c5", { place: "box", box: 0, slot: -1 })).rejects.toThrow(/doesn't exist/);
-    await expect(moveOwned("c5", { place: "box", box: 0, slot: 30 })).rejects.toThrow(/doesn't exist/);
+    await expect(moveOwned("c5", { place: "box", box: 0, slot: 60 })).rejects.toThrow(/doesn't exist/);
     await expect(moveOwned("c5", { place: "box", box: -1, slot: 0 })).rejects.toThrow(/doesn't exist/);
   });
 
@@ -91,17 +91,17 @@ describe("the game's save", () => {
     await addOwned(creature("c9"));
     expect(await where()).toMatchObject({ c9: "b0:1" });
     // Box 0 full: the next one goes in box 1.
-    for (let i = 10; i < 38; i++) await addOwned(creature(`c${i}`));
+    for (let i = 10; i < 68; i++) await addOwned(creature(`c${i}`));
     owned = await listOwned();
-    expect(owned.filter((c) => c.at.place === "box" && c.at.box === 0)).toHaveLength(30);
-    expect(await where()).toMatchObject({ c37: "b1:0" });
+    expect(owned.filter((c) => c.at.place === "box" && c.at.box === 0)).toHaveLength(60);
+    expect(await where()).toMatchObject({ c67: "b1:0" });
   });
 
-  it("splits a save from when the PC was one list into boxes of 30, keeping the order", async () => {
+  it("splits a save from when the PC was one list into boxes of 60, keeping the order", async () => {
     for (let i = 0; i < 9; i++) await addOwned(creature(`c${i}`));
     const { ctx } = await import("./context");
-    await ctx().sql.execute(`UPDATE game_creatures SET box = 0, slot = 33 WHERE id = 'c7'`);
-    await ctx().sql.execute(`UPDATE game_creatures SET box = 0, slot = 60 WHERE id = 'c8'`);
+    await ctx().sql.execute(`UPDATE game_creatures SET box = 0, slot = 63 WHERE id = 'c7'`);
+    await ctx().sql.execute(`UPDATE game_creatures SET box = 0, slot = 120 WHERE id = 'c8'`);
     await splitPc();
     expect(await where()).toMatchObject({ c6: "b0:0", c7: "b1:3", c8: "b2:0" });
     // Again: nothing changes.

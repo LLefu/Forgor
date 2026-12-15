@@ -1,8 +1,8 @@
 import { BALL_PIXELS, BallIcon, ballRects } from "./Ball";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { BattleState, MoveChoice, Side } from "./battle/engine";
-import { act, closeBattle, skipAhead, useBattle, type BallShown } from "./battleState";
+import { act, closeBattle, skipAhead, useBattle, type BallShown, type BattleStore } from "./battleState";
 import { EntryHover, useEntryByName } from "./DexEntries";
 import { levelProgress } from "./game/rules";
 import { LearnMove } from "./LearnMove";
@@ -30,6 +30,32 @@ export function StatusChip({ status }: { status: string | null }) {
 }
 
 /* ---------- The battle screen ---------- */
+
+/**
+ * What the screen shows and where its buttons go: the wild battle (battleState.ts) by default, or a
+ * duel (duelState.ts: `duel` names the other player; no bag, Run is Forfeit, it may wait on them).
+ */
+export interface BattleDriver {
+  store: BattleStore;
+  move(slot: number): void;
+  switchTo(id: string): void;
+  throwBall(): void;
+  run(): void;
+  close(): void;
+  duel?: { foe: string };
+}
+
+const wildDriver: BattleDriver = {
+  store: useBattle,
+  move: (slot) => void act((b) => b.move(slot)),
+  switchTo: (id) => void act((b) => b.switchTo(id)),
+  throwBall: () => void act((b) => b.throwBall()),
+  run: () => void act((b) => b.run()),
+  close: closeBattle,
+};
+
+export const BattleDriverContext = createContext<BattleDriver>(wildDriver);
+const useDriver = () => useContext(BattleDriverContext);
 
 /**
  * The battle, laid out like the handheld games: the field on top (the wild
@@ -130,6 +156,7 @@ function Fighter({
 }
 
 function MoveButton({ move, disabled, onFocus }: { move: MoveChoice; disabled: boolean; onFocus: () => void }) {
+  const driver = useDriver();
   const entry = useEntryByName("moves", move.name);
   const type = entry.data?.type.name;
   const button = (
@@ -138,7 +165,7 @@ function MoveButton({ move, disabled, onFocus }: { move: MoveChoice; disabled: b
       disabled={disabled || move.disabled || move.pp <= 0}
       onMouseEnter={onFocus}
       onFocus={onFocus}
-      onClick={() => void act((b) => b.move(move.slot))}
+      onClick={() => driver.move(move.slot)}
       className="flex min-w-0 flex-col items-start border-[3px] border-[#283040] px-3 py-1.5 text-left text-white [text-shadow:2px_2px_0_rgba(0,0,0,0.35)] hover:brightness-110 active:translate-y-[2px] disabled:opacity-50"
       style={{
         background: typeColor(type),
@@ -223,10 +250,13 @@ function useExp(id: string | undefined) {
 }
 
 export function BattleView() {
-  const { state, busy, after, finished } = useBattle();
-  const shown = useBattle((s) => s.shown);
-  const learning = useBattle((s) => s.learning);
-  const wildPic = useBattle((s) => s.wild);
+  const driver = useDriver();
+  const useStore = driver.store;
+  const { state, busy, after, finished } = useStore();
+  const shown = useStore((s) => s.shown);
+  const learning = useStore((s) => s.learning);
+  const wildPic = useStore((s) => s.wild);
+  const duel = driver.duel;
   const save = useSave();
   const [menu, setMenu] = useState<Menu>("main");
   const [focus, setFocus] = useState(0);
@@ -264,18 +294,26 @@ export function BattleView() {
   const wild = shown?.wild ?? state.wild;
   const ball = shown?.ball ?? null;
   const phase = busy && state.phase === "switch" ? "choose" : state.phase;
-  const ended = phase === "won" || phase === "lost" || phase === "ran" || phase === "caught";
+  const ended = phase === "won" || phase === "lost" || phase === "ran" || phase === "caught" || phase === "over";
   const back = mePics && ((mine?.shiny && mePics.back_shiny) || mePics.back_default);
   const front = wildPics && ((wildPic?.shiny && wildPics.front_shiny) || wildPics.front_default);
   const canSwitch = state.team.some((t) => !t.active && !t.fainted);
-  const choosing = !busy && !ended && !learning;
+  const choosing = !busy && !ended && !learning && phase !== "wait";
   const shownMenu: Menu = phase === "switch" ? "team" : menu;
-  const prompt = choosing ? (phase === "switch" ? "Choose a creature to send out." : shownMenu === "main" ? `What will ${me.name} do?` : null) : null;
+  const prompt = choosing
+    ? phase === "switch"
+      ? "Choose a creature to send out."
+      : shownMenu === "main"
+        ? `What will ${me.name} do?`
+        : null
+    : phase === "wait" && !busy && duel
+      ? `Waiting for ${duel.foe}…`
+      : null;
 
   const textBox = (
     <div
       ref={log}
-      onClick={skipAhead}
+      onClick={() => skipAhead(useStore)}
       className={cn(pixelBox, "relative h-full overflow-y-auto px-4 py-2 text-[18px] leading-[1.45] [scrollbar-width:none]", busy && "cursor-pointer")}
       data-testid="battle-log"
       aria-live="polite"
@@ -344,7 +382,7 @@ export function BattleView() {
           <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_auto] gap-2.5">
             {textBox}
             {ended && (
-              <CommandButton label="Continue" color="#3878e0" disabled={!finished} onClick={closeBattle} className="w-40" data-testid="battle-done" />
+              <CommandButton label="Continue" color="#3878e0" disabled={!finished} onClick={driver.close} className="w-40" data-testid="battle-done" />
             )}
           </div>
         ) : shownMenu === "fight" ? (
@@ -364,7 +402,7 @@ export function BattleView() {
             <div className={cn(pixelBox, "space-y-1 overflow-y-auto px-3 py-2")}>
               <button
                 type="button"
-                onClick={() => void act((b) => b.throwBall())}
+                onClick={driver.throwBall}
                 className="group flex w-full items-center gap-2 px-1 py-1 text-left text-[18px] hover:bg-[#e8f0f8]"
                 data-testid="battle-catch"
               >
@@ -383,7 +421,7 @@ export function BattleView() {
           <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(8rem,11rem)] gap-2.5" data-testid="battle-team">
             <div className="grid grid-cols-3 grid-rows-2 gap-2">
               {state.team.map((t) => (
-                <TeamMember key={t.id} member={t} disabled={busy || t.fainted || t.active} onPick={() => void act((b) => b.switchTo(t.id))} />
+                <TeamMember key={t.id} member={t} disabled={busy || t.fainted || t.active} onPick={() => driver.switchTo(t.id)} />
               ))}
             </div>
             <div className="flex flex-col gap-2">
@@ -396,9 +434,9 @@ export function BattleView() {
             {textBox}
             <div className="grid grid-cols-2 gap-2">
               <CommandButton label="Fight" color="#e04838" onClick={() => setMenu("fight")} data-testid="battle-fight" />
-              <CommandButton label="Bag" color="#e8a020" onClick={() => setMenu("bag")} data-testid="battle-bag" />
+              <CommandButton label="Bag" color="#e8a020" disabled={!!duel} title={duel ? "No items in duels" : undefined} onClick={() => setMenu("bag")} data-testid="battle-bag" />
               <CommandButton label="Team" color="#38a848" disabled={!canSwitch} onClick={() => setMenu("team")} data-testid="battle-switch" />
-              <CommandButton label="Run" color="#3878e0" onClick={() => void act((b) => b.run())} data-testid="battle-run" />
+              <CommandButton label={duel ? "Forfeit" : "Run"} color="#3878e0" onClick={driver.run} data-testid="battle-run" />
             </div>
           </div>
         )}

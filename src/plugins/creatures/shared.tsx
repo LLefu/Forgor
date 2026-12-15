@@ -116,6 +116,7 @@ export function showInDex(target: DexTarget) {
   useCreatures.setState({
     ...("species" in target ? { section: "creatures" as const, selected: target.species, generation: null } : { section: target.section, entry: target.name }),
     dexOpen: true,
+    playersOpen: false,
     asideOpen: true,
   });
 }
@@ -123,7 +124,7 @@ export function showInDex(target: DexTarget) {
 /** Opens the Dex on the Creatures page (shown where it is, else in a tab), on an entry when given. */
 export function openDex(target?: DexTarget) {
   if (target) showInDex(target);
-  else useCreatures.setState({ dexOpen: true });
+  else useCreatures.setState({ dexOpen: true, playersOpen: false });
   useUI.getState().setView(pluginView(PLUGIN, "game"));
 }
 

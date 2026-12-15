@@ -41,11 +41,32 @@ export const defaultNames: LogNames = (who, start) => {
   return name;
 };
 
+/** A duel's names: the other player's creatures are "the opposing …", like the games. */
+export const duelNames: LogNames = (who, start) => {
+  const [side, name = who] = who.split(": ");
+  if (side.startsWith("p2")) return `${start ? "The" : "the"} opposing ${name}`;
+  return name;
+};
+
+/**
+ * The log as player 2 sees it: p1 and p2 swapped everywhere a side is named
+ * (`p2a: …`, `|split|p2`, `[of] p1a: …`), so the formatter's "you" is always p1.
+ */
+export const swapSides = (lines: string[]) => lines.map((l) => l.replace(/(^|[|\s])p([12])([a-z]?)(?=[:|]|$)/g, (_, pre: string, n: string, pos: string) => `${pre}p${n === "1" ? "2" : "1"}${pos}`));
+
+/** Showdown's details ("Emberkit, L12, F, shiny") → level and gender. */
+function details(s: string | undefined) {
+  const parts = (s ?? "").split(", ");
+  const level = Number(parts.find((p) => /^L\d+$/.test(p))?.slice(1) ?? 100);
+  const gender = parts.includes("F") ? ("female" as const) : parts.includes("M") ? ("male" as const) : null;
+  return { level, gender };
+}
+
 /** What one moment of a battle shows: a line of text, an HP bar moving, a creature sent out, the ball. */
 export type Step =
   | { text: string }
   | { hp: { side: "p1" | "p2"; hp: number; maxHp: number | null; status: string | null } }
-  | { switchIn: { name: string; hp: number; maxHp: number | null; status: string | null } }
+  | { switchIn: { name: string; hp: number; maxHp: number | null; status: string | null; side?: "p1" | "p2"; level?: number; gender?: "male" | "female" | null; look?: unknown } }
   | { ball: "throw" | "shake" | "caught" | "free" };
 
 export const stepTexts = (steps: Step[]) => steps.flatMap((s) => ("text" in s ? [s.text] : []));
@@ -61,7 +82,8 @@ export function formatLog(lines: string[], names: LogNames = defaultNames, hidde
   return stepTexts(formatSteps(lines, names, hidden));
 }
 
-export function formatSteps(lines: string[], names: LogNames = defaultNames, hidden: Set<string> = new Set()): Step[] {
+/** `foe`: a duel's other player (their switch-ins are shown and said: "Misty sent out Emberkit!"). */
+export function formatSteps(lines: string[], names: LogNames = defaultNames, hidden: Set<string> = new Set(), foe?: string): Step[] {
   const out: Step[] = [];
   let skip = 0;
   let afterSplit = false;
@@ -181,8 +203,12 @@ export function formatSteps(lines: string[], names: LogNames = defaultNames, hid
       case "drag":
         if (a[0].startsWith("p1")) {
           const name = a[0].split(": ")[1];
-          out.push({ switchIn: { name, ...condition(a[2]) } });
+          out.push({ switchIn: { name, ...condition(a[2]), ...(foe !== undefined ? { side: "p1" as const, ...details(a[1]) } : {}) } });
           say(`Go! ${name}!`);
+        } else if (foe !== undefined) {
+          const name = a[0].split(": ")[1];
+          out.push({ switchIn: { name, ...condition(a[2]), side: "p2", ...details(a[1]) } });
+          say(cmd === "drag" ? `${who(a[0])} was dragged out!` : `${foe} sent out ${name}!`);
         }
         break;
     }

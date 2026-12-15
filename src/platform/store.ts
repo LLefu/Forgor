@@ -7,8 +7,8 @@ import { isTauri } from "./env";
  * app (it only allows what the database's policies allow: reading the list).
  * The browser build (dev, e2e) uses an in-memory fake with the same behaviour.
  */
-const URL_ = "https://ltqtoxulavqwhsxywxej.supabase.co";
-const KEY = "sb_publishable_9jjI76AcEZ7AXTBAGrYkvA_pSnMtXjJ";
+export const STORE_URL = "https://ltqtoxulavqwhsxywxej.supabase.co";
+export const STORE_KEY = "sb_publishable_9jjI76AcEZ7AXTBAGrYkvA_pSnMtXjJ";
 
 export interface StorePlugin {
   id: string;
@@ -77,12 +77,12 @@ interface Row {
   updated_at: string;
 }
 
-const publicFile = (path: string) => `${URL_}/storage/v1/object/public/plugins/${path}`;
+const publicFile = (path: string) => `${STORE_URL}/storage/v1/object/public/plugins/${path}`;
 
 async function call<T>(input: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(input, { ...init, headers: { apikey: KEY, ...init.headers } });
+    res = await fetch(input, { ...init, headers: { apikey: STORE_KEY, ...init.headers } });
   } catch {
     throw new Error("Couldn't reach the plugin store. Check your internet connection.");
   }
@@ -96,10 +96,10 @@ async function call<T>(input: string, init: RequestInit = {}): Promise<T> {
 }
 
 function realStore(): StoreApi {
-  const fn = (name: string) => `${URL_}/functions/v1/${name}`;
+  const fn = (name: string) => `${STORE_URL}/functions/v1/${name}`;
   return {
     list: async () => {
-      const rows = await call<Row[]>(`${URL_}/rest/v1/store_plugins?select=*&order=installs.desc,updated_at.desc`);
+      const rows = await call<Row[]>(`${STORE_URL}/rest/v1/store_plugins?select=*&order=installs.desc,updated_at.desc`);
       return rows.map((r) => ({
         id: r.id,
         name: r.name,

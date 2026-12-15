@@ -16,6 +16,9 @@ import { STAT_NAMES, ballLabel, friendshipLabel, levelProgress, measure, natureM
 import { STARTER_LEVEL, STARTER_SPECIES } from "./game/starters";
 import { genTitle } from "./dexInfo";
 import { DexPanel } from "./DexPanel";
+import { DuelArea } from "./DuelParts";
+import { useDuels } from "./duelState";
+import { PlayerPanel, PlayersLayer, DevicePlayersButton, usePlayersLayer } from "./PlayerList";
 import { Dex, useDexLayer } from "./Dex";
 import { EntryHover, EntryPanel, useEntryByName } from "./DexEntries";
 import { english, number, refreshSave, openDex, closeDex, shownName, speciesName, creatureArtwork, spriteOf, title, useCreatureSprites, useFormById, usePokemonById, useResource, useSave, useSpeciesById } from "./shared";
@@ -29,7 +32,7 @@ import { CommandButton, DEVICE, DeviceCase, GenderMark, PixelBar, PixelStatus, P
 import { BallIcon } from "./Ball";
 
 /**
- * The Team page: your team (6) and the PC (boxes of 30). With nothing saved yet
+ * The Team page: your team (6) and the PC (boxes of 60). With nothing saved yet
  * it is the starter choice. Moving is HTML5 drag & drop between slots.
  */
 
@@ -274,7 +277,10 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
   const mine = useCreatures((s) => s.mine);
   const team = owned.filter((c) => c.at.place === "team");
   // A battle takes the team and PC's place (the side panel stays); it shows the creature that's out.
-  const fighting = useBattle((s) => !!s.battle);
+  const wildBattle = useBattle((s) => !!s.battle);
+  const dueling = useDuels((s) => !!s.duel);
+  // A wild battle or a duel: the team and PC aren't shown (switching is in the battle's TEAM menu).
+  const fighting = wildBattle || dueling;
   const fighter = useBattle((s) => s.state?.me.id ?? null);
   // Nothing picked = the side panel's "Select a creature" screen (no default pick).
   const current = owned.find((c) => c.id === (fighting && fighter ? fighter : mine)) ?? null;
@@ -282,7 +288,9 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
   const select = (id: string) => useCreatures.setState((s) => ({ mine: s.mine === id && !s.peek ? null : id, peek: null }));
   const peek = useCreatures((s) => s.peek);
   const dexOpen = useCreatures((s) => s.dexOpen);
+  const playersOpen = useCreatures((s) => s.playersOpen);
   const layer = useDexLayer();
+  const playersLayer = usePlayersLayer();
   const locked = useTeamLocked();
 
   // Not mid-battle (the battle's TEAM menu switches), nor while a wild creature is out (no lining up a counter after a look).
@@ -307,11 +315,15 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
         <div ref={scroller} className="@container/page min-w-0 flex-1 space-y-6 overflow-y-auto px-6 py-4" data-remember-scroll>
           {/* A wrapper that stays: the team/PC heights watch it, and the banner, wild card and battle inside it are each new elements. */}
           <div className="empty:hidden">
-            <EncounterCard />
+            {/* A duel (or a challenge) goes where the wild encounter does; the encounter waits meanwhile. */}
+            <DuelArea />
+            {!dueling && <EncounterCard />}
           </div>
           {/* The Dex slides up over the team and PC (mid-battle, where they aren't shown, it's a block of its own under the battle). */}
           <div className="relative">
           {layer.mounted && <Dex cover={!fighting} leaving={!layer.open} onGone={layer.gone} />}
+          {/* The player list, the same way (never both up). */}
+          {playersLayer.mounted && <PlayersLayer cover={!fighting} leaving={!playersLayer.open} onGone={playersLayer.gone} />}
           {/* Your team and PC can't be touched mid-battle: switching happens in the battle's own TEAM menu. */}
           {!fighting && (
           // The team and PC in a gadget's red casing. Wide: the team as a column on the left, the PC beside it. Narrow: the team on top.
@@ -359,10 +371,11 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
         <aside className={ASIDE} data-testid="creatures-aside">
           <DeviceCase lights className="flex min-h-0 flex-1 flex-col">
             <div className="mb-3 flex items-center gap-2">
-              <Plate className="min-w-0 flex-1">{dexOpen ? "Dex" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
+              <Plate className="min-w-0 flex-1">{dexOpen ? "Dex" : playersOpen ? "Player" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
+              <DevicePlayersButton />
               <DeviceDexButton />
               {/* The Dex button closes the Dex itself; × is for a Dex entry. */}
-              {!dexOpen && peek && (
+              {!dexOpen && !playersOpen && peek && (
                 <SquareButton title="Close" aria-label="Close" onClick={closeAside} data-testid="creatures-aside-close">
                   <X className="size-3.5" />
                 </SquareButton>
@@ -372,6 +385,10 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
               // What's picked in the Dex: a creature, or a move, ability or nature.
               <PaperScreen>
                 <DexPick />
+              </PaperScreen>
+            ) : playersOpen ? (
+              <PaperScreen>
+                <PlayerPanel />
               </PaperScreen>
             ) : peek ? (
               // A wild creature's entry in the device's look, battle facts first (DexPanel).
@@ -515,7 +532,7 @@ const PC_PAD = 8;
 
 /**
  * The PC: named boxes of `BOX_SIZE` slots (the user's design, Dec 2026). + adds a box, the select
- * shows another. A box's slots fill its area: the columns × rows of 30 closest to square, stretched
+ * shows another. A box's slots fill its area: the columns × rows of BOX_SIZE closest to square, stretched
  * to the edges (`fitBox`).
  */
 function PcSection({ owned, height, current, onSelect, onMove }: { owned: PlacedCreature[]; height: number | null; current: string | null; onSelect: (id: string) => void; onMove: (id: string, to: Placement) => void }) {

@@ -18,6 +18,8 @@ import type { PluginFiles } from "@/platform/plugins";
 import { zipPlugin } from "@/plugins/zip";
 import { fakeJira } from "@/platform/jira";
 import { fakeExact } from "@/platform/exact";
+import { fakePlayers } from "@/platform/creaturePlayers";
+import { fakeDuels } from "@/platform/creatureDuels";
 import { fakeGmail } from "@/platform/gmail";
 import { fakeCalendar } from "@/platform/calendar";
 import { fakeSlack, fakeSlackLinks } from "@/platform/slackView";
@@ -60,6 +62,8 @@ export default function App() {
             fakeJira,
             fakeBitbucket,
             fakeExact,
+            fakePlayers,
+            fakeDuels,
             fakeGmail,
             fakeCalendar,
             fakeSlackLinks,

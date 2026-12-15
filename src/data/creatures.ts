@@ -70,7 +70,7 @@ export const TEAM_SIZE = 6;
 export const DEFAULT_BALL = "poke-ball";
 export const MAX_FRIENDSHIP = 255;
 /** Slots in a PC box. */
-export const BOX_SIZE = 30;
+export const BOX_SIZE = 60;
 /**
  * Where a creature is: a team slot, or a slot in a PC box. Boxes are numbered from 0 (the "Main
  * box"); their names live with the plugin. A box without creatures is simply empty here.

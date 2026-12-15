@@ -9,6 +9,7 @@ import type { Step } from "./battle/log";
 import { addEffort, evolutionAt, movesLearnedBetween, movesOnEvolving, xpGained } from "./game/battleRules";
 import { MAX_LEVEL, MAX_MOVES, levelForXp, statsOf, xpForLevel, type KnownMove, type OwnedCreature } from "./game/rules";
 import { endEncounter, saveCurrentWild, useEncounters } from "./encounterState";
+import { countBattle, syncPlayer } from "./players";
 import { SAVE_KEY, creatureSprites, spriteOf } from "./shared";
 import { PLUGIN, dexFor, loadCreatures, useCreatures } from "./state";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
@@ -68,7 +69,10 @@ export interface Shown {
   ball: BallShown | null;
 }
 
-export const useBattle = create<BattleUi>(() => ({ battle: null, state: null, busy: false, after: [], finished: false, wild: null, shown: null, learning: null, evolving: null }));
+export const emptyBattle = (): BattleUi => ({ battle: null, state: null, busy: false, after: [], finished: false, wild: null, shown: null, learning: null, evolving: null });
+export const useBattle = create<BattleUi>(emptyBattle);
+/** The battle screen's store: the wild battle's (`useBattle`), or a duel's (duelState.ts) of the same shape. */
+export type BattleStore = typeof useBattle;
 
 /**
  * How long each moment shows (ms), like the games' text speed. e2e tests set
@@ -84,13 +88,18 @@ export const fast = () => {
 };
 let skipping = false;
 /** Plays the rest of what's showing at once (a click on the battle). */
-export function skipAhead() {
-  if (useBattle.getState().busy) skipping = true;
+export function skipAhead(store: BattleStore = useBattle) {
+  if (store.getState().busy) skipping = true;
 }
-const wait = (ms: number) => (fast() || skipping ? Promise.resolve() : new Promise<void>((r) => setTimeout(r, ms)));
+/** A new turn plays at its own pace again. */
+export const stopSkipping = () => {
+  skipping = false;
+};
+export const wait = (ms: number) => (fast() || skipping ? Promise.resolve() : new Promise<void>((r) => setTimeout(r, ms)));
 
 /** Plays steps onto what's shown: text appears line by line, HP bars move, the ball shakes. */
-async function play(steps: Step[], final: BattleState) {
+export async function play(steps: Step[], final: BattleState, store: BattleStore = useBattle) {
+  const useBattle = store;
   for (const [i, step] of steps.entries()) {
     const shown = useBattle.getState().shown;
     if (!shown) return;
@@ -106,6 +115,13 @@ async function play(steps: Step[], final: BattleState) {
       const next = { ...side, hp, maxHp: step.hp.maxHp ?? side.maxHp, status: step.hp.status as Side["status"], fainted: hp <= 0 };
       useBattle.setState({ shown: { ...shown, [key]: next } });
       if (step.hp.hp >= 0 && hp !== side.hp) await wait(PACE.hp);
+    } else if ("switchIn" in step && step.switchIn.side === "p2") {
+      // A duel's other player sends one out: its picture, then its box.
+      const s = step.switchIn;
+      const look = s.look as BattleUi["wild"] | undefined;
+      if (look) useBattle.setState({ wild: look });
+      useBattle.setState({ shown: { ...shown, wild: { id: s.name, name: s.name, level: s.level ?? shown.wild.level, gender: s.gender ?? null, hp: s.hp, maxHp: s.maxHp ?? shown.wild.maxHp, status: s.status as Side["status"], fainted: s.hp <= 0 } } });
+      await wait(PACE.switchIn);
     } else if ("switchIn" in step) {
       const member = final.team.find((t) => t.name === step.switchIn.name);
       if (member) {
@@ -122,8 +138,8 @@ async function play(steps: Step[], final: BattleState) {
   }
 }
 
-const showFinal = (state: BattleState) =>
-  useBattle.setState((x) => ({ shown: { me: state.me, wild: state.wild, log: state.log, ball: x.shown?.ball?.phase === "caught" ? x.shown.ball : null } }));
+export const showFinal = (state: BattleState, store: BattleStore = useBattle) =>
+  store.setState((x) => ({ shown: { me: state.me, wild: state.wild, log: state.log, ball: x.shown?.ball?.phase === "caught" ? x.shown.ball : null } }));
 
 const natures = new WeakMap<Dex, Promise<Nature[]>>();
 function naturesOf(dex: Dex) {
@@ -138,7 +154,7 @@ function naturesOf(dex: Dex) {
   return found;
 }
 
-async function fighterOf(dex: Dex, creature: OwnedCreature): Promise<Fighter> {
+export async function fighterOf(dex: Dex, creature: OwnedCreature): Promise<Fighter> {
   const [species, pokemon, all] = await Promise.all([dex.get("pokemon-species", creature.speciesId), dex.get("pokemon", creature.pokemonId), naturesOf(dex)]);
   return { creature, species, pokemon, nature: all.find((n) => n.name === creature.nature) ?? null };
 }
@@ -151,7 +167,7 @@ export async function maxHpOf(dex: Dex, c: OwnedCreature): Promise<number> {
 const currentDex = () => dexFor(useCreatures.getState().api);
 const refresh = () => queryClient.invalidateQueries({ queryKey: SAVE_KEY });
 
-const ended = (phase: string) => phase === "won" || phase === "lost" || phase === "ran" || phase === "caught";
+export const ended = (phase: string) => phase === "won" || phase === "lost" || phase === "ran" || phase === "caught" || phase === "over";
 const keep = (battle: WildBattle | null) => setPluginValue(PLUGIN, "battle", battle && !ended(battle.phase) ? battle.save() : null);
 
 /** Picks up a battle saved before a restart, if it's still about the wild creature in the grass. */
@@ -276,6 +292,9 @@ async function settle(battle: WildBattle) {
     if (phase === "lost") await say("Your team has fainted. It heals over time, and fully when the next creatures arrive.");
   } finally {
     await endEncounter(phase === "won" || phase === "caught" ? "up" : phase === "ran" ? "reset" : "keep");
+    // The player list's counters, then your row in it (players.ts).
+    await countBattle({ won: phase === "won" || phase === "caught", caught: phase === "caught" }).catch((e: unknown) => console.warn("Couldn't count the battle", e));
+    void syncPlayer().catch((e: unknown) => console.warn("Couldn't upload your Creatures stats", e));
     await refresh();
     useBattle.setState({ finished: true });
   }
