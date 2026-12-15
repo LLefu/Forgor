@@ -147,6 +147,8 @@ export function Sidebar() {
       </div>
 
       <div className="space-y-px border-t px-2 py-2">
+        {/* Plugins' blocks above it all (the Creatures team). */}
+        <PluginSidebarBottom part="sidebarShelf" />
         <UpdateNotice />
         <AIActivity />
         {/* Plugins' rows (the meeting bar), then the buttons as icons in one row. */}
@@ -213,6 +215,7 @@ export function SidebarRail() {
           ))}
         </nav>
         <div className="mt-auto flex shrink-0 flex-col items-center gap-0.5 pt-2">
+          <PluginSidebarBottom part="sidebarShelf" />
           <UpdateNotice />
           <AIActivity />
           <PluginSidebarBottom />

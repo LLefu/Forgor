@@ -96,14 +96,14 @@ export function usePluginSidebarItems() {
 }
 
 /** Built-in plugins' rows at the bottom of the sidebar, above its buttons (`sidebarBottom`: the meeting bar). */
-export function PluginSidebarBottom() {
+export function PluginSidebarBottom({ part = "sidebarBottom" }: { part?: "sidebarBottom" | "sidebarShelf" }) {
   const plugins = useEnabledPlugins();
   return (
     <>
       {plugins
-        .filter((p) => p.sidebarBottom)
+        .filter((p) => p[part])
         .map((p) => {
-          const Row = p.sidebarBottom!;
+          const Row = p[part]!;
           return (
             <PluginBoundary key={p.id} id={p.id} plugin={p.name} quiet>
               <Row />

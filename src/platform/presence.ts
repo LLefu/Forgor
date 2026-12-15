@@ -12,13 +12,15 @@ export interface Presence {
   idleSec: number | null;
   /** A Forgor window is the focused window. */
   focused: boolean;
+  /** The screen is locked (macOS); null where the system doesn't say. */
+  locked: boolean | null;
 }
 
 let lastInput = Date.now();
 let listening = false;
 
 /** The browser build's presence (e2e: `__wn.fakePresence`); unset fields come from the page. */
-export const fakePresence: { idleSec?: number | null; focused?: boolean } = {};
+export const fakePresence: { idleSec?: number | null; focused?: boolean; locked?: boolean | null } = {};
 
 function pagePresence(): Presence {
   if (!listening) {
@@ -28,6 +30,7 @@ function pagePresence(): Presence {
   return {
     idleSec: fakePresence.idleSec !== undefined ? fakePresence.idleSec : (Date.now() - lastInput) / 1000,
     focused: fakePresence.focused ?? document.hasFocus(),
+    locked: fakePresence.locked ?? null,
   };
 }
 

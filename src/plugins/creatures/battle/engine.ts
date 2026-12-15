@@ -1,0 +1,450 @@
+import { Battle, Dex, toID, type ModdedDex, type Pokemon as SimPokemon } from "@pkmn/sim";
+import type { Nature, Pokemon, Species } from "../dex/format";
+import { escapes, isStatus, throwBall, type Status } from "../game/battleRules";
+import { STAT_NAMES, cryptoRng, type KnownMove, type OwnedCreature, type Rng } from "../game/rules";
+import { formatSteps, stepTexts, type Step } from "./log";
+
+/**
+ * A battle against a wild creature, run by Pokémon Showdown's engine
+ * (@pkmn/sim, MIT): the main games' turn order, damage, abilities, moves and
+ * statuses (Generation IX). Our creatures come from the game's API, so each
+ * battle makes a small Showdown "mod" with those species (keyed `forgor<id>`)
+ * on top of Showdown's own moves and abilities, which the API's names must
+ * match (`water-gun` = Showdown's `watergun`). Running away and catching aren't
+ * part of Showdown: they're the games' formulas (game/battleRules.ts), and a
+ * failed try costs the turn through a hidden move that does nothing.
+ */
+
+export interface Fighter {
+  creature: OwnedCreature;
+  pokemon: Pokemon;
+  species: Species;
+  nature: Pick<Nature, "increased_stat" | "decreased_stat"> | null;
+}
+
+export interface BattleSetup {
+  /** Your team in order (fainted ones too: they can't be sent out). */
+  team: Fighter[];
+  wild: Fighter;
+  /** How many kinds you've caught (critical captures). */
+  caughtKinds?: number;
+  rng?: Rng;
+}
+
+export type Phase = "choose" | "switch" | "won" | "lost" | "ran" | "caught";
+
+export interface MoveChoice {
+  /** 1-based, as Showdown counts. */
+  slot: number;
+  /** The API's name (`water-gun`), or Showdown's id for Struggle. */
+  name: string;
+  label: string;
+  pp: number;
+  maxPp: number;
+  disabled: boolean;
+}
+
+export interface Side {
+  id: string;
+  name: string;
+  level: number;
+  hp: number;
+  maxHp: number;
+  status: Status | null;
+  fainted: boolean;
+}
+
+export interface BattleState {
+  phase: Phase;
+  turn: number;
+  me: Side;
+  wild: Side;
+  team: (Side & { active: boolean })[];
+  moves: MoveChoice[];
+  /** What happened, as sentences, oldest first. */
+  log: string[];
+  /** The same as moments to play back one by one (text, HP bars, send-outs, the ball). */
+  steps: Step[];
+}
+
+/** A battle as saved between turns (plugin storage), to pick it up again after a restart. */
+export interface SavedBattle {
+  v: 1;
+  format: string;
+  /** Showdown's own serialized battle. */
+  battle: unknown;
+  /** The creatures as they were when it started (the species to rebuild). */
+  team: OwnedCreature[];
+  wild: OwnedCreature;
+  teamOrder: string[];
+  steps: Step[];
+  seen: string[];
+  escapeTries: number;
+  result: Phase | null;
+  caughtKinds: number;
+}
+
+export interface Outcome {
+  phase: Phase;
+  /** Each of your creatures as it is now. */
+  team: Pick<OwnedCreature, "id" | "hp" | "status" | "moves">[];
+  /** Your creatures that were sent out and are still standing (full experience). */
+  participants: string[];
+  wild: Pick<OwnedCreature, "hp" | "status">;
+}
+
+const STAY = "forgorstay";
+const STAT_IDS: Record<string, string> = { hp: "hp", attack: "atk", defense: "def", "special-attack": "spa", "special-defense": "spd", speed: "spe" };
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const speciesKey = (p: Pokemon) => `forgor${p.id}`;
+const englishName = (s: Species) => (s.names.find((n) => n.language.name === "en") ?? s.names[0])?.name;
+
+/** The display name: a nickname, else the species' English name. */
+export const fighterName = (f: Fighter) => (f.creature.nickname || englishName(f.species) || capital(f.species.name)).slice(0, 18);
+
+function natureFor(nature: Fighter["nature"]): string {
+  const plus = nature?.increased_stat?.name;
+  const minus = nature?.decreased_stat?.name;
+  if (!plus || !minus || plus === minus) return "Serious";
+  const found = Dex.natures.all().find((n) => n.plus === STAT_IDS[plus] && n.minus === STAT_IDS[minus]);
+  return found?.name ?? "Serious";
+}
+
+function abilityFor(name: string): string {
+  const a = Dex.abilities.get(toID(name));
+  return a.exists ? a.name : "No Ability";
+}
+
+/** The Showdown moves a creature's known moves are; throws for ones Showdown doesn't have. */
+function movesFor(f: Fighter): string[] {
+  const unknown = f.creature.moves.filter((m) => !Dex.moves.get(toID(m.name)).exists).map((m) => m.name);
+  if (unknown.length) throw new Error(`${fighterName(f)} knows moves the battle engine doesn't have: ${unknown.join(", ")}. Use the main games' move names in the API.`);
+  return f.creature.moves.map((m) => toID(m.name));
+}
+
+function speciesData(f: Fighter) {
+  const p = f.pokemon;
+  const base = Object.fromEntries(STAT_NAMES.map((s) => [STAT_IDS[s], p.stats.find((x) => x.stat.name === s)?.base_stat ?? 1]));
+  const abilities: Record<string, string> = { 0: abilityFor(f.creature.ability) };
+  return {
+    num: p.id,
+    name: englishName(f.species) || capital(f.species.name),
+    types: [...p.types].sort((a, b) => a.slot - b.slot).map((t) => capital(t.type.name)),
+    baseStats: base,
+    abilities,
+    heightm: p.height / 10,
+    weightkg: Math.max(0.1, p.weight / 10),
+    eggGroups: ["Undiscovered"],
+    ...(f.species.gender_rate < 0 ? { gender: "N" } : {}),
+  };
+}
+
+function setOf(f: Fighter) {
+  const c = f.creature;
+  return {
+    name: fighterName(f),
+    species: speciesKey(f.pokemon),
+    level: c.level,
+    moves: movesFor(f),
+    ability: abilityFor(c.ability),
+    nature: natureFor(f.nature),
+    evs: Object.fromEntries(STAT_NAMES.map((s) => [STAT_IDS[s], c.evs[s]])),
+    ivs: Object.fromEntries(STAT_NAMES.map((s) => [STAT_IDS[s], c.ivs[s]])),
+    gender: c.gender === "female" ? "F" : c.gender === "male" ? "M" : "N",
+    shiny: c.shiny,
+    item: "",
+  };
+}
+
+/**
+ * The Showdown mod for these fighters, under a format name of the battle's own.
+ * The format is also put on Showdown's base dex: restoring a saved battle
+ * (`Battle.fromJSON`) looks the format up there.
+ */
+function modFor(fighters: Fighter[], format: string): ModdedDex {
+  const Pokedex = Object.fromEntries(fighters.map((f) => [speciesKey(f.pokemon), speciesData(f)]));
+  const Moves = {
+    [STAY]: { num: -1001, name: "Stay", accuracy: true, basePower: 0, category: "Status", pp: 64, noPPBoosts: true, priority: 7, flags: {}, target: "self", type: "???", onTryMove: () => null },
+  };
+  const formats = [{ name: format, mod: "forgor", ruleset: [] }];
+  const dex = Dex.mod("forgor", { Scripts: { inherit: "base" }, Pokedex, Moves, Formats: formats } as never);
+  if (!Dex.formats.get(toID(format)).exists) Dex.formats.extend(formats as never);
+  return dex;
+}
+
+/** The battle's own copy of a creature's state, set from the save. */
+function restore(p: SimPokemon, c: OwnedCreature) {
+  p.m.forgorId = c.id;
+  for (const slot of p.moveSlots) {
+    const known = c.moves.find((m) => toID(m.name) === slot.id);
+    if (known) {
+      slot.pp = Math.max(0, Math.min(known.pp, known.maxPp));
+      slot.maxpp = known.maxPp;
+    }
+  }
+  if (c.hp <= 0) {
+    p.hp = 0;
+    p.fainted = true;
+    p.status = "fnt" as never;
+    return;
+  }
+  p.sethp(Math.min(c.hp, p.maxhp));
+  if (isStatus(c.status)) p.setStatus(c.status === "tox" ? "psn" : c.status, null, null, true);
+}
+
+export class WildBattle {
+  private readonly battle: Battle;
+  private readonly rng: Rng;
+  private readonly fighters = new Map<string, Fighter>();
+  /** Your team's ids in your order. */
+  private readonly teamOrder: string[];
+  private readonly wildFighter: Fighter;
+  private readonly seen = new Set<string>();
+  private readonly steps: Step[] = [];
+  private from: number;
+  private escapeTries = 0;
+  private result: Phase | null = null;
+  private readonly caughtKinds: number;
+
+  private readonly format: string;
+  private readonly started: { team: OwnedCreature[]; wild: OwnedCreature };
+
+  /** Picks a saved battle up again; `setup` has the same creatures (as they were when it started). */
+  static resume(saved: SavedBattle, setup: BattleSetup): WildBattle {
+    return new WildBattle(setup, saved);
+  }
+
+  constructor(setup: BattleSetup, saved?: SavedBattle) {
+    this.rng = setup.rng ?? cryptoRng;
+    this.wildFighter = setup.wild;
+    if (saved) {
+      for (const f of setup.team) this.fighters.set(f.creature.id, f);
+      this.teamOrder = saved.teamOrder;
+      this.caughtKinds = saved.caughtKinds;
+      this.format = saved.format;
+      this.started = { team: saved.team, wild: saved.wild };
+      modFor([...setup.team, setup.wild], saved.format);
+      this.battle = Battle.fromJSON(saved.battle as never);
+      this.from = this.battle.log.length;
+      this.steps.push(...saved.steps);
+      for (const id of saved.seen) this.seen.add(id);
+      this.escapeTries = saved.escapeTries;
+      this.result = saved.result;
+      return;
+    }
+    const standing = setup.team.filter((f) => f.creature.hp > 0);
+    if (!standing.length) throw new Error("Your whole team has fainted. Give it time to rest.");
+    // The first one still standing goes out first.
+    const team = [standing[0], ...setup.team.filter((f) => f !== standing[0])];
+    for (const f of team) this.fighters.set(f.creature.id, f);
+    this.teamOrder = setup.team.map((f) => f.creature.id);
+    this.caughtKinds = setup.caughtKinds ?? 0;
+    this.started = { team: setup.team.map((f) => f.creature), wild: setup.wild.creature };
+    this.format = `[Gen 9] Forgor Wild ${Math.floor(this.rng() * 2 ** 32).toString(36)}`;
+    const dex = modFor([...team, setup.wild], this.format);
+    const seed = [0, 0, 0, 0].map(() => Math.floor(this.rng() * 0x10000)).join(",") as `${number},${string}`;
+    this.battle = new Battle({ formatid: toID(this.format) as never, seed }, dex);
+    this.battle.setPlayer("p1", { name: "You", team: team.map(setOf) as never });
+    this.battle.setPlayer("p2", { name: "Wild", team: [setOf(setup.wild)] as never });
+    team.forEach((f, i) => restore(this.battle.p1.pokemon[i], f.creature));
+    restore(this.battle.p2.pokemon[0], setup.wild.creature);
+    this.from = this.battle.log.length;
+    this.noteActive();
+    const lead = this.battle.p1.active[0];
+    this.say(`A wild ${fighterName(setup.wild)} appeared!`);
+    this.say(`Go! ${fighterName(this.fighters.get(lead.m.forgorId as string)!)}!`);
+  }
+
+  /** Everything needed to pick this battle up again. */
+  save(): SavedBattle {
+    return {
+      v: 1,
+      format: this.format,
+      battle: this.battle.toJSON(),
+      team: this.started.team,
+      wild: this.started.wild,
+      teamOrder: this.teamOrder,
+      steps: this.steps,
+      seen: [...this.seen],
+      escapeTries: this.escapeTries,
+      result: this.result,
+      caughtKinds: this.caughtKinds,
+    };
+  }
+
+  private say(text: string) {
+    this.steps.push({ text });
+  }
+
+  private noteActive() {
+    const id = this.battle.p1.active[0]?.m.forgorId as string | undefined;
+    if (id) this.seen.add(id);
+  }
+
+  private flush() {
+    const fresh = this.battle.log.slice(this.from);
+    this.from = this.battle.log.length;
+    this.steps.push(...formatSteps(fresh, undefined, new Set(["Stay"])));
+  }
+
+  private side(p: SimPokemon, f: Fighter): Side {
+    const status = p.status && p.status !== ("fnt" as never) ? (p.status as Status) : null;
+    return { id: f.creature.id, name: fighterName(f), level: p.level, hp: p.hp, maxHp: p.maxhp, status, fainted: p.fainted || p.hp <= 0 };
+  }
+
+  get phase(): Phase {
+    if (this.result) return this.result;
+    if (this.battle.ended) return this.battle.winner === "You" ? "won" : "lost";
+    return this.battle.p1.requestState === "switch" ? "switch" : "choose";
+  }
+
+  state(): BattleState {
+    const active = this.battle.p1.active[0];
+    const me = this.fighters.get(active.m.forgorId as string)!;
+    // Read from the creature (Showdown's first request was made before the save's PP was put back).
+    const moves = (active.fainted ? [] : active.getMoves())
+      .map((m, i) => {
+        const known = me.creature.moves.find((k) => toID(k.name) === m.id);
+        return { slot: i + 1, name: known?.name ?? m.id, label: m.move, pp: m.pp ?? 0, maxPp: m.maxpp ?? 0, disabled: !!m.disabled };
+      })
+      .filter((m) => m.name !== STAY);
+    return {
+      phase: this.phase,
+      turn: this.battle.turn,
+      me: this.side(active, me),
+      wild: this.side(this.battle.p2.pokemon[0], this.wildFighter),
+      team: this.battle.p1.pokemon
+        .map((p) => ({ ...this.side(p, this.fighters.get(p.m.forgorId as string)!), active: p === active }))
+        .sort((a, b) => this.order(a.id) - this.order(b.id)),
+      moves,
+      log: stepTexts(this.steps),
+      steps: [...this.steps],
+    };
+  }
+
+  private order(id: string) {
+    return this.teamOrder.indexOf(id);
+  }
+
+  private wildChoice(): string {
+    const moves = this.battle.p2.active[0].getMoves() as { disabled?: boolean | string; pp?: number }[];
+    const usable = moves.map((m, i) => ({ m, i })).filter(({ m }) => !m.disabled && (m.pp === undefined || m.pp > 0));
+    if (!usable.length) return "move 1"; // Struggle
+    return `move ${usable[Math.floor(this.rng() * usable.length)].i + 1}`;
+  }
+
+  private turn(mine: string) {
+    if (this.battle.p2.requestState === "move") this.battle.choose("p2", this.wildChoice());
+    this.battle.choose("p1", mine);
+    this.noteActive();
+    this.flush();
+  }
+
+  /** Use the move in this slot (1-based). */
+  move(slot: number) {
+    if (this.phase !== "choose") throw new Error("You can't choose a move now.");
+    this.turn(`move ${slot}`);
+  }
+
+  /** Send out another of your creatures (by its id). Switching in place of a move costs the turn. */
+  switchTo(id: string) {
+    const phase = this.phase;
+    if (phase !== "choose" && phase !== "switch") throw new Error("You can't switch now.");
+    const at = this.battle.p1.pokemon.findIndex((p) => p.m.forgorId === id);
+    const p = this.battle.p1.pokemon[at];
+    if (!p || p.fainted || p.hp <= 0) throw new Error("That creature can't battle.");
+    if (p === this.battle.p1.active[0]) throw new Error("It's already battling.");
+    if (phase === "switch") {
+      this.battle.choose("p1", `switch ${at + 1}`);
+      this.noteActive();
+      this.flush();
+    } else this.turn(`switch ${at + 1}`);
+  }
+
+  /** The turn goes by without your creature doing anything (a failed escape or throw). */
+  private wasteTurn() {
+    const p = this.battle.p1.active[0];
+    const slot = { id: STAY, move: "Stay", pp: 64, maxpp: 64, target: "self", disabled: false, used: false } as never;
+    p.moveSlots.push(slot);
+    try {
+      this.turn(`move ${p.moveSlots.length}`);
+    } finally {
+      p.moveSlots = p.moveSlots.filter((m) => m.id !== STAY);
+    }
+  }
+
+  /** Try to run away; true when you got away. */
+  run(): boolean {
+    if (this.phase !== "choose") throw new Error("You can't run now.");
+    const me = this.battle.p1.active[0];
+    const wild = this.battle.p2.active[0];
+    this.escapeTries++;
+    const request = this.battle.p1.activeRequest as { active?: { trapped?: boolean; maybeTrapped?: boolean }[] } | null;
+    const got = escapes(
+      {
+        speed: me.getStat("spe"),
+        wildSpeed: wild.getStat("spe"),
+        attempt: this.escapeTries,
+        alwaysEscapes: me.hasType("Ghost") || me.hasAbility("runaway"),
+        trapped: !!request?.active?.[0]?.trapped,
+      },
+      this.rng,
+    );
+    if (got) {
+      this.say("You got away safely!");
+      this.result = "ran";
+      return true;
+    }
+    this.say("You couldn't get away!");
+    this.wasteTurn();
+    return false;
+  }
+
+  /** Throw a ball (the basic ball = 1); true when it's caught. */
+  throwBall(ball = 1): boolean {
+    if (this.phase !== "choose") throw new Error("You can't throw a ball now.");
+    const wild = this.battle.p2.pokemon[0];
+    const name = fighterName(this.wildFighter);
+    const status = wild.status && isStatus(wild.status) ? wild.status : null;
+    const result = throwBall(
+      { maxHp: wild.maxhp, hp: wild.hp, captureRate: this.wildFighter.species.capture_rate, level: wild.level, status, ball, caughtKinds: this.caughtKinds },
+      this.rng,
+    );
+    this.say("You threw a ball!");
+    this.steps.push({ ball: "throw" });
+    if (result.critical) this.say("A critical capture!");
+    for (let i = 0; i < result.shakes; i++) this.steps.push({ ball: "shake" });
+    if (result.caught) {
+      this.steps.push({ ball: "caught" });
+      this.say(`Gotcha! The wild ${name} was caught!`);
+      this.result = "caught";
+      return true;
+    }
+    this.steps.push({ ball: "free" });
+    this.say(["Oh no! It broke free!", "Aww! It appeared to be caught!", "Aargh! Almost had it!", "Gah! It was so close, too!"][result.shakes] ?? "It broke free!");
+    this.wasteTurn();
+    return false;
+  }
+
+  /** Everything the save needs once the battle ends (or after each turn). */
+  outcome(): Outcome {
+    const team = this.battle.p1.pokemon.map((p) => {
+      const f = this.fighters.get(p.m.forgorId as string)!;
+      const fainted = p.fainted || p.hp <= 0;
+      const status = !fainted && p.status && isStatus(p.status) ? (p.status === "tox" ? "psn" : p.status) : null;
+      const moves: KnownMove[] = f.creature.moves.map((m) => {
+        const slot = p.baseMoveSlots.find((s) => s.id === toID(m.name));
+        return slot ? { ...m, pp: Math.max(0, Math.min(m.maxPp, slot.pp)) } : m;
+      });
+      return { id: f.creature.id, hp: fainted ? 0 : p.hp, status, moves };
+    });
+    const wild = this.battle.p2.pokemon[0];
+    const wildFainted = wild.fainted || wild.hp <= 0;
+    return {
+      phase: this.phase,
+      team,
+      participants: [...this.seen].filter((id) => team.find((t) => t.id === id)?.hp),
+      wild: { hp: wildFainted ? 0 : wild.hp, status: !wildFainted && wild.status && isStatus(wild.status) ? (wild.status === "tox" ? "psn" : wild.status) : null },
+    };
+  }
+}

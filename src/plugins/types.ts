@@ -55,6 +55,12 @@ export interface Plugin {
    */
   sidebarBottom?: ComponentType;
   /**
+   * Built-in plugins only (sanitizeDefinition drops it; not in the public API): a block at the
+   * bottom of the sidebar, above the update notice, AI activity and `sidebarBottom` rows (the
+   * Creatures team). Also drawn in the collapsed sidebar, inside `NavCompactContext`.
+   */
+  sidebarShelf?: ComponentType;
+  /**
    * Built-in plugins only (sanitizeDefinition drops it; not in the public API, 2.1.1): how an Overview row
    * without a client (one of this plugin's items, or a todo it made) gets one. Linking is for everything
    * from the same place (a sender, a channel, a repository), so later ones go there too.

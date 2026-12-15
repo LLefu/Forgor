@@ -26,13 +26,14 @@ import { browserPlugin } from "./browser";
 import { protonPassPlugin } from "./proton-pass";
 import { keeperPlugin } from "./keeper";
 import { exactPlugin } from "./exact";
+import { creaturesPlugin } from "./creatures";
 
 /**
  * Every plugin the app knows, in the order their contributions appear:
  * the built-in ones, then community plugins (community.tsx). The app reads
  * contributions only through here (and only of enabled plugins).
  */
-export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin, slackForgorPlugin, gmailForgorPlugin, googleCalendarPlugin, exactPlugin, hubspotPlugin, browserPlugin, protonPassPlugin, keeperPlugin];
+export const PLUGINS: Plugin[] = [meetingsPlugin, writingPlugin, jiraPlugin, bitbucketPlugin, chatPlugin, codePlugin, slackForgorPlugin, gmailForgorPlugin, googleCalendarPlugin, exactPlugin, hubspotPlugin, browserPlugin, protonPassPlugin, keeperPlugin, creaturesPlugin];
 const BUILT_IN = PLUGINS.length;
 
 addRemoteQueries(PLUGINS.flatMap((p) => p.remoteQueries ?? []));

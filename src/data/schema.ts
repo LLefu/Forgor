@@ -171,6 +171,33 @@ export const MIGRATIONS: string[][] = [
     )`,
     `CREATE INDEX IF NOT EXISTS browser_visits_at ON browser_visits(at)`,
   ],
+  // v15: the Creatures game's save (data/creatures.ts): one row per creature you own, with only what is its own
+  // (what its species is comes from the game's API). `place` = team (slot 0–5, in order) or box (box n, slot 0–29).
+  [
+    `CREATE TABLE IF NOT EXISTS game_creatures (
+      id TEXT PRIMARY KEY,
+      species_id INTEGER NOT NULL,
+      pokemon_id INTEGER NOT NULL,
+      nickname TEXT,
+      level INTEGER NOT NULL,
+      xp INTEGER NOT NULL,
+      nature TEXT NOT NULL,
+      ability TEXT NOT NULL,
+      gender TEXT,
+      shiny INTEGER NOT NULL DEFAULT 0,
+      ivs TEXT NOT NULL,
+      evs TEXT NOT NULL,
+      moves TEXT NOT NULL,
+      hp INTEGER NOT NULL,
+      caught_at TEXT NOT NULL,
+      origin TEXT NOT NULL,
+      place TEXT NOT NULL,
+      box INTEGER,
+      slot INTEGER NOT NULL
+    )`,
+  ],
+  // v16: a creature's lasting status after a battle (burn, sleep…), null = none.
+  [`ALTER TABLE game_creatures ADD COLUMN status TEXT`],
 ];
 
 export async function migrate(sql: SqlDriver): Promise<void> {

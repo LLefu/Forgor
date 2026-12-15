@@ -5,6 +5,13 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Added
+- **Creatures** (new built-in plugin, off by default; Creatures 0.1.0): a creature-collecting game that runs next to your work. Its creatures come from any API in PokeAPI's v2 format (Settings: the API address; empty = a small built-in starter set).
+  - Pick a starter, keep a team of six and a PC with boxes (slots per box are yours to choose); drag creatures between them. Your team shows in the sidebar.
+  - The Dex lists every creature, move, ability and nature of the API; hover a move, ability or nature anywhere for its details, click it to open it in the Dex.
+  - Every hour Forgor runs (not while the Mac is locked or asleep), a wild creature shows up in the grass in the sidebar; up to eight wait for you.
+  - Battle them with the main games' rules (turn order, damage, types, abilities, statuses), run away, or throw a ball to catch them. The creatures that fought share the experience and get the effort values; they grow levels, learn moves (pick one to forget when they know four) and evolve. Your creatures heal fully over an hour of running time. A battle picks up where it was after a restart.
+
 ### Changed
 - **New app icon**: an F made of the window's own panels (sidebar, top bar, a card), frosted glass with a soft light behind each one and the sidebar's three dots, in Forgor's new look.
 - macOS builds are for Apple Silicon Macs only: Intel Macs are no longer supported.
