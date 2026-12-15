@@ -1,4 +1,5 @@
 import { onTauriEvent } from "./events";
+import { viewLife } from "./viewLife";
 import { isTauri } from "./env";
 
 /**
@@ -268,13 +269,12 @@ export async function setGmailThreadLabel(email: string, thread: string, label: 
 
 // ------------------------------------------------------------------ webview
 
-export async function startGmailView() {
-  if (isTauri()) await call("gmail_view_start");
-}
-
-export async function stopGmailView() {
-  if (isTauri()) await call("gmail_view_stop");
-}
+const gmailView = viewLife(
+  () => (isTauri() ? call("gmail_view_start") : Promise.resolve()),
+  () => (isTauri() ? call("gmail_view_stop") : Promise.resolve()),
+);
+export const startGmailView = () => gmailView.start();
+export const stopGmailView = () => gmailView.stop();
 
 /** Shows the webview over this rectangle (CSS pixels of this page; `zoom` is the page zoom). */
 export async function placeGmailView(rect: { x: number; y: number; width: number; height: number; viewport: number; window: string }, zoom: number) {

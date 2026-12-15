@@ -312,8 +312,50 @@ pub fn app_window_close(app: AppHandle, webview: Webview, id: String) -> Result<
     Ok(())
 }
 
+/// Closes a child webview for good. wry's `Drop` retains every closed WKWebView
+/// (wry 0.55 `InnerWebView::drop`), so without this its page, and the WebKit
+/// process running it, stayed alive forever: each close + re-create (plugins'
+/// stop/start, StrictMode, page reloads) left a WebContent process behind.
+/// Always close webviews through this (or `close_webview_window`), never `.close()`.
+pub fn close_webview(view: &Webview) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    let _ = view.with_webview(|w| end_page(w.inner()));
+    view.close()
+}
+
+/// The same for a window with its own webview (pop-outs, pop-ups).
+pub fn close_webview_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    let _ = window.with_webview(|w| end_page(w.inner()));
+    window.close()
+}
+
+/// Closes the WKWebView's page (WebKit's private `_close`, what its dealloc does),
+/// which ends its WebContent process once no other page uses it.
+#[cfg(target_os = "macos")]
+fn end_page(web: *mut std::ffi::c_void) {
+    use objc2::runtime::AnyObject;
+    use objc2::{msg_send, sel};
+    if web.is_null() {
+        return;
+    }
+    // SAFETY: wry's WKWebView, on the main thread (with_webview runs there); the
+    // private selector is checked first (an unknown one would throw).
+    unsafe {
+        let web: &AnyObject = &*web.cast();
+        let can: bool = msg_send![web, respondsToSelector: sel!(_close)];
+        if can {
+            let _: () = msg_send![web, _close];
+        }
+    }
+}
+
 fn close(app: &AppHandle, label: &str) {
     let Some(window) = app.get_window(label) else { return };
+    #[cfg(target_os = "macos")]
+    if let Some(own) = app.get_webview(label) {
+        let _ = own.with_webview(|w| end_page(w.inner()));
+    }
     if let Some(main) = app.get_window("main") {
         for view in window.webviews() {
             if view.label() != label {

@@ -1,4 +1,5 @@
 import { onTauriEvent } from "./events";
+import { viewLife } from "./viewLife";
 import { isTauri } from "./env";
 
 /**
@@ -71,13 +72,12 @@ export async function calendarEvents(email: string, from: number, to: number): P
   return call<CalEvent[]>("gcal_events", { email, from, to });
 }
 
-export async function startCalendarView() {
-  if (isTauri()) await call("calendar_view_start");
-}
-
-export async function stopCalendarView() {
-  if (isTauri()) await call("calendar_view_stop");
-}
+const calendarView = viewLife(
+  () => (isTauri() ? call("calendar_view_start") : Promise.resolve()),
+  () => (isTauri() ? call("calendar_view_stop") : Promise.resolve()),
+);
+export const startCalendarView = () => calendarView.start();
+export const stopCalendarView = () => calendarView.stop();
 
 type Rect = { x: number; y: number; width: number; height: number; viewport: number; window: string };
 const scaled = (rect: Rect, zoom: number) => ({ x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom, viewport: rect.viewport * zoom, window: rect.window });

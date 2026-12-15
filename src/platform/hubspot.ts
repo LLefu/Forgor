@@ -1,5 +1,6 @@
 import { withReadableErrors } from "@/lib/serviceError";
 import { onTauriEvent } from "./events";
+import { viewLife } from "./viewLife";
 import { isTauri } from "./env";
 
 /**
@@ -342,8 +343,12 @@ export async function onTermEvent(fn: (e: TermEvent) => void): Promise<() => voi
 
 const viewListeners = new Set<(e: ViewEvent) => void>();
 
-export const startHubspotView = () => (isTauri() ? call("hubspot_view_start") : Promise.resolve());
-export const stopHubspotView = () => (isTauri() ? call("hubspot_view_stop") : Promise.resolve());
+const hubspotView = viewLife(
+  () => (isTauri() ? call("hubspot_view_start") : Promise.resolve()),
+  () => (isTauri() ? call("hubspot_view_stop") : Promise.resolve()),
+);
+export const startHubspotView = () => hubspotView.start();
+export const stopHubspotView = () => hubspotView.stop();
 
 /** `area`: the tab's whole width when the page is narrower (a device width), where a docked Web Inspector goes next to it. */
 export function placeHubspotView(rect: { x: number; y: number; width: number; height: number; viewport: number; window: string }, zoom: number, area?: { x: number; width: number }): Promise<void> {

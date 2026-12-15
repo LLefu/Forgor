@@ -206,7 +206,7 @@ pub async fn keeper_view_close(app: AppHandle, webview: Webview, account: Option
     for (name, view) in app.webviews() {
         let Some(id) = name.strip_prefix(PREFIX) else { continue };
         if valid_account(id) && account.as_deref().is_none_or(|a| a == id) {
-            view.close().map_err(|e| e.to_string())?;
+            crate::windows::close_webview(&view).map_err(|e| e.to_string())?;
             if let Some(map) = lock(&REGIONS).as_mut() {
                 map.remove(id);
             }
@@ -223,7 +223,7 @@ pub async fn keeper_view_forget(app: AppHandle, webview: Webview, account: Strin
         return Err("Not a Keeper account.".into());
     }
     if let Some(view) = app.get_webview(&label(&account)) {
-        view.close().map_err(|e| e.to_string())?;
+        crate::windows::close_webview(&view).map_err(|e| e.to_string())?;
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
     crate::browser_page::remove_store(&app, store_of(&account));

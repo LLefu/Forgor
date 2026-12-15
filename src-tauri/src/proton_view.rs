@@ -185,7 +185,7 @@ pub async fn proton_view_reload(app: AppHandle, webview: Webview) -> Result<(), 
 pub async fn proton_view_close(app: AppHandle, webview: Webview) -> Result<(), String> {
     only_main(&webview)?;
     if let Some(view) = app.get_webview(LABEL) {
-        view.close().map_err(|e| e.to_string())?;
+        crate::windows::close_webview(&view).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

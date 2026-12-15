@@ -1,5 +1,6 @@
 import { onTauriEvent } from "./events";
 import { isTauri } from "./env";
+import { viewLife } from "./viewLife";
 
 /**
  * Slack Forgor: Slack's web client in a child webview inside the main window
@@ -12,13 +13,12 @@ async function call<T = void>(cmd: string, args?: Record<string, unknown>): Prom
 }
 
 /** Loads Slack in the background (hidden), so it can notify. */
-export async function startSlackView() {
-  if (isTauri()) await call("slack_view_start");
-}
-
-export async function stopSlackView() {
-  if (isTauri()) await call("slack_view_stop");
-}
+const slackView = viewLife(
+  () => (isTauri() ? call("slack_view_start") : Promise.resolve()),
+  () => (isTauri() ? call("slack_view_stop") : Promise.resolve()),
+);
+export const startSlackView = () => slackView.start();
+export const stopSlackView = () => slackView.stop();
 
 /** Shows the webview over this rectangle (CSS pixels of this page; `zoom` is the page zoom). */
 export async function placeSlackView(rect: { x: number; y: number; width: number; height: number; viewport: number; window: string }, zoom: number) {

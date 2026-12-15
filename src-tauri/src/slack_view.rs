@@ -817,7 +817,7 @@ fn pop_out(app: &AppHandle, features: tauri::webview::NewWindowFeatures) -> Resu
                 let (app, own) = (nav_app.clone(), own.clone());
                 std::thread::spawn(move || {
                     if let Some(window) = app.get_webview_window(&own) {
-                        let _ = window.close();
+                        let _ = crate::windows::close_webview_window(&window);
                     }
                 });
                 return false;
@@ -828,7 +828,7 @@ fn pop_out(app: &AppHandle, features: tauri::webview::NewWindowFeatures) -> Resu
                 let (app, own) = (nav_app.clone(), own.clone());
                 std::thread::spawn(move || {
                     if let Some(window) = app.get_webview_window(&own) {
-                        let _ = window.close();
+                        let _ = crate::windows::close_webview_window(&window);
                     }
                 });
                 return false;
@@ -939,7 +939,7 @@ pub async fn slack_view_start(app: AppHandle, webview: Webview) -> Result<(), St
 pub async fn slack_view_stop(app: AppHandle, webview: Webview) -> Result<(), String> {
     only_main(&webview)?;
     if let Some(view) = app.get_webview(LABEL) {
-        view.close().map_err(|e| e.to_string())?;
+        crate::windows::close_webview(&view).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

@@ -535,7 +535,7 @@ pub async fn calendar_view_stop(app: AppHandle, webview: Webview) -> Result<(), 
     only_main(&webview)?;
     for label in [CALENDAR, MEET] {
         if let Some(view) = app.get_webview(label) {
-            view.close().map_err(|e| e.to_string())?;
+            crate::windows::close_webview(&view).map_err(|e| e.to_string())?;
         }
     }
     IN_CALL.store(false, Ordering::Relaxed);
@@ -721,7 +721,7 @@ pub async fn meet_view_hide(app: AppHandle, webview: Webview) -> Result<(), Stri
 pub async fn meet_view_close(app: AppHandle, webview: Webview) -> Result<(), String> {
     only_main(&webview)?;
     if let Some(view) = app.get_webview(MEET) {
-        view.close().map_err(|e| e.to_string())?;
+        crate::windows::close_webview(&view).map_err(|e| e.to_string())?;
     }
     if IN_CALL.swap(false, Ordering::Relaxed) {
         let _ = app.emit_to("main", "calendar://event", CalendarEvent::Call { on: false, left: false });

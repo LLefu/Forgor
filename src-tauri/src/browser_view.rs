@@ -633,7 +633,7 @@ fn close_window(app: &AppHandle, label: &str) {
     let (app, label) = (app.clone(), label.to_string());
     std::thread::spawn(move || {
         if let Some(window) = app.get_webview_window(&label) {
-            let _ = window.close();
+            let _ = crate::windows::close_webview_window(&window);
         }
     });
 }
@@ -881,7 +881,7 @@ fn close(app: &AppHandle, id: &str) {
     let Ok(label) = label_of(id) else { return };
     crate::snapshot::forget(&label);
     if let Some(view) = app.get_webview(&label) {
-        let _ = view.close();
+        let _ = crate::windows::close_webview(&view);
     }
 }
 
