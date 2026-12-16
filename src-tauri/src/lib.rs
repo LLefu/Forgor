@@ -390,13 +390,17 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main(app),
                     "record" => {
-                        let recording = app.state::<meetings::MeetingsState>().is_recording();
-                        let result = if recording { meetings::stop(app).map(|_| ()) } else { meetings::start(app).map(|_| ()) };
-                        if let Err(e) = result {
-                            // The main window shows it as an error toast.
-                            show_main(app);
-                            let _ = app.emit("wn://meetings-error", e);
-                        }
+                        // Off the main thread: opening the audio devices can take seconds.
+                        let app = app.clone();
+                        std::thread::spawn(move || {
+                            let recording = app.state::<meetings::MeetingsState>().is_recording();
+                            let result = if recording { meetings::stop(&app).map(|_| ()) } else { meetings::start(&app).map(|_| ()) };
+                            if let Err(e) = result {
+                                // The main window shows it as an error toast.
+                                show_main(&app);
+                                let _ = app.emit("wn://meetings-error", e);
+                            }
+                        });
                     }
                     "quit" => app.exit(0),
                     _ => {}

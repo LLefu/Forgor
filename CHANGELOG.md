@@ -51,6 +51,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - After a menu or tooltip over Slack, Gmail, Calendar, T3 Code, Hubspot or a browser tab closed, the page could stay a still picture you couldn't click while something else in Forgor kept changing (a Hubspot terminal printing, a notice). It comes back right away now.
 - Hubspot (1.3.1): pasting a longer text into a script's terminal (or typing a lot into a watch or dev server, which never reads it) froze all of Forgor, and Stop couldn't end the script anymore.
 - Hubspot (1.3.1): on some large pages with accented text, Edit, Preview and Live kept waiting for good. Forgor also no longer downloads a whole large file just to find out whether it's a HubSpot page.
+- Meeting recordings (1.0.4): starting a recording (in Forgor or from the tray) no longer freezes Forgor while the microphone and system audio open, which can take several seconds.
 
 ## 2.2.0 (2026-12-10)
 

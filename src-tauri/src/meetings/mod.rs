@@ -36,6 +36,9 @@ struct Active {
 #[derive(Default)]
 pub struct MeetingsState {
     active: Mutex<Option<Active>>,
+    /// Held while a recording starts (opening the devices can take seconds), so `active` isn't: the
+    /// levels, the tray and the page read it meanwhile.
+    starting: Mutex<()>,
     /// Feature on and models ready: the tray offers "Start recording".
     available: Mutex<bool>,
     mic: Mutex<Option<String>>,
@@ -83,10 +86,11 @@ fn notify(app: &AppHandle, stopped: Option<&RecordingInfo>) {
 
 // ---------------------------------------------------------------- recording
 
+/// Opens the devices, which can take seconds (up to `Recorder::start`'s 15 s wait): never call it on the main thread.
 pub fn start(app: &AppHandle) -> Result<RecordingInfo, String> {
     let state = app.state::<MeetingsState>();
-    let mut active = state.active.lock().unwrap();
-    if let Some(a) = active.as_ref() {
+    let _one_at_a_time = state.starting.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(a) = state.active.lock().unwrap().as_ref() {
         return Ok(a.info.clone());
     }
     let id = format!("{}", now_ms());
@@ -95,8 +99,7 @@ pub fn start(app: &AppHandle) -> Result<RecordingInfo, String> {
     let recorder = Recorder::start(&dir, mic)?;
     let info = RecordingInfo { id, started_at: now_ms(), duration_sec: None, system_audio: recorder.system_audio };
     write_meta(app, &info)?;
-    *active = Some(Active { info: info.clone(), recorder });
-    drop(active);
+    *state.active.lock().unwrap() = Some(Active { info: info.clone(), recorder });
     notify(app, None);
     watch_silence(app.clone(), info.id.clone());
     Ok(info)
@@ -126,14 +129,15 @@ pub fn finish_for_quit(app: &AppHandle) {
     let _ = write_meta(app, &info);
 }
 
+// Async, so off the main thread: a sync command runs on it, and the whole app froze while the devices opened.
 #[tauri::command]
-pub fn meetings_start(app: AppHandle) -> Result<RecordingInfo, String> {
-    start(&app)
+pub async fn meetings_start(app: AppHandle) -> Result<RecordingInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || start(&app)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn meetings_stop(app: AppHandle) -> Result<Option<RecordingInfo>, String> {
-    stop(&app)
+pub async fn meetings_stop(app: AppHandle) -> Result<Option<RecordingInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || stop(&app)).await.map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize)]
