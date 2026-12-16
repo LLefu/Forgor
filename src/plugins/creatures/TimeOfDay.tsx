@@ -58,9 +58,3 @@ export const GRASS_SKY: Record<TimeOfDay, string> = {
   night: "linear-gradient(#283868 0%, #48589a 60%, #687cb0 100%)",
 };
 
-/** The battle field's sky and grass by time of day. */
-export const BATTLE_SKY: Record<TimeOfDay, string> = {
-  day: "linear-gradient(180deg, #b8e0f8 0%, #d8f0f8 38%, #e8f4e0 56%, #b0dc90 56%, #98d078 78%, #88c068 100%)",
-  dusk: "linear-gradient(180deg, #f0a070 0%, #f8c890 38%, #f8e0c0 56%, #a8c880 56%, #90b868 78%, #80a858 100%)",
-  night: "linear-gradient(180deg, #283868 0%, #3c4c88 38%, #5868a0 56%, #688c70 56%, #587c60 78%, #4c6c54 100%)",
-};

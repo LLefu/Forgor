@@ -51,13 +51,13 @@ describe("forms and regions", () => {
   it("a region's way only in its week, and into its form", () => {
     const isles = { ...base, friendship: 200, form: { names: ["whiskit-isles"], isDefault: false } };
     expect(evolutionAt(cats, "whiskit", isles)).toBeNull();
-    expect(evolutionAt(cats, "whiskit", { ...isles, region: 7 })).toMatchObject({ name: "sleekat", form: "sleekat-isles" });
+    expect(evolutionAt(cats, "whiskit", { ...isles, regions: [7] })).toMatchObject({ name: "sleekat", form: "sleekat-isles" });
   });
 
   it("a region's way wins over the plain one in its week", () => {
     const spark = link("sparkmouse", [], [link("sparkling", [{ min_level: 1 }], [link("sparkcat", [{ trigger: ref("use-item"), item: ref("thunder-stone") }, { trigger: ref("use-item"), item: ref("thunder-stone"), region: ref("isles", 7), evolved_pokemon_form: ref("sparkcat-isles") }])])]);
     expect(itemEvolution(spark, "sparkling", "thunder-stone", { gender: "male", time: "day" })).toMatchObject({ form: null });
-    expect(itemEvolution(spark, "sparkling", "thunder-stone", { gender: "male", time: "day", region: 7 })).toMatchObject({ form: "sparkcat-isles" });
+    expect(itemEvolution(spark, "sparkling", "thunder-stone", { gender: "male", time: "day", regions: [7] })).toMatchObject({ form: "sparkcat-isles" });
   });
 
   it("skips other games' ways", () => {

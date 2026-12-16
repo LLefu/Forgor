@@ -1,12 +1,16 @@
 /**
- * The region of the week (the user's design, Dec 2026): one of the API's regions at a time, the
- * same for every player, in a semi-random order. Each cycle shows every region once (shuffled per
- * cycle), and a cycle never starts with the region the last one ended on. Weeks start on Monday
- * 00:00 UTC, so everyone switches at the same moment (before the first drop in Europe).
+ * The generation of the week (the user's design, Dec 2026): one of the API's generations at a time,
+ * the same for every player, in a fixed order (by id, one a week, then from the first again; Monday
+ * 14 December 2026 was the first's). Weeks start on Monday 00:00 UTC, so everyone switches at the
+ * same moment (before the first drop in Europe).
  *
- * The region decides which regional forms are met in the wild (a creature with a variety whose form
- * is named after the region: `puddlepup-highlands` in "highlands"), which region-only evolutions happen
- * (PokeAPI's `region` on an evolution) and the banner's scenery. Pure.
+ * Only the species the generation introduced (its `pokemon_species`) are met in the wild that week,
+ * plus the regional forms of its regions. A generation's regions are its main region plus regions
+ * without a main generation of their own whose games are in it (PokeAPI's region 9, a gen VIII
+ * game, goes with generation 8). The regions decide which regional forms are met (a creature with a
+ * variety whose form is named after a region: `puddlepup-highlands` in "highlands"), which
+ * region-only evolutions happen (PokeAPI's `region` on an evolution) and the banner's scenery (the
+ * main region's). Pure.
  */
 
 export interface RegionInfo {
@@ -17,6 +21,13 @@ export interface RegionInfo {
   title: string;
 }
 
+export interface WeekInfo {
+  /** The generation's id and name. */
+  generation: { id: number; name: string; title: string };
+  /** Its regions, the main one first (the banner shows its scenery). Empty = an API without regions. */
+  regions: RegionInfo[];
+}
+
 const WEEK = 7 * 86_400_000;
 /** Monday 5 January 1970, 00:00 UTC: weeks are counted from it. */
 const FIRST_MONDAY = 4 * 86_400_000;
@@ -24,57 +35,48 @@ const FIRST_MONDAY = 4 * 86_400_000;
 /** The week number of `at` (Monday-based, UTC). */
 export const weekOf = (at: Date) => Math.floor((at.getTime() - FIRST_MONDAY) / WEEK);
 
-/** When the current week ends (the next region starts). */
+/** When the current week ends (the next generation starts). */
 export const weekEnds = (at: Date) => new Date(FIRST_MONDAY + (weekOf(at) + 1) * WEEK);
 
-/** A small seeded random number generator (mulberry32): the same seed gives everyone the same order. */
-export function seeded(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+/** The week of the first generation: Monday 14 December 2026. */
+const FIRST_WEEK = weekOf(new Date(Date.UTC(2026, 11, 14)));
 
-/** The order of a cycle: the regions' indexes shuffled with the cycle's number as the seed. */
-function cycleOrder(n: number, cycle: number): number[] {
-  const rng = seeded(cycle * 2654435761 + 12345);
-  const out = Array.from({ length: n }, (_, i) => i);
-  for (let i = n - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-}
-
-/** A cycle's order with its first region never the one the cycle before ended on. */
-function fixedOrder(n: number, cycle: number): number[] {
-  const order = cycleOrder(n, cycle);
-  if (n > 1 && cycle > 0) {
-    const last = cycleOrder(n, cycle - 1).at(-1);
-    if (order[0] === last) [order[0], order[1]] = [order[1], order[0]];
-  }
-  return order;
+/**
+ * The generation of the week among `generations` (sorted by id first, so every player's list is the
+ * same): null when there are none.
+ */
+export function generationOfWeek<G extends { generation: { id: number } }>(generations: readonly G[], at: Date = new Date()): G | null {
+  if (!generations.length) return null;
+  const sorted = [...generations].sort((a, b) => a.generation.id - b.generation.id);
+  const n = sorted.length;
+  return sorted[(((weekOf(at) - FIRST_WEEK) % n) + n) % n];
 }
 
 /**
- * The region of the week among `regions` (sorted by id first, so every player's list is the same):
- * null when there are none.
+ * The weeks of an API: each generation with its regions (a region's generation is its main
+ * generation, else the generation of its games: `games`, null = none, then it's left out). The
+ * generation's main region goes first, the others by id.
  */
-export function regionOfWeek<R extends { id: number }>(regions: readonly R[], at: Date = new Date()): R | null {
-  if (!regions.length) return null;
-  const sorted = [...regions].sort((a, b) => a.id - b.id);
-  const n = sorted.length;
-  const week = weekOf(at);
-  const cycle = Math.floor(week / n);
-  return sorted[fixedOrder(n, cycle)[week - cycle * n]];
+export function weekPlan(
+  generations: readonly { id: number; name: string; title: string; mainRegion: number | null }[],
+  regions: readonly (RegionInfo & { generation: number | null })[],
+): WeekInfo[] {
+  return [...generations]
+    .sort((a, b) => a.id - b.id)
+    .map((g) => ({
+      generation: { id: g.id, name: g.name, title: g.title },
+      regions: regions
+        .filter((r) => r.generation === g.id)
+        .sort((a, b) => Number(b.id === g.mainRegion) - Number(a.id === g.mainRegion) || a.id - b.id)
+        .map(({ id, name, title }) => ({ id, name, title })),
+    }));
 }
 
 /** Whether a form's name (a pokemon-form's `form_name`) is that region's: "highlands", "highlands-river-breed". */
-export const isRegionalFormName = (formName: string, region: string) => !!region && (formName === region || formName.startsWith(`${region}-`));
+export const isRegionalFormName = (formName: string, region: string) => !!region && !isCostume(formName) && (formName === region || formName.startsWith(`${region}-`));
+
+/** A costume named after a region (PokeAPI's `<region>-cap` forms): not a regional form. */
+export const isCostume = (name: string) => name.endsWith("-cap");
 
 /**
  * The region a pokemon or form name belongs to ("puddlepup-highlands" → "highlands",

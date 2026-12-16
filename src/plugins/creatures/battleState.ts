@@ -11,7 +11,7 @@ import { addEffort, movesLearnedBetween, movesOnEvolving, xpGained } from "./gam
 import { battleEvolution, evolutionAt, itemEvolution, rollOf, shedSpecies, tradeEvolution, type EvolveCheck } from "./game/evolution";
 import { addBattle, type BattleTally } from "./game/tally";
 import { formTarget, makeCreature } from "./game/create";
-import { currentRegion } from "./regionState";
+import { currentRegionIds } from "./regionState";
 import { isOutsider } from "./game/trade";
 import { AMULET_COIN, EXP_SHARE, FRIEND_BALL_FRIENDSHIP, LUCKY_EGG, applyUse, coinsForWin, holdable, itemName, itemUseOf, priceOf, valuableCoins } from "./game/items";
 import { addCoins, addItem, countOf, idOf, loadBag, spendCoins, takeItem, useBag } from "./bag";
@@ -431,11 +431,11 @@ async function afterBattle(dex: Dex, tally: Record<string, BattleTally> | undefi
 async function evolveCheck(dex: Dex, c: OwnedCreature, f: Fighter, extra: Partial<EvolveCheck> = {}): Promise<EvolveCheck> {
   // Through the creature's own move links: static APIs can't be read by name.
   const links = c.moves.map((m) => f.pokemon.moves.find((x) => x.move.name === m.name)?.move);
-  const [moveTypes, form, team, region] = await Promise.all([
+  const [moveTypes, form, team, regions] = await Promise.all([
     Promise.all(links.map((l) => (l ? dex.follow("move", l).then((x) => x.type.name).catch(() => "") : ""))),
     c.formId ? dex.get("pokemon-form", c.formId).catch(() => null) : null,
     listOwned(),
-    currentRegion().catch(() => null),
+    currentRegionIds().catch(() => []),
   ]);
   const others = team.filter((x) => x.at.place === "team" && !x.egg && x.id !== c.id);
   const party = await Promise.all(others.map((x) => dex.get("pokemon", x.pokemonId).catch(() => null)));
@@ -452,7 +452,7 @@ async function evolveCheck(dex: Dex, c: OwnedCreature, f: Fighter, extra: Partia
     at: new Date(),
     held: c.heldItem,
     form: { names: [f.pokemon.name, form?.name ?? f.pokemon.forms[0]?.name ?? f.pokemon.name], isDefault: !variety || variety === f.pokemon.name },
-    region: region?.id ?? null,
+    regions,
     party: { species: party.flatMap((p) => (p ? [p.species.name] : [])), types: party.flatMap((p) => p?.types.map((t) => t.type.name) ?? []) },
     stats: { attack: stats.attack, defense: stats.defense },
     tally: c.tally ?? null,

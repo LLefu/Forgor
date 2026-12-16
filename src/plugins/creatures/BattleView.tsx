@@ -5,7 +5,10 @@ import type { BallChoice, BattleState, ItemChoice, MoveChoice, Side } from "./ba
 import type { FoundItem } from "./battleState";
 import { act, closeBattle, skipAhead, throwBallFromBag, useBattle, itemInBattle, type BallShown, type BattleStore } from "./battleState";
 import { ItemIcon, useBagItems, useItemById } from "./BagParts";
-import { BATTLE_SKY, useTimeOfDay } from "./TimeOfDay";
+import { useTimeOfDay } from "./TimeOfDay";
+import { ArenaBackdrop, Platform, useGround } from "./BattleArena";
+import type { TimeOfDay } from "./game/time";
+import type { Ground } from "./RegionScenery";
 import { useBag } from "./bag";
 import { isBall, itemEffect, itemName, needsMove, usableInBattle, itemUseOf } from "./game/items";
 import type { Item } from "./dex/format";
@@ -108,16 +111,6 @@ function InfoBox({ side, testId, mine, exp, onInfo }: { side: Side; testId: stri
   );
 }
 
-/** A grass patch a creature stands on. */
-function Patch({ className }: { className: string }) {
-  return (
-    <div
-      className={cn("absolute rounded-[50%] border-[3px] border-[#487838]", className)}
-      style={{ background: "radial-gradient(ellipse at 50% 40%, #a8d888 0 45%, #88c068 46% 70%, #70a850 71%)" }}
-    />
-  );
-}
-
 /** How much of a picture's height is empty below the creature (most sprites have room under their feet). */
 const GUESS = 0.1;
 
@@ -127,9 +120,12 @@ export function useFootRoom(src: string | null | undefined) {
   return b ? Math.min(0.5, (b.nh - b.y - b.h) / b.nh) : GUESS;
 }
 
-/** A creature standing on its patch of grass: its feet (the picture's lowest drawn row) on the patch's middle. */
+/** A creature standing on its platform: its feet (the picture's lowest drawn row) on the platform's middle. */
 function Fighter({
   side,
+  time,
+  ground,
+  platform,
   spot,
   src,
   alt,
@@ -146,11 +142,15 @@ function Fighter({
   className: string;
   hidden?: boolean;
   fainted: boolean;
+  time: TimeOfDay;
+  ground: Ground;
+  /** The platform's pixel grid (its box's shape, so the pixels stay about square). */
+  platform: { w: number; h: number };
 }) {
   const room = useFootRoom(src);
   return (
     <div ref={side} className={cn("absolute", className)}>
-      <Patch className="inset-0" />
+      <Platform className="inset-0 size-full" time={time} ground={ground} w={platform.w} h={platform.h} />
       <div ref={spot} className={cn("absolute bottom-1/2 left-1/2", size)} style={{ transform: `translate(-50%, ${room * 100}%)` }}>
         <Sprite
           src={src}
@@ -366,6 +366,7 @@ export function BattleView() {
   const wildPic = useStore((s) => s.wild);
   const found = useStore((s) => s.found);
   const time = useTimeOfDay();
+  const ground = useGround();
   const duel = driver.duel;
   const save = useSave();
   const [menu, setMenu] = useState<Menu>("main");
@@ -451,8 +452,12 @@ export function BattleView() {
       data-busy={busy || undefined}
     >
       {/* Sizes from the field's height (--field-h, set by FitScreen), not container units: WebKit applies FitScreen's zoom to cqh a second time (huge sprites). */}
-      <div ref={arena} className="relative h-(--field-h,432px) overflow-hidden" style={{ background: BATTLE_SKY[time] }}>
+      <div ref={arena} className="relative h-(--field-h,432px) overflow-hidden">
+        <ArenaBackdrop time={time} />
         <Fighter
+          time={time}
+          ground={ground}
+          platform={{ w: 64, h: 14 }}
           side={wildSide}
           spot={wildSpot}
           src={front}
@@ -463,6 +468,9 @@ export function BattleView() {
           fainted={wild.fainted}
         />
         <Fighter
+          time={time}
+          ground={ground}
+          platform={{ w: 64, h: 17 }}
           side={meSide}
           spot={meSpot}
           src={back}

@@ -3,7 +3,7 @@ import { GRASS_SKY, useTimeOfDay } from "./TimeOfDay";
 import { moonName, moonPhase, skyBody, type TimeOfDay } from "./game/time";
 import { CommandButton, PIXEL_FONT, pixelBox } from "./PixelUi";
 import { RegionLandmarks, hazed, sceneryOf } from "./RegionScenery";
-import { useRegion } from "./regionState";
+import { useWeek } from "./regionState";
 
 /**
  * The "something is in the grass" banner, in the battle screen's pixel look:
@@ -44,7 +44,7 @@ export const BACK = { o: "#1a4a22", g: "#3a8a36", l: "#5cb050" } as const;
 
 type Colors = Record<"o" | "g" | "l", string>;
 /** The grass and hills by time of day (the user's ask): warm at dusk, dark blue-green at night. */
-const GROUND: Record<TimeOfDay, { front: Colors; back: Colors; hills: string }> = {
+export const GROUND: Record<TimeOfDay, { front: Colors; back: Colors; hills: string }> = {
   day: { front: FRONT, back: BACK, hills: "#9ad078" },
   dusk: { front: { o: "#2a4420", g: "#6c9a38", l: "#b0cc60" }, back: { o: "#243c1c", g: "#5a8030", l: "#8ca850" }, hills: "#c8a868" },
   night: { front: { o: "#102824", g: "#285a48", l: "#4a8468" }, back: { o: "#0c2220", g: "#204a3c", l: "#3a6c58" }, hills: "#34507a" },
@@ -138,16 +138,17 @@ const HORIZON = 62;
 
 /**
  * What's in the sky (the user's ask): the sun crossing it live from 8:45 (left) to 16:30 (right,
- * going down orange at dusk), the moon and stars at night, clouds by day and at dusk.
+ * going down orange at dusk), the moon and stars at night, clouds by day and at dusk. `horizon`: px
+ * from the bottom where it rises and sets (the banner's back row of grass; the battle's ground line).
  */
-function Skyline({ time, height }: { time: TimeOfDay; height: number }) {
+export function Skyline({ time, height, horizon = HORIZON }: { time: TimeOfDay; height: number; horizon?: number }) {
   const { body, t } = useSkyBody();
   const r = body === "moon" ? 5 : time === "dusk" ? 6 : 4;
   const pad = body === "sun" ? 2 : 0;
   const size = (r * 2 + pad * 2) * PX;
   // Along an arc: its middle on the horizon at both ends (half behind the grass), near the top halfway.
-  const top = Math.max(HORIZON, height - 4 - size / 2);
-  const centre = HORIZON + Math.sin(Math.PI * t) * (top - HORIZON);
+  const top = Math.max(horizon, height - 4 - size / 2);
+  const centre = horizon + Math.sin(Math.PI * t) * (top - horizon);
   const place: React.CSSProperties = { left: `${4 + t * 92}%`, bottom: centre - size / 2, translate: "-50% 0" };
   const disc =
     body === "moon" ? (
@@ -312,9 +313,9 @@ export function GrassScene({
   children,
   ...props
 }: { sceneRef?: React.Ref<HTMLElement>; height: number; middle?: React.ReactNode; children?: React.ReactNode } & React.HTMLAttributes<HTMLElement> & { "data-testid"?: string }) {
-  // The sky follows the game's time of day (dusk orange, night blue); the horizon the week's region.
+  // The sky follows the game's time of day (dusk orange, night blue); the horizon the week's (main) region.
   const time = useTimeOfDay();
-  const region = useRegion();
+  const region = useWeek()?.regions[0];
   const scenery = sceneryOf(region?.id);
   const hills = scenery?.hills ? hazed(scenery.hills, time) : GROUND[time].hills;
   const hillHeight = scenery?.hillHeight ?? 24;
@@ -374,13 +375,19 @@ export function shownTufts(scene: HTMLElement) {
 
 export const BANNER_HEIGHT = 132;
 
+/** The region label's tooltip: what the week means for the grass. */
+function weekTitle(week: NonNullable<ReturnType<typeof useWeek>>) {
+  const where = week.regions.map((r) => r.title).join(" & ");
+  return `${week.generation.title}${where ? ` (${where})` : ""} until Monday: only its creatures${where ? " and its regional forms" : ""} are in the grass. A new generation every week.`;
+}
+
 /**
  * The grass banner, always on the device (the user's ask): calm while nothing waits (no rustling, no
- * text); a drop makes the grass rustle and asks you to take a look. The week's region in the top right.
+ * text); a drop makes the grass rustle and asks you to take a look. The week's region(s) in the top right.
  */
 export function GrassBanner({ waiting, searching, onOpen }: { waiting: number; searching?: boolean; onOpen?: () => void }) {
   const layer = useRef<HTMLElement>(null);
-  const region = useRegion();
+  const week = useWeek();
   const calm = !waiting && !searching;
   useEffect(() => {
     const el = layer.current;
@@ -402,14 +409,15 @@ export function GrassBanner({ waiting, searching, onOpen }: { waiting: number; s
         {!calm && <div className={`${pixelBox} min-w-0 w-fit px-3 py-1.5 text-[17px] leading-6`}>{text}</div>}
         <div className="flex-1" />
         <div className="flex shrink-0 flex-col items-end gap-2">
-          {region && (
+          {week && (
             <span
               className="border-2 border-[#283040] bg-[#f8f8f0]/90 px-1.5 text-[12px] leading-[18px] text-[#283040]"
-              title={`Region of the week: ${region.title}. Its regional forms show up in the grass until Monday.`}
+              title={weekTitle(week)}
               data-testid="region-label"
-              data-region={region.id}
+              data-region={week.regions[0]?.id}
+              data-generation={week.generation.id}
             >
-              {region.title}
+              {week.regions.length ? week.regions.map((r) => r.title).join(" & ") : week.generation.title}
             </span>
           )}
           {onOpen && !searching && !calm && <CommandButton label="Take a look" color="#e86838" className="px-3 py-1 text-[16px]" onClick={onOpen} data-testid="encounter-open" />}

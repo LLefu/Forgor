@@ -11,7 +11,7 @@ import type { Tally } from "./tally";
  * - Forms: a detail with `required_pokemon_form` only works from that form (a regional form
  *   evolving into a species of its own); one without only from the species' default variety (so a
  *   regional form doesn't take the plain form's way). `evolved_pokemon_form` names the form it becomes.
- * - Regions: a detail with a `region` only works in that region's week (game/regions.ts: an item
+ * - Regions: a detail with a `region` only works in a week with that region (game/regions.ts: an item
  *   evolution into a regional form there), and wins over the plain way there.
  * - A chance fixed per creature (`condition_expression.percentage_chance`, the games' encryption
  *   constant: the rare 1-in-100 form): `roll` 0–99.
@@ -35,8 +35,8 @@ export interface EvolveCheck {
   held?: string | null;
   /** Its own names (its variety's pokemon name and its form's name), and whether it's its species' default variety. Missing = the default. */
   form?: { names: string[]; isDefault: boolean };
-  /** The region of the week's id. */
-  region?: number | null;
+  /** The ids of the week's regions (game/regions.ts). */
+  regions?: readonly number[] | null;
   /** The other creatures in the team: their species' names and their types. */
   party?: { species: string[]; types: string[] };
   /** Its Attack and Defense now (relative-stat evolutions). */
@@ -104,9 +104,7 @@ function chanceFits(d: EvolutionDetail, siblings: EvolutionDetail[], roll: numbe
  */
 function score(d: EvolutionDetail, siblings: EvolutionDetail[], c: EvolveCheck): number {
   if (d.is_default === false) return -1;
-  if (d.region) {
-    if (c.region === null || c.region === undefined || c.region !== idOfUrl(d.region.url)) return -1;
-  }
+  if (d.region && !c.regions?.includes(idOfUrl(d.region.url))) return -1;
   const own = c.form ?? { names: [], isDefault: true };
   if (d.required_pokemon_form) {
     if (!own.names.includes(d.required_pokemon_form.name)) return -1;

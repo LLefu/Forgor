@@ -1,48 +1,56 @@
 import { describe, expect, it } from "vitest";
-import { isRegionalFormName, regionOfName, regionOfWeek, weekEnds, weekOf } from "./regions";
+import { generationOfWeek, isRegionalFormName, regionOfName, weekEnds, weekOf, weekPlan } from "./regions";
 
-const REGIONS = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, name: `r${i + 1}` }));
+const WEEKS = Array.from({ length: 9 }, (_, i) => ({ generation: { id: i + 1 } }));
 const WEEK = 7 * 86_400_000;
-const monday = Date.UTC(2026, 11, 14); // a Monday
+const monday = Date.UTC(2026, 11, 14); // a Monday: the first generation's week
 
-describe("the region of the week", () => {
+describe("the generation of the week", () => {
   it("changes on Monday 00:00 UTC", () => {
     expect(weekOf(new Date(monday))).toBe(weekOf(new Date(monday + WEEK - 1)));
     expect(weekOf(new Date(monday - 1))).toBe(weekOf(new Date(monday)) - 1);
     expect(weekEnds(new Date(monday + 3 * 86_400_000)).getTime()).toBe(monday + WEEK);
   });
 
+  it("goes through the generations in order, one a week, from 14 December 2026", () => {
+    const ids = Array.from({ length: 20 }, (_, i) => generationOfWeek(WEEKS, new Date(monday + i * WEEK + 3600_000))!.generation.id);
+    expect(ids).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 2]);
+    // Before the start it runs backwards the same way.
+    expect(generationOfWeek(WEEKS, new Date(monday - WEEK + 3600_000))!.generation.id).toBe(9);
+  });
+
   it("is the same for everyone, whatever order their list is in", () => {
-    const at = new Date(monday + 1000);
-    expect(regionOfWeek([...REGIONS].reverse(), at)).toEqual(regionOfWeek(REGIONS, at));
+    const at = new Date(monday + 3 * WEEK + 1000);
+    expect(generationOfWeek([...WEEKS].reverse(), at)).toEqual(generationOfWeek(WEEKS, at));
   });
 
-  it("shows every region once per cycle and never twice in a row", () => {
-    const n = REGIONS.length;
-    const first = weekOf(new Date(monday));
-    const start = Math.floor(first / n) * n;
-    let last = -1;
-    for (let cycle = 0; cycle < 30; cycle++) {
-      const seen = new Set<number>();
-      for (let i = 0; i < n; i++) {
-        const week = start + cycle * n + i;
-        const r = regionOfWeek(REGIONS, new Date(4 * 86_400_000 + week * WEEK + 3600_000))!;
-        expect(r.id).not.toBe(last);
-        last = r.id;
-        seen.add(r.id);
-      }
-      expect(seen.size).toBe(n);
-    }
+  it("has none without generations", () => {
+    expect(generationOfWeek([], new Date())).toBeNull();
   });
 
-  it("has none without regions", () => {
-    expect(regionOfWeek([], new Date())).toBeNull();
+  it("puts a region without a generation of its own with the generation of its games", () => {
+    const gens = [
+      { id: 8, name: "generation-viii", title: "Generation VIII", mainRegion: 8 },
+      { id: 9, name: "generation-ix", title: "Generation IX", mainRegion: 10 },
+    ];
+    const regions = [
+      { id: 9, name: "r9", title: "R9", generation: 8 },
+      { id: 8, name: "r8", title: "R8", generation: 8 },
+      { id: 10, name: "r10", title: "R10", generation: 9 },
+      { id: 11, name: "r11", title: "R11", generation: null },
+    ];
+    const plan = weekPlan(gens, regions);
+    expect(plan.map((w) => [w.generation.id, w.regions.map((r) => r.id)])).toEqual([
+      [8, [8, 9]],
+      [9, [10]],
+    ]);
   });
 
   it("reads regional names", () => {
     expect(isRegionalFormName("moors", "moors")).toBe(true);
     expect(isRegionalFormName("mesa-combat-breed", "mesa")).toBe(true);
     expect(isRegionalFormName("moorish", "moors")).toBe(false);
+    expect(isRegionalFormName("moors-cap", "moors")).toBe(false);
     expect(regionOfName("bullox-mesa-aqua-breed", ["moors", "mesa"])).toBe("mesa");
     expect(regionOfName("whiskit-moors", ["moors", "mesa"])).toBe("moors");
     expect(regionOfName("moors-thing", ["moors"])).toBeNull();

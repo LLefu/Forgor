@@ -22,19 +22,19 @@ async function stageOf(dex: Dex, s: Species): Promise<Stage> {
 }
 
 /**
- * A species' variety for a region (its regional form: a variety whose form is named after the
- * region, like `puddlepup-highlands`), picked at random when it has several (the games' three regional
- * breeds). Null = it has none there.
+ * A species' variety for the week's regions (its regional form: a variety whose form is named after
+ * one of them, like `puddlepup-highlands`), picked at random when it has several (the games' three
+ * regional breeds). Null = it has none there.
  */
-export async function regionalVariety(dex: Dex, species: Species, region: RegionInfo | null, rng: Rng = cryptoRng): Promise<Pokemon | null> {
-  if (!region || species.varieties.length < 2) return null;
+export async function regionalVariety(dex: Dex, species: Species, regions: readonly RegionInfo[], rng: Rng = cryptoRng): Promise<Pokemon | null> {
+  if (!regions.length || species.varieties.length < 2) return null;
   const found: Pokemon[] = [];
   for (const v of species.varieties) {
     if (v.is_default) continue;
     const pokemon = await dex.follow("pokemon", v.pokemon).catch(() => null);
     const formRef = pokemon?.forms[0];
     const form = formRef ? await dex.follow("pokemon-form", formRef).catch(() => null) : null;
-    if (pokemon && form && !form.is_battle_only && !form.is_mega && isRegionalFormName(form.form_name, region.name)) found.push(pokemon);
+    if (pokemon && form && !form.is_battle_only && !form.is_mega && regions.some((r) => isRegionalFormName(form.form_name, r.name))) found.push(pokemon);
   }
   return found.length ? found[Math.min(found.length - 1, Math.floor(rng() * found.length))] : null;
 }
@@ -66,19 +66,19 @@ export function onlyInRegions(chain: ChainLink, speciesName: string, regions: re
  * are drawn at random until one of that tier may appear at the level (each
  * draw reads a species; the whole list is never read). None of that tier after
  * `MAX_TRIES`: the nearest tier seen.
- */
-/** `hiddenChance`: the chance it's in its hidden ability's slot (from your streak, `hiddenChance` in encounters.ts). */
-/**
- * `region`: the region of the week: a species with a form of that region is met in it, and species
- * that only come from a region (`onlyInRegions`, among `regions`) only show up in their region's week.
+ *
+ * `hiddenChance`: the chance it's in its hidden ability's slot (from your streak, `hiddenChance` in
+ * encounters.ts). `pool`: the species of the week (regionState.ts `weekPool`), else every species.
+ * `week`: the week's regions: a species with a form of one of them is met in it, and species that
+ * only come from a region (`onlyInRegions`, among all `regions`) only show up in that region's week.
  */
 export async function findWild(
   dex: Dex,
   teamLevels: number[],
   rng: Rng = cryptoRng,
-  opts: { hiddenChance?: number; region?: RegionInfo | null; regions?: readonly RegionInfo[] } = {},
+  opts: { hiddenChance?: number; pool?: NamedRef[] | null; week?: readonly RegionInfo[]; regions?: readonly RegionInfo[] } = {},
 ): Promise<WildEncounter> {
-  const all = (await dex.all("pokemon-species")).filter((r): r is NamedRef => !!r.name);
+  const all = opts.pool ?? (await dex.all("pokemon-species")).filter((r): r is NamedRef => !!r.name);
   if (!all.length) throw new Error("The API has no creatures.");
   const level = encounterLevel(teamLevels, rng);
   const wanted = TIERS.indexOf(rollTier(rng));
@@ -99,7 +99,7 @@ export async function findWild(
       const chain = species.evolution_chain ? await dex.follow("evolution-chain", species.evolution_chain).catch(() => null) : null;
       if (!canAppearAt(stage, chain ? evolvesAtLevel(chain.chain, species.name) : null, level)) continue;
       const only = chain ? onlyInRegions(chain.chain, species.name, opts.regions ?? []) : null;
-      if (only && !(opts.region && only.has(opts.region.id))) continue;
+      if (only && !(opts.week ?? []).some((r) => only.has(r.id))) continue;
     }
     if (t === wanted) {
       nearest = { species, tier: t };
@@ -109,7 +109,7 @@ export async function findWild(
   }
   if (!nearest) throw new Error("No creature in the API can appear in the wild (all legendary, or none at this level).");
   const hidden = rng() < (opts.hiddenChance ?? 0);
-  const variety = await regionalVariety(dex, nearest.species, opts.region ?? null, rng);
+  const variety = await regionalVariety(dex, nearest.species, opts.week ?? [], rng);
   const creature = await makeCreature(dex, nearest.species.id, level, "wild", rng, { hidden, variety });
   // What it holds, by the chances in its `held_items` (beating or catching it gets you that item).
   const pokemon = await dex.get("pokemon", creature.pokemonId).catch(() => null);

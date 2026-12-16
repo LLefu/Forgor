@@ -28,7 +28,12 @@ interface Scenery {
   hillShape?: string;
   /** The hills' height in px (24 by default). */
   hillHeight?: number;
+  /** What the battle field is (grass by default). */
+  ground?: Ground;
 }
+
+/** What a battle is fought on: the region's ground. */
+export type Ground = "grass" | "sand" | "snow";
 
 /** Keys that glow at night: windows, lamps, lava. */
 const LIT = new Set(["w", "l"]);
@@ -164,6 +169,7 @@ const SCENERY: Record<number, Scenery> = {
   // A snowy peak over dark pines.
   4: {
     hills: "#e8f0f8",
+    ground: "snow",
     landmarks: [
       {
         x: 55,
@@ -255,6 +261,7 @@ const SCENERY: Record<number, Scenery> = {
   7: {
     sea: "#38a8c0",
     hills: "#e8d090",
+    ground: "sand",
     hillShape: "polygon(0 80%,20% 70%,45% 75%,70% 65%,100% 75%,100% 100%,0 100%)",
     landmarks: [
       ...[28, 40, 70, 84].map((x, i) => ({
@@ -374,7 +381,7 @@ const HAZE: Record<TimeOfDay, { to: string; by: number }> = {
 };
 const NIGHT_LIGHT = "#ffd860";
 
-function mix(a: string, b: string, t: number) {
+export function mix(a: string, b: string, t: number) {
   const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const [x, y] = [p(a), p(b)];
   return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("")}`;
@@ -383,7 +390,7 @@ function mix(a: string, b: string, t: number) {
 /** Pixel size of the far scenery (smaller than the grass's 4: it's far away). */
 const PX = 4;
 
-function LandmarkSvg({ mark, time, bottom }: { mark: Landmark; time: TimeOfDay; bottom: number }) {
+function LandmarkSvg({ mark, time, bottom, px }: { mark: Landmark; time: TimeOfDay; bottom: number; px: number }) {
   const w = Math.max(...mark.rows.map((r) => r.length));
   const h = mark.rows.length;
   const haze = HAZE[time];
@@ -393,10 +400,10 @@ function LandmarkSvg({ mark, time, bottom }: { mark: Landmark; time: TimeOfDay; 
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
-      width={w * PX}
-      height={h * PX}
+      width={w * px}
+      height={h * px}
       shapeRendering="crispEdges"
-      style={{ position: "absolute", left: `${mark.x}%`, bottom: bottom - (mark.sink ?? 0) * PX, translate: "-50% 0" }}
+      style={{ position: "absolute", left: `${mark.x}%`, bottom: bottom - (mark.sink ?? 0) * px, translate: "-50% 0" }}
       aria-hidden
     >
       {mark.rows.flatMap((row, y) =>
@@ -415,14 +422,14 @@ export function sceneryOf(id: number | null | undefined): Scenery | null {
 /** Hazed colour for the sea or snowy hills of a region at this time of day. */
 export const hazed = (color: string, time: TimeOfDay) => mix(color, HAZE[time].to, HAZE[time].by * 0.6);
 
-/** The landmarks, standing on the horizon (`bottom` px from the scene's bottom). */
-export function RegionLandmarks({ id, time, bottom }: { id: number | null | undefined; time: TimeOfDay; bottom: number }) {
+/** The landmarks, standing on the horizon (`bottom` px from the scene's bottom), `px` screen pixels per pixel (4; bigger in battles). */
+export function RegionLandmarks({ id, time, bottom, px = PX }: { id: number | null | undefined; time: TimeOfDay; bottom: number; px?: number }) {
   const scenery = sceneryOf(id);
   if (!scenery) return null;
   return (
     <div className="contents" data-testid="region-scenery" data-region={id}>
       {scenery.landmarks.map((m, i) => (
-        <LandmarkSvg key={i} mark={m} time={time} bottom={bottom} />
+        <LandmarkSvg key={i} mark={m} time={time} bottom={bottom} px={px} />
       ))}
     </div>
   );

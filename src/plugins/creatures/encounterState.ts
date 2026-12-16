@@ -12,7 +12,7 @@ import { SOOTHE_BELL } from "./game/items";
 import { startingFriendship } from "./game/rules";
 import { findWild, type WildEncounter } from "./game/wild";
 import { addSteps } from "./game/tally";
-import { currentRegion, regionsOf } from "./regionState";
+import { currentWeek, regionsOf, weekPool } from "./regionState";
 import { PLUGIN, dexFor, loadCreatures, useCreatures } from "./state";
 import { SAVE_KEY } from "./shared";
 import { checkDaycare, incubate } from "./daycare";
@@ -187,9 +187,10 @@ export async function openEncounter() {
     await loadCreatures();
     const team = (await listOwned()).filter((c) => c.at.place === "team" && !c.egg);
     const dex = dexFor(useCreatures.getState().api);
-    // The region of the week: its regional forms, and the species only found there.
-    const [region, regions] = await Promise.all([currentRegion(), regionsOf(dex)]);
-    const found = await findWild(dex, team.map((c) => c.level), undefined, { hiddenChance: hiddenChance(s.streak), region, regions });
+    // The generation of the week: its species, its regions' forms, and the species only found there.
+    const [week, regions] = await Promise.all([currentWeek(), regionsOf(dex)]);
+    const pool = await weekPool(dex, week);
+    const found = await findWild(dex, team.map((c) => c.level), undefined, { hiddenChance: hiddenChance(s.streak), pool, week: week?.regions ?? [], regions });
     useEncounters.setState((x) => ({ current: found, waiting: Math.max(0, x.waiting - 1) }));
     await save();
   } catch (e) {

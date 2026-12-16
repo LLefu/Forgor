@@ -388,12 +388,17 @@ export const ability = object({
 });
 export type Ability = Out<typeof ability>;
 
-/** A region (the region of the week: game/regions.ts). Ones without a main generation (spin-off regions) aren't used. */
+/**
+ * A region (the generation of the week: game/regions.ts). One without a main generation goes with
+ * the generation of its games (`version_groups`) when it has a Pokédex; else (a spin-off's) it isn't used.
+ */
 export const region = object({
   id: int,
   name: str,
   names: list(name),
   main_generation: nullable(ref),
+  pokedexes: optional(list(ref)),
+  version_groups: optional(list(ref)),
 });
 export type Region = Out<typeof region>;
 
