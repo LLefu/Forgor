@@ -1,5 +1,6 @@
 import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
+import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import { $prose } from "@milkdown/kit/utils";
 import { diffPluginKey } from "@milkdown/kit/plugin/diff";
 import { newId } from "@/lib/utils";
@@ -13,43 +14,48 @@ const TRAILING_MARKER = /\^t-[a-z0-9]+\s*$/;
  * Hides `^t-<id>` markers and shows a small clickable "todo" badge instead.
  */
 export function inlineTodoDecorations(onOpenTodo: (id: string) => void) {
+  const key = new PluginKey<DecorationSet>("inline-todo-markers");
+  const build = (doc: ProseNode) => {
+    const decos: Decoration[] = [];
+    doc.descendants((node, pos) => {
+      if (!node.isText || !node.text) return;
+      for (const m of node.text.matchAll(MARKER_RE)) {
+        const from = pos + m.index!;
+        const to = from + m[0].length;
+        decos.push(Decoration.inline(from, to, { class: "inline-todo-marker" }));
+        decos.push(
+          Decoration.widget(
+            to,
+            () => {
+              const el = document.createElement("span");
+              el.className = "inline-todo-badge";
+              el.title = "Open todo";
+              el.contentEditable = "false";
+              el.dataset.todoId = m[1];
+              el.textContent = "todo";
+              el.addEventListener("mousedown", (e) => {
+                e.preventDefault();
+                onOpenTodo(m[1]);
+              });
+              return el;
+            },
+            { side: 1, key: `todo-${m[1]}` },
+          ),
+        );
+      }
+    });
+    return DecorationSet.create(doc, decos);
+  };
   return $prose(
     () =>
       new Plugin({
-        key: new PluginKey("inline-todo-markers"),
-        props: {
-          decorations(state) {
-            const decos: Decoration[] = [];
-            state.doc.descendants((node, pos) => {
-              if (!node.isText || !node.text) return;
-              for (const m of node.text.matchAll(MARKER_RE)) {
-                const from = pos + m.index!;
-                const to = from + m[0].length;
-                decos.push(Decoration.inline(from, to, { class: "inline-todo-marker" }));
-                decos.push(
-                  Decoration.widget(
-                    to,
-                    () => {
-                      const el = document.createElement("span");
-                      el.className = "inline-todo-badge";
-                      el.title = "Open todo";
-                      el.contentEditable = "false";
-                      el.dataset.todoId = m[1];
-                      el.textContent = "todo";
-                      el.addEventListener("mousedown", (e) => {
-                        e.preventDefault();
-                        onOpenTodo(m[1]);
-                      });
-                      return el;
-                    },
-                    { side: 1, key: `todo-${m[1]}` },
-                  ),
-                );
-              }
-            });
-            return DecorationSet.create(state.doc, decos);
-          },
+        key,
+        // Built again only when the document changes, not on every selection move.
+        state: {
+          init: (_, state) => build(state.doc),
+          apply: (tr, prev) => (tr.docChanged ? build(tr.doc) : prev),
         },
+        props: { decorations: (state) => key.getState(state) },
       }),
   );
 }

@@ -28,6 +28,7 @@ import {
   linkPlugin,
   mentionSuggestPlugin,
   refreshLinks,
+  refreshLinksKey,
   setFind,
   setLinkHref,
   showAsEmbed,
@@ -532,6 +533,11 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
     void crepe.create().then(() => {
       if (disposed) return void crepe.destroy();
       crepeRef.current = crepe;
+      // Decorations are only built again on a change (linkPlugins, listColumns): catch a notes list or setting that changed while the editor was made.
+      crepe.editor.action((c) => {
+        const v = c.get(editorViewCtx);
+        v.dispatch(v.state.tr.setMeta(refreshLinksKey, true).setMeta("list-columns", true).setMeta("addToHistory", false));
+      });
       if (autoFocus)
         crepe.editor.action((c) => {
           const view = c.get(editorViewCtx);

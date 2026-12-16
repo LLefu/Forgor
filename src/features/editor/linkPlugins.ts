@@ -90,132 +90,138 @@ export const refreshLinksKey = new PluginKey("refresh-links");
  * the file) and embedded notes (the whole note shown below its title line).
  */
 export function linkPlugin(opts: LinkPluginOptions) {
+  const build = (state: EditorState) => {
+    const decos: Decoration[] = [];
+    const seen = new Map<string, number>();
+    for (const r of linkRanges(state.doc)) {
+      const mention = parseMentionHref(r.href);
+      if (mention) {
+        const { kind, id } = mention;
+        const $from = state.doc.resolve(r.from);
+        const para = $from.parent;
+        const alone = kind === "embed" && para.type.name === "paragraph" && para.textContent.trim() === r.text.trim();
+        const shownKind: MentionKind = kind === "embed" && !alone ? "note" : kind;
+        const exists = opts.exists(kind === "embed" ? "note" : kind, id);
+        decos.push(
+          Decoration.inline(r.from, r.to, {
+            class: `mention mention-${shownKind}${exists ? "" : " mention-missing"}`,
+            "data-mention-kind": kind,
+            "data-mention-id": id,
+            title: exists ? "Click for options · Ctrl/⌘+click to open" : "This no longer exists",
+          }),
+        );
+        decos.push(Decoration.widget(r.from, () => iconEl(shownKind), { side: -1, key: `mi-${shownKind}-${r.from}`, ignoreSelection: true }));
+        if (alone && exists) {
+          const after = $from.after($from.depth);
+          const target: MentionTarget = { kind, id, from: r.from, to: r.to, text: r.text };
+          decos.push(Decoration.node($from.before($from.depth), after, { class: "note-embed-title" }));
+          // "Open" / "Show as link" on the right of the title line.
+          decos.push(
+            Decoration.widget(
+              after - 1,
+              () => {
+                const bar = document.createElement("span");
+                bar.className = "note-embed-bar";
+                bar.contentEditable = "false";
+                const button = (label: string, onClick: () => void) => {
+                  const b = document.createElement("button");
+                  b.type = "button";
+                  b.textContent = label;
+                  b.addEventListener("mousedown", (e) => e.preventDefault());
+                  b.addEventListener("click", (e) => {
+                    e.preventDefault();
+                    onClick();
+                  });
+                  return b;
+                };
+                bar.append(
+                  button("Open", () => opts.onMentionClick({ ...target, kind: "note" }, bar.getBoundingClientRect(), true)),
+                  button("Show as link", () => opts.onEmbedShowAsLink(target)),
+                );
+                return bar;
+              },
+              { side: 1, key: `embed-bar-${id}`, ignoreSelection: true, stopEvent: () => true },
+            ),
+          );
+          decos.push(
+            Decoration.widget(
+              after,
+              () => {
+                const el = document.createElement("div");
+                el.className = "note-embed";
+                el.contentEditable = "false";
+                const cleanup = opts.renderEmbed(el, id);
+                (el as HTMLElement & { _cleanup?: () => void })._cleanup = cleanup;
+                return el;
+              },
+              {
+                side: -1,
+                key: `embed-${id}`,
+                ignoreSelection: true,
+                stopEvent: () => true,
+                destroy: (node) => (node as HTMLElement & { _cleanup?: () => void })._cleanup?.(),
+              },
+            ),
+          );
+        }
+      } else if (isFileHref(r.href)) {
+        // A video/audio link alone in its paragraph gets a player below it.
+        const kind = fileKind(r.href);
+        const $from = state.doc.resolve(r.from);
+        const para = $from.parent;
+        if ((kind === "video" || kind === "audio") && para.type.name === "paragraph" && para.textContent.trim() === r.text.trim()) {
+          const after = $from.after($from.depth);
+          const n = (seen.get(r.href) ?? 0) + 1;
+          seen.set(r.href, n);
+          decos.push(
+            Decoration.widget(
+              after,
+              (view, getPos) => {
+                const wrap = document.createElement("div");
+                wrap.className = `media-player media-${kind}`;
+                wrap.contentEditable = "false";
+                const cleanup = opts.renderMedia(wrap, {
+                  kind,
+                  href: r.href,
+                  name: decodeURIComponentSafe(r.href.split("/").pop() ?? r.href),
+                  width: parseWidth(r.title),
+                  onResize: (width) => {
+                    const pos = getPos();
+                    if (pos !== undefined) setMediaWidth(view, pos, width);
+                  },
+                });
+                (wrap as HTMLElement & { _cleanup?: () => void })._cleanup = cleanup;
+                return wrap;
+              },
+              // Same key while the link is unchanged: the player (and playback) survives edits elsewhere.
+              {
+                side: -1,
+                key: `media-${r.href}-${n}`,
+                ignoreSelection: true,
+                stopEvent: () => true,
+                destroy: (node) => (node as HTMLElement & { _cleanup?: () => void })._cleanup?.(),
+              },
+            ),
+          );
+        }
+        decos.push(Decoration.inline(r.from, r.to, { class: "file-link", "data-file-href": r.href, title: `Open ${decodeURI(r.href.split("/").pop() ?? r.href)}` }));
+        const icon = kind === "video" || kind === "audio" ? kind : "file";
+        decos.push(Decoration.widget(r.from, () => iconEl(icon), { side: -1, key: `fi-${icon}-${r.from}`, ignoreSelection: true }));
+      }
+    }
+    return DecorationSet.create(state.doc, decos);
+  };
   return $prose(
     () =>
       new Plugin({
         key: refreshLinksKey,
+        // Built again only when the document changes or refreshLinks asks (the notes list changed): not on every selection move.
+        state: {
+          init: (_, state) => build(state),
+          apply: (tr, prev, _old, state) => (tr.docChanged || tr.getMeta(refreshLinksKey) ? build(state) : prev),
+        },
         props: {
-          decorations(state) {
-            const decos: Decoration[] = [];
-            const seen = new Map<string, number>();
-            for (const r of linkRanges(state.doc)) {
-              const mention = parseMentionHref(r.href);
-              if (mention) {
-                const { kind, id } = mention;
-                const $from = state.doc.resolve(r.from);
-                const para = $from.parent;
-                const alone = kind === "embed" && para.type.name === "paragraph" && para.textContent.trim() === r.text.trim();
-                const shownKind: MentionKind = kind === "embed" && !alone ? "note" : kind;
-                const exists = opts.exists(kind === "embed" ? "note" : kind, id);
-                decos.push(
-                  Decoration.inline(r.from, r.to, {
-                    class: `mention mention-${shownKind}${exists ? "" : " mention-missing"}`,
-                    "data-mention-kind": kind,
-                    "data-mention-id": id,
-                    title: exists ? "Click for options · Ctrl/⌘+click to open" : "This no longer exists",
-                  }),
-                );
-                decos.push(Decoration.widget(r.from, () => iconEl(shownKind), { side: -1, key: `mi-${shownKind}-${r.from}`, ignoreSelection: true }));
-                if (alone && exists) {
-                  const after = $from.after($from.depth);
-                  const target: MentionTarget = { kind, id, from: r.from, to: r.to, text: r.text };
-                  decos.push(Decoration.node($from.before($from.depth), after, { class: "note-embed-title" }));
-                  // "Open" / "Show as link" on the right of the title line.
-                  decos.push(
-                    Decoration.widget(
-                      after - 1,
-                      () => {
-                        const bar = document.createElement("span");
-                        bar.className = "note-embed-bar";
-                        bar.contentEditable = "false";
-                        const button = (label: string, onClick: () => void) => {
-                          const b = document.createElement("button");
-                          b.type = "button";
-                          b.textContent = label;
-                          b.addEventListener("mousedown", (e) => e.preventDefault());
-                          b.addEventListener("click", (e) => {
-                            e.preventDefault();
-                            onClick();
-                          });
-                          return b;
-                        };
-                        bar.append(
-                          button("Open", () => opts.onMentionClick({ ...target, kind: "note" }, bar.getBoundingClientRect(), true)),
-                          button("Show as link", () => opts.onEmbedShowAsLink(target)),
-                        );
-                        return bar;
-                      },
-                      { side: 1, key: `embed-bar-${id}`, ignoreSelection: true, stopEvent: () => true },
-                    ),
-                  );
-                  decos.push(
-                    Decoration.widget(
-                      after,
-                      () => {
-                        const el = document.createElement("div");
-                        el.className = "note-embed";
-                        el.contentEditable = "false";
-                        const cleanup = opts.renderEmbed(el, id);
-                        (el as HTMLElement & { _cleanup?: () => void })._cleanup = cleanup;
-                        return el;
-                      },
-                      {
-                        side: -1,
-                        key: `embed-${id}`,
-                        ignoreSelection: true,
-                        stopEvent: () => true,
-                        destroy: (node) => (node as HTMLElement & { _cleanup?: () => void })._cleanup?.(),
-                      },
-                    ),
-                  );
-                }
-              } else if (isFileHref(r.href)) {
-                // A video/audio link alone in its paragraph gets a player below it.
-                const kind = fileKind(r.href);
-                const $from = state.doc.resolve(r.from);
-                const para = $from.parent;
-                if ((kind === "video" || kind === "audio") && para.type.name === "paragraph" && para.textContent.trim() === r.text.trim()) {
-                  const after = $from.after($from.depth);
-                  const n = (seen.get(r.href) ?? 0) + 1;
-                  seen.set(r.href, n);
-                  decos.push(
-                    Decoration.widget(
-                      after,
-                      (view, getPos) => {
-                        const wrap = document.createElement("div");
-                        wrap.className = `media-player media-${kind}`;
-                        wrap.contentEditable = "false";
-                        const cleanup = opts.renderMedia(wrap, {
-                          kind,
-                          href: r.href,
-                          name: decodeURIComponentSafe(r.href.split("/").pop() ?? r.href),
-                          width: parseWidth(r.title),
-                          onResize: (width) => {
-                            const pos = getPos();
-                            if (pos !== undefined) setMediaWidth(view, pos, width);
-                          },
-                        });
-                        (wrap as HTMLElement & { _cleanup?: () => void })._cleanup = cleanup;
-                        return wrap;
-                      },
-                      // Same key while the link is unchanged: the player (and playback) survives edits elsewhere.
-                      {
-                        side: -1,
-                        key: `media-${r.href}-${n}`,
-                        ignoreSelection: true,
-                        stopEvent: () => true,
-                        destroy: (node) => (node as HTMLElement & { _cleanup?: () => void })._cleanup?.(),
-                      },
-                    ),
-                  );
-                }
-                decos.push(Decoration.inline(r.from, r.to, { class: "file-link", "data-file-href": r.href, title: `Open ${decodeURI(r.href.split("/").pop() ?? r.href)}` }));
-                const icon = kind === "video" || kind === "audio" ? kind : "file";
-                decos.push(Decoration.widget(r.from, () => iconEl(icon), { side: -1, key: `fi-${icon}-${r.from}`, ignoreSelection: true }));
-              }
-            }
-            return DecorationSet.create(state.doc, decos);
-          },
+          decorations: (state) => refreshLinksKey.getState(state) as DecorationSet,
           handleClick(view, pos, event) {
             const el = event.target as HTMLElement;
             const mentionEl = el.closest?.("[data-mention-id]") as HTMLElement | null;

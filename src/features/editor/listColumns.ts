@@ -29,22 +29,27 @@ export function fitsColumns(list: ProseNode): boolean {
 }
 
 export function listColumns(enabled: () => boolean) {
+  const key = new PluginKey<DecorationSet>("list-columns");
+  const build = (doc: ProseNode) => {
+    if (!enabled()) return DecorationSet.empty;
+    const decos: Decoration[] = [];
+    doc.descendants((node, pos) => {
+      if (node.type.name !== "bullet_list" && node.type.name !== "ordered_list") return true;
+      if (fitsColumns(node)) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: "list-columns" }));
+      return false; // lists inside lists aren't split up
+    });
+    return DecorationSet.create(doc, decos);
+  };
   return $prose(
     () =>
       new Plugin({
-        key: new PluginKey("list-columns"),
-        props: {
-          decorations(state) {
-            if (!enabled()) return null;
-            const decos: Decoration[] = [];
-            state.doc.descendants((node, pos) => {
-              if (node.type.name !== "bullet_list" && node.type.name !== "ordered_list") return true;
-              if (fitsColumns(node)) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: "list-columns" }));
-              return false; // lists inside lists aren't split up
-            });
-            return DecorationSet.create(state.doc, decos);
-          },
+        key,
+        // Built again only when the document changes or the setting does (the "list-columns" meta), not on every selection move.
+        state: {
+          init: (_, state) => build(state.doc),
+          apply: (tr, prev) => (tr.docChanged || tr.getMeta("list-columns") !== undefined ? build(tr.doc) : prev),
         },
+        props: { decorations: (state) => key.getState(state) },
       }),
   );
 }
