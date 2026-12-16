@@ -53,7 +53,7 @@ export const MOVE_ALIASES: Record<string, string> = {
   gmaxwindrage: "hurricane",
 };
 
-/** A creature shaken from side to side (`at` ms in), as a hit lands. */
+/** A crinkle shaken from side to side (`at` ms in), as a hit lands. */
 function shake(target: FxSprite, at: number, times = 2, by = 8) {
   target.delay(at);
   for (let i = 0; i < times; i++) {
@@ -134,7 +134,7 @@ export const ForgorMoveAnims: AnimTable = {
   },
 };
 
-/** Arrows rising (up) or sinking (down) around a creature, and a coloured glow on it. */
+/** Arrows rising (up) or sinking (down) around a crinkle, and a coloured glow on it. */
 function statChange(up: boolean) {
   return (scene: FxScene, [attacker]: FxSprite[]) => {
     const pic = up ? "statup" : "statdown";
@@ -148,7 +148,7 @@ function statChange(up: boolean) {
   };
 }
 
-/** A puff of smoke where the creature stands (a substitute put in or gone). */
+/** A puff of smoke where the crinkle stands (a substitute put in or gone). */
 function puff(scene: FxScene, at: FxSprite) {
   for (const [dx, dy, t] of [[0, 0, 0], [-30, 10, 60], [30, 5, 90], [0, 30, 120]]) {
     scene.showEffect("wisp", { x: at.x + dx, y: at.y + dy - 20, z: at.z, scale: 0.2, opacity: 0.9, time: t }, { x: at.x + dx * 2, y: at.y + dy, scale: 1, opacity: 0, time: t + 450 }, "decel");
@@ -179,7 +179,7 @@ export const ForgorOtherAnims: AnimTable = {
       attacker.anim({ xscale: 1, opacity: 1, time: 250 }, "swing");
     },
   },
-  // Sand blowing through the creature.
+  // Sand blowing through the crinkle.
   sandhurt: {
     anim(scene, [, defender]) {
       for (let i = 0; i < 3; i++) {

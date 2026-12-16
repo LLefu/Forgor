@@ -46,4 +46,4 @@ names and roles as Showdown's effect pictures, so the animations above use them 
 except `ball.svg`, also Forgor's own; so are the field pictures (`field-*`, `terrain-*`,
 `screen-*`, `substitute*`, `statup`/`statdown`) the battle screen and `custom.ts` use. None of Showdown's pictures are shipped: not its effect
 pictures, `alpha.png`/`omega.png`, `z-symbol.png`, `ultra.png`, its background pictures or its
-creature sprites.
+crinkle sprites.

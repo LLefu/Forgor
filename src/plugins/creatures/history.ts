@@ -2,8 +2,8 @@ import { addPageHistory, pageHistoryChanged } from "@/app/store";
 import { PLUGIN, useCreatures } from "./state";
 
 /**
- * Back and forward on the Creatures page (the user's ask, Dec 2026): every change of what the page
- * shows (the creature in the side panel, a Dex entry, a player, an item, the daycare, which layer is
+ * Back and forward on the Crinkle page (the user's ask, Dec 2026): every change of what the page
+ * shows (the crinkle in the side panel, a Dex entry, a player, an item, the daycare, which layer is
  * up, the PC box) is a step, and Forgor's back/forward (arrows, shortcuts, mouse buttons, swipes) go
  * through those first (`addPageHistory` in app/store.ts), then to the page before.
  */

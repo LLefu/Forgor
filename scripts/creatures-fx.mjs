@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Draws the Creatures battle effect pictures (src/plugins/creatures/battle/anims/fx/*.png) as
+// Draws the Crinkle battle effect pictures (src/plugins/creatures/battle/anims/fx/*.png) as
 // pixel art: our own drawings, made by code so they're easy to change and draw again.
 //   node scripts/creatures-fx.mjs            all of them
 //   node scripts/creatures-fx.mjs wisp moon  only these (file names without .png)
@@ -1542,7 +1542,7 @@ def("screen-safeguard", () => screenPane((t) => mix("#b89aff", "#e0c8ff", t), { 
 
 /**
  * The substitute: Forgor's own stand-in, a burlap sack doll tied at the neck, with button eyes and
- * a stitched patch, standing at the bottom of a 96 px sprite box like a creature does.
+ * a stitched patch, standing at the bottom of a 96 px sprite box like a crinkle does.
  */
 const BURLAP = ["#6e4a2a", "#9a6c40", "#c49862", "#e2c08a"];
 const BURLAP_LINE = "#3a2614";

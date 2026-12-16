@@ -14,7 +14,7 @@ import { useTrade } from "./tradeState";
 import { Name } from "./name";
 
 /**
- * Duels on the Creatures page: a challenge to you (Accept / Decline), yours waiting for an answer
+ * Duels on the Crinkle page: a challenge to you (Accept / Decline), yours waiting for an answer
  * (Cancel), and the duel itself on the battle screen (BattleView through a duel driver). Shown
  * above the team and PC, where a wild encounter goes.
  */
@@ -133,7 +133,7 @@ function DuelScreen() {
   );
 }
 
-/** A player's dot: green on the Creatures page, orange elsewhere in Forgor, none when away from Forgor. */
+/** A player's dot: green on the Crinkle page, orange elsewhere in Forgor, none when away from Forgor. */
 export function PresenceDot({ status, className }: { status: Presence | undefined; className?: string }) {
   if (!status) return null;
   return (

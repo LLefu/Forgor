@@ -1,4 +1,4 @@
-// POST { id, name, number, battlesWon, duelsWon, caught, dexCaught, dexTotal, best }: a Creatures
+// POST { id, name, number, battlesWon, duelsWon, caught, dexCaught, dexTotal, best }: a Crinkle
 // player's stats for the player list (duels_won is the server's own: creatures-duel counts it). The first upload of an id answers with a player key; later
 // ones need it in the `x-player-key` header. Name and number never change after the first upload.
 import { admin, caller, json, limit, Refused, serve, sha256 } from "../_shared/store.ts";
@@ -13,7 +13,7 @@ const count = (v: unknown, field: string) => {
 
 const id = (v: unknown, max: number) => (typeof v === "number" && Number.isInteger(v) && v > 0 && v <= max ? v : null);
 
-/** The highest-level creature: only these fields, checked, so the list can't carry anything else. */
+/** The highest-level crinkle: only these fields, checked, so the list can't carry anything else. */
 function best(v: unknown) {
   if (v === null || v === undefined) return null;
   if (typeof v !== "object") throw new Refused(400, "Which creature?");

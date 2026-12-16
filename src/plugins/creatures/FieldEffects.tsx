@@ -129,7 +129,7 @@ const TERRAIN: Record<string, { tile: string; w: number; color: string; dx?: num
   psychicterrain: { tile: "terrain-psychic", w: 48, color: "rgba(190,100,240,0.3)", dx: 48, ms: 12000 },
 };
 
-/** A terrain over the ground (under the creatures). */
+/** A terrain over the ground (under the crinkle). */
 function Terrain({ terrain }: { terrain: string }) {
   const tiles = useRef<HTMLDivElement>(null);
   const t = TERRAIN[terrain];
@@ -165,7 +165,7 @@ function Room({ room }: { room: string }) {
   return null;
 }
 
-/** On the ground, under the creatures: the terrain and the sports. */
+/** On the ground, under the crinkle: the terrain and the sports. */
 export function FieldGround({ field }: { field: FieldState | undefined }) {
   if (!field) return null;
   return (
@@ -176,7 +176,7 @@ export function FieldGround({ field }: { field: FieldState | undefined }) {
   );
 }
 
-/** Over the creatures (under the move animations and the name boxes): the weather and rooms. */
+/** Over the crinkle (under the move animations and the name boxes): the weather and rooms. */
 export function FieldSky({ field }: { field: FieldState | undefined }) {
   if (!field) return null;
   return (
@@ -197,7 +197,7 @@ const TOXIC = [
   [42, 52],
   [14, 56],
 ];
-/** Where the pointed stones float, around the creature (% of the creature's box). */
+/** Where the pointed stones float, around the crinkle (% of the crinkle's box). */
 const STONES = [
   { name: "rock1.png", x: 8, y: 62, s: 11 },
   { name: "rock2.png", x: 84, y: 48, s: 10 },
@@ -231,7 +231,7 @@ function FloatingStone({ name, x, y, s, i }: { name: string; x: number; y: numbe
 }
 
 /**
- * Around the creature (inside its box, over its picture): screens, mist, Tailwind, the pointed
+ * Around the crinkle (inside its box, over its picture): screens, mist, Tailwind, the pointed
  * stones. `near`: your side (the wind blows towards the foe on the right).
  */
 export function SideAround({ conditions, near }: { conditions: Record<string, number>; near: boolean }) {

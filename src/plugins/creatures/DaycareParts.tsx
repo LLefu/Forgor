@@ -51,7 +51,7 @@ const clock = (ms: number) => {
 };
 
 /**
- * The daycare, in the side panel: two parent places (drag creatures in from the team or PC, and
+ * The daycare, in the side panel: two parent places (drag crinkle in from the team or PC, and
  * back out), the egg timer counting down on the clock, and the egg once it's there.
  */
 export function DaycarePanel({ owned, locked, onMove }: { owned: PlacedCreature[]; locked: string | null; onMove: (id: string, to: Placement) => void }) {
@@ -190,7 +190,7 @@ function HelpList({ id, title, rows }: { id: string; title: string; rows: [strin
   );
 }
 
-/** A parent's place: drop a creature on it; a parent there drags back out to the team or PC. */
+/** A parent's place: drop a crinkle on it; a parent there drags back out to the team or PC. */
 function ParentPlace({ slot, parent, locked, onMove }: { slot: number; parent: PlacedCreature | null; locked: string | null; onMove: (id: string, to: Placement) => void }) {
   const [over, setOver] = useState(false);
   const dragging = useDragging((s) => s.id !== null && s.id !== parent?.id);
@@ -220,7 +220,7 @@ function ParentPlace({ slot, parent, locked, onMove }: { slot: number; parent: P
           <Parent creature={parent} locked={locked} />
         </CreatureMenu>
       ) : (
-        // Empty: just the rug. While a creature is dragged, a pixel arrow bounces over it.
+        // Empty: just the rug. While a crinkle is dragged, a pixel arrow bounces over it.
         dragging &&
         !locked && (
           <span className="creatures-drop-arrow mb-[22%]" title="Drop it here" aria-label="Drop it here">
@@ -336,7 +336,7 @@ const FLASH = 900;
 
 /**
  * The games' hatching scene, over the team and PC (like the evolution screen), only while the
- * Creatures page is open: "Oh?", the egg rocks and cracks, a white flash, then the creature and
+ * Crinkle page is open: "Oh?", the egg rocks and cracks, a white flash, then the crinkle and
  * "X hatched from the Egg!". Continue makes it yours (your trainer, its friendship).
  */
 export function HatchLayer() {

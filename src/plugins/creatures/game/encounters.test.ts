@@ -46,7 +46,7 @@ describe("the streak", () => {
   });
 });
 
-describe("which creature", () => {
+describe("which crinkle", () => {
   it("rolls tiers with PokéRogue's odds", () => {
     const rng = seededRng(7);
     const counts = Object.fromEntries(TIERS.map((t) => [t, 0])) as Record<Tier, number>;
@@ -68,7 +68,7 @@ describe("which creature", () => {
     expect(tierOf({ ...plain, is_mythical: true }, 0)).toBeNull();
   });
 
-  it("lets evolved creatures appear from the level they evolve at", async () => {
+  it("lets evolved crinkle appear from the level they evolve at", async () => {
     const chain = await dex().get("evolution-chain", 1);
     expect(evolvesAtLevel(chain.chain, "blazefox")).toBe(16);
     expect(evolvesAtLevel(chain.chain, "emberkit")).toBeNull();
@@ -88,7 +88,7 @@ describe("which creature", () => {
     expect(encounterLevel([1], seededRng(1))).toBeGreaterThanOrEqual(2);
   });
 
-  it("finds a wild creature in the API (low levels: only unevolved ones)", async () => {
+  it("finds a wild crinkle in the API (low levels: only unevolved ones)", async () => {
     const d = dex();
     for (let seed = 1; seed <= 15; seed++) {
       const { creature, tier } = await findWild(d, [5], seededRng(seed));

@@ -3,7 +3,7 @@ import type { Nature, Pokemon, Species } from "../dex/format";
 import { cryptoRng, movesAtLevel, newCreature, type OwnedCreature, type Rng } from "./rules";
 import { A_NAME } from "../name";
 
-/** Reads what a new creature needs from the API (species, its creature, growth rate, natures, its moves' PP) and makes one. */
+/** Reads what a new crinkle needs from the API (species, its crinkle, growth rate, natures, its moves' PP) and makes one. */
 export async function makeCreature(dex: Dex, speciesId: number, level: number, origin: OwnedCreature["origin"], rng?: Rng, opts: { hidden?: boolean; variety?: Pokemon | null; formId?: number | null } = {}): Promise<OwnedCreature> {
   const species = await dex.get("pokemon-species", speciesId);
   const variety = species.varieties.find((v) => v.is_default) ?? species.varieties[0];

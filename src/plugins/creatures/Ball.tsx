@@ -1,6 +1,6 @@
 /**
  * The ball as a 16×16 pixel sprite (12×12 looked square) (our own drawing: red top, white bottom, dark band and button).
- * Used in battles (thrown at a wild creature) and as the plugin's icon.
+ * Used in battles (thrown at a wild crinkle) and as the plugin's icon.
  * K outline, R red, r red shade, H highlight, W white, w white shade, B button.
  */
 export const BALL_PIXELS = [

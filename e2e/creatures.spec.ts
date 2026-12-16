@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("forgor.creatures.fast", "1"));
 });
 
-/** Adds random creatures straight into the save (the game has no button for that). */
+/** Adds random crinkle straight into the save (the game has no button for that). */
 const addCreatures = (page: Page, count: number) =>
   page.evaluate(async (count) => {
     const { makeCreature } = await import("/src/plugins/creatures/game/create.ts");
@@ -20,10 +20,10 @@ const addCreatures = (page: Page, count: number) =>
     await refreshSave();
   }, count);
 
-/** The sidebar's way into the game: "Play creatures" before a starter, then the team button (no sidebar item). */
+/** The sidebar's way into the game: "Play crinkle" before a starter, then the team button (no sidebar item). */
 const openCreatures = (page: Page) => page.getByTestId("creatures-play").or(page.getByTestId("sidebar-team")).click();
 
-/** The sidebar's team button opens the Creatures page; its banner's Take a look opens what waits in the grass. */
+/** The sidebar's team button opens the Crinkle page; its banner's Take a look opens what waits in the grass. */
 const lookInGrass = async (page: Page) => {
   await page.getByTestId("sidebar-team").click();
   await page.getByTestId("encounter-open").click();
@@ -32,21 +32,21 @@ const lookInGrass = async (page: Page) => {
 /** The plugin's settings in the right-hand panel (Spawn encounter lives there). */
 const openSettings = (page: Page) => page.evaluate(async () => (await import("/src/app/store.ts")).useUI.getState().openPluginInfo("creatures"));
 
-test("Dex: lists the starter set and shows a creature's data, with the fallback picture", async ({ page }) => {
+test("Dex: lists the starter set and shows a crinkle's data, with the fallback picture", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  // The Dex has no sidebar item: it opens from the Creatures page.
+  // The Dex has no sidebar item: it opens from the Crinkle page.
   await expect(page.getByTestId("nav-dex")).toHaveCount(0);
   await openCreatures(page);
   await page.getByTestId("open-dex").click();
-  // It slides up over the team and PC, in the Creatures tab (no tab of its own).
+  // It slides up over the team and PC, in the Crinkle tab (no tab of its own).
   await expect(page.getByTestId("dex-page")).toBeVisible();
   await expect(page.getByTestId("creatures-aside")).toContainText("Pick an entry");
   // It starts as your collection (nothing seen yet); All shows everything the API has.
   await expect(page.getByTestId("dex-counts")).toHaveText("Seen 0 · Caught 0");
   await page.getByTestId("dex-mode").getByRole("radio", { name: "All" }).click();
 
-  // Only the first generation starts open (every row loads its creature); the rest load when opened.
+  // Only the first generation starts open (every row loads its crinkle); the rest load when opened.
   const rows = page.getByTestId("dex-row");
   await expect(rows).toHaveCount(4);
   await expect(rows.first()).toContainText("Emberkit");
@@ -64,7 +64,7 @@ test("Dex: lists the starter set and shows a creature's data, with the fallback 
   await expect(sections).toHaveCount(1);
   await page.getByTestId("dex-generations").getByRole("button", { name: "All" }).click();
   await expect(rows).toHaveCount(4);
-  // Opening a generation shows its creatures, folding one hides them.
+  // Opening a generation shows its crinkle, folding one hides them.
   await sections.nth(1).locator("button").first().click();
   await expect(rows).toHaveCount(6);
   await sections.nth(0).locator("button").first().click();
@@ -101,7 +101,7 @@ test("Dex: lists the starter set and shows a creature's data, with the fallback 
   await page.getByTestId("open-dex").click();
   await expect(page.getByTestId("dex-page")).toHaveCount(0);
 
-  // A Dex tab saved before it moved opens the Creatures page with the Dex up, and goes away.
+  // A Dex tab saved before it moved opens the Crinkle page with the Dex up, and goes away.
   await page.evaluate(async () => (await import("/src/app/store.ts")).useUI.getState().setView({ kind: "plugin", plugin: "creatures", page: "dex" }));
   await expect(page.getByTestId("dex-page")).toBeVisible();
   await expect.poll(() => page.evaluate(async () => (await import("/src/app/store.ts")).useUI.getState().tabs.filter((t) => t.view.kind === "plugin" && t.view.page === "dex").length)).toBe(0);
@@ -139,7 +139,7 @@ test("Dex: collection mode shows only what you've seen and caught, like the game
   await expect(rows).toHaveCount(0);
   await page.getByTestId("dex-search").fill("");
 
-  // A wild creature that shows itself is seen. Its info button shows its whole entry all the same.
+  // A wild crinkle that shows itself is seen. Its info button shows its whole entry all the same.
   await openSettings(page);
   await page.getByTestId("creatures-spawn").click();
   await lookInGrass(page);
@@ -170,7 +170,7 @@ test("Dex: collection mode shows only what you've seen and caught, like the game
   await expect(page.locator('[data-testid="dex-row"][data-known="unseen"]')).toHaveCount(0);
 });
 
-test("Team: choose a starter, then move creatures between the team and the PC", async ({ page }) => {
+test("Team: choose a starter, then move crinkle between the team and the PC", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -198,10 +198,10 @@ test("Team: choose a starter, then move creatures between the team and the PC", 
   await page.getByTestId("creature-nickname").press("Enter");
   await expect(team.first().getByTestId("creature-name")).toHaveText("Splash");
 
-  // A second creature joins the team; then goes to the PC.
+  // A second crinkle joins the team; then goes to the PC.
   await addCreatures(page, 1);
   await expect(team).toHaveCount(2);
-  // The sidebar shows the team's pictures in one button that opens the Creatures page.
+  // The sidebar shows the team's pictures in one button that opens the Crinkle page.
   await expect(page.getByTestId("sidebar-team-lead")).toHaveAttribute("aria-label", "Splash");
   await expect(page.getByTestId("sidebar-team-member")).toHaveCount(1);
   await page.getByTestId("nav-overview").click();
@@ -225,7 +225,7 @@ test("Team: choose a starter, then move creatures between the team and the PC", 
   await expect(team.nth(1).getByTestId("creature-name")).toHaveText("Splash");
   await expect(boxed).toHaveCount(0);
 
-  // Your own creature's Open in Dex shows its species; closing the Dex returns. (Splash is still selected: pick it fresh.)
+  // Your own crinkle's Open in Dex shows its species; closing the Dex returns. (Splash is still selected: pick it fresh.)
   await team.nth(0).click();
   await team.nth(1).click();
   await page.getByTestId("creature-open-dex").click();
@@ -250,10 +250,10 @@ test("Team: choose a starter, then move creatures between the team and the PC", 
   await expect(page.getByTestId("dex-entry")).toContainText("Learned by");
   await expect(page.getByTestId("dex-sections").getByRole("radio", { name: "Moves" })).toHaveAttribute("aria-checked", "true");
   await expect(page.locator('[data-testid="dex-entry-row"][aria-current="true"]')).toHaveText(new RegExp(moveName));
-  // Its learners open as creatures.
+  // Its learners open as crinkle.
   await page.getByTestId("dex-entry-creatures").getByRole("button", { name: "Puddlepup" }).click();
   await expect(page.getByTestId("dex-name")).toHaveText("Puddlepup");
-  // From a creature's page to its ability.
+  // From a crinkle's page to its ability.
   await page.getByTestId("dex-ability-link").first().click();
   await expect(page.getByTestId("dex-entry")).toContainText("Ability");
   await page.getByTestId("dex-close").click();
@@ -265,7 +265,7 @@ test("Team: choose a starter, then move creatures between the team and the PC", 
   await expect(page.getByTestId("dex-entry")).toContainText("Nature");
 });
 
-test("Creatures: the PC has named boxes of 60 that fill the screen; + adds one", async ({ page }) => {
+test("Crinkle: the PC has named boxes of 60 that fill the screen; + adds one", async ({ page }) => {
   // Wide enough for the team column next to the PC, with the plugin panel open.
   await page.setViewportSize({ width: 1900, height: 880 });
   await page.goto("/");
@@ -301,7 +301,7 @@ test("Creatures: the PC has named boxes of 60 that fill the screen; + adds one",
   await expect(select.locator("option")).toHaveText(["Main box · 2/60", "Water types · 0/60"]);
   await expect(select).toHaveValue("1");
   await expect(boxed).toHaveCount(0);
-  // Back to the Main box with the select; dragging a creature turns the select into the boxes: drop on one to move it there.
+  // Back to the Main box with the select; dragging a crinkle turns the select into the boxes: drop on one to move it there.
   await select.selectOption("0");
   await expect(boxed).toHaveCount(2);
   const card = (await boxed.first().boundingBox())!;
@@ -315,7 +315,7 @@ test("Creatures: the PC has named boxes of 60 that fill the screen; + adds one",
   await page.mouse.up();
   await expect(page.getByTestId("pc-box-drops")).toHaveCount(0);
   await expect(select.locator("option")).toHaveText(["Main box · 1/60", "Water types · 1/60"]);
-  // Holding a dragged creature over a box opens it, to drop it in the slot you want.
+  // Holding a dragged crinkle over a box opens it, to drop it in the slot you want.
   {
     const c = (await boxed.first().boundingBox())!;
     await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
@@ -347,7 +347,7 @@ test("Creatures: the PC has named boxes of 60 that fill the screen; + adds one",
   await expect.poll(async () => (await fill()).bottom).toBeLessThan(12);
 });
 
-test("Creatures: wild creatures arrive in drops of five at 8:45, 12:00 and 16:30 on workdays, fifteen at most", async ({ page }) => {
+test("Crinkle: wild crinkle arrive in drops of five at 8:45, 12:00 and 16:30 on workdays, fifteen at most", async ({ page }) => {
   // Monday 14 Dec 2026, 8:00 local time.
   await page.clock.install({ time: new Date(2026, 11, 14, 8, 0) });
   await page.goto("/");
@@ -382,7 +382,7 @@ test("Creatures: wild creatures arrive in drops of five at 8:45, 12:00 and 16:30
   await run(1);
   await expect(count).toHaveText("15");
 
-  // Opening one shows a wild creature; the others keep waiting.
+  // Opening one shows a wild crinkle; the others keep waiting.
   await lookInGrass(page);
   await expect(page.getByTestId("encounter-name")).toHaveText(/Emberkit|Puddlepup|Sproutle/);
   await page.getByTestId("encounter-leave").click();
@@ -391,7 +391,7 @@ test("Creatures: wild creatures arrive in drops of five at 8:45, 12:00 and 16:30
   expect((await page.evaluate(async () => (await import("/src/plugins/creatures/encounterState.ts")).useEncounters.getState().streak))).toBe(0);
 });
 
-test("Creatures: the lead grows friendlier over running time", async ({ page }) => {
+test("Crinkle: the lead grows friendlier over running time", async ({ page }) => {
   await page.clock.install({ time: new Date(2026, 11, 19, 10, 0) }); // a Saturday: no drops
   await page.goto("/");
   await enablePlugin(page, "creatures");
@@ -407,7 +407,7 @@ test("Creatures: the lead grows friendlier over running time", async ({ page }) 
   expect(friendship).toBeGreaterThan(55);
 });
 
-test("Creatures: the plugin's Spawn encounter button puts one in the grass", async ({ page }) => {
+test("Crinkle: the plugin's Spawn encounter button puts one in the grass", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -427,10 +427,10 @@ test("Creatures: the plugin's Spawn encounter button puts one in the grass", asy
   await expect(page.getByTestId("team-locked")).toBeVisible();
   await expect(page.getByTestId("team-card").first()).toHaveAttribute("draggable", "false");
   await expect(page.getByTestId("creature-size")).toContainText(" m · ");
-  // Friendship starts at the species' value (50 in the starter set); every creature is in PokeAPI's Poké Ball for now.
+  // Friendship starts at the species' value (50 in the starter set); every crinkle is in PokeAPI's Poké Ball for now.
   await expect(page.getByTestId("creature-friendship")).toHaveText("Getting used to you");
   await expect(page.getByTestId("creature-ball")).toHaveText("Poké Ball");
-  // Its info button shows its Dex entry in the side panel; closing it goes back to your creature.
+  // Its info button shows its Dex entry in the side panel; closing it goes back to your crinkle.
   const name = (await page.getByTestId("encounter-name").textContent()) ?? "";
   await page.getByTestId("encounter-info").click();
   const aside = page.getByTestId("creatures-aside");
@@ -452,7 +452,7 @@ test("Creatures: the plugin's Spawn encounter button puts one in the grass", asy
   await expect(page.getByTestId("team-card").first()).toHaveAttribute("draggable", "true");
 });
 
-test("Creatures: battling a wild creature with moves until one side faints", async ({ page }) => {
+test("Crinkle: battling a wild crinkle with moves until one side faints", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -468,7 +468,7 @@ test("Creatures: battling a wild creature with moves until one side faints", asy
   const battle = page.getByTestId("battle");
   await expect(battle).toHaveAttribute("data-phase", "choose");
   await expect(page.getByTestId("battle-me-hp")).toHaveText(/^\d+ \/ \d+$/);
-  // The side panel stays in a battle, showing the creature that's out; the wild one's info button shows its Dex entry there.
+  // The side panel stays in a battle, showing the crinkle that's out; the wild one's info button shows its Dex entry there.
   const aside = page.getByTestId("creatures-aside");
   await expect(aside).toContainText("In battle");
   await expect(aside.getByTestId("creature-detail")).toBeVisible();
@@ -507,7 +507,7 @@ test("Creatures: battling a wild creature with moves until one side faints", asy
   expect((await page.evaluate(async () => (await import("/src/plugins/creatures/encounterState.ts")).useEncounters.getState().streak))).toBe(won ? 1 : 0);
 });
 
-test("Creatures: running away ends the battle; a failed try costs the turn", async ({ page }) => {
+test("Crinkle: running away ends the battle; a failed try costs the turn", async ({ page }) => {
   // Wide enough for the team as a column (its sprites sized to the rows).
   await page.setViewportSize({ width: 1900, height: 880 });
   await page.goto("/");
@@ -539,7 +539,7 @@ test("Creatures: running away ends the battle; a failed try costs the turn", asy
   await expect.poll(async () => (await sprite.boundingBox())?.width ?? 0).toBeGreaterThan(before - 5);
 });
 
-test("Creatures: throwing balls until the wild creature is caught; it joins the team", async ({ page }) => {
+test("Crinkle: throwing balls until the wild crinkle is caught; it joins the team", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -547,7 +547,7 @@ test("Creatures: throwing balls until the wild creature is caught; it joins the 
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
   await openSettings(page);
-  // Several tries: a full-HP creature escapes the ball most of the time, and the team may faint first
+  // Several tries: a full-HP crinkle escapes the ball most of the time, and the team may faint first
   // (healed before every try, like a drop does).
   for (let round = 0; round < 10; round++) {
     await page.evaluate(async () => (await import("/src/plugins/creatures/encounterState.ts")).healFully());
@@ -573,7 +573,7 @@ test("Creatures: throwing balls until the wild creature is caught; it joins the 
     await page.getByTestId("battle-done").click();
     if (phase === "caught") {
       await expect(page.getByTestId("team-card")).toHaveCount(2);
-      // The player list counts it: a battle won and a creature caught.
+      // The player list counts it: a battle won and a crinkle caught.
       await expect
         .poll(() => page.evaluate(async () => {
           const { useCreatures } = await import("/src/plugins/creatures/state.ts");
@@ -589,7 +589,7 @@ test("Creatures: throwing balls until the wild creature is caught; it joins the 
   throw new Error("Never caught one in ten encounters");
 });
 
-test("Creatures: buying in the shop, using and giving items from the bag", async ({ page }) => {
+test("Crinkle: buying in the shop, using and giving items from the bag", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -615,7 +615,7 @@ test("Creatures: buying in the shop, using and giving items from the bag", async
   await expect(page.getByTestId("item-message")).toHaveText("You bought 2 Potions!");
   await expect(page.getByTestId("shop-coins")).toHaveText("100");
   await expect(page.getByTestId("item-panel-count")).toHaveText("In your bag: 5");
-  // A Potion on a creature at full HP does nothing and isn't used up.
+  // A Potion on a crinkle at full HP does nothing and isn't used up.
   await page.getByTestId("open-bag").click();
   await page.getByTestId("bag-pockets").getByText("Medicine").click();
   await page.locator('[data-testid="bag-item"][data-item="potion"]').click();
@@ -640,7 +640,7 @@ test("Creatures: buying in the shop, using and giving items from the bag", async
   await page.getByTestId("item-give").click();
   await page.getByTestId("item-target").first().click();
   await expect(page.getByTestId("item-panel-count")).toHaveText("In your bag: 9");
-  // Closing the bag shows the creature again (the starter is the one picked), holding it near the top.
+  // Closing the bag shows the crinkle again (the starter is the one picked), holding it near the top.
   await page.getByTestId("open-bag").click();
   await expect(page.getByTestId("creature-held-slot")).toHaveAttribute("data-item", "poke-ball");
   // Hovering it says what it is and does.
@@ -650,7 +650,7 @@ test("Creatures: buying in the shop, using and giving items from the bag", async
   await expect(page.getByTestId("creature-held-name")).toHaveText("Poké Ball");
   await page.getByTestId("creature-take-item").click();
   await expect(page.getByTestId("creature-held-name")).toHaveText("None");
-  // Clicking the held item opens the bag next to the creature: an item dragged onto the slot is given.
+  // Clicking the held item opens the bag next to the crinkle: an item dragged onto the slot is given.
   await page.getByTestId("creature-held-slot").click();
   await expect(page.getByTestId("bag-giving")).toBeVisible();
   await expect(page.getByTestId("creature-detail")).toBeVisible();
@@ -664,7 +664,7 @@ test("Creatures: buying in the shop, using and giving items from the bag", async
   await expect(page.locator('[data-testid="bag-item"][data-item="poke-ball"]')).toContainText("×10");
 });
 
-test("Creatures: a creature with four moves asks which one to replace, like the games", async ({ page }) => {
+test("Crinkle: a crinkle with four moves asks which one to replace, like the games", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -707,7 +707,7 @@ test("Creatures: a creature with four moves asks which one to replace, like the 
   expect(await page.evaluate(() => (window as unknown as { answer?: string }).answer)).toBe("growl");
 });
 
-test("Creatures: the side panel says to select a creature until one is picked", async ({ page }) => {
+test("Crinkle: the side panel says to select a crinkle until one is picked", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -724,7 +724,7 @@ test("Creatures: the side panel says to select a creature until one is picked", 
   // Clicking it again unselects it.
   await page.getByTestId("team-card").first().click();
   await expect(page.getByTestId("creature-empty")).toBeVisible();
-  // The same in the PC (new creatures fill the team first).
+  // The same in the PC (new crinkle fill the team first).
   await addCreatures(page, 6);
   const key = page.getByTestId("box-card").first();
   await key.click();
@@ -735,7 +735,7 @@ test("Creatures: the side panel says to select a creature until one is picked", 
   await expect(page.getByTestId("creature-empty")).toBeVisible();
 });
 
-test("Creatures: a move plays Showdown's animation on the field, then clears it", async ({ page }) => {
+test("Crinkle: a move plays Showdown's animation on the field, then clears it", async ({ page }) => {
   // The real timing here (fast mode skips animations).
   await page.addInitScript(() => localStorage.removeItem("forgor.creatures.fast"));
   await page.goto("/");
@@ -752,13 +752,13 @@ test("Creatures: a move plays Showdown's animation on the field, then clears it"
   await expect(battle).toHaveAttribute("data-phase", "choose", { timeout: 15_000 });
   await page.getByTestId("battle-fight").click();
   await page.getByTestId("battle-move").and(page.locator(":enabled")).first().click();
-  // Its effect pictures show over the creatures while it plays…
+  // Its effect pictures show over the crinkle while it plays…
   await expect.poll(() => page.getByTestId("battle-fx").locator("img").count(), { timeout: 10_000 }).toBeGreaterThan(0);
   // …and are gone once it's done.
   await expect(page.getByTestId("battle-fx").locator("img")).toHaveCount(0, { timeout: 10_000 });
 });
 
-test("Creatures: the weather, screens, hazards and a substitute stay on the field", async ({ page }) => {
+test("Crinkle: the weather, screens, hazards and a substitute stay on the field", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -768,7 +768,7 @@ test("Creatures: the weather, screens, hazards and a substitute stay on the fiel
   await openSettings(page);
   await page.getByTestId("creatures-spawn").click();
   await lookInGrass(page);
-  // Once the wild creature is out (its level follows the team's): strong enough to last four turns, with four moves that leave something on the field.
+  // Once the wild crinkle is out (its level follows the team's): strong enough to last four turns, with four moves that leave something on the field.
   await page.evaluate(async () => {
     const { listOwned, updateOwned } = await import("/src/data/creatures.ts");
     const { refreshSave } = await import("/src/plugins/creatures/shared.tsx");
@@ -797,7 +797,7 @@ test("Creatures: the weather, screens, hazards and a substitute stay on the fiel
   await expect(page.getByTestId("battle-log")).toContainText("Emberkit put in a substitute!");
 });
 
-test("Creatures: evolving shows the games' screen; Stop keeps it as it is", async ({ page }) => {
+test("Crinkle: evolving shows the games' screen; Stop keeps it as it is", async ({ page }) => {
   // The real timing here (fast mode skips the screen's flicker).
   await page.addInitScript(() => localStorage.removeItem("forgor.creatures.fast"));
   await page.goto("/");
@@ -840,7 +840,7 @@ test("Creatures: evolving shows the games' screen; Stop keeps it as it is", asyn
   await expect(page.getByTestId("creature-detail")).toContainText("Lv. 17");
 });
 
-test("Creatures: a Rare Candy outside battles asks which move to replace; the old one can be swapped back", async ({ page }) => {
+test("Crinkle: a Rare Candy outside battles asks which move to replace; the old one can be swapped back", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -892,12 +892,12 @@ test("Creatures: a Rare Candy outside battles asks which move to replace; the ol
   await expect(options).toHaveText([/Ember/]);
 });
 
-test("Creatures: a save from before trainers asks your name once; your creatures keep it as their trainer", async ({ page }) => {
+test("Crinkle: a save from before trainers asks your name once; your crinkle keep it as their trainer", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
   await expect(page.getByTestId("starter-choice")).toBeVisible();
-  // Creatures saved without a trainer (as before trainers existed).
+  // Crinkle saved without a trainer (as before trainers existed).
   await addCreatures(page, 2);
   const prompt = page.getByTestId("trainer-prompt");
   await expect(prompt).toBeVisible();
@@ -912,7 +912,7 @@ test("Creatures: a save from before trainers asks your name once; your creatures
   expect(saved).toMatchObject({ name: "Misty" });
 });
 
-test("Creatures: the player list shows every trainer with their stats and strongest creature", async ({ page }) => {
+test("Crinkle: the player list shows every trainer with their stats and strongest crinkle", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -986,7 +986,7 @@ async function duelSetup(page: Page) {
   await expect.poll(() => page.evaluate(async () => (await import("/src/plugins/creatures/duelState.ts")).useDuels.getState().ready)).toBe(true);
 }
 
-/** Misty's team, made the way the game makes creatures. */
+/** Misty's team, made the way the game makes crinkle. */
 const mistyTeam = (page: Page) =>
   page.evaluate(async () => {
     const { makeCreature } = await import("/src/plugins/creatures/game/create.ts");
@@ -994,15 +994,15 @@ const mistyTeam = (page: Page) =>
     return [await makeCreature(dexFor(useCreatures.getState().api), 4, 5, "starter")];
   });
 
-test("Creatures: challenging another player to a duel, which your game runs", async ({ page }) => {
+test("Crinkle: challenging another player to a duel, which your game runs", async ({ page }) => {
   await duelSetup(page);
   await page.getByTestId("open-players").click();
   const misty = page.getByTestId("player-row").filter({ hasText: "Misty" });
-  // Away: in Forgor, not on the Creatures page.
+  // Away: in Forgor, not on the Crinkle page.
   await expect(misty.getByTestId("player-presence")).toHaveAttribute("data-status", "away");
   await page.evaluate((id) => (window as unknown as Wn).__wn.fakeDuels.online(id, "online"), MISTY);
   await expect(misty.getByTestId("player-presence")).toHaveAttribute("data-status", "online");
-  // You're online yourself while on the Creatures page.
+  // You're online yourself while on the Crinkle page.
   await expect.poll(() => page.evaluate(() => Object.values((window as unknown as Wn).__wn.fakeDuels.presence()))).toContain("online");
   await misty.click();
   await page.getByTestId("player-challenge").click();
@@ -1068,7 +1068,7 @@ test("Creatures: challenging another player to a duel, which your game runs", as
   await expect(page.getByTestId("team-card")).toHaveCount(1);
 });
 
-test("Creatures: accepting a challenge; the challenger's game sends each turn; forfeiting", async ({ page }) => {
+test("Crinkle: accepting a challenge; the challenger's game sends each turn; forfeiting", async ({ page }) => {
   await duelSetup(page);
   const me = await page.evaluate(async () => (await import("/src/plugins/creatures/state.ts")).useCreatures.getState().trainer!.id);
   const duelId = await page.evaluate(({ from, to }) => (window as unknown as Wn).__wn.fakeDuels.challengeAs(from, to).id as string, { from: MISTY, to: me });
@@ -1147,12 +1147,12 @@ test("Creatures: accepting a challenge; the challenger's game sends each turn; f
   await expect(page.getByTestId("duel")).toHaveCount(0);
 });
 
-test("Creatures: trading with another player, the games' way", async ({ page }) => {
+test("Crinkle: trading with another player, the games' way", async ({ page }) => {
   await duelSetup(page);
   await page.evaluate(() => localStorage.setItem("forgor.creatures.fast", "1"));
   const before = await page.evaluate(async () => (await import("/src/data/creatures.ts")).listOwned());
   const mine = before[0];
-  // Misty's two creatures (made the game's way, hers as their trainer).
+  // Misty's two crinkle (made the game's way, hers as their trainer).
   const offers = await page.evaluate(async (misty) => {
     const { makeCreature } = await import("/src/plugins/creatures/game/create.ts");
     const { dexFor, useCreatures } = await import("/src/plugins/creatures/state.ts");
@@ -1175,7 +1175,7 @@ test("Creatures: trading with another player, the games' way", async ({ page }) 
   // The team stays to pick from, but can't be rearranged.
   await expect(page.getByTestId("team-locked")).toBeVisible();
 
-  // Your only creature can't go.
+  // Your only crinkle can't go.
   await page.getByTestId("team-card").first().dragTo(page.getByTestId("trade-mine"));
   await expect(page.getByText(`You can't trade away your only ${NAME}.`)).toBeVisible();
   await expect(page.getByTestId("trade-mine")).not.toHaveAttribute("data-offered", "true");
@@ -1215,7 +1215,7 @@ test("Creatures: trading with another player, the games' way", async ({ page }) 
   await expect(page.getByTestId("trade-mine-yes")).toBeVisible();
   await send("confirm", { yes: true, mine: offer2, theirs: myOffer });
 
-  // Both said yes: it goes through, and her creature takes your starter's place.
+  // Both said yes: it goes through, and her crinkle takes your starter's place.
   await expect(screen).toHaveAttribute("data-phase", "done");
   await expect(page.getByTestId("trade-text")).toContainText("Take good care of");
   await expect.poll(() => page.evaluate((trade) => (window as unknown as Wn).__wn.fakeDuels.duels().find((d: { id: string }) => d.id === trade).status, trade)).toBe("done");
@@ -1232,7 +1232,7 @@ test("Creatures: trading with another player, the games' way", async ({ page }) 
   await expect(page.getByTestId("team-locked")).toHaveCount(0);
 });
 
-test("Creatures: asking another player to trade; they decline", async ({ page }) => {
+test("Crinkle: asking another player to trade; they decline", async ({ page }) => {
   await duelSetup(page);
   await page.getByTestId("open-players").click();
   await page.getByTestId("player-row").filter({ hasText: "Misty" }).click();
@@ -1247,7 +1247,7 @@ test("Creatures: asking another player to trade; they decline", async ({ page })
   await expect(page.getByText("Misty declined your request.")).toBeVisible();
 });
 
-test("Creatures: the daycare lays an egg four hours after two parents go in; it hatches in the team", async ({ page }) => {
+test("Crinkle: the daycare lays an egg four hours after two parents go in; it hatches in the team", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -1321,7 +1321,7 @@ test("Creatures: the daycare lays an egg four hours after two parents go in; it 
   await expect(page.getByTestId("creature-moves")).toContainText("Razor Leaf");
 });
 
-test("Creatures: two creatures that can't breed get no timer; the shop sells breeding items", async ({ page }) => {
+test("Crinkle: two crinkle that can't breed get no timer; the shop sells breeding items", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -1356,7 +1356,7 @@ test("Creatures: two creatures that can't breed get no timer; the shop sells bre
   await expect(page.locator('[data-testid="shop-special"][data-item="leaf-stone"]')).toHaveCount(0);
 });
 
-test("Creatures: back and forward step through what the page showed, then to the page before", async ({ page }) => {
+test("Crinkle: back and forward step through what the page showed, then to the page before", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -1378,7 +1378,7 @@ test("Creatures: back and forward step through what the page showed, then to the
   await page.getByTestId("open-dex").click();
   await expect(page.getByTestId("dex-page")).toBeVisible();
 
-  // Back: the Dex closes, then the creature before shows again.
+  // Back: the Dex closes, then the crinkle before shows again.
   await back.click();
   await expect(page.getByTestId("dex-page")).toHaveCount(0);
   await expect(shown).toContainText(await nameOf(2));
@@ -1392,7 +1392,7 @@ test("Creatures: back and forward step through what the page showed, then to the
   await expect(forward).toBeDisabled();
 });
 
-test("Creatures: right-clicking a creature opens the games' menu: Dex, rename, PC, letting it go", async ({ page }) => {
+test("Crinkle: right-clicking a crinkle opens the games' menu: Dex, rename, PC, letting it go", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -1403,7 +1403,7 @@ test("Creatures: right-clicking a creature opens the games' menu: Dex, rename, P
   await expect(team).toHaveCount(1);
   const menu = page.getByTestId("creature-menu");
 
-  // Your only creature can't be let go or leave the team.
+  // Your only crinkle can't be let go or leave the team.
   await team.first().click({ button: "right" });
   await expect(menu).toBeVisible();
   await expect(page.getByTestId("creature-menu-release")).toHaveAttribute("data-disabled", "");
@@ -1450,7 +1450,7 @@ test("Creatures: right-clicking a creature opens the games' menu: Dex, rename, P
   await expect(team.first().getByTestId("creature-name")).toContainText("Sparky");
 });
 
-test("Creatures: a PC box sorts by number, level or type; boxes are renamed, reordered and removed", async ({ page }) => {
+test("Crinkle: a PC box sorts by number, level or type; boxes are renamed, reordered and removed", async ({ page }) => {
   await page.setViewportSize({ width: 1900, height: 880 });
   await page.goto("/");
   await enablePlugin(page, "creatures");

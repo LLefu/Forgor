@@ -15,7 +15,7 @@ import { checkOffer } from "./game/trade";
  * clock, also while Forgor is closed (the user's choice): once two that can breed are in, an egg is
  * due `DAYCARE_TIME` later and waits there until you take it, which starts the next timer. Eggs
  * hatch in the team over running time (`incubate`, from the encounter tick); the hatch screen
- * (Hatch.tsx) only plays while the Creatures page is open.
+ * (Hatch.tsx) only plays while the Crinkle page is open.
  */
 
 interface Saved {
@@ -45,7 +45,7 @@ const save = () => {
   return setPluginValue(PLUGIN, "daycare", { since, egg });
 };
 
-/** A creature as breeding reads it: its species and its variety's abilities from the API. */
+/** A crinkle as breeding reads it: its species and its variety's abilities from the API. */
 async function asParent(dex: Dex, c: OwnedCreature): Promise<BreedParent> {
   const [species, pokemon] = await Promise.all([dex.get("pokemon-species", c.speciesId), dex.get("pokemon", c.pokemonId)]);
   return { creature: c, species, abilities: pokemon.abilities };

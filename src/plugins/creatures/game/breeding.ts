@@ -1,5 +1,5 @@
 // Breeding, the main games' way (Gen VI–IX rules), without the network or the save: which two
-// creatures can have an egg, what the egg becomes (species, IVs, nature, ability, moves, ball,
+// crinkle can have an egg, what the egg becomes (species, IVs, nature, ability, moves, ball,
 // gender, shiny) and how long it takes to hatch. Pure: the daycare (daycare.ts) reads the API and
 // saves. Left out on purpose (the user's choice): the "get along" chance (an egg always comes once
 // the timer ends) and the egg-producing differences between trainers.
@@ -274,8 +274,8 @@ export function planEgg(
 }
 
 /**
- * The rest, once the egg's species and creature are read: its ability, moves and gender, and
- * whether it's shiny. `base` is a new level-1 creature of that species (random size, nature…).
+ * The rest, once the egg's species and crinkle are read: its ability, moves and gender, and
+ * whether it's shiny. `base` is a new level-1 crinkle of that species (random size, nature…).
  */
 export function finishEgg(
   base: OwnedCreature,

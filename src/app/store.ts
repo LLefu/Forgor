@@ -857,7 +857,7 @@ export const useUI = create<UIState>((set, get) => {
     },
     pinView: (v) => pin((t) => sameView(t.view, v)),
     goBack: () => {
-      // The page in front first steps back through its own history (the Creatures page's picks).
+      // The page in front first steps back through its own history (the Crinkle page's picks).
       if (pageHistoryFor(get().view)?.back()) return;
       const back = [...get().back];
       const prev = back.pop();

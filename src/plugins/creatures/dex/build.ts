@@ -1,6 +1,6 @@
-// Short creature definitions → a complete API in PokeAPI's v2 format.
-// One creature touches many files that must all point at each other
-// (species, its creature, the evolution chain, moves, types, growth rate…);
+// Short crinkle definitions → a complete API in PokeAPI's v2 format.
+// One crinkle touches many files that must all point at each other
+// (species, its crinkle, the evolution chain, moves, types, growth rate…);
 // writing those by hand is where mistakes happen, so they're generated here.
 // The result is a map of address → JSON: served from memory (the built-in
 // starter set) or written to disk as static files (scripts/creatures-dex.mjs).
@@ -133,7 +133,7 @@ export interface CreatureDef {
   heldItems?: { item: string; rarity: number }[];
   /**
    * Regional forms: a variety of its own (`<name>-<region>`, PokeAPI's naming), met in
-   * the wild during that region's week. What isn't given is the base creature's. When the creature it
+   * the wild during that region's week. What isn't given is the base crinkle's. When the crinkle it
    * evolves into has a form of the same region, the regional form evolves into that one.
    */
   forms?: RegionalFormDef[];
@@ -215,7 +215,7 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
   def.items.forEach((i) => idOf("item", i.name));
   def.abilities.forEach((a) => idOf("ability", a.name));
   def.natures.forEach((n) => idOf("nature", n.name));
-  // Creatures with a fixed number first, the rest after the highest number so far.
+  // Crinkle with a fixed number first, the rest after the highest number so far.
   for (const c of [...def.creatures.filter((c) => c.id !== undefined), ...def.creatures.filter((c) => c.id === undefined)]) {
     idOf("pokemon-species", c.name, c.id);
     idOf("pokemon", c.name, c.id ?? idOf("pokemon-species", c.name));
@@ -482,7 +482,7 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
     });
   }
 
-  // ── Evolution chains: one per line, from each creature nothing evolves into ──
+  // ── Evolution chains: one per line, from each crinkle nothing evolves into ──
   const byName = new Map(def.creatures.map((c) => [c.name, c]));
   const chainOf = new Map<string, number>();
   const formRef = (name: string | null) => (name ? { name, url: address("pokemon-form", name) } : null);
@@ -543,9 +543,9 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
   const unreached = def.creatures.find((c) => !chainOf.has(c.name));
   if (unreached) throw new Error(`${unreached.name} evolves in a circle`);
 
-  // ── Creatures and their species ──
+  // ── Crinkle and their species ──
   for (const c of def.creatures) {
-    // The creature itself, then its regional forms (a variety each, with the base's data where they don't say otherwise).
+    // The crinkle itself, then its regional forms (a variety each, with the base's data where they don't say otherwise).
     const shapes = [
       { name: c.name, formName: "", isDefault: true, types: c.types, stats: c.stats, abilities: c.abilities, hiddenAbility: c.hiddenAbility, moves: c.moves },
       ...(c.forms ?? []).map((f) => ({

@@ -1,4 +1,4 @@
-// Shared by the Creatures game's functions: who is calling, checked with their player key.
+// Shared by the Crinkle game's functions: who is calling, checked with their player key.
 import { type admin, Refused, sha256 } from "./store.ts";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -22,7 +22,7 @@ const statsOk = (s: unknown, max: number, total: number) => {
   return STATS.every((k) => int(o[k], 0, max)) && STATS.reduce((a, k) => a + (o[k] as number), 0) <= total;
 };
 
-/** A creature offered in a trade could be in a save (the game checks the same: game/trade.ts#checkCreature). */
+/** A crinkle offered in a trade could be in a save (the game checks the same: game/trade.ts#checkCreature). */
 export function creatureOk(v: unknown): boolean {
   if (!v || typeof v !== "object") return false;
   const c = v as Record<string, unknown>;
@@ -54,8 +54,8 @@ export function creatureOk(v: unknown): boolean {
 }
 
 /**
- * A trade offer (the game checks the same: game/trade.ts#checkOffer): at most one creature (or none),
- * up to four item stacks ({ name, id, count }) and coins. Offers from before items are a creature only.
+ * A trade offer (the game checks the same: game/trade.ts#checkOffer): at most one crinkle (or none),
+ * up to four item stacks ({ name, id, count }) and coins. Offers from before items are a crinkle only.
  */
 export function offerOk(v: unknown): boolean {
   if (!v || typeof v !== "object") return false;

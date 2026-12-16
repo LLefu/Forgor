@@ -1,7 +1,7 @@
 /**
- * A creature's running counts for the evolutions that count something (pure): steps (running time
+ * A crinkle's running counts for the evolutions that count something (pure): steps (running time
  * while it leads the team), damage taken and recoil taken without fainting, how often it used each
- * move, and how many of each species it beat. Saved with the creature (`tally`, schema v24), one
+ * move, and how many of each species it beat. Saved with the crinkle (`tally`, schema v24), one
  * small JSON object; only what's above zero is kept.
  *
  * A battle collects its own (`BattleTally`, from Showdown's log as the turns are played: battle/engine.ts)
@@ -12,7 +12,7 @@ import type { CreatureTally as Tally } from "@/data/creatures";
 
 export type { Tally };
 
-/** What one battle counted for one creature. */
+/** What one battle counted for one crinkle. */
 export interface BattleTally {
   crits: number;
   damage: number;
@@ -43,7 +43,7 @@ function clean(t: Tally): Tally | null {
   return Object.keys(out).length ? out : null;
 }
 
-/** A battle's counts added to the creature's: fainting starts damage and recoil again. */
+/** A battle's counts added to the crinkle's: fainting starts damage and recoil again. */
 export function addBattle(t: Tally | null | undefined, b: BattleTally): Tally | null {
   const moves = { ...(t?.moves ?? {}) };
   for (const [m, n] of Object.entries(b.moves)) moves[m] = (moves[m] ?? 0) + n;

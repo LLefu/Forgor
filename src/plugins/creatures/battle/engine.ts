@@ -11,9 +11,9 @@ import type { BattleTally } from "../game/tally";
 import { NAME } from "../name";
 
 /**
- * A battle against a wild creature, run by Pokémon Showdown's engine
+ * A battle against a wild crinkle, run by Pokémon Showdown's engine
  * (@pkmn/sim, MIT): the main games' turn order, damage, abilities, moves and
- * statuses (Generation IX). Our creatures come from the game's API, so each
+ * statuses (Generation IX). Our crinkle come from the game's API, so each
  * battle makes a small Showdown "mod" with those species (keyed `forgor<id>`)
  * on top of Showdown's own moves and abilities, which the API's names must
  * match (`water-gun` = Showdown's `watergun`). Running away and catching aren't
@@ -46,7 +46,7 @@ export interface BallChoice {
   game?: Item["game"];
 }
 
-/** Medicine used on one of your creatures (it costs the turn, like the games). */
+/** Medicine used on one of your crinkle (it costs the turn, like the games). */
 export interface ItemChoice {
   name: string;
   label: string;
@@ -76,11 +76,11 @@ export interface Side {
   status: Status | null;
   fainted: boolean;
   gender?: "male" | "female" | null;
-  /** A duel's other side: what to draw (the wild creature's is in the battle store). */
+  /** A duel's other side: what to draw (the wild crinkle's is in the battle store). */
   look?: Look;
 }
 
-/** What a creature looks like, for a picture: ids only, drawn from this computer's API. */
+/** What a crinkle looks like, for a picture: ids only, drawn from this computer's API. */
 export interface Look {
   pokemonId: number;
   formId: number | null;
@@ -99,13 +99,13 @@ export interface BattleState {
   log: string[];
   /** The same as moments to play back one by one (text, HP bars, send-outs, the ball). */
   steps: Step[];
-  /** Duels: the other player's creatures this side knocked out, and which of this side's were out against each (for experience). */
+  /** Duels: the other player's crinkle this side knocked out, and which of this side's were out against each (for experience). */
   defeated?: DuelDefeat[];
   /** What lasts on the field now (weather, terrain, screens, hazards, a substitute): battle/field.ts. Missing in battles saved before. */
   field?: FieldState;
 }
 
-/** One of the other player's creatures knocked out in a duel: what it was, and your creatures that faced it (still standing then). */
+/** One of the other player's crinkle knocked out in a duel: what it was, and your crinkle that faced it (still standing then). */
 export interface DuelDefeat {
   pokemonId: number;
   level: number;
@@ -118,7 +118,7 @@ export interface SavedBattle {
   format: string;
   /** Showdown's own serialized battle. */
   battle: unknown;
-  /** The creatures as they were when it started (the species to rebuild). */
+  /** The crinkle as they were when it started (the species to rebuild). */
   team: OwnedCreature[];
   wild: OwnedCreature;
   teamOrder: string[];
@@ -136,14 +136,14 @@ export interface SavedBattle {
 
 export interface Outcome {
   phase: Phase;
-  /** Each of your creatures as it is now. */
+  /** Each of your crinkle as it is now. */
   team: Pick<OwnedCreature, "id" | "hp" | "status" | "moves" | "heldItem">[];
-  /** Your creatures that were sent out and are still standing (full experience). */
+  /** Your crinkle that were sent out and are still standing (full experience). */
   participants: string[];
   wild: Pick<OwnedCreature, "hp" | "status" | "heldItem">;
   /** The ball that caught it (when caught). */
   ball: string | null;
-  /** What each of your creatures counted this battle (crits, damage, recoil, moves used, the wild one beaten). */
+  /** What each of your crinkle counted this battle (crits, damage, recoil, moves used, the wild one beaten). */
   tally: Record<string, BattleTally>;
 }
 
@@ -169,7 +169,7 @@ function abilityFor(name: string): string {
   return a.exists ? a.name : "No Ability";
 }
 
-/** The Showdown moves a creature's known moves are; throws for ones Showdown doesn't have. */
+/** The Showdown moves a crinkle's known moves are; throws for ones Showdown doesn't have. */
 function movesFor(f: Fighter): string[] {
   const unknown = f.creature.moves.filter((m) => !Dex.moves.get(toID(m.name)).exists).map((m) => m.name);
   if (unknown.length) throw new Error(`${fighterName(f)} knows moves the battle engine doesn't have: ${unknown.join(", ")}. Use the main games' move names in the API.`);
@@ -218,7 +218,7 @@ function itemFor(name: string | null): string {
 }
 
 /**
- * What a creature holds once the battle is over: gone when it was used up (a berry eaten, a sash
+ * What a crinkle holds once the battle is over: gone when it was used up (a berry eaten, a sash
  * used: Showdown keeps it as `lastItem`), else what it held before, also when it was knocked off or
  * swapped away (the games give those back after a battle).
  */
@@ -245,7 +245,7 @@ export function modFor(fighters: Fighter[], format: string, extraMoves = true): 
   return dex;
 }
 
-/** The battle's own copy of a creature's state, set from the save. */
+/** The battle's own copy of a crinkle's state, set from the save. */
 export function restore(p: SimPokemon, c: OwnedCreature) {
   p.m.forgorId = c.id;
   for (const slot of p.moveSlots) {
@@ -287,7 +287,7 @@ export class WildBattle {
   /** The weather as the log last said it (its end line names it). */
   private readonly weather: { weather: string | null } = { weather: null };
 
-  /** Picks a saved battle up again; `setup` has the same creatures (as they were when it started). */
+  /** Picks a saved battle up again; `setup` has the same crinkle (as they were when it started). */
   static resume(saved: SavedBattle, setup: BattleSetup): WildBattle {
     return new WildBattle(setup, saved);
   }
@@ -397,7 +397,7 @@ export class WildBattle {
   state(): BattleState {
     const active = this.battle.p1.active[0];
     const me = this.fighters.get(active.m.forgorId as string)!;
-    // Read from the creature (Showdown's first request was made before the save's PP was put back).
+    // Read from the crinkle (Showdown's first request was made before the save's PP was put back).
     const moves = (active.fainted ? [] : active.getMoves())
       .map((m, i) => {
         const known = me.creature.moves.find((k) => toID(k.name) === m.id);
@@ -443,7 +443,7 @@ export class WildBattle {
     this.turn(`move ${slot}`);
   }
 
-  /** Send out another of your creatures (by its id). Switching in place of a move costs the turn. */
+  /** Send out another of your crinkle (by its id). Switching in place of a move costs the turn. */
   switchTo(id: string) {
     const phase = this.phase;
     if (phase !== "choose" && phase !== "switch") throw new Error("You can't switch now.");
@@ -458,7 +458,7 @@ export class WildBattle {
     } else this.turn(`switch ${at + 1}`);
   }
 
-  /** The turn goes by without your creature doing anything (a failed escape or throw). */
+  /** The turn goes by without your crinkle doing anything (a failed escape or throw). */
   private wasteTurn() {
     const p = this.battle.p1.active[0];
     const slot = { id: STAY, move: "Stay", pp: 64, maxpp: 64, target: "self", disabled: false, used: false } as never;
@@ -532,7 +532,7 @@ export class WildBattle {
   }
 
   /**
-   * Uses medicine on one of your creatures (by id; `move` = a move's index for one-move PP items).
+   * Uses medicine on one of your crinkle (by id; `move` = a move's index for one-move PP items).
    * Costs the turn, like the games. Throws the reason when it has no effect (nothing is used up then).
    */
   useItem(item: ItemChoice, id: string, move?: number) {

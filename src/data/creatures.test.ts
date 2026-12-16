@@ -43,7 +43,7 @@ const creature = (id: string): OwnedCreature => ({
 const where = async () => Object.fromEntries((await listOwned()).map((c) => [c.id, c.at.place === "team" ? `t${c.at.slot}` : c.at.place === "daycare" ? `d${c.at.slot}` : `b${c.at.box}:${c.at.slot}`]));
 
 describe("the game's save", () => {
-  it("trades: the arrival takes the given creature's place; a known id gets a new one", async () => {
+  it("trades: the arrival takes the given crinkle's place; a known id gets a new one", async () => {
     for (let i = 0; i < 3; i++) await addOwned(creature(`c${i}`));
     expect(await tradeOwned("c1", { ...creature("in"), nickname: "New" })).toEqual({ place: "team", slot: 1 });
     expect(await where()).toEqual({ c0: "t0", in: "t1", c2: "t2" });
@@ -57,14 +57,14 @@ describe("the game's save", () => {
     expect(owned[0].id).not.toBe("c2");
   });
 
-  it("keeps everything a creature owns", async () => {
+  it("keeps everything a crinkle owns", async () => {
     await addOwned(creature("a"));
     await setNickname("a", "  Sparky ");
     const [a] = await listOwned();
     expect(a).toEqual({ ...creature("a"), nickname: "Sparky", knownMoves: ["tackle"], tally: null, at: { place: "team", slot: 0 } });
   });
 
-  it("keeps a creature's tally (what evolutions count)", async () => {
+  it("keeps a crinkle's tally (what evolutions count)", async () => {
     await addOwned({ ...creature("a"), tally: { steps: 40 } });
     expect((await listOwned())[0].tally).toEqual({ steps: 40 });
     await setTally("a", { steps: 60, moves: { tackle: 3 }, defeated: { emberkit: 1 } });
@@ -96,7 +96,7 @@ describe("the game's save", () => {
     expect(await where()).toEqual({ c1: "t0", c0: "t1", c2: "b3:29" });
   });
 
-  it("keeps at least one creature on the team and no more than six", async () => {
+  it("keeps at least one crinkle on the team and no more than six", async () => {
     await addOwned(creature("only"));
     await expect(moveOwned("only", { place: "box", box: 0, slot: 0 })).rejects.toThrow(/at least one/);
     for (let i = 0; i < 6; i++) await addOwned(creature(`c${i}`));
@@ -178,7 +178,7 @@ describe("the game's save", () => {
     expect(hatched.friendship).toBe(70);
   });
 
-  it("a trade that leaves only eggs in the team brings a hatched creature from the PC", async () => {
+  it("a trade that leaves only eggs in the team brings a hatched crinkle from the PC", async () => {
     await addOwned(creature("a"));
     for (let i = 0; i < 5; i++) await addOwned({ ...creature(`e${i}`), egg: { left: 9, total: 9 } });
     await addOwned(creature("pc"));
@@ -187,7 +187,7 @@ describe("the game's save", () => {
     expect(team.some((c) => c.id === "pc")).toBe(true);
   });
 
-  it("remembers every move a creature has known; a save from before has none until it learns one", async () => {
+  it("remembers every move a crinkle has known; a save from before has none until it learns one", async () => {
     await addOwned(creature("a"));
     const [a] = await listOwned();
     await updateOwned({ ...a, moves: [{ name: "ember", pp: 25, maxPp: 25 }], knownMoves: a.knownMoves });

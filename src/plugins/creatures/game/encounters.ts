@@ -9,11 +9,11 @@ import { MAX_LEVEL, randomInt, type Rng } from "./rules";
  * was closed are handed out when it next runs. Up to `MAX_WAITING` wait for you; past that a drop
  * is lost.
  *
- * Which creature (PokéRogue's way, without a location): first a rarity tier is
- * rolled, then a creature of that tier is picked. A creature's tier comes from
+ * Which crinkle (PokéRogue's way, without a location): first a rarity tier is
+ * rolled, then a crinkle of that tier is picked. A crinkle's tier comes from
  * PokeAPI's own fields: its `capture_rate` (easy to catch = common), one tier
  * rarer per evolution stage, legendaries and mythicals never wild. Evolved
- * creatures only show up at the level they evolve at.
+ * crinkle only show up at the level they evolve at.
  */
 
 /** The times of day a drop arrives, [hour, minute]. */
@@ -67,9 +67,9 @@ export function collectDrops(s: Schedule, now: Date): { schedule: Schedule; drop
 /* ---------- Streak and hidden abilities ---------- */
 
 /**
- * The streak: +1 for each wild creature beaten or caught, back to 0 when you let one go or run
+ * The streak: +1 for each wild crinkle beaten or caught, back to 0 when you let one go or run
  * away; a lost battle changes nothing (the user's rules, Dec 2026). Like the games' SOS chains,
- * a longer streak gives a wild creature a chance of its hidden ability, with the steps stretched
+ * a longer streak gives a wild crinkle a chance of its hidden ability, with the steps stretched
  * to the drops: 15 a day, so a step per full day of encounters.
  */
 export const HIDDEN_STEPS: readonly (readonly [number, number])[] = [
@@ -115,7 +115,7 @@ export function tierOf(species: Pick<Species, "capture_rate" | "is_legendary" | 
 /** Without a level in its evolution (an item, trading…): the level it may show up from. */
 export const DEFAULT_EVOLVED_LEVEL: Record<Exclude<Stage, 0>, number> = { 1: 25, 2: 40 };
 
-/** Whether an evolved creature may appear at this level: from the level it evolves at. */
+/** Whether an evolved crinkle may appear at this level: from the level it evolves at. */
 export function canAppearAt(stage: Stage, evolvesAt: number | null, level: number): boolean {
   if (stage === 0) return true;
   return level >= (evolvesAt ?? DEFAULT_EVOLVED_LEVEL[stage]);

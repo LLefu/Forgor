@@ -19,7 +19,7 @@ import { A_NAME, NAME } from "./name";
 export const LOCKED_WHY = `A wild ${NAME} is here: your team stays as it is until you fight it or let it go`;
 export const TRADING_WHY = "You're trading: your team and PC stay as they are until the trade is over";
 
-/** Why the team and PC can't be rearranged now (a wild creature is out, or a trade), else null. */
+/** Why the team and PC can't be rearranged now (a wild crinkle is out, or a trade), else null. */
 export function useLocked(): string | null {
   const wild = useTeamLocked();
   const trading = useTrade((s) => s.session?.phase === "choosing" || s.session?.phase === "trading");
@@ -27,7 +27,7 @@ export function useLocked(): string | null {
 }
 
 /**
- * Moves a creature (a drag, or the right-click menu); not mid-battle, nor while a wild creature is out
+ * Moves a crinkle (a drag, or the right-click menu); not mid-battle, nor while a wild crinkle is out
  * (no lining up a counter after a look), nor while trading. Then the save is read again and the
  * daycare's timer follows (a parent came or went).
  */
@@ -36,7 +36,7 @@ export function moveCreature(id: string, to: Placement) {
     .catch((e: unknown) => showError(e, "Couldn't move it"))
     .finally(() => {
       void refreshSave();
-      void checkDaycare().catch((e: unknown) => console.warn("[creatures] daycare:", e));
+      void checkDaycare().catch((e: unknown) => console.warn("[crinkle] daycare:", e));
     });
 }
 
@@ -68,7 +68,7 @@ const Separator = () => <CM.Separator className="mx-1 my-1 h-[2px] bg-(--dev-pap
 export const pixelMenuContent = cn("pixel-device z-50 min-w-[190px] p-1.5", PIXEL_CARD);
 
 /**
- * Right-click on a creature (team, PC, daycare): the games' menu. Summary, its Dex entry, rename,
+ * Right-click on a crinkle (team, PC, daycare): the games' menu. Summary, its Dex entry, rename,
  * its held item, where it goes, and letting it go (asked first, in the device's own Yes/No).
  * Moves and letting go follow the same locks as dragging.
  */
@@ -84,10 +84,10 @@ export function CreatureMenu({ creature, children }: { creature: PlacedCreature;
   );
 }
 
-/** The creature being let go: its dialog is on the page, not in its card (which goes with it). */
+/** The crinkle being let go: its dialog is on the page, not in its card (which goes with it). */
 const useReleasing = create<{ creature: PlacedCreature | null }>(() => ({ creature: null }));
 
-/** Mounted once on the Creatures page: the "Let it go" question while one is asked. */
+/** Mounted once on the Crinkle page: the "Let it go" question while one is asked. */
 export function ReleaseHost() {
   const creature = useReleasing((s) => s.creature);
   return creature ? <ReleaseDialog key={creature.id} creature={creature} onClose={() => useReleasing.setState({ creature: null })} /> : null;
@@ -119,7 +119,7 @@ function MenuItems({ creature: c, onRelease }: { creature: PlacedCreature; onRel
   const boxes = boxList(names, owned);
   const name = shownName(c, species.data);
   const where = c.at.place;
-  // Leaving the team must keep a creature there that has hatched (the data layer's rule).
+  // Leaving the team must keep a crinkle there that has hatched (the data layer's rule).
   const lastInTeam = where === "team" && !team.some((x) => x.id !== c.id && !x.egg) && !c.egg;
 
   const toTeam: string | null = stuck ?? (team.length >= TEAM_SIZE ? `Your team is full (${TEAM_SIZE})` : null);
@@ -228,7 +228,7 @@ function ReleaseDialog({ creature: c, onClose }: { creature: PlacedCreature; onC
       onClose();
     } finally {
       void refreshSave();
-      if (c.at.place === "daycare") void checkDaycare().catch((e: unknown) => console.warn("[creatures] daycare:", e));
+      if (c.at.place === "daycare") void checkDaycare().catch((e: unknown) => console.warn("[crinkle] daycare:", e));
     }
   };
   return (

@@ -107,7 +107,7 @@ describe("the scene", () => {
     expect(up.left - near.left).toBeCloseTo(10 * 1.5 * LAYOUT.k);
     expect(up.top - near.top).toBeCloseTo(-10 * 1.5 * LAYOUT.k);
   });
-  it("records a creature's lunge as a timeline that comes back", () => {
+  it("records a crinkle's lunge as a timeline that comes back", () => {
     const scene = new FxScene(LAYOUT, () => undefined);
     const me = new FxSprite(scene, "near", SPRITES.near);
     const foe = new FxSprite(scene, "far", SPRITES.far);

@@ -8,7 +8,7 @@ import { MAX_EV, MAX_EV_TOTAL, MAX_LEVEL, STAT_NAMES, levelUpMoves, type Rng, ty
  * - Escaping: Bulbapedia "Escape" / PokéWiki "Flucht" (Gen V+ formula).
  * - Experience: Bulbapedia "Experience" (Gen VII+ scaled formula). No Exp.
  *   Share (the player's choice, Dec 2026; held items come later): only the
- *   creatures that fought and are still standing get experience, split between
+ *   crinkle that fought and are still standing get experience, split between
  *   them like the games before the always-on Exp. Share (s = their number).
  * - Effort values: Bulbapedia "Effort values" (252 per stat, 510 in all; every
  *   one that fought gets them in full, they aren't split).
@@ -22,7 +22,7 @@ export const isStatus = (s: unknown): s is Status => typeof s === "string" && (S
 /* ---------- Escaping ---------- */
 
 export interface EscapeInput {
-  /** Your creature's Speed and the wild one's, in battle (stages included). */
+  /** Your crinkle's Speed and the wild one's, in battle (stages included). */
   speed: number;
   wildSpeed: number;
   /** Escape attempts this battle, this one included (1 = the first). */
@@ -52,21 +52,21 @@ export function escapes(e: EscapeInput, rng: Rng): boolean {
 /* ---------- Experience and effort ---------- */
 
 export interface XpInput {
-  /** The defeated (or caught) creature's base experience and level. */
+  /** The defeated (or caught) crinkle's base experience and level. */
   baseExperience: number;
   defeatedLevel: number;
-  /** The level of the creature getting it. */
+  /** The level of the crinkle getting it. */
   level: number;
-  /** How many of your creatures fought and are still standing: they split it. */
+  /** How many of your crinkle fought and are still standing: they split it. */
   splitBetween: number;
   /** Someone else is its original trainer (traded to you): 1.5× like the games' outsiders. */
   outsider?: boolean;
 }
 
-/** The games' boost for a creature whose original trainer is someone else. */
+/** The games' boost for a crinkle whose original trainer is someone else. */
 export const OUTSIDER_BOOST = 1.5;
 
-/** Experience for one creature that fought, Gen VII+ scaled formula. */
+/** Experience for one crinkle that fought, Gen VII+ scaled formula. */
 export function xpGained(x: XpInput): number {
   if (x.level >= MAX_LEVEL || x.baseExperience <= 0) return 0;
   const s = Math.max(1, x.splitBetween);
@@ -75,7 +75,7 @@ export function xpGained(x: XpInput): number {
   return x.outsider ? Math.floor(base * OUTSIDER_BOOST) : base;
 }
 
-/** Effort values after defeating a creature that yields these (PokeAPI `stats[].effort`). */
+/** Effort values after defeating a crinkle that yields these (PokeAPI `stats[].effort`). */
 export function addEffort(evs: StatBlock, pokemon: Pick<Pokemon, "stats">): StatBlock {
   const next = { ...evs };
   let total = STAT_NAMES.reduce((a, s) => a + next[s], 0);
@@ -167,9 +167,9 @@ export function throwBall(c: CatchInput, rng: Rng): CatchResult {
 
 /* ---------- Healing over time ---------- */
 
-/** Seconds of running time in which a creature heals from nothing to full (HP and PP; the status goes once full). */
+/** Seconds of running time in which a crinkle heals from nothing to full (HP and PP; the status goes once full). */
 export const HEAL_FULL = 60 * 60;
-/** Seconds of running time per friendship point for the creature leading the team (on average): 5 minutes, so 70 → 160 takes about 7½ hours in front. */
+/** Seconds of running time per friendship point for the crinkle leading the team (on average): 5 minutes, so 70 → 160 takes about 7½ hours in front. */
 export const FRIENDSHIP_EVERY = 5 * 60;
 
 export function healStep(max: number, now: number, elapsedSec: number): number {

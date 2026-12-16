@@ -11,7 +11,7 @@ import { GAME_API } from "./name";
 export const PLUGIN = "creatures";
 
 /**
- * Where the game reads its creatures: set when Forgor is built (FORGOR_GAME_API, name.ts), the same
+ * Where the game reads its crinkle: set when Forgor is built (FORGOR_GAME_API, name.ts), the same
  * for everyone, so duels and trades always match. An empty base = the built-in starter set. Up to
  * Dec 2026 it was a setting (plugin storage `api`, with a "plain files" switch, now found out by itself).
  */
@@ -21,13 +21,13 @@ export interface ApiSettings {
 
 const DEFAULT: ApiSettings = { base: GAME_API ? normalizeBase(GAME_API) : "" };
 
-/** The Dex's lists: creatures (species), or moves, abilities and natures. */
+/** The Dex's lists: crinkle (species), or moves, abilities and natures. */
 export type DexSection = "creatures" | "moves" | "abilities" | "natures";
 
 /**
  * `section`: which list the Dex shows; `entry`: the move, ability or nature open
  * there (its name). `selected`: the Dex's species; `generation`: the Dex's filter (a generation's
- * id as text, "none", or null = all). `mine`: the owned creature open on the
+ * id as text, "none", or null = all). `mine`: the owned crinkle open on the
  * Team page.
  */
 export const useCreatures = create<{
@@ -38,13 +38,13 @@ export const useCreatures = create<{
   selected: number | null;
   generation: string | null;
   mine: string | null;
-  /** The PC box shown on the Creatures page. */
+  /** The PC box shown on the Crinkle page. */
   box: number;
-  /** A Dex entry shown in the Creatures page's side panel instead of `mine` (a wild creature's). */
+  /** A Dex entry shown in the Crinkle page's side panel instead of `mine` (a wild crinkle's). */
   peek: { url: string; id: number } | null;
   /** The side panel shown during a battle (it's hidden there until a name box's info button opens it). */
   asideOpen: boolean;
-  /** The Dex, slid up over the team and PC on the Creatures page; its pick shows in the side panel. */
+  /** The Dex, slid up over the team and PC on the Crinkle page; its pick shows in the side panel. */
   dexOpen: boolean;
   /** The player list (players.ts), slid up over the team and PC like the Dex; never both. */
   playersOpen: boolean;
@@ -55,14 +55,14 @@ export const useCreatures = create<{
   shopOpen: boolean;
   /** The item picked in the bag or the shop (its number), shown in the side panel. */
   item: number | null;
-  /** The bag opened from a creature's held item: the side panel keeps that creature, items drag (or click) onto it. */
+  /** The bag opened from a crinkle's held item: the side panel keeps that crinkle, items drag (or click) onto it. */
   giving: string | null;
   /**
    * The daycare (daycare.ts), in the side panel: not a layer over the team and PC, since parents are
    * dragged in from there. Opening a layer closes it, and the other way round.
    */
   daycareOpen: boolean;
-  /** A creature whose name the side panel should open for editing (the right-click menu's Rename). */
+  /** A crinkle whose name the side panel should open for editing (the right-click menu's Rename). */
   renaming: string | null;
   /** You as a trainer (trainer.ts); null until you've chosen a name. */
   trainer: Trainer | null;
@@ -96,15 +96,15 @@ export const NO_LAYER = { dexOpen: false, playersOpen: false, bagOpen: false, sh
 /** The daycare in the side panel (the team and PC stay to drag parents from). */
 export const openDaycare = () => useCreatures.setState({ ...NO_LAYER, daycareOpen: true, peek: null });
 export const closeDaycare = () => useCreatures.setState({ daycareOpen: false });
-/** Your creature in the Creatures page's side panel. */
+/** Your crinkle in the Crinkle page's side panel. */
 export const showOwned = (id: string) => useCreatures.setState({ mine: id, peek: null, asideOpen: true, ...NO_LAYER });
-/** A species' Dex entry in the side panel (a wild creature's), from its species link. */
+/** A species' Dex entry in the side panel (a wild crinkle's), from its species link. */
 export const showDexEntry = (link: { url: string; id: number }) => useCreatures.setState({ peek: link, asideOpen: true, ...NO_LAYER });
 /** Opens the bag or the shop over the team and PC (nothing picked). */
 export const openBag = () => useCreatures.setState({ ...NO_LAYER, bagOpen: true, item: null });
 export const openShop = () => useCreatures.setState({ ...NO_LAYER, shopOpen: true, item: null });
 export const closeBag = () => useCreatures.setState({ bagOpen: false, shopOpen: false, item: null, giving: null });
-/** Opens the bag to give a creature something to hold (from its held item): the side panel keeps showing it. */
+/** Opens the bag to give a crinkle something to hold (from its held item): the side panel keeps showing it. */
 export const openBagFor = (id: string) => useCreatures.setState({ ...NO_LAYER, bagOpen: true, item: null, giving: id, mine: id, peek: null });
 export const closeAside = () => useCreatures.setState({ peek: null, asideOpen: false });
 
@@ -121,7 +121,7 @@ export function loadCreatures() {
       await setPluginValue(PLUGIN, "pcFlat", true);
     }
     if (!boxed) {
-      // …and since Dec 2026 named boxes again (of 60 since 15 Dec; boxes made with 30 keep their creatures and get the rest empty): the list is split into them, in order.
+      // …and since Dec 2026 named boxes again (of 60 since 15 Dec; boxes made with 30 keep their crinkle and get the rest empty): the list is split into them, in order.
       await splitPc();
       await setPluginValue(PLUGIN, "pcBoxes", true);
     }

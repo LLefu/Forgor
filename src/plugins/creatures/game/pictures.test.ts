@@ -17,7 +17,7 @@ const sprites = {
 };
 const plain = { ...sprites, front_female: null, back_female: null, front_shiny_female: null };
 
-describe("a creature's pictures", () => {
+describe("a crinkle's pictures", () => {
   it("are the female ones where the species has them, else the usual ones", () => {
     expect(creatureSprites(sprites, "female")).toEqual({ front_default: "f.png", front_shiny: "f-shiny.png", back_default: "f-back.png", back_shiny: "m-back-shiny.png" });
     expect(creatureSprites(sprites, "male").front_default).toBe("m.png");

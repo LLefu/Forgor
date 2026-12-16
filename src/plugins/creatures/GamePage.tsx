@@ -111,7 +111,7 @@ function StarterChoice() {
     try {
       const c = await makeCreature(dex, s.id, STARTER_LEVEL, "starter");
       if ((await listOwned()).length) return; // chosen meanwhile (another window)
-      // Your name goes with your starter: it's its original trainer, and every creature's after it.
+      // Your name goes with your starter: it's its original trainer, and every crinkle's after it.
       c.trainer = await becomeTrainer(trainerName);
       await addOwned(c);
       useCreatures.setState({ mine: c.id, box: 0 });
@@ -221,7 +221,7 @@ function TrainerNameField({ value, onChange, onEnter }: { value: string; onChang
   );
 }
 
-/** Saves from before trainers: asked once, over the Creatures page. */
+/** Saves from before trainers: asked once, over the Crinkle page. */
 function TrainerPrompt() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -287,15 +287,15 @@ function StarterCard({ species, active, onClick }: { species: Species; active: b
 function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
   const mine = useCreatures((s) => s.mine);
   const team = owned.filter((c) => c.at.place === "team");
-  // A battle takes the team and PC's place (the side panel stays); it shows the creature that's out.
+  // A battle takes the team and PC's place (the side panel stays); it shows the crinkle that's out.
   const wildBattle = useBattle((s) => !!s.battle);
   const dueling = useDuels((s) => !!s.duel);
   // A wild battle or a duel: the team and PC aren't shown (switching is in the battle's TEAM menu).
   const fighting = wildBattle || dueling;
   const fighter = useBattle((s) => s.state?.me.id ?? null);
-  // Nothing picked = the side panel's "Select a creature" screen (no default pick).
+  // Nothing picked = the side panel's "Select a crinkle" screen (no default pick).
   const current = owned.find((c) => c.id === (fighting && fighter ? fighter : mine)) ?? null;
-  // Clicking the shown creature again unselects it (back to "Select a creature"); from a Dex peek it shows it.
+  // Clicking the shown crinkle again unselects it (back to "Select a crinkle"); from a Dex peek it shows it.
   const select = (id: string) => useCreatures.setState((s) => ({ mine: s.mine === id && !s.peek && !s.daycareOpen ? null : id, peek: null, daycareOpen: false }));
   const peek = useCreatures((s) => s.peek);
   const dexOpen = useCreatures((s) => s.dexOpen);
@@ -314,7 +314,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
   const trading = useTrade((s) => !!s.session);
   const viewing = useTrade((s) => (s.viewing && s.session?.theirs?.creature ? s.session : null));
 
-  // Not mid-battle (the battle's TEAM menu switches), nor while a wild creature is out or a trade runs.
+  // Not mid-battle (the battle's TEAM menu switches), nor while a wild crinkle is out or a trade runs.
   const move = moveCreature;
 
   // State, not a ref: the list is made again after every battle (it isn't shown during one), and the sprite size must follow the new one.
@@ -396,7 +396,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
           </div>
         </div>
         </div>
-        {/* The gadget's other half: the creature picked (in a battle the one that's out), or a Dex entry. Always there, battles too. */}
+        {/* The gadget's other half: the crinkle picked (in a battle the one that's out), or a Dex entry. Always there, battles too. */}
         {/* The casing fits the page's height; only its screen scrolls (a device doesn't scroll its case). */}
         <aside className={ASIDE} data-testid="creatures-aside">
           <DeviceCase lights className="flex min-h-0 flex-1 flex-col">
@@ -420,7 +420,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
               )}
             </div>
             {dexOpen ? (
-              // What's picked in the Dex: a creature, or a move, ability or nature.
+              // What's picked in the Dex: a crinkle, or a move, ability or nature.
               <PaperScreen>
                 <DexPick />
               </PaperScreen>
@@ -434,7 +434,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
                 <CreatureDetail key={viewing.theirs.event} creature={{ ...viewing.theirs.creature!, at: { place: "team", slot: 0 } }} foreign />
               </PaperScreen>
             ) : receiver ? (
-              // The bag opened from this creature's held item: it stays here, items drag onto it.
+              // The bag opened from this crinkle's held item: it stays here, items drag onto it.
               <PaperScreen>
                 <CreatureDetail key={receiver.id} creature={receiver} />
               </PaperScreen>
@@ -454,7 +454,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
                 <DaycarePanel owned={owned} locked={locked} onMove={move} />
               </PaperScreen>
             ) : peek ? (
-              // A wild creature's entry in the device's look, battle facts first (DexPanel).
+              // A wild crinkle's entry in the device's look, battle facts first (DexPanel).
               <PaperScreen>
                 <DexPanel key={peek.id} link={peek} onSelect={(id) => openDex({ species: id })} full />
               </PaperScreen>
@@ -506,7 +506,7 @@ function DexPick() {
   );
 }
 
-/** A team or box slot: a drop target for creatures. */
+/** A team or box slot: a drop target for crinkle. */
 function Slot({ at, onDrop, testId, className, children }: { at: Placement; onDrop: (id: string, to: Placement) => void; testId: string; className?: string; children?: React.ReactNode }) {
   const [over, setOver] = useState(false);
   return (
@@ -539,7 +539,7 @@ function Slot({ at, onDrop, testId, className, children }: { at: Placement; onDr
   );
 }
 
-/** Drag a creature to another slot; not while a wild creature is out. Mid-trade it drags onto your offer instead. */
+/** Drag a crinkle to another slot; not while a wild crinkle is out. Mid-trade it drags onto your offer instead. */
 function useDragProps(c: PlacedCreature) {
   const locked = useLocked();
   if (locked === TRADING_WHY) return tradeDragProps(c);
@@ -633,7 +633,7 @@ function PcSection({ owned, height, current, onSelect, onMove }: { owned: Placed
   const inPc = owned.filter((c) => c.at.place === "box").length;
   const dragging = useDragging((s) => s.id !== null);
 
-  // Picking a creature in the PC elsewhere (the sidebar, the detail panel) shows its box.
+  // Picking a crinkle in the PC elsewhere (the sidebar, the detail panel) shows its box.
   const mine = useCreatures((s) => s.mine);
   const minePlace = owned.find((c) => c.id === mine)?.at;
   const mineBox = minePlace?.place === "box" ? minePlace.box : null;
@@ -645,7 +645,7 @@ function PcSection({ owned, height, current, onSelect, onMove }: { owned: Placed
     <section className="flex min-w-0 flex-col" style={height ? { height } : undefined} data-testid="pc">
       <div className="mb-3 flex h-[26px] items-center gap-1.5">
         <NewBoxButton boxes={boxes} owned={owned} />
-        {/* While a creature is dragged the boxes are drop targets (another box is reached that way). */}
+        {/* While a crinkle is dragged the boxes are drop targets (another box is reached that way). */}
         {dragging ? <BoxDrops boxes={boxes} owned={owned} shown={box} onMove={onMove} /> : <BoxPicker boxes={boxes} owned={owned} shown={box} />}
         {!dragging && <ManageBoxesButton boxes={boxes} owned={owned} />}
         {!dragging && <BoxSortButton box={box} owned={owned} />}
@@ -653,7 +653,7 @@ function PcSection({ owned, height, current, onSelect, onMove }: { owned: Placed
           PC · {inPc}
         </Plate>
       </div>
-      {/* A dark screen; its slots are keys, lit where a creature sits. */}
+      {/* A dark screen; its slots are keys, lit where a crinkle sits. */}
       <div
         ref={area}
         className="min-h-0 flex-1 overflow-hidden border-[3px] border-[#283040]"
@@ -740,7 +740,7 @@ function TeamCard({ creature: c, active, onClick, sprite }: { creature: PlacedCr
       <PixelBar vertical value={maxHp ? c.hp / maxHp : 0} kind="hp" className={cn("shrink-0", maxHp === null && "invisible")} />
       {/* The picture gets the whole card: the level sits in the top right, the name only shows on hover (the user's ask). */}
       <div className="relative grid min-h-0 min-w-0 flex-1 place-items-center">
-        {/* The whole free area, not a square: a wide creature gets the card's width, a tall one its height.
+        {/* The whole free area, not a square: a wide crinkle gets the card's width, a tall one its height.
             Standing on the bottom with a shadow under it (like the daycare), so they all stand on the same ground. */}
         <div className={sprite === null ? "relative w-full" : "absolute inset-0"} style={sprite === null ? { height: SMALL_SPRITE } : undefined}>
           <span
@@ -825,7 +825,7 @@ function BoxCard({ creature: c, active, onClick }: { creature: PlacedCreature; a
 }
 
 
-// ── One creature ────────────────────────────────────────────────────────────
+// ── One crinkle ────────────────────────────────────────────────────────────
 
 const STAT_LABEL: Record<(typeof STAT_NAMES)[number], string> = {
   hp: "HP",
@@ -836,7 +836,7 @@ const STAT_LABEL: Record<(typeof STAT_NAMES)[number], string> = {
   speed: "Speed",
 };
 
-/** `foreign`: another player's creature (a trade offer): read-only. An egg shows only how close it is. */
+/** `foreign`: another player's crinkle (a trade offer): read-only. An egg shows only how close it is. */
 function CreatureDetail({ creature, foreign }: { creature: PlacedCreature; foreign?: boolean }) {
   const save = useSave();
   if (creature.egg) return <EggDetail creature={creature} owned={save.data} foreign={foreign} />;
@@ -854,7 +854,7 @@ function HatchedDetail({ creature: c, foreign }: { creature: PlacedCreature; for
   const formName = form.data && !form.data.is_default ? (english(form.data.form_names)?.name ?? title(form.data.form_name || form.data.name)) : null;
   const [nick, setNick] = useState(c.nickname ?? "");
   const [editing, setEditing] = useState(false);
-  // The right-click menu's Rename: open the name field once this creature shows.
+  // The right-click menu's Rename: open the name field once this crinkle shows.
   const renaming = useCreatures((s) => s.renaming === c.id);
   useEffect(() => {
     if (!renaming || foreign) return;
@@ -1075,7 +1075,7 @@ function HatchedDetail({ creature: c, foreign }: { creature: PlacedCreature; for
   );
 }
 
-/** The ability's link on its creature (the API's own address for it). */
+/** The ability's link on its crinkle (the API's own address for it). */
 const p_ability = (p: { abilities: { ability: { name: string; url: string } | null }[] } | undefined, name: string) => p?.abilities.find((a) => a.ability?.name === name)?.ability;
 
 function DexLink({ onClick, testId, children, ...rest }: { onClick: () => void; testId: string; children: React.ReactNode } & React.ComponentProps<"button">) {
@@ -1086,7 +1086,7 @@ function DexLink({ onClick, testId, children, ...rest }: { onClick: () => void; 
   );
 }
 
-/** The side panel when no creature is picked. */
+/** The side panel when no crinkle is picked. */
 function NothingPicked() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-(--dev-text)" data-testid="creature-empty">

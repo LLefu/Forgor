@@ -1,4 +1,4 @@
-// POST { action, player, … } with the player's key in `x-player-key`: duels between Creatures players.
+// POST { action, player, … } with the player's key in `x-player-key`: duels between Crinkle players.
 //   challenge { opponent, api }      → { duel }   (pending; the other player has PENDING_FOR to answer)
 //   answer    { duel, accept }       → { ok }     (the one challenged: active or declined)
 //   cancel    { duel }               → { ok }     (the challenger, while pending)
@@ -7,7 +7,7 @@
 // A duel changes nothing in anyone's save; the winner's duels_won goes up by one.
 //
 // Trades use the same sessions (`kind: "trade"`, from challenge { …, kind }): both players send
-// offers (a creature or none, up to four item stacks, coins) and yeses (confirm { yes, mine, theirs }: the two offers' event ids), then
+// offers (a crinkle or none, up to four item stacks, coins) and yeses (confirm { yes, mine, theirs }: the two offers' event ids), then
 //   trade-end { duel, complete }     → { ok }     (complete: only once both said yes to the latest
 //                                                  two offers; done = each game swaps; else cancelled)
 import { admin, caller, json, limit, Refused, serve } from "../_shared/store.ts";

@@ -19,7 +19,7 @@
   /* A Dex key you've only seen: unlit (grey) next to the bright caught ones. */
   --dev-key-seen: #8ea2ae;
   --dev-paper: #f8f8f0;
-  /* A creature's shadow on the ground (team cards). */
+  /* A crinkle's shadow on the ground (team cards). */
   --dev-ground-shadow: rgba(16, 20, 32, 0.22);
   --dev-paper-hover: #ffffff;
   --dev-paper-active: #fff4c8;
@@ -78,7 +78,7 @@
   50% { opacity: 0.35; }
 }
 .creatures-star { animation: creatures-star 3s steps(3, end) infinite; }
-/* Over a free daycare rug while a creature is dragged. */
+/* Over a free daycare rug while a crinkle is dragged. */
 @keyframes creatures-drop-arrow {
   0%, 100% { translate: 0 0; }
   50% { translate: 0 4px; }

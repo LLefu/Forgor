@@ -21,14 +21,14 @@ import { NAME } from "./name";
 /**
  * The drops and the encounters waiting (plugin storage `encounters`). Checked in the main window
  * while the plugin is on (`start`), at start and once a minute, also in the background; see
- * game/encounters.ts for the rules. Waiting encounters are only counted; the creature is found when
+ * game/encounters.ts for the rules. Waiting encounters are only counted; the crinkle is found when
  * one is opened (with your team and streak as they are then), and stays `current` until it is
  * dealt with.
  */
 
 interface Saved extends Schedule {
   current: WildEncounter | null;
-  /** Wild creatures beaten or caught in a row (see `HIDDEN_STEPS`). */
+  /** Wild crinkle beaten or caught in a row (see `HIDDEN_STEPS`). */
   streak: number;
   /** A drop came during a battle: everyone is healed fully once it's over. */
   healDue: boolean;
@@ -37,7 +37,7 @@ interface Saved extends Schedule {
 export const useEncounters = create<
   Saved & {
     loaded: boolean;
-    /** Looking for the creature of an opened encounter. */
+    /** Looking for the crinkle of an opened encounter. */
     opening: boolean;
     /** Goes up when an encounter arrives: the grass shakes. */
     arrived: number;
@@ -85,21 +85,21 @@ export function startEncounters(): () => void {
         ? { ...schedule, healDue: before.healDue || drops > 0, arrived: before.arrived + (schedule.waiting > before.waiting ? 1 : 0) }
         : { checkedTo: schedule.checkedTo },
     );
-    if (useEncounters.getState().healDue) await healFully().catch((e: unknown) => console.warn("[creatures] healing:", e));
+    if (useEncounters.getState().healDue) await healFully().catch((e: unknown) => console.warn("[crinkle] healing:", e));
     if (hasTeam) {
       const locked = (await presence().catch(() => null))?.locked === true;
       if (!locked && elapsed > 0 && elapsed <= MAX_TICK_GAP) {
-        await heal(elapsed).catch((e: unknown) => console.warn("[creatures] healing:", e));
-        await befriend(elapsed).catch((e: unknown) => console.warn("[creatures] friendship:", e));
-        if (await incubate(elapsed).catch((e: unknown) => void console.warn("[creatures] eggs:", e))) await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
+        await heal(elapsed).catch((e: unknown) => console.warn("[crinkle] healing:", e));
+        await befriend(elapsed).catch((e: unknown) => console.warn("[crinkle] friendship:", e));
+        if (await incubate(elapsed).catch((e: unknown) => void console.warn("[crinkle] eggs:", e))) await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
       }
     }
     // The daycare runs on the clock, locked or not.
-    await checkDaycare().catch((e: unknown) => console.warn("[creatures] daycare:", e));
+    await checkDaycare().catch((e: unknown) => console.warn("[crinkle] daycare:", e));
     await save();
   };
   const run = (elapsed: number) => {
-    queue = queue.then(() => count(elapsed)).catch((e: unknown) => console.warn("[creatures] encounters:", e));
+    queue = queue.then(() => count(elapsed)).catch((e: unknown) => console.warn("[crinkle] encounters:", e));
   };
   const timer = setInterval(() => {
     const now = Date.now();
@@ -134,7 +134,7 @@ export async function healFully() {
 
 /**
  * Healing over running time (between drops, which heal fully): every
- * creature you own goes from nothing to full HP and PP in `HEAL_FULL`; its
+ * crinkle you own goes from nothing to full HP and PP in `HEAL_FULL`; its
  * status goes once its HP is full. Not during a battle.
  */
 async function heal(elapsed: number) {
@@ -157,16 +157,16 @@ async function heal(elapsed: number) {
 }
 
 /**
- * Friendship over the same running time: the creature leading the team (slot 1) gains a point every
+ * Friendship over the same running time: the crinkle leading the team (slot 1) gains a point every
  * `FRIENDSHIP_EVERY` seconds on average (a chance per tick, so nothing needs counting), up to 255,
  * and takes steps (`SECONDS_PER_STEP`, game/tally.ts).
- * Creatures saved before friendship existed first get their species' starting value.
+ * Crinkle saved before friendship existed first get their species' starting value.
  */
 async function befriend(elapsed: number) {
   await loadCreatures();
   const dex = dexFor(useCreatures.getState().api);
   const filled = await fillFriendship(async (id) => startingFriendship(await dex.get("pokemon-species", id)));
-  // The first hatched creature leads (an egg in front doesn't).
+  // The first hatched crinkle leads (an egg in front doesn't).
   const lead = (await listOwned()).find((c) => c.at.place === "team" && !c.egg);
   // A Soothe Bell makes it grow half again as fast.
   const pace = lead?.heldItem === SOOTHE_BELL ? 1.5 : 1;
@@ -177,7 +177,7 @@ async function befriend(elapsed: number) {
   if (filled || gain) await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
 }
 
-/** Opens the Creatures page on the waiting encounter (finding its creature first when needed). */
+/** Opens the Crinkle page on the waiting encounter (finding its crinkle first when needed). */
 export async function openEncounter() {
   useUI.getState().setView(pluginView(PLUGIN, "game"));
   await loadEncounters();
@@ -210,7 +210,7 @@ export async function spawnEncounter() {
   await save();
 }
 
-/** Keeps the wild creature's HP and status from a battle's last turn (a restart picks up from there). */
+/** Keeps the wild crinkle's HP and status from a battle's last turn (a restart picks up from there). */
 export async function saveCurrentWild(state: { hp: number; status: string | null }) {
   const current = useEncounters.getState().current;
   if (!current) return;
@@ -228,7 +228,7 @@ export async function endEncounter(streak: "up" | "reset" | "keep") {
 }
 
 /**
- * A wild creature is out (shown, or being looked for): your team and PC stay as they are until it's
+ * A wild crinkle is out (shown, or being looked for): your team and PC stay as they are until it's
  * dealt with, or you could look at it first and then line up a hard counter.
  */
 export const teamLocked = () => {

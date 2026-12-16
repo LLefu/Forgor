@@ -4,7 +4,7 @@ import "./device.css";
 import { cn } from "@/lib/utils";
 
 /**
- * The battle screen's own look, after handheld creature games: a pixel font
+ * The battle screen's own look, after handheld crinkle games: a pixel font
  * (Pixelify Sans, OFL), square boxes with chunky borders and hard shadows, the
  * classic HP/EXP bars. Digits come from Jersey 10 (device.css): Pixelify's 5 reads as an S.
  * Fixed colours, like a game screen: it doesn't follow Forgor's theme.
@@ -112,7 +112,7 @@ export function CommandButton({
   );
 }
 
-/** A small "i" button that opens a creature in the side panel (its own page, or a wild one's Dex entry). */
+/** A small "i" button that opens a crinkle in the side panel (its own page, or a wild one's Dex entry). */
 export function InfoButton({ label, className, ...props }: { label: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
@@ -135,7 +135,7 @@ export function InfoButton({ label, className, ...props }: { label: string } & R
   );
 }
 
-/** The games' type colours (a creature type the list doesn't know gets grey). */
+/** The games' type colours (a crinkle type the list doesn't know gets grey). */
 const TYPE_COLORS: Record<string, string> = {
   normal: "#a0a078",
   fire: "#e86830",
@@ -161,10 +161,10 @@ export function typeColor(type: string | undefined) {
   return (type && TYPE_COLORS[type]) || "#8890a0";
 }
 
-// ── The device (the Creatures page's team, PC and side panel) ───────────────
+// ── The device (the Crinkle page's team, PC and side panel) ───────────────
 
 /**
- * The Creatures page as a handheld gadget, in the battle screen's pixel look: a red casing with a
+ * The Crinkle page as a handheld gadget, in the battle screen's pixel look: a red casing with a
  * chunky outline, screens set in it. Game colours, not Forgor's theme, but dimmed in dark mode:
  * the theme-dependent ones are `--dev-*` variables (device.css), set on `.pixel-device`.
  */

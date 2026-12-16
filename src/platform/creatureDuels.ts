@@ -2,7 +2,7 @@ import { isTauri, liveInBrowser } from "./env";
 import { STORE_KEY, STORE_URL } from "./store";
 
 /**
- * Creatures duels (the built-in game), on the plugin store's Supabase project: tables
+ * Crinkle duels (the built-in game), on the plugin store's Supabase project: tables
  * `creature_duels` / `creature_duel_events` (anyone reads), written through the edge function
  * `creatures-duel` with the player's key. Realtime brings who's online (presence on the channel
  * `creatures-lobby`) and the duels' changes at once; duelState.ts also polls, in case it can't connect.
@@ -182,7 +182,7 @@ function connectRealtime(player: string, first: Presence, on: LiveHandlers): Liv
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "creature_duel_events", filter: `duel_id=eq.${duel}` }, (p) => on.event(fromEvent(p.new as EventRow)))
       .subscribe();
   };
-  ready.catch((e: unknown) => console.warn("[creatures] Realtime didn't start; duels poll instead", e));
+  ready.catch((e: unknown) => console.warn("[crinkle] Realtime didn't start; duels poll instead", e));
   return {
     setStatus(next) {
       status = next;

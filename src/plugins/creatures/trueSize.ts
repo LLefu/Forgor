@@ -2,8 +2,8 @@ import { create } from "zustand";
 
 /**
  * Sprites at their true size (the user's choice, Dec 2026, over each trimmed and zoomed to fill
- * its box): every sprite in boxes of one size gets the same scale, the largest drawn creature seen
- * so far fills its box, the rest in proportion, so a small creature stays small. The largest drawn
+ * its box): every sprite in boxes of one size gets the same scale, the largest drawn crinkle seen
+ * so far fills its box, the rest in proportion, so a small crinkle stays small. The largest drawn
  * part seen (as a fraction of the picture) is kept in localStorage. Sprites with `upscale` (the
  * sidebar's, too tiny otherwise) are still trimmed and zoomed.
  */

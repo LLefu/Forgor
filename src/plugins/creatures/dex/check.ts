@@ -16,7 +16,7 @@ export interface DexProblem {
 export interface CheckOptions {
   /** Only these species (ids or names); default every species in the list. */
   species?: (number | string)[];
-  /** Check at most this many moves per creature (a crawl of pokeapi.co would read hundreds). */
+  /** Check at most this many moves per crinkle (a crawl of pokeapi.co would read hundreds). */
   movesPerCreature?: number;
   /** Also check that pictures exist: front, back and artwork. */
   imageExists?: (address: string) => Promise<boolean>;

@@ -217,8 +217,8 @@ export function DaycareScene({ left, right, nest }: { left: React.ReactNode; rig
       >
         DAYCARE
       </span>
-      {/* The parents' places: each the left/right part of the room, their creature on its rug. */}
-      {/* The parents' places, centred on their rugs (a creature's feet on the rug's middle). */}
+      {/* The parents' places: each the left/right part of the room, their crinkle on its rug. */}
+      {/* The parents' places, centred on their rugs (a crinkle's feet on the rug's middle). */}
       {[
         { spot: SPOTS.left, node: left },
         { spot: SPOTS.right, node: right },

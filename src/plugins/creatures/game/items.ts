@@ -11,7 +11,7 @@ import type { TimeOfDay } from "./time";
  * items by PokeAPI's numbers. Pure: the bag, the shop and battles use these.
  */
 
-/* ---------- Using an item on a creature ---------- */
+/* ---------- Using an item on a crinkle ---------- */
 
 export type ItemUse =
   | { kind: "heal"; hp: number | "full" | { part: number }; cure?: boolean }
@@ -67,7 +67,7 @@ const USES: Record<string, ItemUse> = {
   "lum-berry": { kind: "cure", statuses: "all" },
 };
 
-/** What using this item on a creature does; null = it can't be used that way. An API's own `game.heal_hp` wins. */
+/** What using this item on a crinkle does; null = it can't be used that way. An API's own `game.heal_hp` wins. */
 export function itemUseOf(item: Pick<Item, "name" | "game">): ItemUse | null {
   const use = USES[item.name] ?? null;
   const hp = item.game?.heal_hp;
@@ -90,7 +90,7 @@ export interface UseResult {
 }
 
 /**
- * Uses an item on a creature: its new HP / status / PP / effort, or the reason it has no effect
+ * Uses an item on a crinkle: its new HP / status / PP / effort, or the reason it has no effect
  * (thrown, like the games' "It won't have any effect."). `move` = the move's index, for one-move PP items.
  */
 export function applyUse(c: Pick<OwnedCreature, "hp" | "status" | "moves" | "evs">, use: ItemUse, name: string, maxHp: number, move?: number): UseResult {
@@ -152,13 +152,13 @@ export const itemEffect = (item: Pick<Item, "effect_entries">) => {
   return (e?.short_effect || e?.effect || "").replace(/\s+/g, " ").trim();
 };
 
-/** Can be given to a creature to hold (PokeAPI's `holdable…` attributes). */
+/** Can be given to a crinkle to hold (PokeAPI's `holdable…` attributes). */
 export const holdable = (item: Pick<Item, "attributes">) => item.attributes.some((a) => a.name.startsWith("holdable"));
 
 /* ---------- Balls ---------- */
 
 export interface BallContext {
-  /** The wild creature's types. */
+  /** The wild crinkle's types. */
   types: string[];
   level: number;
   /** The battle's turn (1 = the first). */
@@ -206,7 +206,7 @@ export const FRIEND_BALL_FRIENDSHIP = 150;
 /* ---------- Held items in the wild ---------- */
 
 /**
- * The item a wild creature holds, if any: each of its `held_items` with the best chance any game
+ * The item a wild crinkle holds, if any: each of its `held_items` with the best chance any game
  * gives it (PokeAPI's 5 / 50 / 100 %), rolled once on one die, so a 50 % and a 5 % item
  * share 55 % between them like the games.
  */
@@ -222,7 +222,7 @@ export function wildHeldItem(held: Pokemon["held_items"], rng: Rng): string | nu
 
 /* ---------- Coins ---------- */
 
-/** Coins for beating or catching a wild creature: its level × 10. */
+/** Coins for beating or catching a wild crinkle: its level × 10. */
 /**
  * Valuables (Nugget, Pearl, Star Piece…: PokeAPI's category "loot") are only for selling in the games.
  * There's no selling here, so one found turns into coins at once: a tenth of the games' sell price
@@ -254,7 +254,7 @@ export function valuableCoins(item: Pick<Item, "name" | "category">): number | n
 
 /** Experience ×1.5 for its holder. */
 export const LUCKY_EGG = "lucky-egg";
-/** The battle's coins ×2 when a creature that fought holds it. */
+/** The battle's coins ×2 when a crinkle that fought holds it. */
 export const AMULET_COIN = "amulet-coin";
 /** Friendship grows ×1.5 as fast for its holder. */
 export const SOOTHE_BELL = "soothe-bell";
@@ -372,8 +372,8 @@ export const SPECIAL_ITEMS = [29, 39, 41, 1657];
 export const EVOLUTION_CATEGORY = 10;
 /**
  * …and the items evolutions need that PokeAPI files elsewhere: two collectibles, two scrolls and a
- * picnic item used on a creature (only ever for evolving), and the held ones (traded or levelled up
- * holding them), which otherwise only come from the few wild creatures that hold them.
+ * picnic item used on a crinkle (only ever for evolving), and the held ones (traded or levelled up
+ * holding them), which otherwise only come from the few wild crinkle that hold them.
  */
 export const EVOLUTION_EXTRA_ITEMS = [1633, 1643, 1675, 1676, 2045];
 export const EVOLUTION_HELD_ITEMS = [198, 303, 304, 203, 204, 210];

@@ -1,9 +1,9 @@
 import { ctx } from "./context";
 
 /**
- * The Creatures game's save (`game_creatures`, schema v15): the creatures you
+ * The Crinkle game's save (`game_creatures`, schema v15): the crinkle you
  * own and where they are, your team (up to 6, in order) or the PC (one list,
- * no boxes). Only what is a creature's own is kept; what its species is comes from
+ * no boxes). Only what is a crinkle's own is kept; what its species is comes from
  * the game's API. Writes don't call emitChange; the game refreshes its own
  * ["creatures-save"] query.
  */
@@ -17,7 +17,7 @@ export interface KnownMove {
   maxPp: number;
 }
 
-/** A creature's original trainer: who first had it (for trading: it stays with the creature). */
+/** A crinkle's original trainer: who first had it (for trading: it stays with the crinkle). */
 /**
  * Running counts for the evolutions that count something (schema v24; the rules are the plugin's
  * game/tally.ts): steps, damage and recoil taken since it last fainted, moves used, species beaten.
@@ -69,7 +69,7 @@ export interface OwnedCreature {
    * then uses its normal one, and gets the hidden one if it evolves into a species that has one. Schema v19.
    */
   hiddenAbility: boolean;
-  /** Its original trainer; null only until `claimUnowned` gives creatures from before trainers to you. Schema v20. */
+  /** Its original trainer; null only until `claimUnowned` gives crinkle from before trainers to you. Schema v20. */
   trainer: Trainer | null;
   /** The item it holds: an item name as PokeAPI has them ("charcoal"), null = none. Schema v21. */
   heldItem: string | null;
@@ -77,7 +77,7 @@ export interface OwnedCreature {
   formId: number | null;
   /**
    * An egg (schema v22): minutes of running time in the team left before it hatches, out of
-   * `total`. Null = a hatched creature. An egg's species, moves, IVs… are already decided; it gets
+   * `total`. Null = a hatched crinkle. An egg's species, moves, IVs… are already decided; it gets
    * its trainer, friendship and `caughtAt` when it hatches.
    */
   egg: { left: number; total: number } | null;
@@ -94,14 +94,14 @@ export interface OwnedCreature {
 }
 
 export const TEAM_SIZE = 6;
-/** The ball every creature is in so far (PokeAPI's item name). */
+/** The ball every crinkle is in so far (PokeAPI's item name). */
 export const DEFAULT_BALL = "poke-ball";
 export const MAX_FRIENDSHIP = 255;
 /** Slots in a PC box. */
 export const BOX_SIZE = 60;
 /**
- * Where a creature is: a team slot, or a slot in a PC box. Boxes are numbered from 0 (the "Main
- * box"); their names live with the plugin. A box without creatures is simply empty here.
+ * Where a crinkle is: a team slot, or a slot in a PC box. Boxes are numbered from 0 (the "Main
+ * box"); their names live with the plugin. A box without crinkle is simply empty here.
  * (Saves from when the PC was one list are split into boxes by `splitPc`.)
  */
 export type Placement = { place: "team"; slot: number } | { place: "box"; box: number; slot: number } | { place: "daycare"; slot: number };
@@ -222,10 +222,10 @@ export function firstFreePc(owned: PlacedCreature[], from = 0): Placement & { pl
   return { place: "box", box: Math.floor(i / BOX_SIZE), slot: i % BOX_SIZE };
 }
 
-/** The highest box with a creature in it (-1 when the PC is empty). */
+/** The highest box with a crinkle in it (-1 when the PC is empty). */
 export const lastUsedBox = (owned: PlacedCreature[]) => Math.max(-1, ...owned.flatMap((c) => (c.at.place === "box" ? [c.at.box] : [])));
 
-/** Saves a new creature in the first free place; returns where it went. */
+/** Saves a new crinkle in the first free place; returns where it went. */
 export async function addOwned(c: OwnedCreature): Promise<Placement> {
   const at = firstFree(await listOwned());
   await insertAt(c, at);
@@ -234,7 +234,7 @@ export async function addOwned(c: OwnedCreature): Promise<Placement> {
 
 /**
  * A trade: `give` leaves the save and `receive` takes its place (its team slot or PC slot, like the
- * games). When `give` is gone already, `receive` goes to the first free place. A creature with an id
+ * games). When `give` is gone already, `receive` goes to the first free place. A crinkle with an id
  * already in the save gets a new one. Returns where it went.
  */
 export async function tradeOwned(give: string, receive: OwnedCreature): Promise<Placement> {
@@ -249,8 +249,8 @@ export async function tradeOwned(give: string, receive: OwnedCreature): Promise<
 }
 
 /**
- * A creature leaves the save (given away in a trade without one coming back). The team closes up
- * behind it; a team left without a hatched creature gets the first one from the PC.
+ * A crinkle leaves the save (given away in a trade without one coming back). The team closes up
+ * behind it; a team left without a hatched crinkle gets the first one from the PC.
  */
 export async function releaseOwned(id: string): Promise<void> {
   await ctx().sql.execute(`DELETE FROM game_creatures WHERE id = ?`, [id]);
@@ -312,7 +312,7 @@ async function insertAt(c: OwnedCreature, at: Placement) {
 
 /** Writes back what a battle, a level-up, an evolution or healing changes. */
 export async function updateOwned(c: Pick<OwnedCreature, "id" | "speciesId" | "pokemonId" | "formId" | "level" | "xp" | "ability" | "evs" | "moves" | "hp" | "status" | "knownMoves">) {
-  // Without a list (a creature from before, or a caller that doesn't know it) the saved one stays.
+  // Without a list (a crinkle from before, or a caller that doesn't know it) the saved one stays.
   const known = c.knownMoves ? JSON.stringify(withCurrentMoves(c.knownMoves, c.moves)) : null;
   await ctx().sql.execute(
     `UPDATE game_creatures SET species_id = ?, pokemon_id = ?, form_id = ?, level = ?, xp = ?, ability = ?, evs = ?, moves = ?, hp = ?, status = ?, known_moves = COALESCE(?, known_moves) WHERE id = ?`,
@@ -330,14 +330,14 @@ export async function setMoves(id: string, moves: OwnedCreature["moves"], known:
   await ctx().sql.execute(`UPDATE game_creatures SET moves = ?, known_moves = ? WHERE id = ?`, [JSON.stringify(moves), JSON.stringify(withCurrentMoves(known, moves)), id]);
 }
 
-/** Puts a PC box's creatures in this order, from its first slot (a sort); others in the box keep theirs after. */
+/** Puts a PC box's crinkle in this order, from its first slot (a sort); others in the box keep theirs after. */
 export async function arrangeBox(box: number, ids: string[]) {
   const inBox = (await listOwned()).filter((c) => c.at.place === "box" && c.at.box === box);
   const order = [...ids.filter((id) => inBox.some((c) => c.id === id)), ...inBox.filter((c) => !ids.includes(c.id)).sort((a, b) => a.at.slot - b.at.slot).map((c) => c.id)];
   for (const [slot, id] of order.entries()) await setPlace(id, { place: "box", box, slot });
 }
 
-/** Two PC boxes trade places (their creatures move with them). */
+/** Two PC boxes trade places (their crinkle move with them). */
 export async function swapBoxes(a: number, b: number) {
   if (a === b) return;
   await ctx().sql.execute(`UPDATE game_creatures SET box = CASE box WHEN ? THEN ? ELSE ? END WHERE place = 'box' AND box IN (?, ?)`, [a, b, a, a, b]);
@@ -350,31 +350,31 @@ export async function removeEmptyBox(box: number) {
   await ctx().sql.execute(`UPDATE game_creatures SET box = box - 1 WHERE place = 'box' AND box > ?`, [box]);
 }
 
-/** Gives a creature an item to hold (an item name), or takes it (null). */
+/** Gives a crinkle an item to hold (an item name), or takes it (null). */
 export async function setHeldItem(id: string, item: string | null) {
   await ctx().sql.execute(`UPDATE game_creatures SET held_item = ? WHERE id = ?`, [item || null, id]);
 }
 
-/** Sets a creature's ball (a catch with a special ball, or a ball's effect). */
+/** Sets a crinkle's ball (a catch with a special ball, or a ball's effect). */
 export async function setBall(id: string, ball: string) {
   await ctx().sql.execute(`UPDATE game_creatures SET ball = ? WHERE id = ?`, [ball || DEFAULT_BALL, id]);
 }
 
-/** Creatures without an original trainer (from before trainers, or added for testing) become this trainer's. */
+/** Crinkle without an original trainer (from before trainers, or added for testing) become this trainer's. */
 export async function claimUnowned(t: Trainer): Promise<number> {
   const rows = await ctx().sql.select<{ n: number }>(`SELECT COUNT(*) AS n FROM game_creatures WHERE ot_id IS NULL`);
   if (rows[0]?.n) await ctx().sql.execute(`UPDATE game_creatures SET ot_id = ?, ot_name = ?, ot_number = ? WHERE ot_id IS NULL`, [t.id, t.name, t.number]);
   return rows[0]?.n ?? 0;
 }
 
-/** Sets a creature's friendship (held to 0–255). */
+/** Sets a crinkle's friendship (held to 0–255). */
 export async function setFriendship(id: string, friendship: number) {
   const f = Math.max(0, Math.min(MAX_FRIENDSHIP, Math.round(friendship)));
   await ctx().sql.execute(`UPDATE game_creatures SET friendship = ? WHERE id = ?`, [f, id]);
 }
 
 /**
- * Creatures saved before friendship existed (schema v18 leaves it null) get their species' starting
+ * Crinkle saved before friendship existed (schema v18 leaves it null) get their species' starting
  * value, once. `startOf` reads it from the API. Returns how many were filled.
  */
 export async function fillFriendship(startOf: (speciesId: number) => Promise<number>): Promise<number> {
@@ -395,9 +395,9 @@ async function compactTeam() {
 }
 
 /**
- * Moves a creature to a team slot, a PC position or the daycare. Onto another creature: the two
+ * Moves a crinkle to a team slot, a PC position or the daycare. Onto another crinkle: the two
  * swap. A team slot past the last member = the end of the team. The team keeps at least one
- * creature that has hatched; eggs can't go to the daycare. Throws the reason when it can't.
+ * crinkle that has hatched; eggs can't go to the daycare. Throws the reason when it can't.
  */
 export async function moveOwned(id: string, to: Placement): Promise<void> {
   const owned = await listOwned();
@@ -422,7 +422,7 @@ export async function moveOwned(id: string, to: Placement): Promise<void> {
   }
   const other = owned.find((c) => c.id !== id && same(c.at, to));
   if (other?.egg && me.at.place === "daycare") throw new Error("An egg can't go to the daycare.");
-  // Who's in the team afterwards: it must keep a creature that has hatched.
+  // Who's in the team afterwards: it must keep a crinkle that has hatched.
   const inTeamAfter = (c: PlacedCreature) => (c.id === id ? to.place === "team" : other && c.id === other.id ? me.at.place === "team" : c.at.place === "team");
   const after = owned.filter(inTeamAfter);
   if (!after.length) throw new Error("Your team needs at least one member.");
@@ -439,12 +439,12 @@ export async function moveOwned(id: string, to: Placement): Promise<void> {
   await compactTeam();
 }
 
-/** An egg's hatching time left (minutes of running time), or a hatched egg becoming a creature. */
+/** An egg's hatching time left (minutes of running time), or a hatched egg becoming a crinkle. */
 export async function setEggLeft(id: string, left: number) {
   await ctx().sql.execute(`UPDATE game_creatures SET egg_left = ? WHERE id = ? AND egg_left IS NOT NULL`, [Math.max(0, left), id]);
 }
 
-/** The egg hatched: it's a creature now, the hatcher's, with its friendship and the day it came out. */
+/** The egg hatched: it's a crinkle now, the hatcher's, with its friendship and the day it came out. */
 export async function hatchOwned(id: string, hatched: { trainer: Trainer; friendship: number; at: string }) {
   await ctx().sql.execute(
     `UPDATE game_creatures SET egg_left = NULL, egg_total = NULL, ot_id = ?, ot_name = ?, ot_number = ?, friendship = ?, caught_at = ? WHERE id = ?`,

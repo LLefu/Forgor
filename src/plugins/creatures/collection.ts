@@ -11,10 +11,10 @@ export const UNKNOWN_NAME = "-----";
 
 /**
  * The Dex as you've filled it in, like the games: a species is **seen** once you've met it (a wild
- * creature showing itself), **caught** once you've had it (a starter, a catch, an evolution).
+ * crinkle showing itself), **caught** once you've had it (a starter, a catch, an evolution).
  * Caught stays caught, also if it leaves you later. Species ids, plugin storage `dex`.
  *
- * `mode`: the Dex (only the Dex: a creature's info button always shows its whole entry) shows your collection (unseen = blank, seen = name, picture and types,
+ * `mode`: the Dex (only the Dex: a crinkle's info button always shows its whole entry) shows your collection (unseen = blank, seen = name, picture and types,
  * caught = everything), or everything the API has.
  */
 export type DexMode = "collection" | "all";
@@ -81,8 +81,8 @@ export function useKnown(species: number | null | undefined, full = false): Know
 }
 
 /**
- * Lists of creatures (a move's "learned by", an ability's holders) in collection mode: only the
- * ones you've seen. A creature link's id is its species' for the default form; other forms (PokeAPI
+ * Lists of crinkle (a move's "learned by", an ability's holders) in collection mode: only the
+ * ones you've seen. A crinkle link's id is its species' for the default form; other forms (PokeAPI
  * numbers them from 10001) don't match a species and stay hidden.
  */
 export function useSeenOnly() {
@@ -93,7 +93,7 @@ export function useSeenOnly() {
 
 /**
  * Keeps the record (the plugin's `start`): every species in your save is caught (starter, catches,
- * evolutions, hatched eggs, whichever way it got there; an egg not yet), a wild creature that shows itself is seen.
+ * evolutions, hatched eggs, whichever way it got there; an egg not yet), a wild crinkle that shows itself is seen.
  */
 export function startCollection(): () => void {
   void loadCollection().then(() => markSeen(useEncounters.getState().current?.creature.speciesId ?? 0));

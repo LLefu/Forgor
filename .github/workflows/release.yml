@@ -129,7 +129,7 @@ jobs:
           FORGOR_GMAIL_CLIENT_SECRET: ${{ secrets.FORGOR_GMAIL_CLIENT_SECRET }}
           # Bikkelhart's IDs for the Exact hours skill (references/company.md, compiled in by exact.rs; kept out of the public repo).
           FORGOR_EXACT_REFERENCE: ${{ secrets.FORGOR_EXACT_REFERENCE }}
-          # The Creatures game's name (one word for one and many) and its data address (baked into the app by Vite; kept out of the public repo).
+          # The Crinkle game's name (one word for one and many) and its data address (baked into the app by Vite; kept out of the public repo).
           FORGOR_GAME_NAME: ${{ secrets.FORGOR_GAME_NAME }}
           FORGOR_GAME_API: ${{ secrets.FORGOR_GAME_API }}
         with:

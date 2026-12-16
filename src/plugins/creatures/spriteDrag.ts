@@ -1,7 +1,7 @@
 /**
- * A dragged creature is its picture (the user's ask, Dec 2026): from the team, the PC and the
+ * A dragged crinkle is its picture (the user's ask, Dec 2026): from the team, the PC and the
  * daycare alike, the browser's own drag picture (a ghost of the whole card or key) is swapped for
- * a copy of the sprite as it is drawn, following the pointer. The creature left behind dims.
+ * a copy of the sprite as it is drawn, following the pointer. The crinkle left behind dims.
  *
  * The draggable element marks its picture with `data-drag-sprite`; without one its first `<img>`'s box is used.
  */

@@ -57,7 +57,7 @@ export interface Plugin {
   /**
    * Built-in plugins only (sanitizeDefinition drops it; not in the public API): a block at the
    * bottom of the sidebar, above the update notice, AI activity and `sidebarBottom` rows (the
-   * Creatures team). Also drawn in the collapsed sidebar, inside `NavCompactContext`.
+   * Crinkle team). Also drawn in the collapsed sidebar, inside `NavCompactContext`.
    */
   sidebarShelf?: ComponentType;
   /**

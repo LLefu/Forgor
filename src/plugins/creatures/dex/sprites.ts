@@ -5,7 +5,7 @@
 
 const slash = (base: string) => (base.endsWith("/") ? base : `${base}/`);
 
-/** Every creature picture PokeAPI lists, at the address PokeAPI uses for it. */
+/** Every crinkle picture PokeAPI lists, at the address PokeAPI uses for it. */
 export function creatureSprites(spriteBase: string, id: number, opts: { female?: boolean } = {}) {
   const at = (path: string) => `${slash(spriteBase)}sprites/pokemon/${path}`;
   const f = (path: string) => (opts.female ? at(path) : null);

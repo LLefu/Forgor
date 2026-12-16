@@ -148,7 +148,7 @@ export function Sidebar() {
       </div>
 
       <div className="space-y-px border-t px-2 py-2">
-        {/* Plugins' blocks above it all (the Creatures team). */}
+        {/* Plugins' blocks above it all (the Crinkle team). */}
         <PluginSidebarBottom part="sidebarShelf" />
         <UpdateNotice />
         <AIActivity />

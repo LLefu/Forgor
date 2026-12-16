@@ -11,7 +11,7 @@ import { english, title } from "./shared";
  * "… wants to learn the move …" the way the games ask it: a text box with a
  * Yes/No menu, then the move screen (the four moves it knows and the new one,
  * with the highlighted move's details) to pick the one to replace. Giving up
- * asks once more, like the games. Nothing is forgotten either way: the creature keeps
+ * asks once more, like the games. Nothing is forgotten either way: the crinkle keeps
  * every move it has known (`knownMoves`), to swap in from its summary any time.
  */
 

@@ -32,7 +32,7 @@ const creature: OwnedCreature = {
 };
 
 describe("trading", () => {
-  it("takes a creature from another player only when every field makes sense", () => {
+  it("takes a crinkle from another player only when every field makes sense", () => {
     expect(checkCreature(creature)).toEqual(creature);
     expect(checkCreature({ ...creature, extra: "dropped" })).toEqual(creature);
     expect(checkCreature({ ...creature, level: 101 })).toBeNull();
@@ -45,7 +45,7 @@ describe("trading", () => {
     expect(checkCreature("a creature")).toBeNull();
   });
 
-  it("takes offers of a creature, up to four item stacks and coins, any of them left out", () => {
+  it("takes offers of a crinkle, up to four item stacks and coins, any of them left out", () => {
     expect(checkOffer({ creature })).toMatchObject({ creature: { id: creature.id }, items: [], coins: 0 });
     const full = checkOffer({ creature: null, items: [{ name: "potion", id: 17, count: 3 }], coins: 500 })!;
     expect(full).toEqual({ creature: null, items: [{ name: "potion", id: 17, count: 3 }], coins: 500 });

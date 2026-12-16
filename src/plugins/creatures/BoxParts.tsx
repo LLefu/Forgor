@@ -36,17 +36,17 @@ export function BoxPicker({ boxes, owned, shown }: { boxes: string[]; owned: Pla
   );
 }
 
-/** A dragged creature's data type (team and PC). */
+/** A dragged crinkle's data type (team and PC). */
 export const DRAG_TYPE = "application/x-forgor-creature";
 
-/** The creature being dragged (team or PC), so the box select can become drop targets meanwhile. */
+/** The crinkle being dragged (team or PC), so the box select can become drop targets meanwhile. */
 export const useDragging = create<{ id: string | null }>(() => ({ id: null }));
 
-/** How long a dragged creature hovers over a box before that box opens (to drop it in a given slot). */
+/** How long a dragged crinkle hovers over a box before that box opens (to drop it in a given slot). */
 const OPEN_AFTER = 500;
 
 /**
- * While a creature is dragged, the box select becomes a row of boxes: drop on one = its first free
+ * While a crinkle is dragged, the box select becomes a row of boxes: drop on one = its first free
  * slot; hover a moment = it opens, to drop in a slot of your choice. A full box takes nothing.
  */
 export function BoxDrops({ boxes, owned, shown, onMove }: { boxes: string[]; owned: PlacedCreature[]; shown: number; onMove: (id: string, to: Placement) => void }) {
@@ -191,7 +191,7 @@ const SORTS: { by: BoxSort; label: string }[] = [
   { by: "level", label: "Level" },
 ];
 
-/** ⇅ : sorts the box shown (its creatures fill it from the first slot in that order). */
+/** ⇅ : sorts the box shown (its crinkle fill it from the first slot in that order). */
 export function BoxSortButton({ box, owned }: { box: number; owned: PlacedCreature[] }) {
   const container = usePortalContainer();
   const dex = useDex();

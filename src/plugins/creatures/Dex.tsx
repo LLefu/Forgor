@@ -18,7 +18,7 @@ import { Name } from "./name";
 /**
  * The Dex, slid up over the team and PC (the user's design): the device's look, the lists on a
  * dark screen like the PC's; what's picked shows in the side panel (DexPanel / EntryPanel).
- * Every creature, move, ability and nature the game's API has.
+ * Every crinkle, move, ability and nature the game's API has.
  */
 
 const PAGE = 60;
@@ -87,7 +87,7 @@ export function Dex({ cover, leaving = false, onGone }: { cover: boolean; leavin
 /**
  * A screen that slides up over the team and PC (the Dex, the player list). `cover`: lying over them
  * (absolute, their size); else a block of its own (mid-battle, where they aren't shown). Esc on the
- * Creatures page runs `onEscape`.
+ * Crinkle page runs `onEscape`.
  */
 export function SlideLayer({
   cover,
@@ -165,7 +165,7 @@ function DexBody() {
   useEffect(() => void loadCollection(), []);
   const collection = col.mode === "collection";
   const [search, setSearch] = useState("");
-  // Each list starts unfiltered (a link from a creature to its move must find it).
+  // Each list starts unfiltered (a link from a crinkle to its move must find it).
   useEffect(() => setSearch(""), [section]);
   const list = useQuery({ queryKey: [...key, "species-list"], queryFn: () => dex.all("pokemon-species"), enabled: loaded, staleTime: Infinity, retry: false });
   // PokeAPI's grouping: each generation lists its species.
@@ -306,7 +306,7 @@ export function ScreenNote({ children, title: hint }: { children: React.ReactNod
   );
 }
 
-/** Creatures | Moves | Abilities | Natures. */
+/** Crinkle | Moves | Abilities | Natures. */
 function SectionTabs() {
   const section = useCreatures((s) => s.section);
   return <LcdSwitch label="Dex list" value={section} options={SECTIONS} onChange={(v) => useCreatures.setState({ section: v })} testId="dex-sections" />;
@@ -367,15 +367,15 @@ export function MoreButton({ left, onClick }: { left: number; onClick: () => voi
 }
 
 /**
- * One generation's creatures, folded away with its heading (not remembered). Only the first starts open:
- * every row loads its creature, so the others load when opened, filtered on or searched.
+ * One generation's crinkle, folded away with its heading (not remembered). Only the first starts open:
+ * every row loads its crinkle, so the others load when opened, filtered on or searched.
  */
 function GenerationSection({ group, first, grouped, forceOpen, selected, onSelect }: { group: Group; first: boolean; grouped: boolean; forceOpen: boolean; selected: number | null; onSelect: (id: number) => void }) {
-  // Not remembered (the user's rule): every time the Dex opens only the first generation is open, plus a picked creature's.
+  // Not remembered (the user's rule): every time the Dex opens only the first generation is open, plus a picked crinkle's.
   const [folded, setFolded] = useState(!first);
   const [shown, setShown] = useState(PAGE);
   const open = forceOpen || !grouped || !folded;
-  // A creature picked from elsewhere (a link, an evolution) opens its generation and shows its row.
+  // A crinkle picked from elsewhere (a link, an evolution) opens its generation and shows its row.
   useEffect(() => {
     const at = selected === null ? -1 : group.entries.findIndex((e) => e.id === selected);
     if (at < 0) return;
@@ -410,7 +410,7 @@ function GenerationSection({ group, first, grouped, forceOpen, selected, onSelec
   );
 }
 
-/** A creature as a key on the screen, like the PC's: lit when picked. */
+/** A crinkle as a key on the screen, like the PC's: lit when picked. */
 function DexRow({ link, active, onClick }: { link: Entry; active: boolean; onClick: () => void }) {
   // Collection mode, like the games: unseen = its number only (and not fetched), seen = name and
   // picture, caught = types too and a ball.
@@ -475,7 +475,7 @@ function DexRow({ link, active, onClick }: { link: Entry; active: boolean; onCli
   );
 }
 
-/** The Dex was a tab of its own up to Dec 2026: a saved one opens the Creatures page with the Dex up, and closes. */
+/** The Dex was a tab of its own up to Dec 2026: a saved one opens the Crinkle page with the Dex up, and closes. */
 export function DexMoved() {
   useEffect(() => {
     const ui = useUI.getState();

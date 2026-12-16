@@ -13,9 +13,9 @@ import { PLUGIN } from "./state";
 import { NAME, Name } from "./name";
 
 /**
- * Creatures (plugin id `creatures`, working name): a creature-collecting game
- * driven by your work. Pages: Creatures (starter choice, team of 6, PC
- * boxes) and the Dex (opened from it: every creature, move, ability and nature
+ * Crinkle (plugin id `creatures`, working name): a crinkle-collecting game
+ * driven by your work. Pages: Crinkle (starter choice, team of 6, PC
+ * boxes) and the Dex (opened from it: every crinkle, move, ability and nature
  * the API has, with everything it says about them). The game reads any API in PokeAPI's v2
  * format (dex/format.ts); without one it uses the built-in starter set.
  */
@@ -27,7 +27,7 @@ export const creaturesPlugin: Plugin = {
   author: "Forgor",
   icon: BallIcon,
   builtIn: true,
-  // No sidebar item: the shelf is the way in (the team as one button, or "Play creatures").
+  // No sidebar item: the shelf is the way in (the team as one button, or "Play crinkle").
   sidebarShelf: SidebarTeam,
   start: () => {
     const stops = [startEncounters(), startCollection(), startPlayers(), startDuels(), startPageHistory()];
@@ -38,7 +38,7 @@ export const creaturesPlugin: Plugin = {
   remoteQueries: [PLUGIN],
   pages: {
     game: { useTab: () => ({ label: Name, icon: BallIcon }), component: () => <GamePage /> },
-    // The Dex was its own tab until Dec 2026; it slides up on the Creatures page now. A saved tab opens it there.
+    // The Dex was its own tab until Dec 2026; it slides up on the Crinkle page now. A saved tab opens it there.
     dex: { useTab: () => ({ label: "Dex", icon: BallIcon }), component: () => <DexMoved /> },
   },
 };

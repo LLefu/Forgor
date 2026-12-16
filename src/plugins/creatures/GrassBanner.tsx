@@ -9,7 +9,7 @@ import { NAME } from "./name";
 /**
  * The "something is in the grass" banner, in the battle screen's pixel look:
  * a strip of sky over rows of tall-grass tufts, a few of which rustle now and
- * then (more often the more creatures wait), kicking up a leaf or two.
+ * then (more often the more crinkle wait), kicking up a leaf or two.
  */
 
 /** Tall-grass tufts, 10 × 10 pixels: o = outline, g = grass, l = light. Two shapes, alternated. */
@@ -321,7 +321,7 @@ export function throwLeaves(layer: HTMLElement, x: number, y: number, { px = PX,
 }
 
 /**
- * The grass scene shared by the banner and the wild creature's card: sky, distant hills,
+ * The grass scene shared by the banner and the wild crinkle's card: sky, distant hills,
  * a back and a front row of tufts. `middle` stands between the two rows (in the grass),
  * `children` on top. Tufts of both rows are marked `data-tuft` for `rustle`.
  */

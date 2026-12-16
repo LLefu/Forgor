@@ -20,9 +20,9 @@ import { NAME } from "./name";
  * Trading between players (multiplayer, after duels; the user's ask: "the exact same systems as in
  * the games"). Asked for like a duel (Trade on a player's panel → a notification → Accept), in the
  * same sessions on the server (`kind: "trade"`). Then the games' link trade, with more in it (the
- * user's design): each offers at most one creature (team or PC), up to four item stacks from the bag
+ * user's design): each offers at most one crinkle (team or PC), up to four item stacks from the bag
  * and coins, any of them left out (each starts with an empty offer, so a gift works too); sees the
- * other's offer (a creature's whole summary), and both say yes to that pair; any change is a new
+ * other's offer (a crinkle's whole summary), and both say yes to that pair; any change is a new
  * offer and asks both again. Once both said yes, the server marks it done
  * (`trade-end`, which checks the yeses itself) and each game swaps on its own: yours leaves, theirs
  * takes its place (team slot or PC slot). Like the games: it keeps its original trainer, nickname
@@ -50,7 +50,7 @@ export interface TradeSession {
   phase: "choosing" | "trading" | "done" | "over";
   /** What the screen says at the end (the swap, an evolution, or why it stopped). */
   lines: string[];
-  /** The creature you got. */
+  /** The crinkle you got. */
   received: OwnedCreature | null;
 }
 
@@ -96,12 +96,12 @@ export async function beginTrade(row: DuelRow) {
   window.clearInterval(timer);
   timer = window.setInterval(checkGone, 5_000);
   // An empty offer to start with: the other side can then give you something for nothing.
-  await sendOffer({}).catch((e: unknown) => console.warn("[creatures] couldn't send the empty offer", e));
+  await sendOffer({}).catch((e: unknown) => console.warn("[crinkle] couldn't send the empty offer", e));
 }
 
 // ── Your side ───────────────────────────────────────────────────────────────
 
-/** Drag data for offering: a creature from the team/PC (its id) or an item from the bag ({ name, id }). */
+/** Drag data for offering: a crinkle from the team/PC (its id) or an item from the bag ({ name, id }). */
 export const TRADE_CREATURE_DRAG = "application/x-forgor-creature-trade";
 export const TRADE_ITEM_DRAG = "application/x-forgor-creature-trade-item";
 
@@ -133,7 +133,7 @@ function sendOffer(patch: Partial<OfferBody>): Promise<void> {
   return run;
 }
 
-/** Offers one of your creatures or eggs (null = none); never your only hatched one. */
+/** Offers one of your crinkle or eggs (null = none); never your only hatched one. */
 export async function offerCreature(id: string | null) {
   if (id === null) return sendOffer({ creature: null });
   if (useTrade.getState().session?.mine?.creature?.id === id) return;
@@ -196,7 +196,7 @@ export async function quitTrade() {
   set({ phase: "over", lines: ["You stopped trading."] });
   await duelsApi()
     .endTrade(me, s.row.id, false)
-    .catch((e: unknown) => console.warn("[creatures] couldn't end the trade", e));
+    .catch((e: unknown) => console.warn("[crinkle] couldn't end the trade", e));
 }
 
 /** Continue, after the end: back to the team and PC. */
@@ -248,7 +248,7 @@ function refresh() {
   if (agreement(events, s.row.challenger, s.row.opponent))
     void duelsApi()
       .endTrade(me, s.row.id, true)
-      .catch((err: unknown) => console.warn("[creatures] couldn't complete the trade", err));
+      .catch((err: unknown) => console.warn("[crinkle] couldn't complete the trade", err));
 }
 
 export async function onTradeRow(row: DuelRow) {
@@ -354,8 +354,8 @@ async function swap() {
 
 /**
  * Does the trade in the save and the bag, once per trade (a restart mid-way may try again): the
- * creature that came takes the given one's place (or the first free one; a creature given for
- * nothing leaves), items and coins move. Returns the creature that came.
+ * crinkle that came takes the given one's place (or the first free one; a crinkle given for
+ * nothing leaves), items and coins move. Returns the crinkle that came.
  */
 async function apply(trade: string, given: OfferBody, got: OfferBody): Promise<OwnedCreature | null> {
   const applied = await getPluginValue<string[]>(PLUGIN, "trades", []);

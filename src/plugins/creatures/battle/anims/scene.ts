@@ -5,9 +5,9 @@
  * recorded while an animation function runs, then sampled and played with the Web Animations
  * API on our own field.
  *
- * Showdown's places are a fake 3D space: z = 0 is your creature's side, z = 200 the foe's, x and
+ * Showdown's places are a fake 3D space: z = 0 is your crinkle's side, z = 200 the foe's, x and
  * y offsets grow with the perspective scale (1.5 near, 1.0 far). `pos` maps that onto our field
- * from where our two creatures actually stand (`Layout`), so it fits every field size.
+ * from where our two crinkle actually stand (`Layout`), so it fits every field size.
  */
 
 /** A place in Showdown's scene space (its `ScenePos`). */
@@ -45,21 +45,21 @@ export type AnimTable = { [k: string]: AnimData };
 
 /** Where things are on our field, in px of the effect layer. */
 export interface Layout {
-  /** Your creature's picture: its centre and size. */
+  /** Your crinkle's picture: its centre and size. */
   near: { x: number; y: number; w: number; h: number };
   /** The foe's picture. */
   far: { x: number; y: number; w: number; h: number };
-  /** Showdown px → our px at scale 1, for sizes (from how big our creatures are drawn). */
+  /** Showdown px → our px at scale 1, for sizes (from how big our crinkle are drawn). */
   k: number;
   /**
-   * Showdown px → our px for x/y offsets (from how far apart our creatures stand). Our creatures
+   * Showdown px → our px for x/y offsets (from how far apart our crinkle stand). Our crinkle
    * are drawn about 3× Showdown's size on a field not nearly that much bigger, so offsets scaled
    * like sizes overshot the field (Tackle's hop left the screen). Missing = `k`.
    */
   kPos?: number;
 }
 
-/** How far apart Showdown's two creatures stand (its `pos`: (210, 245) and (430, 135)). */
+/** How far apart Showdown's two crinkle stand (its `pos`: (210, 245) and (430, 135)). */
 export const SHOWDOWN_GAP = Math.hypot(220, 110);
 
 /** A box on our field: left/top/width/height in px, plus opacity. */
@@ -165,7 +165,7 @@ export interface Effect {
   track: Track;
 }
 
-/** A creature in an animation (Showdown's `PokemonSprite`): where it stands and its own timeline. */
+/** A crinkle in an animation (Showdown's `PokemonSprite`): where it stands and its own timeline. */
 export class FxSprite {
   x: number;
   y: number;

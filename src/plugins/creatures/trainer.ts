@@ -5,7 +5,7 @@ import { refreshSave } from "./shared";
 
 /**
  * You, as a trainer (plugin storage `trainer`): a name chosen with your starter (or once, for saves
- * from before), a UUID and a six-digit ID number like the games'. Every creature you get keeps it as
+ * from before), a UUID and a six-digit ID number like the games'. Every crinkle you get keeps it as
  * its original trainer, so a traded one still says where it came from.
  */
 
@@ -26,7 +26,7 @@ export function readTrainer(v: unknown): Trainer | null {
 export async function loadTrainer(): Promise<Trainer | null> {
   const t = readTrainer(await getPluginValue<unknown>(PLUGIN, "trainer", null));
   useCreatures.setState({ trainer: t, trainerLoaded: true });
-  // Creatures from before trainers, or added for testing, become yours.
+  // Crinkle from before trainers, or added for testing, become yours.
   if (t && (await claimUnowned(t))) await refreshSave();
   return t;
 }

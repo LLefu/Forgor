@@ -1,4 +1,4 @@
-// PokeAPI v2's JSON format, as checks. The game reads creature data from any
+// PokeAPI v2's JSON format, as checks. The game reads crinkle data from any
 // API in this format (PokeAPI itself, or one of your own built the same way).
 // Fields PokeAPI always returns are required; newer ones (cries, past_stats,
 // most evolution conditions) are accepted when there and checked loosely.
@@ -230,9 +230,9 @@ const evolutionDetail = object({
   min_steps: optional(nullable(int)),
   min_damage_taken: optional(nullable(int)),
   needs_multiplayer: optional(bool),
-  /** A chance fixed per creature (the games' encryption constant): `{ percentage_chance: 1 }` = 1 in 100. */
+  /** A chance fixed per crinkle (the games' encryption constant): `{ percentage_chance: 1 }` = 1 in 100. */
   condition_expression: optional(nullable(object({ percentage_chance: optional(nullable(num)) }))),
-  /** Only creatures with one of these natures (two forms split by nature). */
+  /** Only crinkle with one of these natures (two forms split by nature). */
   allowed_natures: optional(nullable(list(ref))),
 });
 export type EvolutionDetail = Out<typeof evolutionDetail>;

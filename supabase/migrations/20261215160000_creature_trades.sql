@@ -1,4 +1,4 @@
--- Creatures: trading between players, in the same sessions as duels (one at a time per player).
+-- Crinkle: trading between players, in the same sessions as duels (one at a time per player).
 -- A session is a duel or a trade; a trade's events are offers and yeses. Every write still goes
 -- through the edge function `creatures-duel`, which checks both offers were agreed before a trade
 -- counts. Run in the dashboard's SQL editor.

@@ -9,7 +9,7 @@ import { A_NAME, NAME } from "../name";
 /**
  * A duel between two players (multiplayer, step 2), run on the challenger's computer by Showdown's
  * engine like a wild battle: p1 = the challenger, p2 = the one challenged. Each player sees it from
- * their own side (`state("p1" | "p2")`): their creature in front, the other's as "the opposing …".
+ * their own side (`state("p1" | "p2")`): their crinkle in front, the other's as "the opposing …".
  * Both teams start fully healed (like the games' link battles) at their own levels, and nothing of
  * it goes back into anyone's save. The challenged player's choices come in over the network
  * (duelState.ts); Showdown runs the turn once both have chosen.
@@ -26,10 +26,10 @@ export interface DuelPlayer {
 const NAMES: Record<SideID, string> = { p1: "forgor-p1", p2: "forgor-p2", p3: "", p4: "" };
 const other = (s: "p1" | "p2") => (s === "p1" ? "p2" : "p1");
 
-/** Fully healed, as a duel starts: every creature at full HP and PP, no status. */
+/** Fully healed, as a duel starts: every crinkle at full HP and PP, no status. */
 export const healed = (c: OwnedCreature): OwnedCreature => ({ ...c, hp: Number.MAX_SAFE_INTEGER, status: null, moves: c.moves.map((m) => ({ ...m, pp: m.maxPp })) });
 
-/** Names within one side are unique (Showdown names creatures in its log by them). */
+/** Names within one side are unique (Showdown names crinkle in its log by them). */
 function uniqueNames(team: Fighter[]): string[] {
   const used = new Map<string, number>();
   return team.map((f) => {
@@ -51,7 +51,7 @@ export class DuelBattle {
   private from = 0;
   /** Ended without Showdown: a forfeit (the winner) or someone left (null). */
   private ending: { winner: "p1" | "p2" | null } | null = null;
-  /** For experience (duels give it since Dec 2026): each side's creature out, those that faced the other's current one, and the other's knocked out. */
+  /** For experience (duels give it since Dec 2026): each side's crinkle out, those that faced the other's current one, and the other's knocked out. */
   private readonly out: Record<"p1" | "p2", string | null> = { p1: null, p2: null };
   private readonly facing: Record<"p1" | "p2", Set<string>> = { p1: new Set(), p2: new Set() };
   private readonly defeats: Record<"p1" | "p2", DuelDefeat[]> = { p1: [], p2: [] };
@@ -93,7 +93,7 @@ export class DuelBattle {
   }
 
   /**
-   * Who faced whom, from the log (the games' rule for experience: every creature that was out
+   * Who faced whom, from the log (the games' rule for experience: every crinkle that was out
    * against a foe, and is still standing when it faints, shares in it).
    */
   private track(lines: string[]) {

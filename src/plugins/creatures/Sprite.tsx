@@ -3,7 +3,7 @@ import { noteDrawn, useTrueSize } from "./trueSize";
 import { cn } from "@/lib/utils";
 import { FALLBACK_SPRITE } from "./dex/sprites";
 
-// ── Where the creature is in its picture ────────────────────────────────────
+// ── Where the crinkle is in its picture ────────────────────────────────────
 
 /** The drawn part of a picture (alpha above a threshold), in its own pixels, and its natural size. */
 export interface SpriteBounds {
@@ -89,7 +89,7 @@ export function useSpriteBounds(url: string | null): SpriteBounds | null | undef
 // ── The picture ─────────────────────────────────────────────────────────────
 
 /**
- * A creature's picture; the fallback egg when there's none (null, "") or it doesn't load; nothing
+ * A crinkle's picture; the fallback egg when there's none (null, "") or it doesn't load; nothing
  * while its address is still loading (undefined).
  *
  * Pixel art is drawn with hard pixels only when it's shown at least twice its own size: shrunk (a
@@ -97,8 +97,8 @@ export function useSpriteBounds(url: string | null): SpriteBounds | null | undef
  * between 1× and 2× the pixels come out uneven. Otherwise it's scaled smoothly. `smooth`: always
  * smooth (artwork).
  *
- * `trim`: the empty room around the creature is cut off and it fills the box (sprites are mostly
- * empty: the creature took a third of a PC key). Pictures that can't be read stay whole.
+ * `trim`: the empty room around the crinkle is cut off and it fills the box (sprites are mostly
+ * empty: the crinkle took a third of a PC key). Pictures that can't be read stay whole.
  */
 /**
  * `trim`: scaled by the drawn part (see above). `scaleFor` picks that scale itself (default: fill
@@ -175,7 +175,7 @@ export function Sprite({
   if (src === undefined) return <span className={cn("block shrink-0", className)} aria-hidden data-loading />;
 
   if (trueSize) {
-    // One scale for every sprite in boxes of this size: the largest drawn creature seen fills the
+    // One scale for every sprite in boxes of this size: the largest drawn crinkle seen fills the
     // box (with a pixel to spare), the rest in proportion; each drawn part centred (or standing on
     // the bottom). A picture that can't be read counts as drawn edge to edge.
     const b = bounds ?? (size?.nw && size.nh ? { x: 0, y: 0, w: size.nw, h: size.nh, nw: size.nw, nh: size.nh } : null);

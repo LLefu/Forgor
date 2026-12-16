@@ -1,4 +1,4 @@
-// The built-in starter set: six original creatures in three lines over two
+// The built-in starter set: six original crinkle in three lines over two
 // generations (and regions; the water line has a Highlands form), four real types, fourteen real moves and real abilities (the battle engine
 // only knows the main games' moves and abilities). The first of each line has a
 // starter's number (#1, #4, #7: see game/starters.ts). Enough to test catching, levelling, evolving and battling

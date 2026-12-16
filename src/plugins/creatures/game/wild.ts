@@ -8,7 +8,7 @@ import { isRegionalFormName, regionOfName, type RegionInfo } from "./regions";
 import { findLink } from "./evolution";
 import { NAME } from "../name";
 
-/** How many creatures are looked at before settling for the nearest tier found. */
+/** How many crinkle are looked at before settling for the nearest tier found. */
 const MAX_TRIES = 80;
 
 export interface WildEncounter {
@@ -63,7 +63,7 @@ export function onlyInRegions(chain: ChainLink, speciesName: string, regions: re
 }
 
 /**
- * A wild creature for a team of these levels: a tier is rolled, then creatures
+ * A wild crinkle for a team of these levels: a tier is rolled, then crinkle
  * are drawn at random until one of that tier may appear at the level (each
  * draw reads a species; the whole list is never read). None of that tier after
  * `MAX_TRIES`: the nearest tier seen.

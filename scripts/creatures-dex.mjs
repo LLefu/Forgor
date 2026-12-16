@@ -1,4 +1,4 @@
-// Writes the creatures starter set as a static API in PokeAPI's v2 layout:
+// Writes the crinkle starter set as a static API in PokeAPI's v2 layout:
 // <out>/<path of --base>/pokemon/1/index.json, …/pokemon/index.json (the whole list), etc.
 // Upload the folder anywhere with CORS and set the Dex's API address to --base
 // with "Plain files" on. Pictures are read from --sprites in PokeAPI's sprite layout.

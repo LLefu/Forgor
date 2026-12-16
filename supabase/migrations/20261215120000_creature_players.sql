@@ -1,4 +1,4 @@
--- Creatures (the built-in game): the player list. Every trainer's public stats, read by anyone
+-- Crinkle (the built-in game): the player list. Every trainer's public stats, read by anyone
 -- with the publishable key; written only by the edge function `creatures-player`, which checks
 -- the player's own key (handed out on the first upload, kept in the player's keychain).
 -- Run in the dashboard's SQL editor (the connector can't change the schema).
@@ -12,7 +12,7 @@ create table public.creature_players (
   caught integer not null default 0 check (caught >= 0),
   dex_caught integer not null default 0 check (dex_caught >= 0),
   dex_total integer not null default 0 check (dex_total >= 0),
-  -- The highest-level creature: ids and looks only, each client draws it from its own data.
+  -- The highest-level crinkle: ids and looks only, each client draws it from its own data.
   best jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

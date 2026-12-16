@@ -8,19 +8,19 @@ import { aliasTarget, ForgorEffects, ForgorMoveAnims, ForgorOtherAnims } from ".
 /**
  * Plays Showdown's animations on our battle field. The battle screen gives the elements
  * (`Stage`); a step's animation function runs on an `FxScene` (which only records), then every
- * effect, background and creature movement is sampled and played with the Web Animations API.
+ * effect, background and crinkle movement is sampled and played with the Web Animations API.
  */
 
 /** What the battle screen hands over. Everything is inside `arena`, which may be zoomed (CSS zoom). */
 export interface Stage {
   arena: HTMLElement;
-  /** Above the creatures (effects). */
+  /** Above the crinkle (effects). */
   front: HTMLElement;
-  /** Over the backdrop, under the creatures (screen flashes, weather pictures). */
+  /** Over the backdrop, under the crinkle (screen flashes, weather pictures). */
   back: HTMLElement;
   /** The backdrop (sky and ground), which Earthquake and co. shake. */
   backdrop?: HTMLElement | null;
-  /** A creature's box (its size and place) and the element inside it that the animation moves. */
+  /** A crinkle's box (its size and place) and the element inside it that the animation moves. */
   near: { box: HTMLElement; mover: HTMLElement } | null;
   far: { box: HTMLElement; mover: HTMLElement } | null;
 }
@@ -29,7 +29,7 @@ export interface Stage {
 const MAX_MS = 6000;
 /** Sampling step of the timelines, ms (jQuery runs at about this rate). */
 const STEP_MS = 16;
-/** Showdown's creature pictures are 96 px; at scale 1.5 near and 1.0 far. */
+/** Showdown's crinkle pictures are 96 px; at scale 1.5 near and 1.0 far. */
 const SPRITE_PX = 96;
 
 const ID = /^[a-z0-9]{1,40}$/;
@@ -57,7 +57,7 @@ function boxIn(arena: HTMLElement, el: HTMLElement) {
   return { x: (b.left - a.left) / k, y: (b.top - a.top) / k, w: b.width / k, h: b.height / k };
 }
 
-/** The field's layout for Showdown's scene space: each creature's centre and size. */
+/** The field's layout for Showdown's scene space: each crinkle's centre and size. */
 export function layoutOf(stage: Stage): Layout {
   const field = boxIn(stage.arena, stage.arena);
   const place = (part: Stage["near"], fallback: { x: number; y: number; w: number; h: number }) => {
@@ -72,7 +72,7 @@ export function layoutOf(stage: Stage): Layout {
   return { near, far, k, kPos };
 }
 
-/** A creature's picture as Showdown's sprite data (afterimages use it). */
+/** A crinkle's picture as Showdown's sprite data (afterimages use it). */
 function spriteData(part: Stage["near"]): SpriteData {
   const img = part?.mover.querySelector("img");
   return { url: img?.currentSrc || img?.src || "", w: img?.naturalWidth || SPRITE_PX, h: img?.naturalHeight || SPRITE_PX };
@@ -86,7 +86,7 @@ export function record(step: AnimStep, layout: Layout, sprites: { near: SpriteDa
   const sideOf = (s: "p1" | "p2") => (s === "p1" ? "near" : "far") as "near" | "far";
   const from = sideOf(step.from);
   const to = step.to ? sideOf(step.to) : from;
-  // The same two creatures, whoever acts; a missed target is a stand-in beside it (nothing drawn).
+  // The same two crinkle, whoever acts; a missed target is a stand-in beside it (nothing drawn).
   const near = new FxSprite(scene, "near", sprites.near);
   const far = new FxSprite(scene, "far", sprites.far);
   const byside = { near, far };
@@ -193,7 +193,7 @@ export function playStep(step: AnimStep, stage: Stage): { done: Promise<void>; s
     const scene = record(step, layoutOf(stage), { near: spriteData(stage.near), far: spriteData(stage.far) });
     if (scene) return draw(scene, stage);
   } catch (e) {
-    console.warn("Creatures: animation failed", step, e);
+    console.warn("Crinkle: animation failed", step, e);
   }
   return { done: Promise.resolve(), stop: () => {} };
 }

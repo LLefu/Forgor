@@ -23,7 +23,7 @@ import { A_NAME, NAME } from "./name";
 /**
  * The trade screen (the games' link trade), where a wild encounter or a duel goes: your offer and
  * theirs side by side, then "Trade X for Y?" with the games' Yes/No in the text box. Your team and
- * PC stay below it to pick from (they can't be rearranged meanwhile): drag a creature, or an item from
+ * PC stay below it to pick from (they can't be rearranged meanwhile): drag a crinkle, or an item from
  * the Bag, onto your offer.
  */
 export function TradeScreen() {
@@ -110,8 +110,8 @@ function useSummary(o: Offer | null) {
 }
 
 /**
- * One side's offer: a creature (or none), four item slots and coins. Yours (`mine`) can be changed:
- * × takes the creature back, a click on an item takes one back (+ opens the Bag to add some), the
+ * One side's offer: a crinkle (or none), four item slots and coins. Yours (`mine`) can be changed:
+ * × takes the crinkle back, a click on an item takes one back (+ opens the Bag to add some), the
  * coins are a field.
  */
 function OfferCard({ title, offer: o, yes, testId, onInfo, mine }: { title: string; offer: Offer | null; yes: boolean; testId: string; onInfo?: () => void; mine?: boolean }) {
@@ -119,7 +119,7 @@ function OfferCard({ title, offer: o, yes, testId, onInfo, mine }: { title: stri
   const sprites = useCreatureSprites(c ?? undefined);
   const name = useName(c);
   const [over, setOver] = useState(false);
-  // Yours takes a creature from the team/PC or an item from the Bag, dropped anywhere on it.
+  // Yours takes a crinkle from the team/PC or an item from the Bag, dropped anywhere on it.
   const drop = mine
     ? {
         onDragOver: (e: React.DragEvent) => {
@@ -268,7 +268,7 @@ export function useTradeWhy(player: string): string | null {
   const status = useDuels((s) => s.presence[player]);
   const waiting = useDuels((s) => !!(s.duel || s.outgoing || s.incoming));
   const trading = useTrade((s) => !!s.session);
-  // Read again when a battle or a wild creature changes what whyNotTrade says.
+  // Read again when a battle or a wild crinkle changes what whyNotTrade says.
   useBattle((s) => s.battle);
   useTeamLocked();
   return !ready ? "Connecting…" : !status ? "Not in Forgor right now" : (whyNotTrade() ?? (waiting || trading || busyLinking() ? "You're already in a duel or a trade, or have a request waiting" : null));

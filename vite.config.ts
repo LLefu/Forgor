@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 
 const host = process.env.TAURI_DEV_HOST;
 
-// The Creatures game's name and data address (src/plugins/creatures/name.ts), kept out of the
+// The Crinkle game's name and data address (src/plugins/creatures/name.ts), kept out of the
 // public repo: from the environment (GitHub secrets in release.yml; Playwright sets them empty),
 // else ~/.tauri/forgor-game.json ({ "FORGOR_GAME_NAME": "…", "FORGOR_GAME_API": "…" }).
 const gameFile = path.join(homedir(), ".tauri", "forgor-game.json");

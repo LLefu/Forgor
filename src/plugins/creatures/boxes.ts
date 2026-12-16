@@ -6,7 +6,7 @@ import { PLUGIN, useCreatures } from "./state";
 
 /**
  * The PC's boxes' names (plugin storage `boxes`, by box number; the save only knows numbers).
- * You start with the "Main box" and add more with +. A creature that doesn't fit any more goes into
+ * You start with the "Main box" and add more with +. A crinkle that doesn't fit any more goes into
  * the next box up, which shows with its default name until named.
  */
 export const useBoxNames = create<{ loaded: boolean; names: string[] }>(() => ({ loaded: false, names: [] }));
@@ -53,7 +53,7 @@ export async function renameBox(box: number, name: string, owned: PlacedCreature
   await saveNames(names);
 }
 
-/** Moves a box one place up (-1) or down (+1); its creatures go with it, and the PC keeps showing it. */
+/** Moves a box one place up (-1) or down (+1); its crinkle go with it, and the PC keeps showing it. */
 export async function moveBox(box: number, by: -1 | 1, owned: PlacedCreature[]) {
   await loadBoxNames();
   const names = boxList(useBoxNames.getState().names, owned);
@@ -81,7 +81,7 @@ export async function deleteBox(box: number, owned: PlacedCreature[]) {
 
 export type BoxSort = "number" | "level" | "type";
 
-/** What a sort needs to know of one creature: its Dex number, level and first type's number (PokeAPI's type order). */
+/** What a sort needs to know of one crinkle: its Dex number, level and first type's number (PokeAPI's type order). */
 export interface SortKey {
   id: string;
   egg: boolean;
@@ -103,7 +103,7 @@ export function sortOrder(keys: SortKey[], by: BoxSort): string[] {
   return [...keys].sort((a, b) => Number(a.egg) - Number(b.egg) || (a.egg ? 0 : cmp[by](a, b)) || a.id.localeCompare(b.id)).map((k) => k.id);
 }
 
-/** Sorts one PC box: its creatures fill it from the first slot in that order. */
+/** Sorts one PC box: its crinkle fill it from the first slot in that order. */
 export async function sortBox(box: number, by: BoxSort, owned: PlacedCreature[], dex: Dex) {
   const inBox = owned.filter((c) => c.at.place === "box" && c.at.box === box);
   const typeOf = async (c: PlacedCreature) => {

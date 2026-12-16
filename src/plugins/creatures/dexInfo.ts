@@ -19,7 +19,7 @@ export function howItEvolves(d: EvolutionDetail) {
   return parts.join(", ") || title(d.trigger.name);
 }
 
-/** How hard each attacking type hits this creature, from its types' `*_from` lists: [multiplier, type names], strongest first. */
+/** How hard each attacking type hits this crinkle, from its types' `*_from` lists: [multiplier, type names], strongest first. */
 export function useDamageTaken(mon: Pokemon) {
   const first = useResource("type", mon.types[0]?.type);
   const second = useResource("type", mon.types[1]?.type);

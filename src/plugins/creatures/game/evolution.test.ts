@@ -100,7 +100,7 @@ describe("level-up conditions", () => {
     expect(evolutionAt(fight, "a", { ...base, inBattle: true })?.name).toBe("b");
   });
 
-  it("splits a fixed chance by the creature's roll (99 to 1)", () => {
+  it("splits a fixed chance by the crinkle's roll (99 to 1)", () => {
     const l = link("a", [], [link("two", [{ min_level: 25, condition_expression: { percentage_chance: 99 } }]), link("three", [{ min_level: 25, condition_expression: { percentage_chance: 1 } }])]);
     expect(evolutionAt(l, "a", { ...base, roll: 0 })?.name).toBe("three");
     expect(evolutionAt(l, "a", { ...base, roll: 1 })?.name).toBe("two");

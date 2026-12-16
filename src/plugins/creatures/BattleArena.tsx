@@ -10,7 +10,7 @@ import { useWeek } from "./regionState";
  * The battle field (the user's ask, Dec 2026: it looked basic next to the rest): the grass banner's
  * live sky (the sun crossing it, the real moon and stars, clouds) over the week's region on the
  * horizon (its landmarks, sea and hills), then the region's ground (grass, sand or snow) running
- * towards you as shaded pixel art (`paintGround`; no tufts or pebbles: they looked out of place), and pixel platforms the creatures stand on (a top with
+ * towards you as shaded pixel art (`paintGround`; no tufts or pebbles: they looked out of place), and pixel platforms the crinkle stand on (a top with
  * a rim and a light spot, its side showing below). Everything follows the time of day.
  */
 
@@ -145,7 +145,7 @@ export function useGround(): Ground {
   return sceneryOf(useWeek()?.regions[0]?.id)?.ground ?? "grass";
 }
 
-/** The field behind the creatures: sky, horizon, ground. */
+/** The field behind the crinkle: sky, horizon, ground. */
 export const ArenaBackdrop = memo(function ArenaBackdrop({ time }: { time: TimeOfDay }) {
   const region = useWeek()?.regions[0];
   const scenery = sceneryOf(region?.id);
@@ -240,7 +240,7 @@ function platformRuns(w: number, h: number, floor: Floor) {
   return runs;
 }
 
-/** The platform a creature stands on, filling its box (`className` places it). */
+/** The platform a crinkle stands on, filling its box (`className` places it). */
 export const Platform = memo(function Platform({ className, time, ground, w = 64, h = 16 }: { className: string; time: TimeOfDay; ground: Ground; w?: number; h?: number }) {
   const floor = floorAt(ground, time);
   const runs = platformRuns(w, h, floor);

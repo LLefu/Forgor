@@ -49,7 +49,7 @@ export function useResource<K extends "pokemon" | "move" | "ability" | "type" | 
 export const defaultVariety = (s: Species | undefined) => s && (s.varieties.find((v) => v.is_default) ?? s.varieties[0])?.pokemon;
 
 
-/** By number (an owned creature's species / variety). Waits for the API settings, or it would read the starter set first. */
+/** By number (an owned crinkle's species / variety). Waits for the API settings, or it would read the starter set first. */
 export function useSpeciesById(id: number | undefined) {
   const dex = useDex();
   const key = useDexKey();
@@ -66,12 +66,12 @@ export function usePokemonById(id: number | undefined) {
 // ── The save ────────────────────────────────────────────────────────────────
 
 export const SAVE_KEY = ["creatures-save"];
-/** Your creatures (team first), shared by the Team page and the sidebar. */
+/** Your crinkle (team first), shared by the Team page and the sidebar. */
 export const useSave = () =>
   useQuery({
     queryKey: SAVE_KEY,
     queryFn: async () => {
-      // New creatures without a trainer yet (added for testing, or before you had a name) become yours.
+      // New crinkle without a trainer yet (added for testing, or before you had a name) become yours.
       const trainer = useCreatures.getState().trainer;
       if (trainer) await claimUnowned(trainer);
       return listOwned();
@@ -86,7 +86,7 @@ export function useFormById(id: number | null | undefined) {
   return useQuery({ queryKey: [...key, "pokemon-form", "id", id], queryFn: () => dex.get("pokemon-form", id!), enabled: loaded && id != null, staleTime: Infinity, retry: false });
 }
 
-/** A creature's pictures (female, form), from the API: shiny or not is the caller's pick (`spriteOf`). */
+/** A crinkle's pictures (female, form), from the API: shiny or not is the caller's pick (`spriteOf`). */
 export function useCreatureSprites(c: Pick<OwnedCreature, "pokemonId" | "formId" | "gender"> | null | undefined): (FourSprites & { form: PokemonForm["sprites"] | null }) | undefined {
   const mon = usePokemonById(c?.pokemonId);
   const form = useFormById(c?.formId);
@@ -96,7 +96,7 @@ export function useCreatureSprites(c: Pick<OwnedCreature, "pokemonId" | "formId"
   return { ...creatureSprites(s, c.gender, f), form: f };
 }
 
-/** An owned creature's small picture: the shiny one when it is shiny. */
+/** An owned crinkle's small picture: the shiny one when it is shiny. */
 export const spriteOf = (shiny: boolean, sprites: { front_default: string | null; front_shiny: string | null } | undefined) =>
   sprites && ((shiny && sprites.front_shiny) || sprites.front_default);
 
@@ -107,7 +107,7 @@ export const shownName = (c: Pick<OwnedCreature, "nickname" | "speciesId"> & { e
 
 // ── Opening the Dex ─────────────────────────────────────────────────────────
 
-/** An entry in the Dex: a creature (species number), or a move, ability or nature by name. */
+/** An entry in the Dex: a crinkle (species number), or a move, ability or nature by name. */
 export type DexTarget = { species: number } | { section: Exclude<DexSection, "creatures">; name: string };
 
 /**
@@ -123,7 +123,7 @@ export function showInDex(target: DexTarget) {
   });
 }
 
-/** Opens the Dex on the Creatures page (shown where it is, else in a tab), on an entry when given. */
+/** Opens the Dex on the Crinkle page (shown where it is, else in a tab), on an entry when given. */
 export function openDex(target?: DexTarget) {
   if (target) showInDex(target);
   // Opened plainly (the Dex button): nothing picked, so only the first generation is open and loads.

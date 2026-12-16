@@ -72,10 +72,10 @@ const useDriver = () => useContext(BattleDriverContext);
 
 /**
  * The battle, laid out like the handheld games: the field on top (the wild
- * creature on its patch of grass at the back right, yours from behind at the
+ * crinkle on its patch of grass at the back right, yours from behind at the
  * front left, each with its info box), and below it the text box on the left
  * with the commands on the right: FIGHT, BAG, TEAM, RUN. FIGHT shows the four
- * moves with their PP and type, BAG the balls, TEAM your creatures. While a
+ * moves with their PP and type, BAG the balls, TEAM your crinkle. While a
  * turn plays the text box takes the whole width (click it to skip ahead).
  */
 type Menu = "main" | "fight" | "bag" | "team" | "forfeit";
@@ -113,7 +113,7 @@ function InfoBox({ side, testId, mine, exp, onInfo }: { side: Side; testId: stri
   );
 }
 
-/** How much of a picture's height is empty below the creature (most sprites have room under their feet). */
+/** How much of a picture's height is empty below the crinkle (most sprites have room under their feet). */
 const GUESS = 0.1;
 
 export function useFootRoom(src: string | null | undefined) {
@@ -122,7 +122,7 @@ export function useFootRoom(src: string | null | undefined) {
   return b ? Math.min(0.5, (b.nh - b.y - b.h) / b.nh) : GUESS;
 }
 
-/** A creature standing on its platform: its feet (the picture's lowest drawn row) on the platform's middle. */
+/** A crinkle standing on its platform: its feet (the picture's lowest drawn row) on the platform's middle. */
 function Fighter({
   side,
   mover,
@@ -265,7 +265,7 @@ function TeamMember({ member, disabled, onPick }: { member: BattleState["team"][
 
 /**
  * The battle's BAG: the balls and the medicine in your bag (with how many are left). A ball is thrown at
- * once; medicine asks which creature (and, for one-move PP items, which move), like the games.
+ * once; medicine asks which crinkle (and, for one-move PP items, which move), like the games.
  */
 function BattleBag({ team, busy, onBack }: { team: BattleState["team"]; busy: boolean; onBack: () => void }) {
   const driver = useDriver();
@@ -450,7 +450,7 @@ export function BattleView() {
   const ended = phase === "won" || phase === "lost" || phase === "ran" || phase === "caught" || phase === "over";
   const field = shown?.field ?? state.field;
   const sides = field?.sides ?? { p1: {}, p2: {} };
-  // Transformed: it looks like the creature it copied (the one it faces), shiny or not.
+  // Transformed: it looks like the crinkle it copied (the one it faces), shiny or not.
   const back = sides.p1.transform
     ? wildPics && ((wildPic?.shiny && wildPics.back_shiny) || wildPics.back_default)
     : mePics && ((mine?.shiny && mePics.back_shiny) || mePics.back_default);
@@ -506,7 +506,7 @@ export function BattleView() {
           <ArenaBackdrop time={time} />
         </div>
         <FieldGround field={field} />
-        {/* Move animations: flashes and weather pictures under the creatures, effects over them. */}
+        {/* Move animations: flashes and weather pictures under the crinkle, effects over them. */}
         <div ref={fxBack} className="pointer-events-none absolute inset-0" data-testid="battle-fx-back" />
         <Fighter
           time={time}
@@ -552,7 +552,7 @@ export function BattleView() {
           <InfoBox side={me} testId="battle-me" mine exp={exp} onInfo={mine ? () => showOwned(mine.id) : undefined} />
         </div>
         {ball && <CaptureBall ball={ball} arena={arena} from={meSpot} to={wildSpot} ground={wildSide} />}
-        {/* The wild creature's held item, found: a little fanfare as the end says so. */}
+        {/* The wild crinkle's held item, found: a little fanfare as the end says so. */}
         {found && !learning && <FoundTada key={`${found.id}:${found.label}`} found={found} />}
       </div>
 
@@ -735,7 +735,7 @@ function FitScreen({ children }: { children: React.ReactNode }) {
 
 type Spot = React.RefObject<HTMLDivElement | null>;
 
-// The thrown ball: the 16×16 sprite at 1.5× (24 px; 48 was too big next to the creatures).
+// The thrown ball: the 16×16 sprite at 1.5× (24 px; 48 was too big next to the crinkle).
 const PX = 1.5;
 const BALL = BALL_PIXELS.length * PX;
 
@@ -774,7 +774,7 @@ function throwFrames(dx: number, dy: number): Keyframe[] {
 }
 
 /**
- * The capture ball: thrown from your creature in one arc onto the wild one's
+ * The capture ball: thrown from your crinkle in one arc onto the wild one's
  * patch, spinning in steps like a sprite; it bounces, wiggles once per shake
  * and clicks shut when caught (or pops open).
  */
@@ -788,7 +788,7 @@ function CaptureBall({ ball, arena, from, to, ground }: { ball: BallShown; arena
     const b = to.current?.getBoundingClientRect();
     const g = ground.current?.getBoundingClientRect();
     if (!box || !a || !b || !g) return;
-    // Resting on the wild creature's patch; thrown from your creature's middle.
+    // Resting on the wild crinkle's patch; thrown from your crinkle's middle.
     // The screen is scaled to fit: measure in its own (unscaled) pixels.
     const k = box.width / (arena.current?.offsetWidth || box.width) || 1;
     const x = (b.left - box.left + b.width / 2) / k - BALL / 2;

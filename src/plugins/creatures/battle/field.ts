@@ -1,7 +1,7 @@
 /**
  * What lasts on the battle field, as the battle screen draws it: the weather, a terrain, "rooms"
  * (Trick Room, Gravity…), and per side its screens and hazards (Reflect, Spikes…), a substitute
- * and a transformed creature. Showdown's ids throughout (`raindance`, `electricterrain`,
+ * and a transformed crinkle. Showdown's ids throughout (`raindance`, `electricterrain`,
  * `stealthrock`). The engine reads it from Showdown (`fieldOf`), the log's `field` steps change it
  * while a turn plays back (`applyField`). Pure.
  */
@@ -12,7 +12,7 @@ export interface FieldState {
   weather: string | null;
   terrain: string | null;
   rooms: string[];
-  /** Each side's conditions and their layers (Spikes up to 3), plus `substitute` / `transform` for the creature that's out. */
+  /** Each side's conditions and their layers (Spikes up to 3), plus `substitute` / `transform` for the crinkle that's out. */
   sides: Record<FieldSide, Record<string, number>>;
 }
 
@@ -24,7 +24,7 @@ export type FieldChange =
   | { side: FieldSide; id: string; on: boolean }
   /** Court Change: the two sides' conditions trade places. */
   | { swap: true }
-  /** A creature left the field (switched out, fainted): its substitute and transformation go with it. */
+  /** A crinkle left the field (switched out, fainted): its substitute and transformation go with it. */
   | { leave: FieldSide };
 
 export const emptyField = (): FieldState => ({ weather: null, terrain: null, rooms: [], sides: { p1: {}, p2: {} } });
@@ -36,7 +36,7 @@ export const ROOMS = ["trickroom", "gravity", "magicroom", "wonderroom", "mudspo
 export const SIDE_CONDITIONS = ["reflect", "lightscreen", "auroraveil", "safeguard", "mist", "tailwind", "spikes", "toxicspikes", "stealthrock", "stickyweb", "substitute", "transform"] as const;
 /** Conditions that pile up, and how far. */
 export const LAYERS: Record<string, number> = { spikes: 3, toxicspikes: 2 };
-/** Belong to the creature that's out, not the side. */
+/** Belong to the crinkle that's out, not the side. */
 const CREATURE_ONLY = ["substitute", "transform"];
 
 const known = (list: readonly string[], id: unknown): id is string => typeof id === "string" && list.includes(id);

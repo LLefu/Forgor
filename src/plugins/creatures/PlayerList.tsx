@@ -19,7 +19,7 @@ import { Name } from "./name";
 /**
  * Multiplayer, step 1 (the user's design, Dec 2026): every player in one list, no filters (about
  * ten people). Slides up over the team and PC like the Dex; a picked player shows in the side panel.
- * Their highest-level creature is drawn from this computer's API (the list only holds ids).
+ * Their highest-level crinkle is drawn from this computer's API (the list only holds ids).
  */
 
 const pct = (p: Pick<Player, "dexCaught" | "dexTotal">) => (p.dexTotal ? Math.min(100, Math.floor((p.dexCaught / p.dexTotal) * 100)) : 0);
@@ -129,7 +129,7 @@ const Num = ({ value, testId }: { value: number; testId: string }) => (
   </span>
 );
 
-/** The creature's name: its nickname, else its species' name (in this computer's API). */
+/** The crinkle's name: its nickname, else its species' name (in this computer's API). */
 function useBestName(best: BestCreature | null) {
   const species = useSpeciesById(best?.speciesId);
   if (!best) return null;
@@ -193,11 +193,11 @@ export function PlayerPanel() {
         </div>
         {!mine && <PresenceChip player={player.id} />}
       </div>
-      {/* Their strongest creature, standing on a screen like the team's. */}
+      {/* Their strongest crinkle, standing on a screen like the team's. */}
       <div className="border-[3px] border-[#283040] px-3 pb-2 pt-3 text-center" style={{ background: DEVICE.screen, boxShadow: "inset 3px 3px 0 rgba(0,0,0,0.12)" }}>
         {best ? (
           <>
-            {/* The artwork, like the creature's own summary (shiny / female where there is one; a form's sprite). */}
+            {/* The artwork, like the crinkle's own summary (shiny / female where there is one; a form's sprite). */}
             <Sprite src={art?.src} alt={name ?? ""} smooth={!art?.pixel} className="mx-auto aspect-square w-full max-w-60" />
             <div className="mt-2 flex items-center justify-center gap-1.5 text-[16px] font-semibold">
               {name}

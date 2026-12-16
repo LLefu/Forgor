@@ -47,7 +47,7 @@ describe("moves", () => {
     expect(movesAtLevel(blazefox, 40)).toEqual(["tackle", "fire-fang", "quick-attack", "flamethrower"]);
   });
 
-  it("are never forgotten: what it has known, or for a creature from before, its level's level-up moves", async () => {
+  it("are never forgotten: what it has known, or for a crinkle from before, its level's level-up moves", async () => {
     const blazefox = await dex().get("pokemon", 2);
     const four = ["tackle", "fire-fang", "quick-attack", "flamethrower"].map((name) => ({ name, pp: 10, maxPp: 10 }));
     expect(rememberedMoves({ knownMoves: ["growl", "tackle"], moves: four, level: 40 }, blazefox)).toEqual(["growl", "tackle", "fire-fang", "quick-attack", "flamethrower"]);
@@ -59,7 +59,7 @@ describe("moves", () => {
   });
 });
 
-describe("a new creature", () => {
+describe("a new crinkle", () => {
   it("gets its level's XP, moves with their PP, a nature, an ability and full HP", async () => {
     const c = await makeCreature(dex(), 1, 5, "starter", seededRng(42));
     expect(c).toMatchObject({ speciesId: 1, pokemonId: 1, level: 5, xp: Math.floor((5 * 125) / 4), ability: "blaze", origin: "starter", nickname: null });
@@ -105,7 +105,7 @@ describe("size", () => {
 });
 
 describe("hidden ability", () => {
-  it("a creature in the hidden slot gets its species' hidden ability; others never do", async () => {
+  it("a crinkle in the hidden slot gets its species' hidden ability; others never do", async () => {
     const hidden = await makeCreature(dex(), 1, 10, "wild", seededRng(1), { hidden: true });
     expect(hidden).toMatchObject({ hiddenAbility: true, ability: "keen-eye" });
     for (let i = 0; i < 20; i++) {

@@ -4,7 +4,7 @@ import type { OwnedCreature } from "./rules";
 import type { Tally } from "./tally";
 
 /**
- * When a creature evolves, from PokeAPI's evolution details (pure). Like the games:
+ * When a crinkle evolves, from PokeAPI's evolution details (pure). Like the games:
  *
  * - Every game's way is listed; only the current ones count (`is_default` false = an older or other
  *   game's way: skipped).
@@ -14,7 +14,7 @@ import type { Tally } from "./tally";
  * - Regions: a detail with a `region` only works in a week with that region (game/regions.ts: an item
  *   evolution into a regional form there), and wins over the plain way there.
  * - Natures: a detail with `allowed_natures` only works for those (one species, two forms by nature).
- * - A chance fixed per creature (`condition_expression.percentage_chance`, the games' encryption
+ * - A chance fixed per crinkle (`condition_expression.percentage_chance`, the games' encryption
  *   constant: the rare 1-in-100 form): `roll` 0–99.
  *
  * Not yet: places (`location`), beauty, affection, rain, holding the device upside down, spinning.
@@ -38,11 +38,11 @@ export interface EvolveCheck {
   form?: { names: string[]; isDefault: boolean };
   /** The ids of the week's regions (game/regions.ts). */
   regions?: readonly number[] | null;
-  /** The other creatures in the team: their species' names and their types. */
+  /** The other crinkle in the team: their species' names and their types. */
   party?: { species: string[]; types: string[] };
   /** Its Attack and Defense now (relative-stat evolutions). */
   stats?: { attack: number; defense: number };
-  /** Its running counts: steps, damage, recoil, moves used, creatures beaten. */
+  /** Its running counts: steps, damage, recoil, moves used, crinkle beaten. */
   tally?: Tally | null;
   /** Coins in the bag (999 for the coin-collecting evolution). */
   coins?: number;
@@ -50,7 +50,7 @@ export interface EvolveCheck {
   multiplayer?: boolean;
   /** The level-up came from a battle. */
   inBattle?: boolean;
-  /** 0–99, fixed per creature (`rollOf`). */
+  /** 0–99, fixed per crinkle (`rollOf`). */
   roll?: number;
   /** Its nature's name (evolutions that split by nature into two forms). */
   nature?: string;
@@ -68,7 +68,7 @@ export interface Evolution extends NamedRef {
 /** The coins the coin-collecting evolution needs (the games' 999 coins). */
 export const EVOLVE_COINS = 999;
 
-/** A creature's fixed roll, 0–99 (the games' encryption constant % 100), from its id. */
+/** A crinkle's fixed roll, 0–99 (the games' encryption constant % 100), from its id. */
 export function rollOf(id: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193) >>> 0;
@@ -87,7 +87,7 @@ export function findLink(link: ChainLink, name: string): ChainLink | null {
   return null;
 }
 
-/** Whether a creature with this roll gets this detail's share of a fixed-chance split (its siblings with a chance share 0–99 in order). */
+/** Whether a crinkle with this roll gets this detail's share of a fixed-chance split (its siblings with a chance share 0–99 in order). */
 function chanceFits(d: EvolutionDetail, siblings: EvolutionDetail[], roll: number): boolean {
   const own = d.condition_expression?.percentage_chance;
   if (own === null || own === undefined) return true;
@@ -215,7 +215,7 @@ export function battleEvolution(chain: ChainLink, speciesName: string, c: Evolve
 
 /**
  * What it evolves into by being traded, if anything (PokeAPI trigger `trade`): plain trade
- * evolutions, and those for one particular partner (`trade_species`: the creature it was traded for)
+ * evolutions, and those for one particular partner (`trade_species`: the crinkle it was traded for)
  * and those while holding an item (used up). An Everstone keeps it from evolving.
  */
 export function tradeEvolution(
@@ -244,14 +244,14 @@ export function itemEvolution(chain: ChainLink, speciesName: string, item: strin
   return best(chain, speciesName, check, (d) => (d.trigger.name === "use-item" && d.item?.name === item && !d.location ? {} : null));
 }
 
-/** The species that appears next to it when it evolves (trigger `shed`: a second creature from the shell), if any. */
+/** The species that appears next to it when it evolves (trigger `shed`: a second crinkle from the shell), if any. */
 export function shedSpecies(chain: ChainLink, speciesName: string): NamedRef | null {
   const link = findLink(chain, speciesName);
   return link?.evolves_to.find((n) => n.evolution_details.some((d) => d.trigger.name === "shed" && d.is_default !== false))?.species ?? null;
 }
 
 /**
- * The form a creature of `species` (in `pokemonName`, its variety) had before it evolved, going back
+ * The form a crinkle of `species` (in `pokemonName`, its variety) had before it evolved, going back
  * one step: the evolution's `required_pokemon_form` when it became this form by one, else null (the
  * default). Breeding walks this back to the first stage (an egg from a regional-only evolution hatches in that regional form).
  */

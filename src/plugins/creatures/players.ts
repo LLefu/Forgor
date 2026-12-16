@@ -9,8 +9,8 @@ import { loadCollection, useCollection } from "./collection";
 /**
  * Multiplayer, step 1: the player list. Every trainer's stats are uploaded to the shared list
  * (platform/creaturePlayers.ts) at start, after every battle and every `SYNC_EVERY`; the list is
- * read when it's opened. Your own counters (battles won, creatures caught) are kept in plugin
- * storage `stats`: the save can't tell them (a creature that evolved, or left, is still a catch).
+ * read when it's opened. Your own counters (battles won, crinkle caught) are kept in plugin
+ * storage `stats`: the save can't tell them (a crinkle that evolved, or left, is still a catch).
  */
 
 export const SYNC_EVERY = 15 * 60_000;
@@ -31,7 +31,7 @@ export function readCounters(v: unknown): Counters | null {
   return { battlesWon: n(c.battlesWon), caught: n(c.caught) };
 }
 
-/** Saves from before the counters: the creatures caught in the wild that you still have. */
+/** Saves from before the counters: the crinkle caught in the wild that you still have. */
 async function loadCounters(): Promise<Counters> {
   const saved = readCounters(await getPluginValue<unknown>(PLUGIN, "stats", null));
   if (saved) return saved;
@@ -50,7 +50,7 @@ export function countBattle(result: { won: boolean; caught: boolean }) {
   return counting;
 }
 
-/** Your highest-level creature (team before PC, then the one you've had longest). */
+/** Your highest-level crinkle (team before PC, then the one you've had longest). */
 export function bestOf(owned: PlacedCreature[]): BestCreature | null {
   const order = (c: PlacedCreature) => (c.at.place === "team" ? 0 : 1);
   const best = owned.filter((c) => !c.egg).sort((a, b) => b.level - a.level || order(a) - order(b) || a.caughtAt.localeCompare(b.caughtAt))[0];
@@ -128,7 +128,7 @@ export function syncPlayer(): Promise<void> {
 export async function loadPlayers() {
   usePlayers.setState({ loading: true, error: null });
   try {
-    await syncPlayer().catch((e: unknown) => console.warn("Couldn't upload your Creatures stats", e));
+    await syncPlayer().catch((e: unknown) => console.warn("Couldn't upload your Crinkle stats", e));
     usePlayers.setState({ players: await playersApi().list(), loading: false });
   } catch (e) {
     usePlayers.setState({ loading: false, error: e instanceof Error ? e.message : String(e) });
@@ -145,7 +145,7 @@ export const closePlayers = () => useCreatures.setState({ playersOpen: false });
 export function startPlayers(): () => void {
   // Counters first, so a save from before them counts its catches before the next battle adds one.
   void loadCounters().catch(() => {});
-  const sync = () => void syncPlayer().catch((e: unknown) => console.warn("Couldn't upload your Creatures stats", e));
+  const sync = () => void syncPlayer().catch((e: unknown) => console.warn("Couldn't upload your Crinkle stats", e));
   // After the trainer is known (loadCreatures loads it); becoming one syncs by itself.
   const off = useCreatures.subscribe((s, before) => {
     if (s.trainer && s.trainer.id !== before.trainer?.id) sync();

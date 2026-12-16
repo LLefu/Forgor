@@ -10,16 +10,16 @@ import { Sprite } from "./Sprite";
 import { UNKNOWN_NAME, useKnown } from "./collection";
 
 /**
- * A species' Dex entry in the Creatures page's side panel (a wild creature's, from an info button):
+ * A species' Dex entry in the Crinkle page's side panel (a wild crinkle's, from an info button):
  * the device's look, narrow, what matters in a battle first (types, damage taken, abilities, stats),
  * the rest folded (moves, details, pictures; folds remembered in `app/folds.ts`). The Dex page keeps
  * its own wide `DexDetail`.
  */
 export function DexPanel({ link, onSelect, full = false }: { link: { url?: string; id: number }; onSelect: (id: number) => void; full?: boolean }) {
   // The Dex's pick in collection mode shows only what you know (like the games; an unseen one isn't
-  // even fetched). `full`: a creature's info button, which always shows everything (the user's call).
+  // even fetched). `full`: a crinkle's info button, which always shows everything (the user's call).
   const known = useKnown(link.id, full);
-  // A wild creature's comes with its species link; the Dex's pick is a number.
+  // A wild crinkle's comes with its species link; the Dex's pick is a number.
   const byLink = useSpecies(link.url && known !== "unseen" ? { url: link.url } : null);
   const byId = useSpeciesById(link.url || known === "unseen" ? undefined : link.id);
   const species = link.url ? byLink : byId;

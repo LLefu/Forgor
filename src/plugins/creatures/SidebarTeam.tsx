@@ -21,10 +21,10 @@ const LEAF_PX = 2;
 
 /**
  * Your team at the bottom of the sidebar (`sidebarShelf`): one button with their pictures in
- * six equal cells (a team of four leaves two empty) that opens the Creatures page. While wild
- * creatures wait, a "!" with their number sits on its top edge at the left and leaves fly up around it (a few
+ * six equal cells (a team of four leaves two empty) that opens the Crinkle page. While wild
+ * crinkle wait, a "!" with their number sits on its top edge at the left and leaves fly up around it (a few
  * bursts when one arrives, then now and then one). Before a starter is chosen (an empty team):
- * one big "Play creatures" button in the game's look. The plugin has no sidebar item: this is it.
+ * one big "Play crinkle" button in the game's look. The plugin has no sidebar item: this is it.
  * Collapsed sidebar: only the first one.
  */
 export function SidebarTeam() {

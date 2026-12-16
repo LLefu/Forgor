@@ -13,7 +13,7 @@ const TIER_LABEL: Record<Tier, string> = { common: "Common", uncommon: "Uncommon
 /** The tier tag's colour, like a rarity in the games' menus. */
 const TIER_COLOR: Record<Tier, string> = { common: "#8890a0", uncommon: "#48a840", rare: "#3890e0", "super-rare": "#a050d0", "ultra-rare": "#e09018" };
 
-/** The wild creature you opened from the grass, or how many still wait.  */
+/** The wild crinkle you opened from the grass, or how many still wait.  */
 export function EncounterCard() {
   const { current, opening, waiting } = useEncounters();
   const battling = useBattle((s) => !!s.battle);
@@ -33,7 +33,7 @@ export function EncounterCard() {
     // Always there (the user's ask): calm with nothing waiting, rustling once a drop came.
     <GrassBanner waiting={waiting} onOpen={() => void openEncounter()} />
   );
-  // One casing for the banner, the wild creature and the battle: the same element throughout, so the battle grows out of the encounter, downwards.
+  // One casing for the banner, the wild crinkle and the battle: the same element throughout, so the battle grows out of the encounter, downwards.
   return (
     <DeviceCase lights data-encounter-case data-testid="encounter-case">
       {body}
@@ -43,7 +43,7 @@ export function EncounterCard() {
 
 const CARD_HEIGHT = 212;
 
-/** The wild creature, standing in the grass it came out of. */
+/** The wild crinkle, standing in the grass it came out of. */
 function Wild() {
   const current = useEncounters((s) => s.current)!;
   const waiting = useEncounters((s) => s.waiting);
@@ -161,12 +161,12 @@ function Wild() {
 }
 
 
-/** The wild creature's room in the grass (px). */
+/** The wild crinkle's room in the grass (px). */
 const SPRITE = 200;
 const SPRITE_HEIGHT = 170;
 
 /**
- * How big the wild creature shows: by its drawn part (a picture's empty border made small ones
+ * How big the wild crinkle shows: by its drawn part (a picture's empty border made small ones
  * tiny), at a whole 2–4× so the pixels stay sharp, as big as fits the room; a big one that doesn't
  * fit at 2× is shrunk to fit (smoothly).
  */
@@ -176,8 +176,8 @@ export function wildScale(b: { w: number; h: number }, box = { w: SPRITE, h: SPR
 }
 
 /**
- * Where in the grass this creature stands (px from the left): somewhere in the free room between
- * the text box and the buttons, a different place each encounter but the same one for a creature.
+ * Where in the grass this crinkle stands (px from the left): somewhere in the free room between
+ * the text box and the buttons, a different place each encounter but the same one for a crinkle.
  */
 function useSpot(id: string, scene: React.RefObject<HTMLElement | null>, text: React.RefObject<HTMLElement | null>, buttons: React.RefObject<HTMLElement | null>) {
   const [left, setLeft] = useState<number | null>(null);
@@ -202,7 +202,7 @@ function useSpot(id: string, scene: React.RefObject<HTMLElement | null>, text: R
 }
 
 /**
- * The scene grows from the banner's height to the card's, then a "!" pops up where the creature hides and it comes out of the grass: the tufts around it shake and throw leaves, it rises
+ * The scene grows from the banner's height to the card's, then a "!" pops up where the crinkle hides and it comes out of the grass: the tufts around it shake and throw leaves, it rises
  * out of them as a dark shape, flashes white and fills in with its colours, then the text box shows.
  */
 function appear(scene: HTMLElement | null, creature: HTMLElement | null, text: HTMLElement | null) {
@@ -298,7 +298,7 @@ function BattleIntro({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Letting it go: the text and buttons go, the creature ducks back into the grass, which shakes,
+ * Letting it go: the text and buttons go, the crinkle ducks back into the grass, which shakes,
  * and the scene shrinks back to the banner's height (the banner always stays).
  */
 async function leave(scene: HTMLElement, creature: HTMLElement | null, overlay: HTMLElement | null) {

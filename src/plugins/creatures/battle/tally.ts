@@ -2,26 +2,26 @@ import { emptyBattleTally, type BattleTally } from "../game/tally";
 
 /**
  * Counts what evolutions need from a battle, straight from Showdown's log as the turns are played
- * (pure, cheap: a pass over the new lines only): critical hits your creatures land, damage and
- * recoil they take, moves they use, and which of them knocked the wild creature out. Only your
+ * (pure, cheap: a pass over the new lines only): critical hits your crinkle land, damage and
+ * recoil they take, moves they use, and which of them knocked the wild crinkle out. Only your
  * side (p1). Exact HP comes from Showdown's private split lines (the public copy after them is skipped).
  */
 
 export interface TallyState {
-  /** Your creature that's out (its id). */
+  /** Your crinkle that's out (its id). */
   active: string | null;
-  /** Your creatures' HP as last seen. */
+  /** Your crinkle's HP as last seen. */
   hp: Record<string, number>;
-  /** What each of your creatures counted this battle. */
+  /** What each of your crinkle counted this battle. */
   byId: Record<string, BattleTally>;
 }
 
 export interface TallyNames {
-  /** Your creature's id from a log ident ("p1a: Puddlepup"); null = not yours. */
+  /** Your crinkle's id from a log ident ("p1a: Puddlepup"); null = not yours. */
   id: (ident: string) => string | null;
-  /** A move's API name from Showdown's name ("Water Gun" → "water-gun"), for this creature; null = not one of its own (Struggle, a hidden move). */
+  /** A move's API name from Showdown's name ("Water Gun" → "water-gun"), for this crinkle; null = not one of its own (Struggle, a hidden move). */
   move: (id: string, shown: string) => string | null;
-  /** The wild creature's species name. */
+  /** The wild crinkle's species name. */
   foe: string;
 }
 
@@ -71,7 +71,7 @@ export function countLines(state: TallyState, lines: readonly string[], names: T
         }
         break;
       case "-crit":
-        // A critical hit on the wild one: your creature that's out landed it.
+        // A critical hit on the wild one: your crinkle that's out landed it.
         if (a[0]?.startsWith("p2") && state.active) of(state.active).crits++;
         break;
       case "-damage": {

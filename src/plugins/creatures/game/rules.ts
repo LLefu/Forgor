@@ -1,4 +1,4 @@
-// The game's rules for one creature: its stats, level, moves, and making a new
+// The game's rules for one crinkle: its stats, level, moves, and making a new
 // one. Pure: the API's data goes in, nothing is fetched or saved here.
 
 import { DEFAULT_BALL, MAX_FRIENDSHIP, type OwnedCreature } from "@/data/creatures";
@@ -74,7 +74,7 @@ export function levelForXp(growth: GrowthRate, xp: number): number {
   return Math.min(level, MAX_LEVEL);
 }
 
-/** How far into its current level a creature is (0–1), for an experience bar. */
+/** How far into its current level a crinkle is (0–1), for an experience bar. */
 export function levelProgress(growth: GrowthRate, xp: number): number {
   const level = levelForXp(growth, xp);
   if (level >= MAX_LEVEL) return 1;
@@ -97,7 +97,7 @@ export function levelUpMoves(pokemon: Pokemon): { name: string; level: number }[
 
 /**
  * Every move it has known, any of which can go back into its four (moves are replaced, never
- * forgotten): the saved list with the four it knows now. A creature from before that list (none saved)
+ * forgotten): the saved list with the four it knows now. A crinkle from before that list (none saved)
  * gets the level-up moves of its level and below, like the games' Move Reminder, plus its four.
  */
 export function rememberedMoves(c: Pick<OwnedCreature, "knownMoves" | "moves" | "level">, pokemon: Pokemon): string[] {
@@ -105,7 +105,7 @@ export function rememberedMoves(c: Pick<OwnedCreature, "knownMoves" | "moves" | 
   return [...new Set([...base, ...c.moves.map((m) => m.name)])];
 }
 
-/** The moves a creature knows when it starts at a level: the last four it learned by then. */
+/** The moves a crinkle knows when it starts at a level: the last four it learned by then. */
 export function movesAtLevel(pokemon: Pokemon, level: number): string[] {
   const learned: string[] = [];
   for (const m of levelUpMoves(pokemon)) {
@@ -180,7 +180,7 @@ export function sizeLabel(size: number): string {
   return "Average";
 }
 
-/** A brand new creature: random individual values, nature, ability and gender, a rare shiny, full HP. */
+/** A brand new crinkle: random individual values, nature, ability and gender, a rare shiny, full HP. */
 export function newCreature(input: NewCreatureInput): OwnedCreature {
   const rng = input.rng ?? cryptoRng;
   const level = Math.max(1, Math.min(MAX_LEVEL, Math.round(input.level)));

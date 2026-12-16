@@ -1,4 +1,4 @@
-// Which species are offered as your first creature. PokeAPI has no starter
+// Which species are offered as your first crinkle. PokeAPI has no starter
 // flag, so it's a list of Dex numbers: the starters' numbers in PokeAPI. Your
 // API puts its own starters at the same numbers; numbers it doesn't have are
 // skipped. The built-in starter set has #1, #4 and #7.

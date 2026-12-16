@@ -53,7 +53,7 @@ describe("experience and effort", () => {
     expect(xpGained({ baseExperience: 64, defeatedLevel: 5, level: 100, splitBetween: 1 })).toBe(0);
   });
 
-  it("adds the defeated creature's effort, up to 252 a stat and 510 in all", () => {
+  it("adds the defeated crinkle's effort, up to 252 a stat and 510 in all", () => {
     const yields = { stats: [{ base_stat: 1, effort: 2, stat: { name: "speed", url: "" } }, { base_stat: 1, effort: 1, stat: { name: "attack", url: "" } }] };
     expect(addEffort(ZERO, yields)).toMatchObject({ speed: 2, attack: 1 });
     expect(addEffort({ ...ZERO, speed: 251 }, yields).speed).toBe(252);
@@ -187,7 +187,7 @@ describe("trading", () => {
     expect(itemEvolution(female, "kit", "moon-stone", { gender: "female", time: "day" as const })?.name).toBe("queen");
   });
 
-  it("gives creatures from another trainer 1.5× experience", () => {
+  it("gives crinkle from another trainer 1.5× experience", () => {
     const x = { baseExperience: 64, defeatedLevel: 10, level: 10, splitBetween: 1 };
     expect(xpGained({ ...x, outsider: true })).toBe(Math.floor(xpGained(x) * 1.5));
   });

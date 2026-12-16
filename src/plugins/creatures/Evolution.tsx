@@ -7,7 +7,7 @@ import { Sprite } from "./Sprite";
 
 /**
  * The games' evolution screen, over the team and PC (or the battle that just ended): "What? X is
- * evolving!", the creature turns into a white shape that flickers between its old and new form,
+ * evolving!", the crinkle turns into a white shape that flickers between its old and new form,
  * faster and faster, a white flash, then the new one. Stop it any time before the flash (the
  * games' B button). Reduced motion (and e2e's fast mode) skip the flicker.
  */

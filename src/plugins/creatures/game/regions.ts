@@ -7,7 +7,7 @@
  * Only the species the generation introduced (its `pokemon_species`) are met in the wild that week,
  * plus the regional forms of its regions. A generation's regions are its main region plus regions
  * without a main generation of their own whose games are in it (PokeAPI's region 9, a gen VIII
- * game, goes with generation 8). The regions decide which regional forms are met (a creature with a
+ * game, goes with generation 8). The regions decide which regional forms are met (a crinkle with a
  * variety whose form is named after a region: `puddlepup-highlands` in "highlands"), which
  * region-only evolutions happen (PokeAPI's `region` on an evolution) and the banner's scenery (the
  * main region's). Pure.

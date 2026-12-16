@@ -269,7 +269,7 @@ function BagKey({ item, count, active, giveTo, trading }: { item: Item; count: n
   return (
     <button
       type="button"
-      // Holdable items drag onto a creature's held item (in the side panel); mid-trade, any item onto your offer.
+      // Holdable items drag onto a crinkle's held item (in the side panel); mid-trade, any item onto your offer.
       draggable={canHold || trading}
       onDragStart={(e) => {
         e.dataTransfer.setData(trading ? TRADE_ITEM_DRAG : ITEM_DRAG, JSON.stringify({ name: item.name, id: item.id }));
@@ -277,7 +277,7 @@ function BagKey({ item, count, active, giveTo, trading }: { item: Item; count: n
       }}
       onClick={() => {
         if (trading) return tradeAction(() => offerItem(item, 1));
-        // Opened from a creature's held item: a click gives it (a drag does the same).
+        // Opened from a crinkle's held item: a click gives it (a drag does the same).
         if (giveTo) {
           if (canHold) void give(item, giveTo);
           else showError(new Error(`${itemName(item)} can't be held.`), "Can't give it");
@@ -540,7 +540,7 @@ function BuyBox({ item, say }: { item: Item; say: (l: string[]) => void }) {
 
 const plural = (name: string) => (/(s|x|sh|ch)$/i.test(name) ? `${name}es` : /[^aeiou]y$/i.test(name) ? `${name.slice(0, -1)}ies` : `${name}s`);
 
-/** Picking the creature to use the item on, or to give it to (your team, like the games). */
+/** Picking the crinkle to use the item on, or to give it to (your team, like the games). */
 function PickCreature({ item, action, setAction, say }: { item: Item; action: Action; setAction: (a: Action | null) => void; say: (l: string[]) => void }) {
   const save = useSave();
   // Eggs take no items.
@@ -650,7 +650,7 @@ function useMaxHp(c: PlacedCreature) {
   return { maxHp: q.data ?? 0 };
 }
 
-/** The item a creature holds, from the bag's numbers (null while unknown). */
+/** The item a crinkle holds, from the bag's numbers (null while unknown). */
 function useHeldItem(name: string | null) {
   const id = useBag((s) => (name ? s.ids[name] : undefined));
   const byId = useItemById(id);
@@ -661,7 +661,7 @@ function useHeldItem(name: string | null) {
   return byId.data ?? byName.data ?? null;
 }
 
-/** Drag data: a bag item ({ name, id }) on its way to a creature, and a held item (its creature's id) on its way back. */
+/** Drag data: a bag item ({ name, id }) on its way to a crinkle, and a held item (its crinkle's id) on its way back. */
 const ITEM_DRAG = "application/x-forgor-creature-item";
 const HELD_DRAG = "application/x-forgor-creature-held";
 
@@ -676,7 +676,7 @@ async function give(item: { name: string; id: number }, c: PlacedCreature) {
 }
 
 /**
- * The creature panel's held item, near the top: a slot with the item's picture. Click = the bag opens
+ * The crinkle panel's held item, near the top: a slot with the item's picture. Click = the bag opens
  * next to it (items drag onto the slot, or click to give); drag the item out onto the bag to take it
  * back, or × to do the same.
  */

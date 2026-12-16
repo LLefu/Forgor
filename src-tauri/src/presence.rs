@@ -2,7 +2,7 @@
 //! (src/app/workLog.ts). Input in child webviews (T3 Code, Slack, Gmail, HubSpot)
 //! never reaches the main page, so the page can't tell idle time itself: the
 //! system's last-input time covers every app and every webview. Also whether
-//! the screen is locked, for the Creatures game's running time.
+//! the screen is locked, for the Crinkle game's running time.
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime};

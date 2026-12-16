@@ -2,13 +2,13 @@ import { isTauri, liveInBrowser } from "./env";
 import { STORE_KEY, STORE_URL } from "./store";
 
 /**
- * Creatures' player list (the built-in game), on the plugin store's Supabase project: table
+ * Crinkle's player list (the built-in game), on the plugin store's Supabase project: table
  * `creature_players` (anyone may read it), written through the edge function `creatures-player`,
  * which hands out a player key on the first upload (kept in the keychain as `store:creatures-player`).
  * The browser build (dev, e2e) uses an in-memory fake (`__wn.fakePlayers`).
  */
 
-/** A player's highest-level creature: ids and looks only, every client draws it from its own data. */
+/** A player's highest-level crinkle: ids and looks only, every client draws it from its own data. */
 export interface BestCreature {
   speciesId: number;
   pokemonId: number;

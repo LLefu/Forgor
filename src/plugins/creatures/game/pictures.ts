@@ -1,12 +1,12 @@
 import type { OwnedCreature } from "@/data/creatures";
 import type { PokemonForm, Sprites } from "../dex/format";
 
-// Which picture a creature gets: female, shiny, form (pure; the hooks are in shared.tsx).
+// Which picture a crinkle gets: female, shiny, form (pure; the hooks are in shared.tsx).
 
 export type FourSprites = { front_default: string | null; front_shiny: string | null; back_default: string | null; back_shiny: string | null };
 
 /**
- * A variety's pictures for this creature: the female ones where the species looks different
+ * A variety's pictures for this crinkle: the female ones where the species looks different
  * (`front_female`…, null for most), a form's own where it has a form that isn't the default.
  */
 export function creatureSprites(sprites: Sprites, gender: OwnedCreature["gender"], form?: PokemonForm["sprites"] | null): FourSprites {

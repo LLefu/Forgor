@@ -58,7 +58,7 @@ describe("a wild battle", () => {
     await expect(async () => new WildBattle({ team: [odd], wild: await fighter(7, 5, 7) })).rejects.toThrow(/made-up-move/);
   });
 
-  it("a failed escape costs the turn; a faster creature always gets away", async () => {
+  it("a failed escape costs the turn; a faster crinkle always gets away", async () => {
     const slow = await fighter(4, 5, 8, { ivs: { hp: 0, attack: 0, defense: 0, "special-attack": 0, "special-defense": 0, speed: 0 } });
     const fast = await fighter(1, 60, 9);
     const b = new WildBattle({ team: [slow], wild: fast, rng: () => 0.99 });
@@ -70,7 +70,7 @@ describe("a wild battle", () => {
     expect(b2.phase).toBe("ran");
   });
 
-  it("catching: a weak, sleeping creature is easy to catch", async () => {
+  it("catching: a weak, sleeping crinkle is easy to catch", async () => {
     const me = await fighter(1, 20, 10);
     const wild = await fighter(7, 3, 11, { hp: 1, status: "slp" });
     const b = new WildBattle({ team: [me], wild, rng: () => 0.01 });
@@ -113,7 +113,7 @@ describe("saving a battle", () => {
 });
 
 describe("who fought", () => {
-  it("counts every creature sent out that's still standing, not the ones that stayed back", async () => {
+  it("counts every crinkle sent out that's still standing, not the ones that stayed back", async () => {
     const a = await fighter(1, 40, 20);
     const b = await fighter(4, 40, 21);
     const c = await fighter(7, 40, 22);

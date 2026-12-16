@@ -15,7 +15,7 @@ import { Name } from "./name";
 
 /**
  * The Dex's other lists: moves, abilities and natures (PokeAPI's `move`,
- * `ability` and `nature`), each with its own page, linked from creatures.
+ * `ability` and `nature`), each with its own page, linked from crinkle.
  */
 
 export type EntrySection = Exclude<DexSection, "creatures">;
@@ -123,7 +123,7 @@ function Generation({ link }: { link: NamedRef }) {
   return <>{g.data ? (english(g.data.names)?.name ?? title(g.data.name)) : title(link.name)}</>;
 }
 
-/** Creatures (PokeAPI `pokemon` links); a click shows the species in the Dex. */
+/** Crinkle (PokeAPI `pokemon` links); a click shows the species in the Dex. */
 function CreatureList({ title: heading, links }: { title: string; links: { pokemon: NamedRef; note?: string }[] }) {
   return (
     <PanelSection title={`${heading} (${links.length})`}>
@@ -163,7 +163,7 @@ function Creatures({ links, testId }: { links: { pokemon: NamedRef; note?: strin
   );
 }
 
-/** A move, ability or nature in the Creatures page's side panel, in the device's look. */
+/** A move, ability or nature in the Crinkle page's side panel, in the device's look. */
 export function EntryPanel({ section, name }: { section: EntrySection; name: string }) {
   const list = useEntryList(section);
   const seenOnly = useSeenOnly();
@@ -296,7 +296,7 @@ export function EntryHover({
   side?: "left" | "right" | "top" | "bottom";
   /** A move in a battle: bigger text, only what matters for picking it. */
   brief?: boolean;
-  /** "device" follows the Creatures page's device (dimmed in dark mode), "battle" the battle screen's fixed colours. */
+  /** "device" follows the Crinkle page's device (dimmed in dark mode), "battle" the battle screen's fixed colours. */
   pixel: "device" | "battle";
   children: React.ReactNode;
 }) {

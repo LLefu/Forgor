@@ -1,5 +1,5 @@
 // Trading between players (the games' link trade), the parts without the network: what an offer
-// may hold, when both players have agreed, and what changes for a creature that arrives.
+// may hold, when both players have agreed, and what changes for a crinkle that arrives.
 // Pure: the server function checks the same things (supabase/functions/_shared/creatures.ts).
 
 import { MAX_FRIENDSHIP, type OwnedCreature } from "@/data/creatures";
@@ -13,7 +13,7 @@ export interface TradeEvent {
   body: unknown;
 }
 
-/** Items offered: up to `MAX_OFFER_ITEMS` stacks (the user's design: 1 creature, 4 item slots, coins). */
+/** Items offered: up to `MAX_OFFER_ITEMS` stacks (the user's design: 1 crinkle, 4 item slots, coins). */
 export const MAX_OFFER_ITEMS = 4;
 export const MAX_OFFER_COINS = 9_999_999;
 
@@ -25,7 +25,7 @@ export interface OfferedItem {
 }
 
 /**
- * An offer: at most one creature (as it is in its owner's save, no place), up to four item stacks
+ * An offer: at most one crinkle (as it is in its owner's save, no place), up to four item stacks
  * from the bag, and coins; any of them may be left out. Each player starts with an empty one.
  */
 export interface OfferBody {
@@ -37,7 +37,7 @@ export interface OfferBody {
 export const EMPTY_OFFER: OfferBody = { creature: null, items: [], coins: 0 };
 export const offerIsEmpty = (o: Pick<OfferBody, "creature" | "items" | "coins">) => !o.creature && !o.items.length && !o.coins;
 
-/** An offer that came from another player, checked; null when it isn't one (an offer from before items = a creature only). */
+/** An offer that came from another player, checked; null when it isn't one (an offer from before items = a crinkle only). */
 export function checkOffer(v: unknown): OfferBody | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
@@ -69,8 +69,8 @@ const text = (v: unknown, max: number) => typeof v === "string" && v.length > 0 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * A creature that came from another player, checked field by field and rebuilt from what's known
- * (anything else is dropped); null when it isn't a creature a save could hold.
+ * A crinkle that came from another player, checked field by field and rebuilt from what's known
+ * (anything else is dropped); null when it isn't a crinkle a save could hold.
  */
 export function checkCreature(v: unknown): OwnedCreature | null {
   if (!v || typeof v !== "object") return null;
@@ -181,7 +181,7 @@ export function agreement(events: TradeEvent[], a: string, b: string): { [player
 }
 
 /**
- * A creature that just arrived: like the games, its friendship starts again at its species' base
+ * A crinkle that just arrived: like the games, its friendship starts again at its species' base
  * value (`baseFriendship`); everything else (its original trainer, nickname, level…) comes along.
  */
 export function arrived(c: OwnedCreature, baseFriendship: number): OwnedCreature {

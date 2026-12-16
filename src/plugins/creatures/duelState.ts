@@ -26,8 +26,8 @@ import { NAME } from "./name";
  * Supabase, Realtime plus polling). Both teams fight fully healed at their own levels; nothing of it
  * goes into anyone's save. The winner's "Duels won" goes up (the server counts it).
  *
- * Who's online (the user's rule): green while the Creatures page is the tab in front, orange (away)
- * while Forgor runs with Creatures on but another tab is in front, nothing when Forgor is closed.
+ * Who's online (the user's rule): green while the Crinkle page is the tab in front, orange (away)
+ * while Forgor runs with Crinkle on but another tab is in front, nothing when Forgor is closed.
  */
 
 export const PENDING_FOR = 2 * 60_000;
@@ -44,7 +44,7 @@ export interface RunningDuel {
 }
 
 export const useDuels = create<{
-  /** Everyone connected now: online (on the Creatures page) or away. */
+  /** Everyone connected now: online (on the Crinkle page) or away. */
   presence: Record<string, Presence>;
   /** A challenge to you, waiting for your answer. */
   incoming: DuelRow | null;
@@ -77,7 +77,7 @@ const myStatus = (): Presence => {
   return v?.kind === "plugin" && v.plugin === PLUGIN && v.page === "game" ? "online" : "away";
 };
 
-/** Which creature data you play with: both players need the same (the API's address, "" = the starter set). */
+/** Which crinkle data you play with: both players need the same (the API's address, "" = the starter set). */
 export const apiId = () => useCreatures.getState().api.base.trim();
 
 /** The connection, for trades (tradeState.ts shares it). */
@@ -148,7 +148,7 @@ async function tidyUp() {
     if (d.status === "pending" && d.challenger === me.id) await duelsApi().cancel(me, d.id).catch(() => {});
     if (d.status === "active") await (d.kind === "trade" ? duelsApi().endTrade(me, d.id, false) : duelsApi().end(me, d.id, null)).catch(() => {});
   }
-  await recoverTrades().catch((e: unknown) => console.warn("[creatures] couldn't finish an earlier trade", e));
+  await recoverTrades().catch((e: unknown) => console.warn("[crinkle] couldn't finish an earlier trade", e));
 }
 
 /** Polling, next to Realtime: challenges to you and answers to yours. */
@@ -406,7 +406,7 @@ async function finish() {
   useDuelBattle.setState({ finished: true });
 }
 
-/** Experience for your creatures that knocked the other's out (battleState.ts#duelReward), shown under the result. */
+/** Experience for your crinkle that knocked the other's out (battleState.ts#duelReward), shown under the result. */
 async function duelExperience(defeated: DuelDefeat[]) {
   const say = async (line: string) => useDuelBattle.setState((s) => ({ after: [...s.after, line] }));
   await duelReward(defeated, say).catch((e: unknown) => showError(e, "Couldn't give the duel's experience"));
@@ -424,12 +424,12 @@ async function duelCoins(phase: string): Promise<string[]> {
     if (!coins) return [];
     return [`You got ${coins} coins!`, ...(await duelPrize(phase === "won"))];
   } catch (e) {
-    console.warn("[creatures] couldn't pay the duel's coins", e);
+    console.warn("[crinkle] couldn't pay the duel's coins", e);
     return [];
   }
 }
 
-/** The first of the rolled prizes the creature data has (the starter set has only a few items). */
+/** The first of the rolled prizes the crinkle data has (the starter set has only a few items). */
 async function duelPrize(won: boolean): Promise<string[]> {
   const dex = dexFor(useCreatures.getState().api);
   for (const p of duelPrizes(won)) {
@@ -446,7 +446,7 @@ async function duelPrize(won: boolean): Promise<string[]> {
 async function endDuel(winner: "challenger" | "opponent" | null) {
   const d = useDuels.getState().duel;
   if (!me || !d) return;
-  await duelsApi().end(me, d.row.id, winner).catch((e: unknown) => console.warn("[creatures] couldn't end the duel", e));
+  await duelsApi().end(me, d.row.id, winner).catch((e: unknown) => console.warn("[crinkle] couldn't end the duel", e));
 }
 
 /** Your choice in the duel (the battle screen's buttons). */

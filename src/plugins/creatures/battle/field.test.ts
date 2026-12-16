@@ -104,7 +104,7 @@ describe("the log's field lines", () => {
     expect(anims(steps)).toEqual(["other:gravity", "other:gravity", "other:rockhurt"]);
   });
 
-  it("a substitute comes and goes, a transformation shows, stat changes play arrows once per creature", () => {
+  it("a substitute comes and goes, a transformation shows, stat changes play arrows once per crinkle", () => {
     const steps = formatSteps([
       "|-start|p1a: Puddlepup|Substitute",
       "|-activate|p1a: Puddlepup|move: Substitute|[damage]",

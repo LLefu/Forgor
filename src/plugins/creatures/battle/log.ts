@@ -44,7 +44,7 @@ const WEATHER_TEXT: Record<string, [string, string, string]> = {
   deltastream: [`Mysterious strong winds are protecting Flying-type ${NAME}!`, "The mysterious strong winds blow on regardless.", "The mysterious strong winds have dissipated!"],
 };
 
-/** Terrains and "rooms": starting and ending (`$` = the creature that started it). */
+/** Terrains and "rooms": starting and ending (`$` = the crinkle that started it). */
 const FIELD_TEXT: Record<string, [string, string]> = {
   electricterrain: ["An electric current ran across the battlefield!", "The electricity disappeared from the battlefield."],
   grassyterrain: ["Grass grew to cover the battlefield!", "The grass disappeared from the battlefield."],
@@ -92,7 +92,7 @@ export const defaultNames: LogNames = (who, start) => {
   return name;
 };
 
-/** A duel's names: the other player's creatures are "the opposing …", like the games. */
+/** A duel's names: the other player's crinkle are "the opposing …", like the games. */
 export const duelNames: LogNames = (who, start) => {
   const [side, name = who] = who.split(": ");
   if (side.startsWith("p2")) return `${start ? "The" : "the"} opposing ${name}`;
@@ -113,7 +113,7 @@ function details(s: string | undefined) {
   return { level, gender };
 }
 
-/** What one moment of a battle shows: a line of text, an HP bar moving, a creature sent out, the ball. */
+/** What one moment of a battle shows: a line of text, an HP bar moving, a crinkle sent out, the ball. */
 export type Step =
   | { text: string }
   | { hp: { side: "p1" | "p2"; hp: number; maxHp: number | null; status: string | null } }
@@ -128,7 +128,7 @@ export type Step =
  * move's first turn; `residual` = what it does later: Wish's healing), a generic one (`other`:
  * heal, leech, bound, consume, itemoff, selfstatus, and Forgor's own: statup, statdown,
  * substitute, transform, sandhurt…) or a status one (`status`: brn, psn, par, frz, slp, flinch,
- * confused, confusedselfhit, attracted, cursed), by Showdown id, from one side's creature at the
+ * confused, confusedselfhit, attracted, cursed), by Showdown id, from one side's crinkle at the
  * other's (`to`; null = itself). `miss`: the move missed, it flies past.
  */
 export interface AnimStep {
@@ -142,7 +142,7 @@ export interface AnimStep {
 /** Showdown's ids: "Water Gun" → "watergun". */
 export const toId = (s: string | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 
-/** Status animations Showdown plays when a creature can't move (`cant`). */
+/** Status animations Showdown plays when a crinkle can't move (`cant`). */
 const CANT_ANIMS = new Set(["slp", "par", "frz", "flinch", "attracted"]);
 
 export const stepTexts = (steps: Step[]) => steps.flatMap((s) => ("text" in s ? [s.text] : []));
@@ -165,7 +165,7 @@ export function formatLog(lines: string[], names: LogNames = defaultNames, hidde
  */
 export function formatSteps(lines: string[], names: LogNames = defaultNames, hidden: Set<string> = new Set(), foe?: string, weather: { weather: string | null } = { weather: null }): Step[] {
   const out: Step[] = [];
-  /** A stat change's arrows play once per creature in a row (Dragon Dance raises two stats). */
+  /** A stat change's arrows play once per crinkle in a row (Dragon Dance raises two stats). */
   let lastBoost = "";
   let skip = 0;
   let afterSplit = false;
@@ -384,7 +384,7 @@ export function formatSteps(lines: string[], names: LogNames = defaultNames, hid
         const on = cmd === "-fieldstart";
         if (on) byAbility();
         field(id.endsWith("terrain") ? { terrain: on ? id : null } : { room: id, on });
-        // Like Showdown's client: Gravity pulls every creature down as it starts.
+        // Like Showdown's client: Gravity pulls every crinkle down as it starts.
         if (on && id === "gravity") {
           anim("other", "gravity", "p1a", null);
           anim("other", "gravity", "p2a", null);

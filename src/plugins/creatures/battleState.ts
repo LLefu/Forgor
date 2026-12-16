@@ -29,9 +29,9 @@ import { NAME } from "./name";
  * The battle going on (one at a time). After every turn your team's HP, PP
  * and status and the wild one's HP are written to the save, and the engine's
  * whole battle to plugin storage `battle`, so a restart picks it up exactly
- * where it was (`resumeBattle`, when the Creatures page shows). When it ends: experience (split) and
- * effort for the creatures that fought and still stand (no Exp. Share), new
- * levels, moves and evolutions, and a caught creature joins you.
+ * where it was (`resumeBattle`, when the Crinkle page shows). When it ends: experience (split) and
+ * effort for the crinkle that fought and still stand (no Exp. Share), new
+ * levels, moves and evolutions, and a caught crinkle joins you.
  */
 
 export interface BattleUi {
@@ -43,15 +43,15 @@ export interface BattleUi {
   after: string[];
   /** The rewards are done: the battle can be closed. */
   finished: boolean;
-  /** The wild creature's picture (kept after the encounter ends, while the battle's end shows). */
+  /** The wild crinkle's picture (kept after the encounter ends, while the battle's end shows). */
   wild: { pokemonId: number; formId: number | null; gender: OwnedCreature["gender"]; shiny: boolean } | null;
   /** What the page shows right now: the battle played back step by step, behind `state`. */
   shown: Shown | null;
-  /** A creature with four moves wants to learn another: the battle card asks which to forget. */
+  /** A crinkle with four moves wants to learn another: the battle card asks which to forget. */
   learning: LearnPrompt | null;
   /** The evolution screen (after a battle, or a level-up elsewhere), like the games'. */
   evolving: EvolvePrompt | null;
-  /** An item the wild creature held, just found: the battle shows it with a little fanfare. */
+  /** An item the wild crinkle held, just found: the battle shows it with a little fanfare. */
   found: FoundItem | null;
 }
 
@@ -62,7 +62,7 @@ export interface FoundItem {
 }
 
 export interface EvolvePrompt {
-  /** The creature's shown name, and the species it becomes. */
+  /** The crinkle's shown name, and the species it becomes. */
   name: string;
   newName: string;
   from: string | null;
@@ -72,7 +72,7 @@ export interface EvolvePrompt {
 }
 
 export interface LearnPrompt {
-  /** The creature's shown name. */
+  /** The crinkle's shown name. */
   name: string;
   moves: KnownMove[];
   move: KnownMove;
@@ -225,7 +225,7 @@ const refresh = () => queryClient.invalidateQueries({ queryKey: SAVE_KEY });
 export const ended = (phase: string) => phase === "won" || phase === "lost" || phase === "ran" || phase === "caught" || phase === "over";
 const keep = (battle: WildBattle | null) => setPluginValue(PLUGIN, "battle", battle && !ended(battle.phase) ? battle.save() : null);
 
-/** Picks up a battle saved before a restart, if it's still about the wild creature in the grass. */
+/** Picks up a battle saved before a restart, if it's still about the wild crinkle in the grass. */
 let resuming: Promise<void> | null = null;
 export function resumeBattle() {
   resuming ??= (async () => {
@@ -248,7 +248,7 @@ export function resumeBattle() {
       if (useBattle.getState().battle) return;
       useBattle.setState({ battle, state, after: [], finished: false, wild: { pokemonId: saved.wild.pokemonId, formId: saved.wild.formId ?? null, gender: saved.wild.gender, shiny: saved.wild.shiny }, shown: { me: state.me, wild: state.wild, log: state.log, ball: null, field: state.field } });
     } catch (e) {
-      console.warn("[creatures] couldn't pick the battle up again:", e);
+      console.warn("[crinkle] couldn't pick the battle up again:", e);
       await setPluginValue(PLUGIN, "battle", null);
     }
   })().finally(() => {
@@ -257,7 +257,7 @@ export function resumeBattle() {
   return resuming;
 }
 
-/** Starts the battle with the wild creature in the grass (the Fight button). */
+/** Starts the battle with the wild crinkle in the grass (the Fight button). */
 export async function startBattle() {
   if (useBattle.getState().battle || useBattle.getState().busy) return;
   const wild = useEncounters.getState().current;
@@ -323,7 +323,7 @@ export async function act(choice: (b: WildBattle) => unknown, spend?: string) {
 
 /** Throws a ball from the bag. */
 export const throwBallFromBag = (ball: BallChoice) => act((b) => b.throwBall(ball), ball.name);
-/** Uses medicine from the bag on a creature in the battle (`move` = a move's index for one-move PP items). */
+/** Uses medicine from the bag on a crinkle in the battle (`move` = a move's index for one-move PP items). */
 export const itemInBattle = (item: ItemChoice, id: string, move?: number) => act((b) => b.useItem(item, id, move), item.name);
 
 async function saveTurn(battle: WildBattle) {
@@ -367,7 +367,7 @@ async function settle(battle: WildBattle) {
       }
       // What it held (unless it used it up in the battle): yours, with a little fanfare.
       await dropItem(dex, wildFighter.pokemon, out.wild.heldItem, phase === "caught" ? `${wildName} was holding` : `The wild ${wildName} dropped`, say);
-      // An Amulet Coin held by a creature that fought doubles them.
+      // An Amulet Coin held by a crinkle that fought doubles them.
       const fought = (await listOwned()).filter((c) => out.participants.includes(c.id));
       const amulet = fought.some((c) => c.heldItem === AMULET_COIN);
       const coins = coinsForWin(wild.creature.level) * (amulet ? 2 : 1);
@@ -385,13 +385,13 @@ async function settle(battle: WildBattle) {
     await endEncounter(phase === "won" || phase === "caught" ? "up" : phase === "ran" ? "reset" : "keep");
     // The player list's counters, then your row in it (players.ts).
     await countBattle({ won: phase === "won" || phase === "caught", caught: phase === "caught" }).catch((e: unknown) => console.warn("Couldn't count the battle", e));
-    void syncPlayer().catch((e: unknown) => console.warn("Couldn't upload your Creatures stats", e));
+    void syncPlayer().catch((e: unknown) => console.warn("Couldn't upload your Crinkle stats", e));
     await refresh();
     useBattle.setState({ finished: true });
   }
 }
 
-/** The item a beaten or caught wild creature held goes in the bag; the battle shows it found (the tada). */
+/** The item a beaten or caught wild crinkle held goes in the bag; the battle shows it found (the tada). */
 async function dropItem(dex: Dex, pokemon: Pokemon, name: string | null | undefined, lead: string, say: (line: string) => Promise<void>) {
   if (!name) return;
   const link = pokemon.held_items.find((h) => h.item.name === name)?.item;
@@ -412,7 +412,7 @@ async function dropItem(dex: Dex, pokemon: Pokemon, name: string | null | undefi
 }
 
 /**
- * Experience (split) and effort (in full) for the creatures that fought and
+ * Experience (split) and effort (in full) for the crinkle that fought and
  * are still standing; then levels, moves and evolutions. No Exp. Share.
  */
 async function reward(dex: Dex, defeated: Pokemon, defeatedLevel: number, participants: string[], say: (line: string) => Promise<void>) {
@@ -438,7 +438,7 @@ async function reward(dex: Dex, defeated: Pokemon, defeatedLevel: number, partic
   }
 }
 
-/** A battle's counts added to each creature's tally (game/tally.ts), before the rewards: a level-up may need them. */
+/** A battle's counts added to each crinkle's tally (game/tally.ts), before the rewards: a level-up may need them. */
 async function countTally(tally: Record<string, BattleTally> | undefined) {
   if (!tally) return;
   const owned = await listOwned();
@@ -463,9 +463,9 @@ async function afterBattle(dex: Dex, tally: Record<string, BattleTally> | undefi
   }
 }
 
-/** Everything an evolution may look at for this creature now (game/evolution.ts). */
+/** Everything an evolution may look at for this crinkle now (game/evolution.ts). */
 async function evolveCheck(dex: Dex, c: OwnedCreature, f: Fighter, extra: Partial<EvolveCheck> = {}): Promise<EvolveCheck> {
-  // Through the creature's own move links: static APIs can't be read by name.
+  // Through the crinkle's own move links: static APIs can't be read by name.
   const links = c.moves.map((m) => f.pokemon.moves.find((x) => x.move.name === m.name)?.move);
   const [moveTypes, form, team, regions] = await Promise.all([
     Promise.all(links.map((l) => (l ? dex.follow("move", l).then((x) => x.type.name).catch(() => "") : ""))),
@@ -500,9 +500,9 @@ async function evolveCheck(dex: Dex, c: OwnedCreature, f: Fighter, extra: Partia
 }
 
 /**
- * The shed evolution: when it evolves by levelling up and its line has a creature that comes "from
+ * The shed evolution: when it evolves by levelling up and its line has a crinkle that comes "from
  * the shell" (trigger `shed`), that one appears too, if the team has room and the Bag a Poké Ball
- * (used up). It copies the evolving creature as it was: level, experience, nature, IVs, EVs, moves.
+ * (used up). It copies the evolving crinkle as it was: level, experience, nature, IVs, EVs, moves.
  */
 async function shed(dex: Dex, before: OwnedCreature, into: { name: string; url: string }, say: (line: string) => Promise<void>) {
   const team = (await listOwned()).filter((c) => c.at.place === "team");
@@ -540,8 +540,8 @@ const englishOf = (s: Species) => s.names.find((n) => n.language.name === "en")?
 
 /**
  * Experience from a duel (Dec 2026, the user's call; the games give none for link battles): each of
- * the other player's creatures knocked out gives what a wild one of its kind and level would, split
- * between your creatures that faced it, no effort values. Their level-ups count as a duel's
+ * the other player's crinkle knocked out gives what a wild one of its kind and level would, split
+ * between your crinkle that faced it, no effort values. Their level-ups count as a duel's
  * (`needs_multiplayer` evolutions) and a battle's. Changes the real save (the duel itself fought
  * with healed copies).
  */
@@ -571,7 +571,7 @@ export async function duelReward(defeated: DuelDefeat[], say: (line: string) => 
   await refresh();
 }
 
-/** A move's PP, through the creature's own link to it (static hosting only serves moves by id). */
+/** A move's PP, through the crinkle's own link to it (static hosting only serves moves by id). */
 async function moveOf(dex: Dex, pokemon: Pokemon, name: string): Promise<KnownMove> {
   const ref = pokemon.moves.find((m) => m.move.name === name)?.move;
   const move = ref ? await dex.follow("move", ref).catch(() => null) : null;
@@ -619,7 +619,7 @@ async function learn(dex: Dex, pokemon: Pokemon, c: OwnedCreature, move: string,
 
 /**
  * Swaps one of its four moves (or an empty place, `at` = its count) for another it has known, from its
- * summary: never mid-battle, nor while a wild creature is out or a trade runs. The move comes in with
+ * summary: never mid-battle, nor while a wild crinkle is out or a trade runs. The move comes in with
  * full PP (`move` from the API's entry).
  */
 export async function swapMove(id: string, at: number, move: KnownMove) {
@@ -642,7 +642,7 @@ async function grow(dex: Dex, c: PlacedCreature, f: Fighter, name: string, say: 
   const before = c.level;
   const level = Math.max(before, levelForXp(growth, c.xp));
   const oldMax = statsOf(f.pokemon, { ...c, level: before }, f.nature).hp;
-  // A creature from before the list of known moves: worked out at its old level, before it grows.
+  // A crinkle from before the list of known moves: worked out at its old level, before it grows.
   c.knownMoves ??= rememberedMoves(c, f.pokemon);
   c.level = level;
   // HP goes up by what the maximum went up (the games' way).
@@ -711,12 +711,12 @@ async function evolve(dex: Dex, c: OwnedCreature, f: Fighter, into: { name: stri
 }
 
 /**
- * After a trade: the creature that arrived evolves if its species does by trading (for anyone, or
+ * After a trade: the crinkle that arrived evolves if its species does by trading (for anyone, or
  * for `partner`, the species it was traded for), with the games' evolution screen. Returns whether it did.
  */
 export async function evolveTraded(id: string, partner: string | null, say: (line: string) => Promise<void>): Promise<boolean> {
   const c = (await listOwned()).find((x) => x.id === id);
-  // An egg doesn't evolve by trading (the games: it isn't a creature yet).
+  // An egg doesn't evolve by trading (the games: it isn't a crinkle yet).
   if (!c || c.egg) return false;
   const dex = currentDex();
   const f = await fighterOf(dex, c);
@@ -736,7 +736,7 @@ export async function evolveTraded(id: string, partner: string | null, say: (lin
 const shownName = (c: OwnedCreature, f: Fighter) => c.nickname || f.species.names.find((n) => n.language.name === "en")?.name || f.species.name;
 
 /**
- * Uses an item from the bag on one of your creatures outside a battle: medicine, vitamins, a Rare
+ * Uses an item from the bag on one of your crinkle outside a battle: medicine, vitamins, a Rare
  * Candy (a level with what comes with it), or an evolution item (the evolution screen). Returns
  * what the games say; throws the reason when it has no effect (nothing is used up then).
  */
@@ -792,7 +792,7 @@ export async function applyItemOutside(item: { name: string; id: number }, creat
   }
 }
 
-/** Gives one of your creatures an item from the bag to hold; what it held before goes back in the bag. */
+/** Gives one of your crinkle an item from the bag to hold; what it held before goes back in the bag. */
 export async function giveItem(item: { name: string; id: number }, creatureId: string): Promise<string | null> {
   if (inBattle()) throw new Error("Not during a battle.");
   await loadBag();
@@ -808,7 +808,7 @@ export async function giveItem(item: { name: string; id: number }, creatureId: s
   return old;
 }
 
-/** Takes the item a creature holds back into the bag. */
+/** Takes the item a crinkle holds back into the bag. */
 export async function takeHeldItem(creatureId: string) {
   if (inBattle()) throw new Error("Not during a battle.");
   await loadBag();
