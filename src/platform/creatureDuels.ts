@@ -185,6 +185,8 @@ function connectRealtime(player: string, first: Presence, on: LiveHandlers): Liv
   ready.catch((e: unknown) => console.warn("[crinkle] Realtime didn't start; duels poll instead", e));
   return {
     setStatus(next) {
+      // Every track goes to every player; it's sent again on each (re)subscribe anyway.
+      if (next === status) return;
       status = next;
       void lobby?.track({ status });
     },
