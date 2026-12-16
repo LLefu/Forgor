@@ -50,7 +50,7 @@ import { A_NAME, NAME } from "./name";
 
 
 export function GamePage() {
-  const { loaded } = useCreatures();
+  const loaded = useCreatures((s) => s.loaded);
   useEffect(() => void loadCreatures(), []);
   useEffect(() => void loadBag().catch((e: unknown) => showError(e, "Couldn't read your bag")), []);
   const save = useSave();
