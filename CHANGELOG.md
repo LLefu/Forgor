@@ -49,6 +49,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - Bitbucket (1.8.1): a pipeline Bitbucket halted (another pipeline was deploying to the same environment) shows as Halted, with Rerun, instead of paused with Stop.
 - Switching tabs right after a menu, tooltip or notice closed over Slack, Gmail, Calendar, T3 Code, Hubspot or a browser tab could leave that page on top of the other tabs, where it stayed until you went back to its tab.
 - After a menu or tooltip over Slack, Gmail, Calendar, T3 Code, Hubspot or a browser tab closed, the page could stay a still picture you couldn't click while something else in Forgor kept changing (a Hubspot terminal printing, a notice). It comes back right away now.
+- Hubspot (1.3.1): pasting a longer text into a script's terminal (or typing a lot into a watch or dev server, which never reads it) froze all of Forgor, and Stop couldn't end the script anymore.
 
 ## 2.2.0 (2026-12-10)
 

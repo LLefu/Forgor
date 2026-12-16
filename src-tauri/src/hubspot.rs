@@ -367,7 +367,8 @@ struct Session {
     code: Option<i32>,
     started: u64,
     output: Vec<u8>,
-    writer: Box<dyn Write + Send>,
+    /// Keys for the script, written by a thread of its own (`input_thread`).
+    input: std::sync::mpsc::Sender<Vec<u8>>,
     master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     pid: Option<u32>,
@@ -412,6 +413,21 @@ fn emit(app: &AppHandle, event: TermEvent) {
     let _ = app.emit_to("main", "hubspot://term", event);
 }
 
+/// Writes what's typed into the pty on a thread of its own. Scripts like `npm run watch` never read their
+/// input, so the pty's buffer fills up (~1 KB on macOS) and a write blocks until the script ends: done on the
+/// main thread under the sessions lock (up to Dec 2026), a paste froze the whole app and Stop never got to kill.
+fn input_thread(mut writer: Box<dyn Write + Send>) -> std::sync::mpsc::Sender<Vec<u8>> {
+    let (input, queue) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        for data in queue {
+            if writer.write_all(&data).and_then(|_| writer.flush()).is_err() {
+                break;
+            }
+        }
+    });
+    input
+}
+
 fn size(cols: u16, rows: u16) -> PtySize {
     PtySize { rows: rows.clamp(2, 500), cols: cols.clamp(10, 1000), pixel_width: 0, pixel_height: 0 }
 }
@@ -444,12 +460,12 @@ pub async fn hubspot_run(app: AppHandle, webview: Webview, path: String, script:
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| format!("Couldn't start npm: {e}"))?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let input = input_thread(pair.master.take_writer().map_err(|e| e.to_string())?);
     let killer = child.clone_killer();
     let pid = child.process_id();
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let session = Session { path, script, running: true, code: None, started: now_ms(), output: Vec::new(), writer, master: pair.master, killer, pid };
+    let session = Session { path, script, running: true, code: None, started: now_ms(), output: Vec::new(), input, master: pair.master, killer, pid };
     let result = info(id, &session);
     lock().insert(id, session);
 
@@ -522,8 +538,7 @@ pub fn hubspot_write(webview: Webview, id: u32, data: String) -> Result<(), Stri
     if !s.running {
         return Ok(());
     }
-    s.writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
-    s.writer.flush().map_err(|e| e.to_string())
+    s.input.send(data.into_bytes()).map_err(|_| "That terminal doesn't take input anymore.".to_string())
 }
 
 #[tauri::command]
@@ -545,8 +560,8 @@ pub fn hubspot_stop(webview: Webview, id: u32) -> Result<(), String> {
         if !s.running {
             return Ok(());
         }
-        let _ = s.writer.write_all(b"\x03");
-        let _ = s.writer.flush();
+        // Queued: a script that never reads its input would block the write, and the kill below with it.
+        let _ = s.input.send(b"\x03".to_vec());
     }
     std::thread::spawn(move || {
         for (wait, hard) in [(3, false), (3, true)] {
@@ -957,6 +972,23 @@ pub async fn hubspot_page_info(webview: Webview, url: String) -> Result<PageInfo
 
 #[cfg(test)]
 mod tests {
+    /// Typing into a script that never reads its input doesn't block (it froze the app up to Dec 2026).
+    #[test]
+    #[ignore]
+    fn input_to_a_script_that_never_reads() {
+        let pair = super::native_pty_system().openpty(super::size(80, 24)).unwrap();
+        let mut cmd = super::CommandBuilder::new("sleep");
+        cmd.arg("5");
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        let input = super::input_thread(pair.master.take_writer().unwrap());
+        let started = std::time::Instant::now();
+        for _ in 0..4 {
+            input.send(vec![b'x'; 1024]).unwrap();
+        }
+        input.send(b"\x03".to_vec()).unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_millis(100));
+        let _ = child.kill();
+    }
 
     #[test]
     fn hubdb_tables() {
