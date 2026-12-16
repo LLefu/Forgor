@@ -433,8 +433,13 @@ pub fn run() {
         if let tauri::RunEvent::Exit = event {
             meetings::finish_for_quit(app);
             // A language model still loaded at exit makes llama.cpp's Metal code abort ("quit unexpectedly").
-            models::llm::unload();
-            models::embed::unload();
+            // Running requests hold their own clone: stop them first and wait for them (briefly).
+            chat::cancel_all();
+            writing::cancel_all();
+            plugin_model::cancel_all();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            models::llm::unload_at_exit(deadline);
+            models::embed::unload_at_exit(deadline);
             // The T3 Code server Forgor started for the Code page (not T3's own app's).
             code_view::stop(app);
             exact::stop();

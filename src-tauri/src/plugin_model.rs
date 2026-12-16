@@ -88,6 +88,11 @@ pub fn model_cancel(id: u64) {
     CANCELLED.fetch_max(id, Ordering::SeqCst);
 }
 
+/// At exit: stops every running request, so the language model can be freed (models::llm::unload_at_exit).
+pub fn cancel_all() {
+    CANCELLED.store(u64::MAX, Ordering::SeqCst);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

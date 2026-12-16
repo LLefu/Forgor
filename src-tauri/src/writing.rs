@@ -132,6 +132,11 @@ pub fn writing_cancel(id: u64) {
     CANCELLED.fetch_max(id, Ordering::SeqCst);
 }
 
+/// At exit: stops every running request, so the language model can be freed (models::llm::unload_at_exit).
+pub fn cancel_all() {
+    CANCELLED.store(u64::MAX, Ordering::SeqCst);
+}
+
 /// Everything the model must not change becomes a placeholder (⟦1⟧, ⟦2⟧…)
 /// before it sees the text, and is put back afterwards: images, links (web,
 /// files, "@" links), inline code and code blocks. The model only sees where

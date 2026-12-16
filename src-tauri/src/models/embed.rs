@@ -42,6 +42,11 @@ pub fn unload() {
     *LOADED.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+/// At exit: frees the search model once no embedding still holds it (see llm::unload_at_exit).
+pub fn unload_at_exit(deadline: std::time::Instant) {
+    llm::unload_when_free(&LOADED, |(_, m)| m, deadline);
+}
+
 /// One normalised vector per text (mean-pooled), so a dot product is the cosine similarity.
 pub fn embed_with(model: &LlamaModel, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
     let params = LlamaContextParams::default()

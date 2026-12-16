@@ -98,6 +98,25 @@ pub fn unload() {
     *LOADED.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+/// At exit, after cancelling the running requests: frees the model once none of them holds a clone any more,
+/// waiting until `deadline` at most. `unload` alone left a running request's clone (and Metal) alive past exit.
+pub fn unload_at_exit(deadline: Instant) {
+    unload_when_free(&LOADED, |l| &l.model, deadline);
+}
+
+/// Waits (until `deadline`) for the model in `slot` to be held by the slot alone, then empties the slot.
+pub(crate) fn unload_when_free<T, M>(slot: &Mutex<Option<T>>, model: impl Fn(&T) -> &Arc<M>, deadline: Instant) {
+    loop {
+        let mut loaded = slot.lock().unwrap_or_else(|e| e.into_inner());
+        if !loaded.as_ref().is_some_and(|l| Arc::strong_count(model(l)) > 1) || Instant::now() >= deadline {
+            *loaded = None;
+            return;
+        }
+        drop(loaded);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// How many tokens `text` is for the model.
 pub fn count_tokens(model: &LlamaModel, text: &str) -> Result<usize, String> {
     Ok(model.str_to_token(text, AddBos::Never).map_err(|e| e.to_string())?.len())
@@ -215,6 +234,24 @@ fn run(model: &LlamaModel, prompt: &str, max_output: usize, mut sampler: LlamaSa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unload_waits_for_requests_holding_the_model() {
+        let slot = Mutex::new(Some(Arc::new(1u8)));
+        let request = slot.lock().unwrap().clone().unwrap();
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            drop(request);
+        });
+        unload_when_free(&slot, |m| m, Instant::now() + Duration::from_secs(2));
+        assert!(slot.lock().unwrap().is_none());
+        assert!(ends.is_finished());
+        // Still held at the deadline: freed anyway.
+        let slot = Mutex::new(Some(Arc::new(2u8)));
+        let _held = slot.lock().unwrap().clone();
+        unload_when_free(&slot, |m| m, Instant::now() + Duration::from_millis(30));
+        assert!(slot.lock().unwrap().is_none());
+    }
 
     #[test]
     fn the_choice_grammar_quotes_each_choice() {
