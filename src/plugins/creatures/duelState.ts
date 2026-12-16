@@ -7,9 +7,9 @@ import { useUI } from "@/app/store";
 import { listOwned, type OwnedCreature } from "@/data/creatures";
 import { duelsApi, type Caller, type DuelEvent, type DuelRow, type Live, type Presence } from "@/platform/creatureDuels";
 import { playersApi } from "@/platform/creaturePlayers";
-import type { BattleState } from "./battle/engine";
+import type { BattleState, DuelDefeat } from "./battle/engine";
 import type { DuelBattle, DuelChoice } from "./battle/duel";
-import { emptyBattle, ended, fighterOf, inBattle, play, showFinal, stopSkipping, type BattleUi } from "./battleState";
+import { duelReward, emptyBattle, ended, fighterOf, inBattle, play, showFinal, stopSkipping, type BattleUi } from "./battleState";
 import { PLUGIN, dexFor, useCreatures } from "./state";
 import { teamLocked } from "./encounterState";
 import { playerKey, syncPlayer, usePlayers } from "./players";
@@ -373,7 +373,9 @@ async function guestTurn(body: { state: BattleState; error?: string }) {
     showFinal(state, useDuelBattle);
     if (ended(state.phase)) {
       finishing = true;
-      useDuelBattle.setState({ after: [resultLine(state.phase), ...(await duelCoins(state.phase))], finished: true });
+      useDuelBattle.setState({ after: [resultLine(state.phase), ...(await duelCoins(state.phase))] });
+      await duelExperience(state.defeated ?? []);
+      useDuelBattle.setState({ finished: true });
     }
   } finally {
     useDuelBattle.setState({ busy: false });
@@ -389,7 +391,15 @@ async function finish() {
   const w = engine.winner;
   await endDuel(w === "p1" ? "challenger" : w === "p2" ? "opponent" : null);
   const phase = engine.phase("p1");
-  useDuelBattle.setState({ after: [resultLine(phase), ...(await duelCoins(phase))], finished: true });
+  useDuelBattle.setState({ after: [resultLine(phase), ...(await duelCoins(phase))] });
+  await duelExperience(engine.state("p1").defeated ?? []);
+  useDuelBattle.setState({ finished: true });
+}
+
+/** Experience for your creatures that knocked the other's out (battleState.ts#duelReward), shown under the result. */
+async function duelExperience(defeated: DuelDefeat[]) {
+  const say = async (line: string) => useDuelBattle.setState((s) => ({ after: [...s.after, line] }));
+  await duelReward(defeated, say).catch((e: unknown) => showError(e, "Couldn't give the duel's experience"));
 }
 
 /**

@@ -131,6 +131,22 @@ export interface CreatureDef {
   evolvesTo?: { name: string; minLevel?: number; item?: string; minHappiness?: number }[];
   /** Items it may hold when met in the wild, with the chance in % (PokeAPI's 5 / 50 / 100). */
   heldItems?: { item: string; rarity: number }[];
+  /**
+   * Regional forms: a variety of its own (`<name>-<region>`, PokeAPI's naming), met in
+   * the wild during that region's week. What isn't given is the base creature's. When the creature it
+   * evolves into has a form of the same region, the regional form evolves into that one.
+   */
+  forms?: RegionalFormDef[];
+}
+
+export interface RegionalFormDef {
+  /** A region of one of the generations. */
+  region: string;
+  types?: string[];
+  stats?: Record<StatName, number>;
+  abilities?: string[];
+  hiddenAbility?: string;
+  moves?: [number, string][];
 }
 
 export interface DexDefinition {
@@ -216,6 +232,15 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
   };
 
   const knownGenerations = new Set(def.generations.map((g) => g.name));
+  const knownRegions = new Set(def.generations.map((g) => g.region));
+  // Regional forms: their varieties' numbers after 10000, like PokeAPI's.
+  let nextForm = 10001;
+  for (const c of def.creatures) {
+    for (const f of c.forms ?? []) {
+      idOf("pokemon", `${c.name}-${f.region}`, nextForm);
+      idOf("pokemon-form", `${c.name}-${f.region}`, nextForm++);
+    }
+  }
   const genOf = (name: string | undefined, where: string) => {
     const g = name ?? def.generations[0].name;
     need("generation", g, knownGenerations, where);
@@ -240,6 +265,16 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
       learnedBy.set(m, [...new Set([...(learnedBy.get(m) ?? []), c.name])]);
     }
     for (const h of c.heldItems ?? []) need("item", h.item, known.item, c.name);
+    for (const f of c.forms ?? []) {
+      const where = `${c.name}-${f.region}`;
+      need("region", f.region, knownRegions, where);
+      (f.types ?? []).forEach((t) => need("type", t, known.type, where));
+      [...(f.abilities ?? []), ...(f.hiddenAbility ? [f.hiddenAbility] : [])].forEach((a) => need("ability", a, known.ability, where));
+      for (const [, m] of f.moves ?? []) {
+        need("move", m, known.move, where);
+        learnedBy.set(m, [...new Set([...(learnedBy.get(m) ?? []), where])]);
+      }
+    }
     for (const e of c.evolvesTo ?? []) {
       need("creature", e.name, known.creature, c.name);
       if (e.item) need("item", e.item, known.item, c.name);
@@ -450,7 +485,8 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
   // ── Evolution chains: one per line, from each creature nothing evolves into ──
   const byName = new Map(def.creatures.map((c) => [c.name, c]));
   const chainOf = new Map<string, number>();
-  const detail = (e: NonNullable<CreatureDef["evolvesTo"]>[number]) => ({
+  const formRef = (name: string | null) => (name ? { name, url: address("pokemon-form", name) } : null);
+  const detail = (e: NonNullable<CreatureDef["evolvesTo"]>[number], from: string | null = null, into: string | null = null) => ({
     item: e.item ? ref("item", e.item) : null,
     trigger: ref("evolution-trigger", e.item ? "use-item" : "level-up"),
     gender: null,
@@ -474,8 +510,8 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
     near_special_rock: false,
     needs_multiplayer: false,
     region: null,
-    required_pokemon_form: null,
-    evolved_pokemon_form: null,
+    required_pokemon_form: formRef(from),
+    evolved_pokemon_form: formRef(into),
     used_move: null,
     min_move_count: null,
     min_steps: null,
@@ -492,7 +528,11 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
       is_baby: false,
       species: ref("pokemon-species", name),
       evolution_details: how,
-      evolves_to: (byName.get(name)!.evolvesTo ?? []).map((e) => link(e.name, [detail(e)], chainId, seen)),
+      evolves_to: (byName.get(name)!.evolvesTo ?? []).map((e) => {
+        // A regional form evolves into the same region's form of what it evolves into.
+        const regional = (byName.get(name)!.forms ?? []).filter((f) => byName.get(e.name)?.forms?.some((g) => g.region === f.region));
+        return link(e.name, [detail(e), ...regional.map((f) => detail(e, `${name}-${f.region}`, `${e.name}-${f.region}`))], chainId, seen);
+      }),
     };
   };
   const roots = def.creatures.filter((c) => !parentOf.has(c.name));
@@ -505,60 +545,77 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
 
   // ── Creatures and their species ──
   for (const c of def.creatures) {
-    const id = idOf("pokemon", c.name);
-    const top = STATS.reduce((a, s) => (c.stats[s] > c.stats[a] ? s : a), STATS[0]);
-    const effort = c.effort ?? { [top]: 1 };
-    const byMove = new Map<string, number[]>();
-    for (const [level, m] of c.moves) byMove.set(m, [...(byMove.get(m) ?? []), level]);
-    files.set(address("pokemon", c.name), {
-      id,
-      name: c.name,
-      base_experience: c.baseExperience,
-      height: c.height,
-      weight: c.weight,
-      is_default: true,
-      order: id,
-      abilities: [
-        ...c.abilities.map((a, i) => ({ is_hidden: false, slot: i + 1, ability: ref("ability", a) })),
-        ...(c.hiddenAbility ? [{ is_hidden: true, slot: 3, ability: ref("ability", c.hiddenAbility) }] : []),
-      ],
-      forms: [ref("pokemon-form", c.name)],
-      game_indices: [],
-      held_items: (c.heldItems ?? []).map((h) => ({ item: ref("item", h.item), version_details: [{ rarity: h.rarity, version }] })),
-      location_area_encounters: `${base}pokemon/${id}/encounters`,
-      moves: [...new Set([...byMove.keys(), ...(c.eggMoves ?? [])])].map((m) => ({
-        move: ref("move", m),
-        version_group_details: [
-          ...(byMove.get(m) ?? []).map((level) => ({ level_learned_at: level, move_learn_method: levelUp, version_group: versionGroup, order: null })),
-          ...(c.eggMoves?.includes(m) ? [{ level_learned_at: 0, move_learn_method: eggMethod, version_group: versionGroup, order: null }] : []),
-        ],
+    // The creature itself, then its regional forms (a variety each, with the base's data where they don't say otherwise).
+    const shapes = [
+      { name: c.name, formName: "", isDefault: true, types: c.types, stats: c.stats, abilities: c.abilities, hiddenAbility: c.hiddenAbility, moves: c.moves },
+      ...(c.forms ?? []).map((f) => ({
+        name: `${c.name}-${f.region}`,
+        formName: f.region,
+        isDefault: false,
+        types: f.types ?? c.types,
+        stats: f.stats ?? c.stats,
+        abilities: f.abilities ?? c.abilities,
+        hiddenAbility: f.hiddenAbility ?? c.hiddenAbility,
+        moves: f.moves ?? c.moves,
       })),
-      species: ref("pokemon-species", c.name),
-      sprites: creatureSprites(options.spriteBase, id, { female: false }),
-      cries: options.criesBase ? creatureCries(options.criesBase, id) : { latest: null, legacy: null },
-      stats: STATS.map((s) => ({ base_stat: c.stats[s], effort: effort[s] ?? 0, stat: ref("stat", s) })),
-      types: c.types.map((t, i) => ({ slot: i + 1, type: ref("type", t) })),
-      past_types: [],
-      past_abilities: [],
-      past_stats: [],
-    });
-    const sprites = creatureSprites(options.spriteBase, id, { female: false });
-    files.set(address("pokemon-form", c.name), {
-      id: idOf("pokemon-form", c.name),
-      name: c.name,
-      order: id,
-      form_order: 1,
-      is_default: true,
-      is_battle_only: false,
-      is_mega: false,
-      form_name: "",
-      pokemon: ref("pokemon", c.name),
-      sprites: { front_default: sprites.front_default, back_default: sprites.back_default, front_shiny: sprites.front_shiny, back_shiny: sprites.back_shiny },
-      types: c.types.map((t, i) => ({ slot: i + 1, type: ref("type", t) })),
-      version_group: versionGroup,
-      names: [],
-      form_names: [],
-    });
+    ];
+    for (const v of shapes) {
+      const id = idOf("pokemon", v.name);
+      const top = STATS.reduce((a, s) => (v.stats[s] > v.stats[a] ? s : a), STATS[0]);
+      const effort = c.effort ?? { [top]: 1 };
+      const byMove = new Map<string, number[]>();
+      for (const [level, m] of v.moves) byMove.set(m, [...(byMove.get(m) ?? []), level]);
+      files.set(address("pokemon", v.name), {
+        id,
+        name: v.name,
+        base_experience: c.baseExperience,
+        height: c.height,
+        weight: c.weight,
+        is_default: v.isDefault,
+        order: id,
+        abilities: [
+          ...v.abilities.map((a, i) => ({ is_hidden: false, slot: i + 1, ability: ref("ability", a) })),
+          ...(v.hiddenAbility ? [{ is_hidden: true, slot: 3, ability: ref("ability", v.hiddenAbility) }] : []),
+        ],
+        forms: [ref("pokemon-form", v.name)],
+        game_indices: [],
+        held_items: (c.heldItems ?? []).map((h) => ({ item: ref("item", h.item), version_details: [{ rarity: h.rarity, version }] })),
+        location_area_encounters: `${base}pokemon/${id}/encounters`,
+        moves: [...new Set([...byMove.keys(), ...(c.eggMoves ?? [])])].map((m) => ({
+          move: ref("move", m),
+          version_group_details: [
+            ...(byMove.get(m) ?? []).map((level) => ({ level_learned_at: level, move_learn_method: levelUp, version_group: versionGroup, order: null })),
+            ...(c.eggMoves?.includes(m) ? [{ level_learned_at: 0, move_learn_method: eggMethod, version_group: versionGroup, order: null }] : []),
+          ],
+        })),
+        species: ref("pokemon-species", c.name),
+        sprites: creatureSprites(options.spriteBase, id, { female: false }),
+        cries: options.criesBase ? creatureCries(options.criesBase, id) : { latest: null, legacy: null },
+        stats: STATS.map((s) => ({ base_stat: v.stats[s], effort: effort[s] ?? 0, stat: ref("stat", s) })),
+        types: v.types.map((t, i) => ({ slot: i + 1, type: ref("type", t) })),
+        past_types: [],
+        past_abilities: [],
+        past_stats: [],
+      });
+      const sprites = creatureSprites(options.spriteBase, id, { female: false });
+      files.set(address("pokemon-form", v.name), {
+        id: idOf("pokemon-form", v.name),
+        name: v.name,
+        order: id,
+        form_order: 1,
+        is_default: true,
+        is_battle_only: false,
+        is_mega: false,
+        form_name: v.formName,
+        pokemon: ref("pokemon", v.name),
+        sprites: { front_default: sprites.front_default, back_default: sprites.back_default, front_shiny: sprites.front_shiny, back_shiny: sprites.back_shiny },
+        types: v.types.map((t, i) => ({ slot: i + 1, type: ref("type", t) })),
+        version_group: versionGroup,
+        names: v.formName ? [{ name: `${title(v.formName)} ${title(c.name)}`, language: en() }] : [],
+        form_names: v.formName ? [{ name: `${title(v.formName)} Form`, language: en() }] : [],
+      });
+    }
+    const id = idOf("pokemon", c.name);
     const parent = parentOf.get(c.name);
     files.set(address("pokemon-species", c.name), {
       id: idOf("pokemon-species", c.name),
@@ -587,7 +644,7 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
       form_descriptions: [],
       flavor_text_entries: [{ flavor_text: c.flavor, language: en(), version }],
       genera: [{ genus: c.genus, language: en() }],
-      varieties: [{ is_default: true, pokemon: ref("pokemon", c.name) }],
+      varieties: [{ is_default: true, pokemon: ref("pokemon", c.name) }, ...(c.forms ?? []).map((f) => ({ is_default: false, pokemon: ref("pokemon", `${c.name}-${f.region}`) }))],
     });
   }
 

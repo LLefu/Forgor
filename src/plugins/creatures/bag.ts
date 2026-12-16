@@ -116,6 +116,13 @@ export const addCoins = (n: number) =>
     bag.coins = Math.min(MAX_COINS, bag.coins + Math.max(0, Math.round(n)));
   });
 
+/** Pays coins (an evolution that uses them up); throws when there aren't that many. */
+export const spendCoins = (n: number) =>
+  change((bag) => {
+    if (bag.coins < n) throw new Error("Not enough coins.");
+    bag.coins -= Math.max(0, Math.round(n));
+  });
+
 /**
  * A trade's items and coins: what you gave leaves the bag (as much as is still there: it could have
  * been used meanwhile), what you got comes in. One change, so nothing is half done.

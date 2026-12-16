@@ -23,8 +23,42 @@ export function nextChange(at: Date = new Date()): string {
   return t === "night" ? "8:45" : t === "dusk" ? "16:30" : "15:30";
 }
 
-/** Whether an evolution's `time_of_day` ("" = any) fits now. */
-export const timeFits = (wanted: string, now: TimeOfDay) => !wanted || wanted === now;
+/**
+ * Whether an evolution's `time_of_day` ("" = any) fits now. "full-moon" (PokeAPI, the games' Peat
+ * Block evolution) = night while the real moon is full (`isFullMoon`, the user's choice).
+ */
+export const timeFits = (wanted: string, now: TimeOfDay, at: Date = new Date()) =>
+  !wanted || wanted === now || (wanted === "full-moon" && now === "night" && isFullMoon(at));
+
+/* ---------- The real moon ---------- */
+
+/** The synodic month (new moon to new moon), in days. */
+export const SYNODIC_MONTH = 29.530588853;
+/** A known new moon: 6 January 2000, 18:14 UTC. */
+const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
+
+/** Where the real moon is in its cycle: 0 = new, 0.25 = first quarter, 0.5 = full, 0.75 = last quarter. */
+export function moonPhase(at: Date = new Date()): number {
+  const days = (at.getTime() - NEW_MOON) / 86_400_000;
+  const p = (days / SYNODIC_MONTH) % 1;
+  return p < 0 ? p + 1 : p;
+}
+
+/** Full for about a day either side of the exact full moon (it looks full to the eye then). */
+export const isFullMoon = (at: Date = new Date()) => Math.abs(moonPhase(at) - 0.5) * SYNODIC_MONTH <= 1.1;
+
+/** The phase's name, as calendars say it. */
+export function moonName(at: Date = new Date()): string {
+  const days = moonPhase(at) * SYNODIC_MONTH;
+  if (isFullMoon(at)) return "Full moon";
+  if (days < 1.1 || days > SYNODIC_MONTH - 1.1) return "New moon";
+  if (Math.abs(days - SYNODIC_MONTH / 4) <= 1.1) return "First quarter";
+  if (Math.abs(days - (3 * SYNODIC_MONTH) / 4) <= 1.1) return "Last quarter";
+  if (days < SYNODIC_MONTH / 4) return "Waxing crescent";
+  if (days < SYNODIC_MONTH / 2) return "Waxing gibbous";
+  if (days < (3 * SYNODIC_MONTH) / 4) return "Waning gibbous";
+  return "Waning crescent";
+}
 
 /**
  * Where the sun or moon is (the banner's sky, live): the sun crosses from the first drop (8:45,

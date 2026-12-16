@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextChange, skyBody, timeFits, timeOfDay } from "./time";
+import { isFullMoon, moonName, moonPhase, nextChange, skyBody, timeFits, timeOfDay } from "./time";
 
 const at = (h: number, m: number) => new Date(2026, 11, 16, h, m);
 
@@ -35,5 +35,24 @@ describe("skyBody", () => {
     expect(skyBody(at(16, 30))).toEqual({ body: "moon", t: 0 });
     expect(skyBody(at(0, 37)).t).toBeCloseTo(0.5, 2);
     expect(skyBody(at(8, 44)).t).toBeCloseTo(1, 1);
+  });
+});
+
+describe("the moon", () => {
+  it("follows the real phases", () => {
+    expect(moonPhase(new Date(Date.UTC(2025, 0, 13, 22, 27)))).toBeCloseTo(0.5, 1);
+    expect(isFullMoon(new Date(Date.UTC(2025, 0, 13, 22, 27)))).toBe(true);
+    expect(isFullMoon(new Date(Date.UTC(2025, 0, 20)))).toBe(false);
+    const nm = moonPhase(new Date(Date.UTC(2024, 3, 8, 18, 21)));
+    expect(Math.min(nm, 1 - nm)).toBeLessThan(0.02);
+    expect(moonName(new Date(Date.UTC(2024, 3, 8, 18, 21)))).toBe("New moon");
+    expect(moonName(new Date(Date.UTC(2025, 0, 13, 22, 27)))).toBe("Full moon");
+  });
+
+  it("full-moon evolutions only at night under it", () => {
+    const full = new Date(Date.UTC(2025, 0, 13, 22, 27));
+    expect(timeFits("full-moon", "night", full)).toBe(true);
+    expect(timeFits("full-moon", "dusk", full)).toBe(false);
+    expect(timeFits("full-moon", "night", new Date(Date.UTC(2025, 0, 20)))).toBe(false);
   });
 });

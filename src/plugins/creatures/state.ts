@@ -61,8 +61,6 @@ export const useCreatures = create<{
   daycareOpen: boolean;
   /** A creature whose name the side panel should open for editing (the right-click menu's Rename). */
   renaming: string | null;
-  /** Dev builds only: show the starter screen over an existing save (choosing there adds nothing, it just ends the preview). */
-  starterPreview: boolean;
   /** You as a trainer (trainer.ts); null until you've chosen a name. */
   trainer: Trainer | null;
   trainerLoaded: boolean;
@@ -86,7 +84,6 @@ export const useCreatures = create<{
   giving: null,
   daycareOpen: false,
   renaming: null,
-  starterPreview: false,
   trainer: null,
   trainerLoaded: false,
 }));

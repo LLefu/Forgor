@@ -218,6 +218,10 @@ export const MIGRATIONS: string[][] = [
   [`ALTER TABLE game_creatures ADD COLUMN held_item TEXT`],
   // v22: eggs (minutes of running time in the team left to hatch, of a total; null = hatched). The daycare is a place ('daycare', slot 0/1).
   [`ALTER TABLE game_creatures ADD COLUMN egg_left REAL`, `ALTER TABLE game_creatures ADD COLUMN egg_total REAL`],
+  // v23: every move a creature has known (JSON list of names): moves are replaced, never forgotten. Null = from before (the game works it out).
+  [`ALTER TABLE game_creatures ADD COLUMN known_moves TEXT`],
+  // v24: a creature's running counts for evolutions (JSON: steps, damage, recoil, moves used, species beaten). Null = nothing yet.
+  [`ALTER TABLE game_creatures ADD COLUMN tally TEXT`],
 ];
 
 export async function migrate(sql: SqlDriver): Promise<void> {

@@ -216,6 +216,22 @@ const evolutionDetail = object({
   time_of_day: str,
   trade_species: nullable(ref),
   turn_upside_down: bool,
+  // Newer fields (PokeAPI added them in 2025): checked when there.
+  /** False = the same evolution as it worked in another game (PokeAPI lists every game's way): skipped. */
+  is_default: optional(bool),
+  /** Only in this region (the region of the week: game/regions.ts). */
+  region: optional(nullable(ref)),
+  /** Only from this form (a pokemon or pokemon-form name); none = only from the species' default variety. */
+  required_pokemon_form: optional(nullable(ref)),
+  /** Into this form (a variety's pokemon name or a pokemon-form name). */
+  evolved_pokemon_form: optional(nullable(ref)),
+  used_move: optional(nullable(ref)),
+  min_move_count: optional(nullable(int)),
+  min_steps: optional(nullable(int)),
+  min_damage_taken: optional(nullable(int)),
+  needs_multiplayer: optional(bool),
+  /** A chance fixed per creature (the games' encryption constant): `{ percentage_chance: 1 }` = 1 in 100. */
+  condition_expression: optional(nullable(object({ percentage_chance: optional(nullable(num)) }))),
 });
 export type EvolutionDetail = Out<typeof evolutionDetail>;
 
@@ -372,6 +388,15 @@ export const ability = object({
 });
 export type Ability = Out<typeof ability>;
 
+/** A region (the region of the week: game/regions.ts). Ones without a main generation (spin-off regions) aren't used. */
+export const region = object({
+  id: int,
+  name: str,
+  names: list(name),
+  main_generation: nullable(ref),
+});
+export type Region = Out<typeof region>;
+
 /** A group of species (and the moves, types and abilities it introduced): how the Dex is grouped. */
 export const generation = object({
   id: int,
@@ -416,6 +441,7 @@ export const RESOURCES = {
   "item-category": itemCategory,
   ability,
   generation,
+  region,
   "move-damage-class": moveDamageClass,
   "move-learn-method": moveLearnMethod,
   "evolution-trigger": evolutionTrigger,

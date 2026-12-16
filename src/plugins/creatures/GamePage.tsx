@@ -9,7 +9,7 @@ import { DexError } from "./dex/client";
 import { PC_GAP, fitBox, type BoxFit } from "./game/pcFit";
 import { boxList, loadBoxNames, useBoxNames } from "./boxes";
 import { liftSprite } from "./spriteDrag";
-import { BoxDrops, BoxPicker, DRAG_TYPE, NewBoxButton, useDragging } from "./BoxParts";
+import { BoxDrops, BoxPicker, BoxSortButton, DRAG_TYPE, ManageBoxesButton, NewBoxButton, useDragging } from "./BoxParts";
 import type { Species } from "./dex/format";
 import { makeCreature } from "./game/create";
 import { MAX_TRAINER_NAME, becomeTrainer, cleanTrainerName, trainerNumber } from "./trainer";
@@ -38,6 +38,7 @@ import { BallIcon } from "./Ball";
 import { EggSprite } from "./Egg";
 import { crackStage } from "./game/breeding";
 import { DaycarePanel, DeviceDaycareButton, EggDetail, HatchLayer } from "./DaycareParts";
+import { MovesSection } from "./MovesSection";
 import { CreatureMenu, ReleaseHost, TRADING_WHY, moveCreature, useLocked } from "./CreatureMenu";
 
 /**
@@ -52,16 +53,15 @@ export function GamePage() {
   useEffect(() => void loadCreatures(), []);
   useEffect(() => void loadBag().catch((e: unknown) => showError(e, "Couldn't read your bag")), []);
   const save = useSave();
-  const preview = useCreatures((s) => import.meta.env.DEV && s.starterPreview);
   const askName = useCreatures((s) => s.trainerLoaded && !s.trainer);
 
   if (save.error) return <LoadError error={save.error} onRetry={() => save.refetch()} className="p-8" />;
   if (!save.data || !loaded) return <div className="p-8 text-sm text-muted-foreground">Loading your save…</div>;
   return (
     <div className="relative flex h-full min-h-0 flex-col" data-testid="game-page">
-      {save.data.length && !preview ? <TeamAndPc owned={save.data} /> : <StarterChoice />}
+      {save.data.length ? <TeamAndPc owned={save.data} /> : <StarterChoice />}
       {/* A save from before trainers: your name, once. (A new save asks for it with the starter.) */}
-      {askName && save.data.length > 0 && !preview && <TrainerPrompt />}
+      {askName && save.data.length > 0 && <TrainerPrompt />}
     </div>
   );
 }
@@ -106,8 +106,6 @@ function StarterChoice() {
   const trainer = useCreatures((s) => s.trainer);
   const [trainerName, setTrainerName] = useState("");
   const choose = async (s: Species) => {
-    // A dev preview over an existing save: nothing is added.
-    if (useCreatures.getState().starterPreview) return useCreatures.setState({ starterPreview: false });
     setChoosing(true);
     try {
       const c = await makeCreature(dex, s.id, STARTER_LEVEL, "starter");
@@ -648,6 +646,8 @@ function PcSection({ owned, height, current, onSelect, onMove }: { owned: Placed
         <NewBoxButton boxes={boxes} owned={owned} />
         {/* While a creature is dragged the boxes are drop targets (another box is reached that way). */}
         {dragging ? <BoxDrops boxes={boxes} owned={owned} shown={box} onMove={onMove} /> : <BoxPicker boxes={boxes} owned={owned} shown={box} />}
+        {!dragging && <ManageBoxesButton boxes={boxes} owned={owned} />}
+        {!dragging && <BoxSortButton box={box} owned={owned} />}
         <Plate className="ml-auto shrink-0" title={`${inPc} in the PC`}>
           PC · {inPc}
         </Plate>
@@ -976,12 +976,7 @@ function HatchedDetail({ creature: c, foreign }: { creature: PlacedCreature; for
         </div>
       </div>
 
-      <section>
-        <h4 className={cn(HEADING, "mb-1.5")}>Moves</h4>
-        <div className="space-y-1" data-testid="creature-moves">
-          {c.moves.length ? c.moves.map((m) => <MoveRow key={m.name} move={m} link={p?.moves.find((x) => x.move.name === m.name)?.move} />) : <p className="text-[13px] text-(--dev-muted)">No moves.</p>}
-        </div>
-      </section>
+      <MovesSection creature={c} pokemon={p} foreign={foreign} />
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px]">
         <dt className="text-(--dev-muted)">Ability</dt>
@@ -1076,26 +1071,6 @@ function HatchedDetail({ creature: c, foreign }: { creature: PlacedCreature; for
       </Fold>
 
     </div>
-  );
-}
-
-function MoveRow({ move, link }: { move: { name: string; pp: number; maxPp: number }; link: { url: string } | undefined }) {
-  const m = useResource("move", link);
-  const name = m.data ? (english(m.data.names)?.name ?? title(move.name)) : title(move.name);
-  return (
-    <EntryHover section="moves" name={move.name} pixel="device">
-      <button
-        onClick={() => openDex({ section: "moves", name: move.name })}
-        className="flex w-full items-center gap-2 border-2 border-[#283040] bg-(--dev-field) px-2 py-0.5 text-left text-[13px] hover:bg-(--dev-field-hover)"
-        data-testid="creature-move"
-      >
-        <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-        {m.data && <PixelTag color={typeColor(m.data.type.name)}>{m.data.type.name}</PixelTag>}
-        <span className="w-12 text-right tabular-nums text-(--dev-muted)">
-          {move.pp}/{move.maxPp}
-        </span>
-      </button>
-    </EntryHover>
   );
 }
 

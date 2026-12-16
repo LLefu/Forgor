@@ -10,7 +10,9 @@ import {
   eggIsDue,
   eggMovesOf,
   eggShinyOdds,
+  eggForm,
   eggSpecies,
+  formParent,
   hatchMinutes,
   hatchPace,
   inheritAbility,
@@ -187,5 +189,30 @@ describe("eggs and the daycare's clock", () => {
     expect(eggMovesOf(emberkit)).toEqual(["razor-leaf"]);
     expect((await dex.get("pokemon-species", 1)).hatch_counter).toBe(20);
     expect((await dex.get("item", 257)).name).toBe("destiny-knot");
+  });
+});
+
+describe("regional forms", () => {
+  const r = (name: string) => ({ name, url: `https://x.invalid/${name}/1/` });
+  const way = (d: Record<string, unknown>) => ({ trigger: r("level-up"), item: null, gender: null, held_item: null, known_move: null, known_move_type: null, location: null, min_level: 28, min_happiness: null, min_beauty: null, min_affection: null, needs_overworld_rain: false, party_species: null, party_type: null, relative_physical_stats: null, time_of_day: "", trade_species: null, turn_upside_down: false, ...d });
+  const node = (name: string, details: Record<string, unknown>[], next: ChainLink[] = []): ChainLink => ({ is_baby: false, species: r(name), evolution_details: details.map(way) as ChainLink["evolution_details"], evolves_to: next });
+  const cats = node("whiskit", [], [node("sleekat", [{}, { required_pokemon_form: r("whiskit-isles"), evolved_pokemon_form: r("sleekat-isles"), region: r("isles") }]), node("ironpaw", [{ required_pokemon_form: r("whiskit-moors") }])]);
+
+  it("pass on to the egg, walked back to its first stage", () => {
+    expect(eggForm(cats, "ironpaw", "ironpaw", true, "whiskit")).toBe("whiskit-moors");
+    expect(eggForm(cats, "sleekat", "sleekat-isles", false, "whiskit")).toBe("whiskit-isles");
+    expect(eggForm(cats, "whiskit", "whiskit-moors", false, "whiskit")).toBe("whiskit-moors");
+    expect(eggForm(cats, "sleekat", "sleekat", true, "whiskit")).toBeNull();
+    expect(eggForm(cats, "sleekat", "sleekat-isles", false, "emberkit")).toBeNull();
+  });
+
+  it("come from an Everstone holder, else the mother", () => {
+    const mother = parent({ gender: "female" });
+    const father = parent({ gender: "male" });
+    expect(formParent(mother, father)).toBe(mother);
+    const stone = parent({ gender: "male", heldItem: "everstone" });
+    expect(formParent(mother, stone)).toBe(stone);
+    const ditto = parent({ gender: null, heldItem: "everstone", groups: ["ditto"], species: "blob" });
+    expect(formParent(parent({ gender: "male" }), ditto).creature.gender).toBe("male");
   });
 });

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { useUI } from "@/app/store";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
-import { MAX_FRIENDSHIP, fillFriendship, listOwned, setFriendship, updateOwned } from "@/data/creatures";
+import { MAX_FRIENDSHIP, fillFriendship, listOwned, setFriendship, setTally, updateOwned } from "@/data/creatures";
 import { queryClient } from "@/app/queries";
 import { presence } from "@/platform/presence";
 import { showError } from "@/components/Toasts";
@@ -11,6 +11,8 @@ import { FRIENDSHIP_EVERY, healStep } from "./game/battleRules";
 import { SOOTHE_BELL } from "./game/items";
 import { startingFriendship } from "./game/rules";
 import { findWild, type WildEncounter } from "./game/wild";
+import { addSteps } from "./game/tally";
+import { currentRegion, regionsOf } from "./regionState";
 import { PLUGIN, dexFor, loadCreatures, useCreatures } from "./state";
 import { SAVE_KEY } from "./shared";
 import { checkDaycare, incubate } from "./daycare";
@@ -155,7 +157,8 @@ async function heal(elapsed: number) {
 
 /**
  * Friendship over the same running time: the creature leading the team (slot 1) gains a point every
- * `FRIENDSHIP_EVERY` seconds on average (a chance per tick, so nothing needs counting), up to 255.
+ * `FRIENDSHIP_EVERY` seconds on average (a chance per tick, so nothing needs counting), up to 255,
+ * and takes steps (`SECONDS_PER_STEP`, game/tally.ts).
  * Creatures saved before friendship existed first get their species' starting value.
  */
 async function befriend(elapsed: number) {
@@ -168,6 +171,8 @@ async function befriend(elapsed: number) {
   const pace = lead?.heldItem === SOOTHE_BELL ? 1.5 : 1;
   const gain = lead && lead.friendship < MAX_FRIENDSHIP && Math.random() < (elapsed * pace) / FRIENDSHIP_EVERY;
   if (lead && gain) await setFriendship(lead.id, lead.friendship + 1);
+  // Steps (the games' walking, for evolutions that count them): running time in front of the team.
+  if (lead) await setTally(lead.id, addSteps(lead.tally, elapsed));
   if (filled || gain) await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
 }
 
@@ -181,7 +186,10 @@ export async function openEncounter() {
   try {
     await loadCreatures();
     const team = (await listOwned()).filter((c) => c.at.place === "team" && !c.egg);
-    const found = await findWild(dexFor(useCreatures.getState().api), team.map((c) => c.level), undefined, { hiddenChance: hiddenChance(s.streak) });
+    const dex = dexFor(useCreatures.getState().api);
+    // The region of the week: its regional forms, and the species only found there.
+    const [region, regions] = await Promise.all([currentRegion(), regionsOf(dex)]);
+    const found = await findWild(dex, team.map((c) => c.level), undefined, { hiddenChance: hiddenChance(s.streak), region, regions });
     useEncounters.setState((x) => ({ current: found, waiting: Math.max(0, x.waiting - 1) }));
     await save();
   } catch (e) {

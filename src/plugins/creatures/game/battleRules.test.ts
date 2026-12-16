@@ -171,7 +171,7 @@ describe("trading", () => {
     const scale = line("scaly", "shiny", { held_item: { name: "prism-scale", url: "" } });
     expect(tradeEvolution(scale, "scaly", "x")).toBeNull();
     expect(tradeEvolution(scale, "scaly", "x", "charcoal")).toBeNull();
-    expect(tradeEvolution(scale, "scaly", "x", "prism-scale")).toEqual({ name: "shiny", url: "", usedItem: "prism-scale" });
+    expect(tradeEvolution(scale, "scaly", "x", "prism-scale")).toMatchObject({ name: "shiny", url: "", usedItem: "prism-scale" });
     // An Everstone keeps it as it is.
     expect(tradeEvolution(line("rocky", "boulder", {}), "rocky", "x", "everstone")).toBeNull();
     // A level-up evolution isn't a trade one.

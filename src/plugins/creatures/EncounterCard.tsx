@@ -29,10 +29,10 @@ export function EncounterCard() {
     <GrassBanner waiting={waiting} searching />
   ) : current ? (
     <Wild key={current.creature.id} />
-  ) : waiting ? (
+  ) : (
+    // Always there (the user's ask): calm with nothing waiting, rustling once a drop came.
     <GrassBanner waiting={waiting} onOpen={() => void openEncounter()} />
-  ) : null;
-  if (!body) return null;
+  );
   // One casing for the banner, the wild creature and the battle: the same element throughout, so the battle grows out of the encounter, downwards.
   return (
     <DeviceCase lights data-encounter-case data-testid="encounter-case">
@@ -76,7 +76,7 @@ function Wild() {
   const letGo = async () => {
     setGoing(true);
     try {
-      if (scene.current && !still()) await leave(scene.current, creature.current, overlay.current, waiting > 0);
+      if (scene.current && !still()) await leave(scene.current, creature.current, overlay.current);
       await endEncounter("reset");
     } finally {
       setGoing(false);
@@ -296,9 +296,9 @@ function BattleIntro({ children }: { children: React.ReactNode }) {
 
 /**
  * Letting it go: the text and buttons go, the creature ducks back into the grass, which shakes,
- * and the scene shrinks back to the banner's height (more waiting) or away.
+ * and the scene shrinks back to the banner's height (the banner always stays).
  */
-async function leave(scene: HTMLElement, creature: HTMLElement | null, overlay: HTMLElement | null, toBanner: boolean) {
+async function leave(scene: HTMLElement, creature: HTMLElement | null, overlay: HTMLElement | null) {
   const keep = { fill: "forwards" } as const;
   overlay?.animate([{ opacity: 1 }, { opacity: 0 }], { ...keep, duration: 180, easing: "steps(3, end)" });
   if (creature) {
@@ -311,15 +311,5 @@ async function leave(scene: HTMLElement, creature: HTMLElement | null, overlay: 
       .finished;
   }
   const from = `${scene.offsetHeight}px`;
-  await (toBanner
-    ? scene.animate([{ height: from }, { height: `${BANNER_HEIGHT}px` }], { ...keep, duration: 340, easing: "cubic-bezier(0.4, 0, 0.2, 1)" })
-    : // Nothing waits: the card goes in its casing, and with it the gap under it.
-      (scene.closest<HTMLElement>("[data-encounter-case]") ?? scene).animate(
-        [
-          { height: `${(scene.closest<HTMLElement>("[data-encounter-case]") ?? scene).offsetHeight}px`, marginBottom: "0px", opacity: 1, borderWidth: "3px", paddingTop: "12px", paddingBottom: "12px" },
-          { height: "0px", marginBottom: "-24px", opacity: 0, borderWidth: "0px", paddingTop: "0px", paddingBottom: "0px" },
-        ],
-        { ...keep, duration: 340, easing: "cubic-bezier(0.4, 0, 0.2, 1)" },
-      )
-  ).finished;
+  await scene.animate([{ height: from }, { height: `${BANNER_HEIGHT}px` }], { ...keep, duration: 340, easing: "cubic-bezier(0.4, 0, 0.2, 1)" }).finished;
 }

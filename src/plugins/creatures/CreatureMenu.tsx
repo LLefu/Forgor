@@ -39,11 +39,12 @@ export function moveCreature(id: string, to: Placement) {
     });
 }
 
-const itemCls =
+/** The pixel menus' lines (this menu, the PC's Sort). */
+export const pixelMenuItem =
   "group flex cursor-pointer select-none items-center gap-1.5 px-1.5 py-1 text-[15px] leading-tight outline-none data-[disabled]:cursor-default data-[disabled]:opacity-45 data-[highlighted]:bg-(--dev-paper-active)";
 
 /** The games' ▶ in front of the highlighted line (in the text colour, so it shows in dark mode too). */
-function MenuCursor() {
+export function MenuCursor() {
   return (
     <svg viewBox="0 0 5 7" className="h-3 w-2.5 shrink-0 opacity-0 group-data-[highlighted]:opacity-100" shapeRendering="crispEdges" aria-hidden>
       <path d="M0 0h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1z" fill="currentColor" />
@@ -53,7 +54,7 @@ function MenuCursor() {
 
 function Item({ label, why, danger, onSelect, testId }: { label: string; why?: string | null; danger?: boolean; onSelect: () => void; testId: string }) {
   return (
-    <CM.Item disabled={!!why} title={why ?? undefined} onSelect={onSelect} className={cn(itemCls, danger && "text-[#d83a4a]")} data-testid={testId}>
+    <CM.Item disabled={!!why} title={why ?? undefined} onSelect={onSelect} className={cn(pixelMenuItem, danger && "text-[#d83a4a]")} data-testid={testId}>
       <MenuCursor />
       {label}
     </CM.Item>
@@ -62,7 +63,8 @@ function Item({ label, why, danger, onSelect, testId }: { label: string; why?: s
 
 const Separator = () => <CM.Separator className="mx-1 my-1 h-[2px] bg-(--dev-paper-line)" />;
 
-const content = cn("pixel-device z-50 min-w-[190px] p-1.5", PIXEL_CARD);
+/** The pixel menus' box. */
+export const pixelMenuContent = cn("pixel-device z-50 min-w-[190px] p-1.5", PIXEL_CARD);
 
 /**
  * Right-click on a creature (team, PC, daycare): the games' menu. Summary, its Dex entry, rename,
@@ -94,7 +96,7 @@ function MenuPortal({ children }: { children: React.ReactNode }) {
   const container = usePortalContainer();
   return (
     <CM.Portal container={container}>
-      <CM.Content collisionPadding={8} className={content} style={PIXEL_FONT} data-testid="creature-menu">
+      <CM.Content collisionPadding={8} className={pixelMenuContent} style={PIXEL_FONT} data-testid="creature-menu">
         {children}
       </CM.Content>
     </CM.Portal>
@@ -165,13 +167,13 @@ function MenuItems({ creature: c, onRelease }: { creature: PlacedCreature; onRel
       {where !== "team" && <Item label="Add to team" why={toTeam} onSelect={() => void moveCreature(c.id, { place: "team", slot: TEAM_SIZE })} testId="creature-menu-team" />}
       {/* To the PC: the box shown first (else the next with room), or pick one. */}
       <CM.Sub>
-        <CM.SubTrigger disabled={!!(where === "team" ? outOfTeam : stuck)} title={(where === "team" ? outOfTeam : stuck) ?? undefined} className={cn(itemCls, "data-[state=open]:bg-(--dev-paper-active)")} data-testid="creature-menu-pc">
+        <CM.SubTrigger disabled={!!(where === "team" ? outOfTeam : stuck)} title={(where === "team" ? outOfTeam : stuck) ?? undefined} className={cn(pixelMenuItem, "data-[state=open]:bg-(--dev-paper-active)")} data-testid="creature-menu-pc">
           <MenuCursor />
           {where === "box" ? "Move to box" : "Send to PC"}
           <span className="ml-auto pl-4 text-(--dev-muted)">›</span>
         </CM.SubTrigger>
         <CM.Portal container={container}>
-          <CM.SubContent collisionPadding={8} sideOffset={4} className={cn(content, "max-h-72 overflow-y-auto")} style={PIXEL_FONT} data-testid="creature-menu-boxes">
+          <CM.SubContent collisionPadding={8} sideOffset={4} className={cn(pixelMenuContent, "max-h-72 overflow-y-auto")} style={PIXEL_FONT} data-testid="creature-menu-boxes">
             {boxes.map((label, box) => {
               const used = owned.filter((x) => x.at.place === "box" && x.at.box === box && x.id !== c.id).length;
               const here = where === "box" && c.at.box === box;

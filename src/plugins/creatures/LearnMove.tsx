@@ -10,8 +10,9 @@ import { english, title } from "./shared";
 /**
  * "… wants to learn the move …" the way the games ask it: a text box with a
  * Yes/No menu, then the move screen (the four moves it knows and the new one,
- * with the highlighted move's details) to pick the one to forget. Giving up
- * asks once more, like the games.
+ * with the highlighted move's details) to pick the one to replace. Giving up
+ * asks once more, like the games. Nothing is forgotten either way: the creature keeps
+ * every move it has known (`knownMoves`), to swap in from its summary any time.
  */
 
 type Step = "ask" | "pick" | "giveUp";
@@ -156,7 +157,7 @@ export function LearnMove({ prompt }: { prompt: LearnPrompt }) {
     return (
       <div data-testid="learn-move" data-step="ask">
         <TextBox menu={<YesNo onAnswer={(yes) => setStep(yes ? "pick" : "giveUp")} />}>
-          {prompt.name} wants to learn the move <b>{moveName}</b>. But {prompt.name} can't learn more than four moves. Make it forget another move?
+          {prompt.name} wants to learn the move <b>{moveName}</b>. But {prompt.name} can't use more than four moves at once. Replace a move with <b>{moveName}</b>?
         </TextBox>
       </div>
     );
@@ -165,7 +166,7 @@ export function LearnMove({ prompt }: { prompt: LearnPrompt }) {
     return (
       <div data-testid="learn-move" data-step="giveUp">
         <TextBox menu={<YesNo onAnswer={(yes) => (yes ? prompt.resolve(null) : setStep("pick"))} />}>
-          Stop trying to teach <b>{moveName}</b>?
+          Keep its four moves? It still remembers <b>{moveName}</b>: swap it in from its summary any time.
         </TextBox>
       </div>
     );
@@ -174,7 +175,7 @@ export function LearnMove({ prompt }: { prompt: LearnPrompt }) {
     // The move screen covers the whole battle screen, like the games' own.
     <div className="absolute inset-0 z-20 flex flex-col gap-2.5 overflow-y-auto bg-[#3c4860] p-3" data-testid="learn-move" data-step="pick">
       <div className="h-16 shrink-0">
-        <TextBox>Which move should be forgotten?</TextBox>
+        <TextBox>Which move should <b>{moveName}</b> replace?</TextBox>
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div className={cn(pixelBox, "p-1.5")}>

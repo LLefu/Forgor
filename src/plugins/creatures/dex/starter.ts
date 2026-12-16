@@ -1,5 +1,5 @@
 // The built-in starter set: six original creatures in three lines over two
-// generations, four real types, fourteen real moves and real abilities (the battle engine
+// generations (and regions; the water line has a Highlands form), four real types, fourteen real moves and real abilities (the battle engine
 // only knows the main games' moves and abilities). The first of each line has a
 // starter's number (#1, #4, #7: see game/starters.ts). Enough to test catching, levelling, evolving and battling
 // before your own API exists, and an example to copy for it.
@@ -202,6 +202,8 @@ export const STARTER: DexDefinition = {
       eggMoves: ["quick-attack"],
       evolvesTo: [{ name: "tidehound", minLevel: 16 }],
       heldItems: [{ item: "oran-berry", rarity: 50 }, { item: "mystic-water", rarity: 5 }],
+      // A regional form: met during the Highlands' week, mossy from the mountain streams.
+      forms: [{ region: "highlands", types: ["water", "grass"], moves: [[1, "tackle"], [1, "harden"], [7, "water-gun"], [11, "vine-whip"], [22, "aqua-tail"]] }],
     },
     {
       name: "tidehound",
@@ -222,6 +224,7 @@ export const STARTER: DexDefinition = {
       eggGroups: ["water"],
       heldItems: [{ item: "everstone", rarity: 5 }],
       moves: [[1, "tackle"], [1, "harden"], [1, "water-gun"], [13, "withdraw"], [22, "aqua-tail"], [30, "quick-attack"]],
+      forms: [{ region: "highlands", types: ["water", "grass"], moves: [[1, "tackle"], [1, "harden"], [1, "water-gun"], [11, "vine-whip"], [22, "aqua-tail"], [30, "razor-leaf"]] }],
     },
     {
       name: "sproutle",

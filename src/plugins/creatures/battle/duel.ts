@@ -1,7 +1,7 @@
 import { Battle, toID, type SideID, type Pokemon as SimPokemon } from "@pkmn/sim";
 import { isStatus, type Status } from "../game/battleRules";
 import { cryptoRng, type OwnedCreature, type Rng } from "../game/rules";
-import { fighterName, modFor, restore, setOf, type BattleState, type Fighter, type Look, type MoveChoice, type Phase, type Side } from "./engine";
+import { fighterName, modFor, restore, setOf, type BattleState, type DuelDefeat, type Fighter, type Look, type MoveChoice, type Phase, type Side } from "./engine";
 import { duelNames, formatSteps, stepTexts, swapSides, type Step } from "./log";
 
 /**
@@ -47,6 +47,10 @@ export class DuelBattle {
   private from = 0;
   /** Ended without Showdown: a forfeit (the winner) or someone left (null). */
   private ending: { winner: "p1" | "p2" | null } | null = null;
+  /** For experience (duels give it since Dec 2026): each side's creature out, those that faced the other's current one, and the other's knocked out. */
+  private readonly out: Record<"p1" | "p2", string | null> = { p1: null, p2: null };
+  private readonly facing: Record<"p1" | "p2", Set<string>> = { p1: new Set(), p2: new Set() };
+  private readonly defeats: Record<"p1" | "p2", DuelDefeat[]> = { p1: [], p2: [] };
 
   constructor(p1: DuelPlayer, p2: DuelPlayer, rng: Rng = cryptoRng) {
     this.players = { p1, p2 };
@@ -78,8 +82,34 @@ export class DuelBattle {
   private flush() {
     const fresh = this.battle.log.slice(this.from);
     this.from = this.battle.log.length;
+    this.track(fresh);
     this.steps.p1.push(...this.withLooks("p1", formatSteps(fresh, duelNames, undefined, this.players.p2.name)));
     this.steps.p2.push(...this.withLooks("p2", formatSteps(swapSides(fresh), duelNames, undefined, this.players.p1.name)));
+  }
+
+  /**
+   * Who faced whom, from the log (the games' rule for experience: every creature that was out
+   * against a foe, and is still standing when it faints, shares in it).
+   */
+  private track(lines: string[]) {
+    for (const line of lines) {
+      const [, cmd, who = ""] = line.split("|");
+      const side = who.slice(0, 2);
+      if (side !== "p1" && side !== "p2") continue;
+      const id = this.names[side].get(who.split(": ").slice(1).join(": "));
+      if (!id) continue;
+      const foe = other(side);
+      if (cmd === "switch" || cmd === "drag" || cmd === "replace") {
+        this.out[side] = id;
+        this.facing[side].add(id);
+        // A new foe for the other side: only what's out now has faced it.
+        if (this.out[foe]) this.facing[foe] = new Set([this.out[foe]!]);
+      } else if (cmd === "faint") {
+        this.facing[side].delete(id);
+        const c = this.fighters[side].get(id)?.creature;
+        if (c) this.defeats[foe].push({ pokemonId: c.pokemonId, level: c.level, by: [...this.facing[foe]] });
+      }
+    }
   }
 
   /** The other side's switch-ins carry what to draw. */
@@ -155,6 +185,7 @@ export class DuelBattle {
       moves,
       log: stepTexts(this.steps[side]),
       steps: [...this.steps[side]],
+      defeated: [...this.defeats[side]],
     };
   }
 

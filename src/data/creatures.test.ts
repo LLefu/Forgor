@@ -3,10 +3,11 @@ import { MemoryVault, SqlJsDriver } from "@/platform/memory";
 import { setCtx } from "./context";
 import { migrate } from "./schema";
 import { addOwned, hatchOwned, releaseOwned, setEggLeft, tradeOwned, firstFreePc, flattenPc, lastUsedBox, listOwned, moveOwned, splitPc,
-  updateOwned, setNickname, type OwnedCreature } from "./creatures";
+  updateOwned, setNickname, setMoves, setTally, arrangeBox, swapBoxes, removeEmptyBox, type OwnedCreature } from "./creatures";
 
+let sql: SqlJsDriver;
 beforeEach(async () => {
-  const sql = await SqlJsDriver.create();
+  sql = await SqlJsDriver.create();
   setCtx({ sql, vault: new MemoryVault() });
   await migrate(sql);
 });
@@ -60,7 +61,16 @@ describe("the game's save", () => {
     await addOwned(creature("a"));
     await setNickname("a", "  Sparky ");
     const [a] = await listOwned();
-    expect(a).toEqual({ ...creature("a"), nickname: "Sparky", at: { place: "team", slot: 0 } });
+    expect(a).toEqual({ ...creature("a"), nickname: "Sparky", knownMoves: ["tackle"], tally: null, at: { place: "team", slot: 0 } });
+  });
+
+  it("keeps a creature's tally (what evolutions count)", async () => {
+    await addOwned({ ...creature("a"), tally: { steps: 40 } });
+    expect((await listOwned())[0].tally).toEqual({ steps: 40 });
+    await setTally("a", { steps: 60, moves: { tackle: 3 }, defeated: { emberkit: 1 } });
+    expect((await listOwned())[0].tally).toEqual({ steps: 60, moves: { tackle: 3 }, defeated: { emberkit: 1 } });
+    await setTally("a", null);
+    expect((await listOwned())[0].tally ?? null).toBeNull();
   });
 
   it("fills the team first, then the PC", async () => {
@@ -175,5 +185,33 @@ describe("the game's save", () => {
     await releaseOwned("a");
     const team = (await listOwned()).filter((c) => c.at.place === "team");
     expect(team.some((c) => c.id === "pc")).toBe(true);
+  });
+
+  it("remembers every move a creature has known; a save from before has none until it learns one", async () => {
+    await addOwned(creature("a"));
+    const [a] = await listOwned();
+    await updateOwned({ ...a, moves: [{ name: "ember", pp: 25, maxPp: 25 }], knownMoves: a.knownMoves });
+    expect((await listOwned())[0].knownMoves).toEqual(["tackle", "ember"]);
+    await setMoves("a", [{ name: "tackle", pp: 35, maxPp: 35 }], ["tackle", "ember", "growl"]);
+    expect((await listOwned())[0]).toMatchObject({ moves: [{ name: "tackle" }], knownMoves: ["tackle", "ember", "growl"] });
+    // From before (no list): a write without one keeps it empty, for the game to work out.
+    await sql.execute(`UPDATE game_creatures SET known_moves = NULL WHERE id = 'a'`);
+    const [old] = await listOwned();
+    expect(old.knownMoves).toBeNull();
+    await updateOwned({ ...old, hp: 3 });
+    expect((await listOwned())[0].knownMoves).toBeNull();
+  });
+
+  it("PC boxes: sorted in place, swapped, and an empty one removed with the later ones moving up", async () => {
+    for (let i = 0; i < 6; i++) await addOwned(creature(`t${i}`));
+    for (let i = 0; i < 3; i++) await addOwned(creature(`a${i}`));
+    await moveOwned("a2", { place: "box", box: 2, slot: 5 });
+    await arrangeBox(0, ["a1", "a0"]);
+    expect(await where()).toMatchObject({ a1: "b0:0", a0: "b0:1", a2: "b2:5" });
+    await swapBoxes(0, 2);
+    expect(await where()).toMatchObject({ a1: "b2:0", a0: "b2:1", a2: "b0:5" });
+    await expect(removeEmptyBox(0)).rejects.toThrow("empty");
+    await removeEmptyBox(1);
+    expect(await where()).toMatchObject({ a1: "b1:0", a0: "b1:1", a2: "b0:5" });
   });
 });

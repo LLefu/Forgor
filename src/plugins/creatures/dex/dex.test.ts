@@ -11,7 +11,7 @@ describe("the starter set", () => {
   it("passes the checker: every file has PokeAPI's shape and every link resolves", async () => {
     const result = await checkDex(starterDex());
     expect(result.problems).toEqual([]);
-    expect(result.counts).toMatchObject({ "pokemon-species": 6, pokemon: 6, "evolution-chain": 3, type: 4, move: 14, nature: 12, generation: 2 });
+    expect(result.counts).toMatchObject({ "pokemon-species": 6, pokemon: 8, "evolution-chain": 3, type: 4, move: 14, nature: 12, generation: 2 });
   });
 
   it("groups species, moves and types in generations, like PokeAPI", async () => {
@@ -59,10 +59,10 @@ describe("the starter set", () => {
 
   it("pages lists like pokeapi.co", async () => {
     const page = await starterDex().list("pokemon", { limit: 4, offset: 0 });
-    expect(page.count).toBe(6);
+    expect(page.count).toBe(8);
     expect(page.results.map((r) => (r as { name: string }).name)).toEqual(["emberkit", "blazefox", "puddlepup", "tidehound"]);
     expect(page.next).toBe(`${STARTER_BASE}pokemon/?offset=4&limit=4`);
-    expect((await starterDex().all("pokemon")).length).toBe(6);
+    expect((await starterDex().all("pokemon")).length).toBe(8);
   });
 
   it("keeps fixed numbers and numbers the rest after them", () => {

@@ -2,8 +2,9 @@ import { create } from "zustand";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { addOwned, hatchOwned, listOwned, setEggLeft, updateOwned, type OwnedCreature, type PlacedCreature, type Placement } from "@/data/creatures";
 import type { Dex } from "./dex/client";
-import { type BreedParent, breedingRefusal, eggIsDue, finishEgg, hatchPace, planEgg, roles, inheritMoves } from "./game/breeding";
-import { makeCreature } from "./game/create";
+import { type BreedParent, breedingRefusal, eggForm, eggIsDue, finishEgg, formParent, hatchPace, planEgg, roles, inheritMoves } from "./game/breeding";
+import { formTarget, makeCreature } from "./game/create";
+import type { ChainLink } from "./dex/format";
 import { cryptoRng, movesAtLevel, startingFriendship } from "./game/rules";
 import { PLUGIN, dexFor, loadCreatures, useCreatures } from "./state";
 import { refreshSave } from "./shared";
@@ -98,7 +99,10 @@ export async function makeEgg(dex: Dex, a: BreedParent, b: BreedParent): Promise
   const me = useCreatures.getState().trainer;
   const plan = planEgg(cryptoRng, a, b, chain, me?.id);
   const species = await dex.follow("pokemon-species", plan.species);
-  const base = await makeCreature(dex, species.id, 1, "bred");
+  // Its form: a regional one passes on (from an Everstone holder, else the mother).
+  const form = await eggFormOf(dex, chain.chain, [formParent(a, b), mother], species.name);
+  const target = form ? await formTarget(dex, species, form) : null;
+  const base = await makeCreature(dex, species.id, 1, "bred", undefined, target ? { variety: target.pokemon, formId: target.formId } : {});
   const pokemon = await dex.get("pokemon", base.pokemonId);
   // PP for the moves it can get: what it knows at level 1 and what its parents know.
   const wanted = new Set([...movesAtLevel(pokemon, 1), ...inheritMoves(pokemon, roles(a, b).mother, roles(a, b).father)]);
@@ -111,6 +115,20 @@ export async function makeEgg(dex: Dex, a: BreedParent, b: BreedParent): Promise
   const egg = finishEgg(base, plan, a, b, { species, pokemon }, (n) => pp.get(n));
   // Yours until it hatches (the hatcher becomes its trainer then, like the games).
   return { ...egg, trainer: me ?? null, caughtAt: new Date().toISOString() };
+}
+
+/** The first of these parents (by preference) whose form passes on to an egg of `eggSpecies`: its form's name, else null. */
+async function eggFormOf(dex: Dex, chain: ChainLink, parents: BreedParent[], eggSpecies: string): Promise<string | null> {
+  for (const p of parents) {
+    if (p.creature.pokemonId == null) continue;
+    const [species, pokemon] = await Promise.all([dex.get("pokemon-species", p.creature.speciesId), dex.get("pokemon", p.creature.pokemonId)]).catch(() => [null, null] as const);
+    if (!species || !pokemon) continue;
+    const plain = (species.varieties.find((v) => v.is_default) ?? species.varieties[0])?.pokemon.name;
+    if (plain === pokemon.name) continue;
+    const form = eggForm(chain, species.name, pokemon.name, false, eggSpecies);
+    if (form) return form;
+  }
+  return null;
 }
 
 /** Takes the waiting egg: into the team if there's room, else the PC. The next timer starts. */

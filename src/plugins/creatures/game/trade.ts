@@ -133,6 +133,8 @@ export function checkCreature(v: unknown): OwnedCreature | null {
       const x = m as { name: string; pp: number; maxPp: number };
       return { name: x.name, pp: x.pp, maxPp: x.maxPp };
     }),
+    // The moves it has known travel with it (names only; an odd entry is dropped, too many = none kept).
+    ...(Array.isArray(c.knownMoves) && c.knownMoves.length <= 300 ? { knownMoves: c.knownMoves.filter((m): m is string => typeof m === "string" && /^[a-z0-9-]{1,60}$/.test(m)) } : {}),
     hp: c.hp as number,
     status: (c.status as string | null) ?? null,
     size: c.size as number,

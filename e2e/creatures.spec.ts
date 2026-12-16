@@ -232,8 +232,10 @@ test("Team: choose a starter, then move creatures between the team and the PC", 
   await expect(page.getByTestId("dex-hover")).toContainText("Power");
   await page.getByTestId("creature-nature").hover();
   await expect(page.getByTestId("dex-hover")).toContainText("Raises");
-  await move.hover();
+  // A click opens the moves it could swap in, with the move's Dex entry.
   await move.click();
+  await expect(page.getByTestId("creature-move-swap")).toBeVisible();
+  await page.getByTestId("creature-move-dex").click();
   await expect(page.getByTestId("dex-entry-name")).toHaveText(moveName);
   await expect(page.getByTestId("dex-entry")).toContainText("Learned by");
   await expect(page.getByTestId("dex-sections").getByRole("radio", { name: "Moves" })).toHaveAttribute("aria-checked", "true");
@@ -345,6 +347,11 @@ test("Creatures: wild creatures arrive in drops of five at 8:45, 12:00 and 16:30
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
   await expect(page.getByTestId("team-card")).toHaveCount(1);
+  // The banner is always there: calm with nothing waiting, the week's region in its corner.
+  await expect(page.getByTestId("encounter-calm")).toBeVisible();
+  await expect(page.getByTestId("region-label")).toHaveText(/Harbor|Highlands/);
+  await expect(page.getByTestId("region-scenery")).toHaveCount(1);
+  await expect(page.getByTestId("encounter-open")).toHaveCount(0);
   const run = async (minutes: number) => {
     for (let i = 0; i < minutes; i++) await page.clock.fastForward(60_000);
   };
@@ -357,6 +364,8 @@ test("Creatures: wild creatures arrive in drops of five at 8:45, 12:00 and 16:30
   await page.evaluate(() => Object.assign((window as unknown as { __wn: { fakePresence: object } }).__wn.fakePresence, { locked: true }));
   await run(2);
   await expect(count).toHaveText("5");
+  await expect(page.getByTestId("encounter-waiting")).toBeVisible();
+  await expect(page.getByTestId("encounter-open")).toBeVisible();
   await page.evaluate(() => Object.assign((window as unknown as { __wn: { fakePresence: object } }).__wn.fakePresence, { locked: false }));
   // Away until Tuesday 13:00 (a long jump, like a closed Mac): the drops in between stack up to fifteen.
   await page.clock.fastForward(29 * 60 * 60_000);
@@ -645,7 +654,7 @@ test("Creatures: buying in the shop, using and giving items from the bag", async
   await expect(page.locator('[data-testid="bag-item"][data-item="poke-ball"]')).toContainText("×10");
 });
 
-test("Creatures: a creature with four moves asks which one to forget, like the games", async ({ page }) => {
+test("Creatures: a creature with four moves asks which one to replace, like the games", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await page.getByTestId("nav-creatures").click();
@@ -679,7 +688,7 @@ test("Creatures: a creature with four moves asks which one to forget, like the g
   await expect(learn).toHaveAttribute("data-step", "pick");
   await expect(page.getByTestId("learn-known-move")).toHaveCount(4);
   await page.getByTestId("learn-new-move").click();
-  await expect(page.getByTestId("learn-text")).toContainText("Stop trying to teach Flamethrower?");
+  await expect(page.getByTestId("learn-text")).toContainText("Keep its four moves?");
   await page.getByTestId("learn-no").click();
   await page.getByTestId("learn-known-move").nth(1).hover();
   await expect(page.getByTestId("learn-details")).toContainText("Growl");
@@ -759,7 +768,7 @@ test("Creatures: evolving shows the games' screen; Stop keeps it as it is", asyn
   await expect(page.getByTestId("creature-detail")).toContainText("Lv. 17");
 });
 
-test("Creatures: a Rare Candy outside battles asks which move to forget when it knows four", async ({ page }) => {
+test("Creatures: a Rare Candy outside battles asks which move to replace; the old one can be swapped back", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await page.getByTestId("nav-creatures").click();
@@ -794,6 +803,21 @@ test("Creatures: a Rare Candy outside battles asks which move to forget when it 
   await expect(page.getByTestId("item-message")).toContainText("learned Ember");
   const moves = await page.evaluate(async () => (await (await import("/src/data/creatures.ts")).listOwned())[0].moves.map((m: { name: string }) => m.name));
   expect(moves).toEqual(["tackle", "ember", "quick-attack", "fire-fang"]);
+
+  // Nothing is forgotten: Growl is still known, and goes back in place of Ember from the summary.
+  await page.getByTestId("bag-close").click();
+  await page.evaluate(async () => (await import("/src/plugins/creatures/state.ts")).useCreatures.setState({ mine: null }));
+  await page.getByTestId("team-card").first().click();
+  const known = page.getByTestId("creature-move");
+  await expect(known).toHaveCount(4);
+  await known.nth(1).click();
+  const options = page.getByTestId("creature-move-option");
+  await expect(options).toHaveText([/Growl/]);
+  await options.first().click();
+  await expect(page.getByTestId("creature-move-swap")).toHaveCount(0);
+  await expect(known.nth(1)).toContainText("Growl");
+  await known.nth(1).click();
+  await expect(options).toHaveText([/Ember/]);
 });
 
 test("Creatures: a save from before trainers asks your name once; your creatures keep it as their trainer", async ({ page }) => {
@@ -1349,4 +1373,56 @@ test("Creatures: right-clicking a creature opens the games' menu: Dex, rename, P
   await page.getByTestId("creature-release-ok").click();
   await expect(team).toHaveCount(1);
   await expect(team.first().getByTestId("creature-name")).toContainText("Sparky");
+});
+
+test("Creatures: a PC box sorts by number, level or type; boxes are renamed, reordered and removed", async ({ page }) => {
+  await page.setViewportSize({ width: 1900, height: 880 });
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await page.getByTestId("nav-creatures").click();
+  await page.getByTestId("starter-card").first().click();
+  await page.getByTestId("trainer-name").fill("Ash");
+  await page.getByRole("button", { name: /^Choose / }).click();
+  await addCreatures(page, 11);
+  const boxed = page.getByTestId("box-card");
+  await expect(boxed).toHaveCount(6);
+  const levels = async () => (await boxed.evaluateAll((els) => els.map((e) => Number(/Lv\. (\d+)/.exec(e.getAttribute("title") ?? "")?.[1])))) as number[];
+
+  // Level: highest first, filling the box from its first slot.
+  await page.getByTestId("pc-sort").click();
+  await page.getByTestId("pc-sort-level").click();
+  await expect.poll(levels).toEqual([...(await levels())].sort((a, b) => b - a));
+  await expect.poll(async () => page.getByTestId("pc-slot").nth(0).getByTestId("box-card").count()).toBe(1);
+  // Number: the save's species ids go up.
+  await page.getByTestId("pc-sort").click();
+  await page.getByTestId("pc-sort-number").click();
+  const numbers = () =>
+    page.evaluate(async () => {
+      const owned = await (await import("/src/data/creatures.ts")).listOwned();
+      return owned.filter((c) => c.at.place === "box").sort((a, b) => (a.at.place === "box" && b.at.place === "box" ? a.at.slot - b.at.slot : 0)).map((c) => c.speciesId);
+    });
+  await expect.poll(numbers).toEqual([...(await numbers())].sort((a, b) => a - b));
+  await page.getByTestId("pc-sort").click();
+  await page.getByTestId("pc-sort-type").click();
+  await expect(boxed).toHaveCount(6);
+
+  // Manage: add a box, rename it, move it up above the Main box, then remove it (empty).
+  const select = page.getByTestId("pc-box-select");
+  await page.getByTestId("pc-new-box").click();
+  await page.getByTestId("pc-box-create").click();
+  await page.getByTestId("pc-manage-boxes").click();
+  const rows = page.getByTestId("pc-box-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().getByTestId("pc-box-remove")).toBeDisabled();
+  await rows.nth(1).getByTestId("pc-box-rename").fill("Spare");
+  await rows.nth(1).getByTestId("pc-box-rename").press("Enter");
+  await expect(select.locator("option")).toHaveText(["Main box · 6/60", "Spare · 0/60"]);
+  await rows.nth(1).getByTestId("pc-box-up").click();
+  await expect(select.locator("option")).toHaveText(["Spare · 0/60", "Main box · 6/60"]);
+  await expect(rows.first().getByTestId("pc-box-rename")).toHaveValue("Spare");
+  await rows.first().getByTestId("pc-box-remove").click();
+  await expect(rows).toHaveCount(1);
+  await page.getByTestId("pc-boxes-done").click();
+  await expect(select.locator("option")).toHaveText(["Main box · 6/60"]);
+  await expect(boxed).toHaveCount(6);
 });

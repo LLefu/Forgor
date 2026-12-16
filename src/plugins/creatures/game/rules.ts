@@ -95,6 +95,16 @@ export function levelUpMoves(pokemon: Pokemon): { name: string; level: number }[
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
 }
 
+/**
+ * Every move it has known, any of which can go back into its four (moves are replaced, never
+ * forgotten): the saved list with the four it knows now. A creature from before that list (none saved)
+ * gets the level-up moves of its level and below, like the games' Move Reminder, plus its four.
+ */
+export function rememberedMoves(c: Pick<OwnedCreature, "knownMoves" | "moves" | "level">, pokemon: Pokemon): string[] {
+  const base = c.knownMoves ?? levelUpMoves(pokemon).filter((m) => m.level <= c.level).map((m) => m.name);
+  return [...new Set([...base, ...c.moves.map((m) => m.name)])];
+}
+
 /** The moves a creature knows when it starts at a level: the last four it learned by then. */
 export function movesAtLevel(pokemon: Pokemon, level: number): string[] {
   const learned: string[] = [];

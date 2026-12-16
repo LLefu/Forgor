@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { nextChange, timeOfDay, type TimeOfDay } from "./game/time";
+import { moonName, nextChange, timeOfDay, type TimeOfDay } from "./game/time";
 
 /** The game's time of day (game/time.ts), checked every 20 s. */
 export function useTimeOfDay(): TimeOfDay {
@@ -41,7 +41,7 @@ export function TimeBadge({ className }: { className?: string }) {
   return (
     <span
       className={cn("flex items-center gap-1 text-[12px] font-semibold text-white/90", className)}
-      title={`${ABOUT[time]}. Changes at ${nextChange()}.`}
+      title={`${ABOUT[time]}. Changes at ${nextChange()}.${time === "night" ? ` The moon: ${moonName().toLowerCase()}.` : ""}`}
       data-testid="time-of-day"
       data-time={time}
     >

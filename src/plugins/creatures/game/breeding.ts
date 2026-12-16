@@ -4,6 +4,7 @@
 // saves. Left out on purpose (the user's choice): the "get along" chance (an egg always comes once
 // the timer ends) and the egg-producing differences between trainers.
 
+import { formBefore } from "./evolution";
 import type { ChainLink, NamedRef, Pokemon, Species } from "../dex/format";
 import { type OwnedCreature, type Rng, MAX_IV, MAX_MOVES, SHINY_ODDS, STAT_NAMES, type StatName, cryptoRng, genderFor, levelUpMoves, movesAtLevel, pick, randomInt } from "./rules";
 
@@ -35,7 +36,7 @@ export const HIDDEN_PASS = 0.6;
 export const SAME_SLOT = 0.8;
 
 export interface BreedParent {
-  creature: Pick<OwnedCreature, "id" | "gender" | "ivs" | "nature" | "ability" | "hiddenAbility" | "heldItem" | "ball" | "moves" | "trainer" | "speciesId" | "egg">;
+  creature: Pick<OwnedCreature, "id" | "gender" | "ivs" | "nature" | "ability" | "hiddenAbility" | "heldItem" | "ball" | "moves" | "trainer" | "speciesId" | "egg"> & Partial<Pick<OwnedCreature, "pokemonId">>;
   species: Pick<Species, "id" | "name" | "egg_groups">;
   /** Its variety's abilities, with their slots (to tell which slot its ability is in). */
   abilities: Pokemon["abilities"];
@@ -91,6 +92,36 @@ export function eggSpecies(chain: { chain: ChainLink; baby_trigger_item: NamedRe
   const [first, second] = path;
   if (first.is_baby && chain.baby_trigger_item && second && !held.includes(chain.baby_trigger_item.name)) return second.species;
   return first.species;
+}
+
+/**
+ * The form the egg hatches in (the games' regional forms: a regional form's egg is in that form,
+ * and so is the egg of a species only it evolves into): walked back from the parent's variety (`pokemon`, its pokemon
+ * name) to the egg's species, one evolution at a time (`formBefore`). Null = the default.
+ */
+export function eggForm(chain: ChainLink, parentSpecies: string, pokemon: string, isDefault: boolean, eggSpecies: string): string | null {
+  const path = chainPath(chain, parentSpecies);
+  const at = path.findIndex((l) => l.species.name === eggSpecies);
+  if (at < 0) return null;
+  let name = pokemon;
+  let plain = isDefault;
+  for (let i = path.length - 1; i > at; i--) {
+    const before = formBefore(chain, path[i].species.name, name, plain);
+    const prev = path[i - 1].species.name;
+    name = before ?? prev;
+    plain = !before || before === prev;
+  }
+  return plain ? null : name;
+}
+
+/**
+ * Which parent's form the egg takes: one holding an Everstone (Gen VIII), else the mother (or the
+ * one that isn't a Ditto). A Ditto never passes its form.
+ */
+export function formParent(a: BreedParent, b: BreedParent): BreedParent {
+  const { mother } = roles(a, b);
+  const stone = [a, b].find((p) => p.creature.heldItem === "everstone" && !isDitto(p));
+  return stone ?? mother;
 }
 
 /**
@@ -272,7 +303,8 @@ export function finishEgg(
     shiny: rng() < plan.shinyOdds,
     moves: moves.length ? moves : base.moves,
     ball: plan.ball,
-    formId: null,
+    // A regional form passes on (`eggForm`); `base` was made in it.
+    formId: base.formId ?? null,
     heldItem: null,
     nickname: null,
     origin: "bred",

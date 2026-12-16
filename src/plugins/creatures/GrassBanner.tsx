@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { GRASS_SKY, useTimeOfDay } from "./TimeOfDay";
-import { skyBody, type TimeOfDay } from "./game/time";
+import { moonName, moonPhase, skyBody, type TimeOfDay } from "./game/time";
 import { CommandButton, PIXEL_FONT, pixelBox } from "./PixelUi";
+import { RegionLandmarks, hazed, sceneryOf } from "./RegionScenery";
+import { useRegion } from "./regionState";
 
 /**
  * The "something is in the grass" banner, in the battle screen's pixel look:
@@ -48,8 +50,8 @@ const GROUND: Record<TimeOfDay, { front: Colors; back: Colors; hills: string }> 
   night: { front: { o: "#102824", g: "#285a48", l: "#4a8468" }, back: { o: "#0c2220", g: "#204a3c", l: "#3a6c58" }, hills: "#34507a" },
 };
 
-/** Pixels of a disc of radius `r` (in pixels), optionally minus a second disc moved by `cut` (a crescent). */
-function disc(r: number, cut?: { dx: number; dy: number }) {
+/** Pixels of a disc of radius `r` (in pixels). */
+function disc(r: number) {
   const out: [number, number][] = [];
   const n = r * 2;
   for (let y = 0; y < n; y++)
@@ -57,21 +59,45 @@ function disc(r: number, cut?: { dx: number; dy: number }) {
       const cx = x + 0.5 - r;
       const cy = y + 0.5 - r;
       if (cx * cx + cy * cy > r * r) continue;
-      if (cut && (cx - cut.dx) ** 2 + (cy - cut.dy) ** 2 <= r * r) continue;
       out.push([x, y]);
     }
   return out;
 }
 
-function PixelDisc({ r, color, light, cut, glow, className, style }: { r: number; color: string; light?: string; cut?: { dx: number; dy: number }; glow?: string; className?: string; style?: React.CSSProperties }) {
+function PixelDisc({ r, color, light, glow, className, style }: { r: number; color: string; light?: string; glow?: string; className?: string; style?: React.CSSProperties }) {
   const pad = glow ? 2 : 0;
   const n = r * 2 + pad * 2;
   return (
     <svg viewBox={`0 0 ${n} ${n}`} width={n * PX} height={n * PX} shapeRendering="crispEdges" className={className} style={style} aria-hidden>
       {glow && disc(r + pad).map(([x, y]) => <rect key={`g${x}-${y}`} x={x} y={y} width={1} height={1} fill={glow} />)}
-      {disc(r, cut).map(([x, y]) => (
+      {disc(r).map(([x, y]) => (
         <rect key={`${x}-${y}`} x={x + pad} y={y + pad} width={1} height={1} fill={light && x < r && y < r && (x - r / 2) ** 2 + (y - r / 2) ** 2 < (r / 2.5) ** 2 ? light : color} />
       ))}
+    </svg>
+  );
+}
+
+/**
+ * The real moon (`moonPhase`, the user's ask): each pixel row lit from the terminator on, which runs
+ * from the right edge (new) through the middle (quarter) to the left edge (full) and back; the dark
+ * part stays faintly visible, like earthshine. Waxing is lit on the right, waning on the left.
+ */
+function PixelMoon({ r, phase, style }: { r: number; phase: number; style?: React.CSSProperties }) {
+  const n = r * 2;
+  const cos = Math.cos(2 * Math.PI * phase);
+  const px: React.ReactNode[] = [];
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const cx = x + 0.5 - r;
+      const cy = y + 0.5 - r;
+      if (cx * cx + cy * cy > r * r) continue;
+      const edge = Math.sqrt(r * r - cy * cy) * cos;
+      const lit = phase < 0.5 ? cx > edge : cx < -edge;
+      px.push(<rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={lit ? "#f4f0d8" : "rgba(160,176,216,0.22)"} />);
+    }
+  return (
+    <svg viewBox={`0 0 ${n} ${n}`} width={n * PX} height={n * PX} shapeRendering="crispEdges" className="absolute" style={style} aria-hidden>
+      {px}
     </svg>
   );
 }
@@ -125,14 +151,14 @@ function Skyline({ time, height }: { time: TimeOfDay; height: number }) {
   const place: React.CSSProperties = { left: `${4 + t * 92}%`, bottom: centre - size / 2, translate: "-50% 0" };
   const disc =
     body === "moon" ? (
-      <PixelDisc r={5} color="#f4f0d8" cut={{ dx: 3, dy: -2 }} className="absolute" style={place} />
+      <PixelMoon r={5} phase={moonPhase()} style={place} />
     ) : time === "dusk" ? (
       <PixelDisc r={6} color="#ff8a48" light="#ffb070" glow="rgba(255,200,120,0.35)" className="absolute" style={place} />
     ) : (
       <PixelDisc r={4} color="#ffd850" light="#fff4a8" glow="rgba(255,240,170,0.45)" className="absolute" style={place} />
     );
   return (
-    <div data-testid="sky" data-body={body} data-t={t.toFixed(3)} className="contents">
+    <div data-testid="sky" data-body={body} data-t={t.toFixed(3)} data-moon={body === "moon" ? moonName() : undefined} className="contents">
       {time === "night" &&
         STARS.map(([left, top], i) => (
           <span
@@ -286,8 +312,12 @@ export function GrassScene({
   children,
   ...props
 }: { sceneRef?: React.Ref<HTMLElement>; height: number; middle?: React.ReactNode; children?: React.ReactNode } & React.HTMLAttributes<HTMLElement> & { "data-testid"?: string }) {
-  // The sky follows the game's time of day (dusk orange, night blue).
+  // The sky follows the game's time of day (dusk orange, night blue); the horizon the week's region.
   const time = useTimeOfDay();
+  const region = useRegion();
+  const scenery = sceneryOf(region?.id);
+  const hills = scenery?.hills ? hazed(scenery.hills, time) : GROUND[time].hills;
+  const hillHeight = scenery?.hillHeight ?? 24;
   return (
     <section
       ref={sceneRef}
@@ -296,8 +326,21 @@ export function GrassScene({
       style={{ ...PIXEL_FONT, height, background: GRASS_SKY[time] }}
     >
       <Skyline time={time} height={height} />
-      {/* distant hills */}
-      <div className="absolute inset-x-0 bottom-[42px] h-6" style={{ background: GROUND[time].hills, clipPath: "polygon(0 60%,8% 30%,18% 55%,30% 20%,42% 50%,55% 25%,68% 55%,80% 15%,92% 45%,100% 30%,100% 100%,0 100%)" }} />
+      {/* the region's sea, with a line of waves */}
+      {scenery?.sea && (
+        <div className="absolute inset-x-0 bottom-[42px] h-[30px]" style={{ background: hazed(scenery.sea, time) }}>
+          <div className="h-[3px]" style={{ background: hazed("#e8f4ff", time), opacity: 0.6, maskImage: "repeating-linear-gradient(90deg,#000 0 12px,transparent 12px 20px)" }} />
+        </div>
+      )}
+      {/* the region's landmarks, far away on the horizon */}
+      <RegionLandmarks id={region?.id} time={time} bottom={scenery?.sea ? 66 : 60} />
+      {/* distant hills (none at sea, unless the region has its own: a beach) */}
+      {(!scenery?.sea || scenery.hills) && (
+        <div
+          className="absolute inset-x-0 bottom-[42px]"
+          style={{ height: hillHeight, background: hills, clipPath: scenery?.hillShape ?? "polygon(0 60%,8% 30%,18% 55%,30% 20%,42% 50%,55% 25%,68% 55%,80% 15%,92% 45%,100% 30%,100% 100%,0 100%)" }}
+        />
+      )}
       {/* back row, offset half a tuft */}
       <div className="absolute bottom-[22px] flex" style={{ left: -TUFT_W / 2 }}>
         {Array.from({ length: PER_ROW }, (_, i) => (
@@ -331,11 +374,17 @@ export function shownTufts(scene: HTMLElement) {
 
 export const BANNER_HEIGHT = 132;
 
+/**
+ * The grass banner, always on the device (the user's ask): calm while nothing waits (no rustling, no
+ * text); a drop makes the grass rustle and asks you to take a look. The week's region in the top right.
+ */
 export function GrassBanner({ waiting, searching, onOpen }: { waiting: number; searching?: boolean; onOpen?: () => void }) {
   const layer = useRef<HTMLElement>(null);
+  const region = useRegion();
+  const calm = !waiting && !searching;
   useEffect(() => {
     const el = layer.current;
-    if (!el || reduced()) return;
+    if (!el || reduced() || calm) return;
     // Busier grass with more waiting; while searching, it all goes.
     const every = searching ? 260 : Math.max(450, 1300 - waiting * 120);
     return everyDrawnTick(every, () => {
@@ -344,15 +393,27 @@ export function GrassBanner({ waiting, searching, onOpen }: { waiting: number; s
       const n = searching ? 2 : 1;
       for (let i = 0; i < n; i++) rustle(shown[Math.floor(Math.random() * shown.length)], el);
     });
-  }, [waiting, searching]);
+  }, [waiting, searching, calm]);
 
   const text = searching ? "Looking in the grass…" : waiting === 1 ? "Something is moving in the grass!" : `${waiting} wild creatures wait in the grass!`;
   return (
-    <GrassScene sceneRef={layer} height={BANNER_HEIGHT} data-testid={searching ? "encounter-searching" : "encounter-waiting"}>
+    <GrassScene sceneRef={layer} height={BANNER_HEIGHT} data-testid={searching ? "encounter-searching" : calm ? "encounter-calm" : "encounter-waiting"}>
       <div className="relative z-10 flex items-start gap-3 p-3">
-        <div className={`${pixelBox} min-w-0 w-fit px-3 py-1.5 text-[17px] leading-6`}>{text}</div>
+        {!calm && <div className={`${pixelBox} min-w-0 w-fit px-3 py-1.5 text-[17px] leading-6`}>{text}</div>}
         <div className="flex-1" />
-        {onOpen && !searching && <CommandButton label="Take a look" color="#e86838" className="shrink-0 px-3 py-1 text-[16px]" onClick={onOpen} data-testid="encounter-open" />}
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          {region && (
+            <span
+              className="border-2 border-[#283040] bg-[#f8f8f0]/90 px-1.5 text-[12px] leading-[18px] text-[#283040]"
+              title={`Region of the week: ${region.title}. Its regional forms show up in the grass until Monday.`}
+              data-testid="region-label"
+              data-region={region.id}
+            >
+              {region.title}
+            </span>
+          )}
+          {onOpen && !searching && !calm && <CommandButton label="Take a look" color="#e86838" className="px-3 py-1 text-[16px]" onClick={onOpen} data-testid="encounter-open" />}
+        </div>
       </div>
     </GrassScene>
   );

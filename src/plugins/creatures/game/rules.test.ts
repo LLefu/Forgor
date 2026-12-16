@@ -3,7 +3,7 @@ import { buildDex } from "../dex/build";
 import { createDex, memorySource } from "../dex/client";
 import { STARTER, STARTER_BASE, STARTER_SPRITES } from "../dex/starter";
 import { makeCreature } from "./create";
-import { MAX_SIZE, levelForXp, levelProgress, measure, movesAtLevel, natureMultiplier, seededRng, sizeFor, sizeLabel, statValue, statsOf, xpForLevel } from "./rules";
+import { MAX_SIZE, levelForXp, levelProgress, measure, movesAtLevel, natureMultiplier, rememberedMoves, seededRng, sizeFor, sizeLabel, statValue, statsOf, xpForLevel } from "./rules";
 
 const dex = () => createDex({ base: STARTER_BASE, source: memorySource(buildDex(STARTER, { base: STARTER_BASE, spriteBase: STARTER_SPRITES })) });
 
@@ -45,6 +45,17 @@ describe("moves", () => {
     expect(movesAtLevel(blazefox, 1)).toEqual(["ember", "growl", "tackle"]);
     expect(movesAtLevel(blazefox, 5)).toEqual(["ember", "growl", "tackle"]);
     expect(movesAtLevel(blazefox, 40)).toEqual(["tackle", "fire-fang", "quick-attack", "flamethrower"]);
+  });
+
+  it("are never forgotten: what it has known, or for a creature from before, its level's level-up moves", async () => {
+    const blazefox = await dex().get("pokemon", 2);
+    const four = ["tackle", "fire-fang", "quick-attack", "flamethrower"].map((name) => ({ name, pp: 10, maxPp: 10 }));
+    expect(rememberedMoves({ knownMoves: ["growl", "tackle"], moves: four, level: 40 }, blazefox)).toEqual(["growl", "tackle", "fire-fang", "quick-attack", "flamethrower"]);
+    const before = rememberedMoves({ knownMoves: null, moves: four, level: 40 }, blazefox);
+    expect(before).toEqual(expect.arrayContaining(["ember", "growl", "tackle", "fire-fang", "quick-attack", "flamethrower"]));
+    expect(new Set(before).size).toBe(before.length);
+    // Nothing above its level.
+    expect(rememberedMoves({ knownMoves: null, moves: four.slice(0, 1), level: 1 }, blazefox)).toEqual(["ember", "growl", "tackle"]);
   });
 });
 
