@@ -212,6 +212,7 @@ export function newCreature(input: NewCreatureInput): OwnedCreature {
     // Set when it becomes someone's (a starter chosen, a wild one caught).
     trainer: null,
     heldItem: null,
+    egg: null,
     caughtAt: (input.now ?? new Date()).toISOString(),
     origin: input.origin,
   };

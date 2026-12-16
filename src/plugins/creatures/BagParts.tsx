@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Backpack, Minus, Plus, Store, X } from "lucide-react";
+import { Tooltip as T } from "radix-ui";
+import { usePortalContainer } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { showError } from "@/components/Toasts";
 import type { PlacedCreature } from "@/data/creatures";
@@ -15,6 +17,8 @@ import { DEVICE, PixelBar, Plate, SquareButton, pixelBox, HEADING, SMALL_COMMAND
 import { idOf, refreshSave, shownName, spriteOf, title, useCreatureSprites, useSave, useSpeciesById } from "./shared";
 import { closeBag, openBag, openBagFor, openShop, useCreatures, useDex, useDexKey } from "./state";
 import { TRADE_ITEM_DRAG, offerItem, tradeAction, useTrade } from "./tradeState";
+import { PIXEL_CARD } from "./DexEntries";
+import { PIXEL_FONT } from "./PixelUi";
 
 /**
  * The bag and the shop, in the device's look: both slide up over the team and PC like the Dex, their
@@ -522,7 +526,8 @@ const plural = (name: string) => (/(s|x|sh|ch)$/i.test(name) ? `${name}es` : /[^
 /** Picking the creature to use the item on, or to give it to (your team, like the games). */
 function PickCreature({ item, action, setAction, say }: { item: Item; action: Action; setAction: (a: Action | null) => void; say: (l: string[]) => void }) {
   const save = useSave();
-  const team = (save.data ?? []).filter((c) => c.at.place === "team");
+  // Eggs take no items.
+  const team = (save.data ?? []).filter((c) => c.at.place === "team" && !c.egg);
   const [busy, setBusy] = useState(false);
   const use = itemUseOf(item);
   const picked = team.find((c) => c.id === action.creature);
@@ -658,6 +663,31 @@ async function give(item: { name: string; id: number }, c: PlacedCreature) {
  * next to it (items drag onto the slot, or click to give); drag the item out onto the bag to take it
  * back, or × to do the same.
  */
+/**
+ * A held item's hover card in the device's look: its picture, name and what it does (the API's short
+ * effect), plus what clicking the slot does. Nothing held = no card (the slot's title says what to do).
+ */
+function ItemHover({ item, name, hint, children }: { item: Item | null | undefined; name: string | null; hint: string | null; children: React.ReactElement }) {
+  const container = usePortalContainer();
+  if (!name) return children;
+  const effect = item ? itemEffect(item) : "";
+  return (
+    <T.Root delayDuration={200}>
+      <T.Trigger asChild>{children}</T.Trigger>
+      <T.Portal container={container}>
+        <T.Content side="bottom" align="start" sideOffset={8} collisionPadding={8} className={cn("pixel-device z-50 w-64 space-y-1.5 p-3 text-[13px]", PIXEL_CARD)} style={PIXEL_FONT} data-testid="held-item-hover">
+          <div className="flex items-center gap-2">
+            <ItemIcon item={item ?? undefined} className="size-8" />
+            <span className="text-[16px] font-semibold">{name}</span>
+          </div>
+          <p className="leading-snug">{effect || "No description."}</p>
+          {hint && <p className="text-[12px] text-(--dev-muted,#606878)">{hint}</p>}
+        </T.Content>
+      </T.Portal>
+    </T.Root>
+  );
+}
+
 export function HeldItemSlot({ creature: c, foreign }: { creature: PlacedCreature; foreign?: boolean }) {
   const item = useHeldItem(c.heldItem);
   const giving = useCreatures((s) => s.bagOpen && s.giving === c.id);
@@ -671,10 +701,12 @@ export function HeldItemSlot({ creature: c, foreign }: { creature: PlacedCreatur
   const locked = foreign || fighting;
   return (
     <div className="flex items-center justify-center gap-2" data-testid="creature-held-item">
+      <ItemHover item={item} name={name} hint={foreign ? null : fighting ? "Not during a battle" : giving ? "Click to close the bag" : "Click to change it, drag it back to the bag"}>
       <button
         type="button"
         disabled={locked && !c.heldItem}
-        title={foreign ? (name ?? "Holds nothing") : fighting ? "Not during a battle" : giving ? "Close the bag" : c.heldItem ? "Change the held item" : "Give it an item to hold"}
+        // A held item has a hover card instead (`ItemHover`).
+        title={c.heldItem ? undefined : foreign ? "Holds nothing" : fighting ? "Not during a battle" : giving ? "Close the bag" : "Give it an item to hold"}
         onClick={() => {
           if (locked) return;
           if (giving) closeBag();
@@ -713,6 +745,7 @@ export function HeldItemSlot({ creature: c, foreign }: { creature: PlacedCreatur
       >
         {c.heldItem ? <ItemIcon item={item ?? undefined} className="size-9" /> : <Plus className="size-4 text-(--dev-muted)" aria-hidden />}
       </button>
+      </ItemHover>
       <div className="min-w-0 text-left leading-tight">
         <div className="text-[11px] uppercase tracking-wider text-(--dev-muted)">Held item</div>
         <div className="flex items-center gap-1.5 text-[15px]">

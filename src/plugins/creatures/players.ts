@@ -53,7 +53,7 @@ export function countBattle(result: { won: boolean; caught: boolean }) {
 /** Your highest-level creature (team before PC, then the one you've had longest). */
 export function bestOf(owned: PlacedCreature[]): BestCreature | null {
   const order = (c: PlacedCreature) => (c.at.place === "team" ? 0 : 1);
-  const best = [...owned].sort((a, b) => b.level - a.level || order(a) - order(b) || a.caughtAt.localeCompare(b.caughtAt))[0];
+  const best = owned.filter((c) => !c.egg).sort((a, b) => b.level - a.level || order(a) - order(b) || a.caughtAt.localeCompare(b.caughtAt))[0];
   if (!best) return null;
   return {
     speciesId: best.speciesId,

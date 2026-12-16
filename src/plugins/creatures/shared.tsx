@@ -101,7 +101,9 @@ export const spriteOf = (shiny: boolean, sprites: { front_default: string | null
   sprites && ((shiny && sprites.front_shiny) || sprites.front_default);
 
 /** Its nickname, else its species' name (the number while that loads). */
-export const shownName = (c: Pick<OwnedCreature, "nickname" | "speciesId">, species: Species | undefined) => c.nickname ?? (species ? speciesName(species) : number(c.speciesId));
+/** Its nickname, else its species' name; an egg is just "Egg" (the games don't tell what's inside). */
+export const shownName = (c: Pick<OwnedCreature, "nickname" | "speciesId"> & { egg?: OwnedCreature["egg"] }, species: Species | undefined) =>
+  c.egg ? "Egg" : (c.nickname ?? (species ? speciesName(species) : number(c.speciesId)));
 
 // ── Opening the Dex ─────────────────────────────────────────────────────────
 
@@ -124,7 +126,8 @@ export function showInDex(target: DexTarget) {
 /** Opens the Dex on the Creatures page (shown where it is, else in a tab), on an entry when given. */
 export function openDex(target?: DexTarget) {
   if (target) showInDex(target);
-  else useCreatures.setState({ ...NO_LAYER, dexOpen: true });
+  // Opened plainly (the Dex button): nothing picked, so only the first generation is open and loads.
+  else useCreatures.setState({ ...NO_LAYER, dexOpen: true, selected: null });
   useUI.getState().setView(pluginView(PLUGIN, "game"));
 }
 

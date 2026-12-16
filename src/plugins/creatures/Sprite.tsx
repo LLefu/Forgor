@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { noteDrawn, useTrueSize } from "./trueSize";
 import { cn } from "@/lib/utils";
 import { FALLBACK_SPRITE } from "./dex/sprites";
 
@@ -111,6 +112,7 @@ export function Sprite({
   trim,
   scaleFor,
   anchor = "center",
+  upscale,
 }: {
   src: string | null | undefined;
   alt: string;
@@ -119,20 +121,31 @@ export function Sprite({
   trim?: boolean;
   scaleFor?: (bounds: SpriteBounds, box: { w: number; h: number }) => number;
   anchor?: "center" | "bottom";
+  /** Trimmed and zoomed to fill its box instead of at its true size (the sidebar's tiny sprites). */
+  upscale?: boolean;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
   const missing = !src || failed === src;
+  // True size (trueSize.ts) for pixel sprites, never artwork; `upscale` keeps the old trim and zoom.
+  const trueSize = !smooth && !upscale;
+  if (upscale) trim = true;
+  const boxed = trim || trueSize;
+  if (trueSize) trim = false;
   const url = missing ? FALLBACK_SPRITE : src;
-  const bounds = useSpriteBounds(trim ? url : null);
+  const bounds = useSpriteBounds(boxed ? url : null);
+  const { maxW, maxH } = useTrueSize();
+  useEffect(() => {
+    if (trueSize && bounds) noteDrawn(bounds.w / bounds.nw, bounds.h / bounds.nh);
+  }, [trueSize, bounds]);
   const box = useRef<HTMLElement>(null);
-  const [size, setSize] = useState<{ w: number; h: number; nw: number } | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number; nw: number; nh: number } | null>(null);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const img = el instanceof HTMLImageElement ? el : el.querySelector("img");
     const measure = () => setSize((old) => {
-      const next = { w: el.clientWidth, h: el.clientHeight, nw: img?.naturalWidth ?? 0 };
-      return old && old.w === next.w && old.h === next.h && old.nw === next.nw ? old : next;
+      const next = { w: el.clientWidth, h: el.clientHeight, nw: img?.naturalWidth ?? 0, nh: img?.naturalHeight ?? 0 };
+      return old && old.w === next.w && old.h === next.h && old.nw === next.nw && old.nh === next.nh ? old : next;
     });
     measure();
     img?.addEventListener("load", measure);
@@ -142,11 +155,11 @@ export function Sprite({
       img?.removeEventListener("load", measure);
       watch.disconnect();
     };
-  }, [url, trim]);
+  }, [url, boxed]);
 
   const img = (style: React.CSSProperties | undefined, scale: number | null, extra?: string) => (
     <img
-      ref={trim ? undefined : (box as React.RefObject<HTMLImageElement>)}
+      ref={boxed ? undefined : (box as React.RefObject<HTMLImageElement>)}
       src={url}
       alt={alt}
       title={missing ? `${alt}: no picture${src ? ` at ${src}` : ""}` : undefined}
@@ -160,6 +173,31 @@ export function Sprite({
 
   // Still loading (undefined, unlike null = no picture): an empty space of the same size, not the egg.
   if (src === undefined) return <span className={cn("block shrink-0", className)} aria-hidden data-loading />;
+
+  if (trueSize) {
+    // One scale for every sprite in boxes of this size: the largest drawn creature seen fills the
+    // box (with a pixel to spare), the rest in proportion; each drawn part centred (or standing on
+    // the bottom). A picture that can't be read counts as drawn edge to edge.
+    const b = bounds ?? (size?.nw && size.nh ? { x: 0, y: 0, w: size.nw, h: size.nh, nw: size.nw, nh: size.nh } : null);
+    const scale = b && size?.w && size.h ? Math.min((size.w - 2) / (maxW * b.nw), (size.h - 2) / (maxH * b.nh), size.w / b.w, size.h / b.h) : null;
+    return (
+      <span ref={box as React.RefObject<HTMLSpanElement>} className={cn("relative block shrink-0 overflow-hidden", className)}>
+        {scale === null || !b || !size
+          ? img({ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", visibility: "hidden" }, null)
+          : img(
+              {
+                position: "absolute",
+                maxWidth: "none",
+                width: b.nw * scale,
+                height: b.nh * scale,
+                left: (size.w - b.w * scale) / 2 - b.x * scale,
+                top: (anchor === "bottom" ? size.h - b.h * scale : (size.h - b.h * scale) / 2) - b.y * scale,
+              },
+              scale,
+            )}
+      </span>
+    );
+  }
 
   if (!trim) return img(undefined, size?.nw ? size.w / size.nw : null, cn("object-contain", className));
 

@@ -9,6 +9,9 @@ import { shownName, spriteOf, useCreatureSprites, useSave, useSpeciesById } from
 import { PLUGIN, loadCreatures, useCreatures } from "./state";
 import { Sprite } from "./Sprite";
 import { Grass } from "./Grass";
+import { EggSprite } from "./Egg";
+import { crackStage, eggWords } from "./game/breeding";
+import { PIXEL_FONT } from "./PixelUi";
 import { loadEncounters, openEncounter, useEncounters } from "./encounterState";
 
 /**
@@ -61,10 +64,28 @@ function Member({ creature: c, className, testId = "sidebar-team-member" }: { cr
   const species = useSpeciesById(c.speciesId);
   const sprites = useCreatureSprites(c);
   const name = shownName(c, species.data);
+  if (c.egg) return <EggMember creature={c} className={className} testId={testId} />;
   return (
     <Tooltip content={`${name} · Lv. ${c.level}`} side="right">
       <button onClick={() => open(c)} className={cn("grid shrink-0 place-items-center rounded-md hover:bg-foreground/[0.06]", className)} aria-label={name} data-testid={testId}>
-        <Sprite src={spriteOf(c.shiny, sprites)} alt={name} trim className={cn("size-full", c.hp <= 0 && "opacity-40 grayscale")} />
+        <Sprite src={spriteOf(c.shiny, sprites)} alt={name} upscale className={cn("size-full", c.hp <= 0 && "opacity-40 grayscale")} />
+      </button>
+    </Tooltip>
+  );
+}
+
+/** An egg in the team: its cracks show how close it is; a "!" over it once it's ready (open the page to hatch it). */
+function EggMember({ creature: c, className, testId }: { creature: PlacedCreature; className: string; testId: string }) {
+  const ready = !!c.egg && c.egg.left <= 0;
+  return (
+    <Tooltip content={ready ? "Egg · it's hatching! Open Creatures to see." : `Egg · ${eggWords(c.egg!)}`} side="right">
+      <button onClick={() => open(c)} className={cn("relative grid shrink-0 place-items-center rounded-md hover:bg-foreground/[0.06]", className)} aria-label="Egg" data-testid={testId} data-egg-ready={ready || undefined}>
+        <EggSprite stage={crackStage(c.egg!)} wobble={ready} className="size-[70%]" />
+        {ready && (
+          <span className="absolute -top-0.5 left-1/2 -translate-x-1/2 text-[13px] font-bold leading-none text-amber-500" style={PIXEL_FONT} data-testid="sidebar-egg-ready">
+            !
+          </span>
+        )}
       </button>
     </Tooltip>
   );

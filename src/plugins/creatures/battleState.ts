@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { timeOfDay } from "./game/time";
-import { DEFAULT_BALL, addOwned, listOwned, setFriendship, setHeldItem, updateOwned, type PlacedCreature } from "@/data/creatures";
+import { DEFAULT_BALL, addOwned, listOwned, setAbility, setFriendship, setHeldItem, updateOwned, type PlacedCreature } from "@/data/creatures";
 import { showError } from "@/components/Toasts";
 import { queryClient } from "@/app/queries";
 import type { Dex } from "./dex/client";
@@ -227,7 +227,8 @@ export async function startBattle() {
     await loadCreatures();
     const dex = currentDex();
     const owned = await listOwned();
-    const team = owned.filter((c) => c.at.place === "team");
+    // Eggs stay out of battles.
+    const team = owned.filter((c) => c.at.place === "team" && !c.egg);
     const { WildBattle } = await import("./battle/engine");
     const battle = new WildBattle({
       team: await Promise.all(team.map((c) => fighterOf(dex, c))),
@@ -370,7 +371,7 @@ async function dropItem(dex: Dex, pokemon: Pokemon, name: string | null | undefi
  * are still standing; then levels, moves and evolutions. No Exp. Share.
  */
 async function reward(dex: Dex, defeated: Pokemon, defeatedLevel: number, participants: string[], say: (line: string) => Promise<void>) {
-  const standing = (await listOwned()).filter((c) => c.at.place === "team" && c.hp > 0);
+  const standing = (await listOwned()).filter((c) => c.at.place === "team" && !c.egg && c.hp > 0);
   const team = standing.filter((c) => participants.includes(c.id));
   // A held Exp. Share: half of what it would get had it fought alone, without fighting (no effort values).
   const sharing = standing.filter((c) => !participants.includes(c.id) && c.heldItem === EXP_SHARE);
@@ -510,7 +511,8 @@ async function evolve(dex: Dex, c: PlacedCreature, f: Fighter, into: { name: str
  */
 export async function evolveTraded(id: string, partner: string | null, say: (line: string) => Promise<void>): Promise<boolean> {
   const c = (await listOwned()).find((x) => x.id === id);
-  if (!c) return false;
+  // An egg doesn't evolve by trading (the games: it isn't a creature yet).
+  if (!c || c.egg) return false;
   const dex = currentDex();
   const f = await fighterOf(dex, c);
   const chain = f.species.evolution_chain ? await dex.follow("evolution-chain", f.species.evolution_chain).catch(() => null) : null;
@@ -539,6 +541,7 @@ export async function applyItemOutside(item: { name: string; id: number }, creat
   if (countOf(item.name) < 1) throw new Error("You don't have any left.");
   const c = (await listOwned()).find((x) => x.id === creatureId);
   if (!c) throw new Error("That creature isn't in your save any more.");
+  if (c.egg) throw new Error("It won't have any effect on an Egg.");
   const dex = currentDex();
   const [it, f] = await Promise.all([dex.get("item", item.id), fighterOf(dex, c)]);
   const name = shownName(c, f);
@@ -565,6 +568,16 @@ export async function applyItemOutside(item: { name: string; id: number }, creat
       await grow(dex, { ...c, xp: Math.max(c.xp, xpForLevel(growth, c.level + 1)) }, f, name, say);
       return lines;
     }
+    if (use.kind === "ability-patch") {
+      // Gen IX's Ability Patch: to the hidden ability, or back to the first normal one.
+      const hidden = f.pokemon.abilities.find((a) => a.is_hidden && a.ability)?.ability?.name;
+      const normal = f.pokemon.abilities.filter((a) => !a.is_hidden && a.ability).sort((a, b) => a.slot - b.slot)[0]?.ability?.name;
+      const to = c.hiddenAbility ? normal : hidden;
+      if (!to || to === c.ability) throw new Error("It won't have any effect.");
+      await setAbility(c.id, to, !c.hiddenAbility);
+      await takeItem(it.name);
+      return [`${name}'s ability became ${to.replace(/-/g, " ").replace(/\b\w/g, (x) => x.toUpperCase())}!`];
+    }
     const done = applyUse(c, use, name, statsOf(f.pokemon, c, f.nature).hp, move);
     await updateOwned({ ...c, ...done.creature });
     await takeItem(it.name);
@@ -580,6 +593,7 @@ export async function giveItem(item: { name: string; id: number }, creatureId: s
   await loadBag();
   const c = (await listOwned()).find((x) => x.id === creatureId);
   if (!c) throw new Error("That creature isn't in your save any more.");
+  if (c.egg) throw new Error("An Egg can't hold an item.");
   if (c.heldItem === item.name) throw new Error("It's holding one already.");
   await takeItem(item.name);
   const old = c.heldItem;

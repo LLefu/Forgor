@@ -13,6 +13,7 @@ import { startingFriendship } from "./game/rules";
 import { findWild, type WildEncounter } from "./game/wild";
 import { PLUGIN, dexFor, loadCreatures, useCreatures } from "./state";
 import { SAVE_KEY } from "./shared";
+import { checkDaycare, incubate } from "./daycare";
 
 /**
  * The drops and the encounters waiting (plugin storage `encounters`). Checked in the main window
@@ -74,7 +75,7 @@ export function startEncounters(): () => void {
     if (stopped) return;
     const before = useEncounters.getState();
     // Only once there's a team (a starter chosen): until then the schedule just moves along.
-    const hasTeam = (await listOwned()).some((c) => c.at.place === "team");
+    const hasTeam = (await listOwned()).some((c) => c.at.place === "team" && !c.egg);
     const { schedule, drops } = collectDrops(before, new Date());
     useEncounters.setState(
       hasTeam
@@ -87,8 +88,11 @@ export function startEncounters(): () => void {
       if (!locked && elapsed > 0 && elapsed <= MAX_TICK_GAP) {
         await heal(elapsed).catch((e: unknown) => console.warn("[creatures] healing:", e));
         await befriend(elapsed).catch((e: unknown) => console.warn("[creatures] friendship:", e));
+        if (await incubate(elapsed).catch((e: unknown) => void console.warn("[creatures] eggs:", e))) await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
       }
     }
+    // The daycare runs on the clock, locked or not.
+    await checkDaycare().catch((e: unknown) => console.warn("[creatures] daycare:", e));
     await save();
   };
   const run = (elapsed: number) => {
@@ -115,6 +119,7 @@ export async function healFully() {
   await loadCreatures();
   const dex = dexFor(useCreatures.getState().api);
   for (const c of await listOwned()) {
+    if (c.egg) continue;
     const hp = await maxHpOf(dex, c);
     const moves = c.moves.map((m) => ({ ...m, pp: m.maxPp }));
     if (hp === c.hp && c.status === null && moves.every((m, i) => m.pp === c.moves[i].pp)) continue;
@@ -136,6 +141,7 @@ async function heal(elapsed: number) {
   const dex = dexFor(useCreatures.getState().api);
   let changed = false;
   for (const c of await listOwned()) {
+    if (c.egg) continue;
     const max = await maxHpOf(dex, c);
     const hp = healStep(max, c.hp, elapsed);
     const moves = c.moves.map((m) => ({ ...m, pp: healStep(m.maxPp, m.pp, elapsed) }));
@@ -156,7 +162,8 @@ async function befriend(elapsed: number) {
   await loadCreatures();
   const dex = dexFor(useCreatures.getState().api);
   const filled = await fillFriendship(async (id) => startingFriendship(await dex.get("pokemon-species", id)));
-  const lead = (await listOwned()).find((c) => c.at.place === "team" && c.at.slot === 0);
+  // The first hatched creature leads (an egg in front doesn't).
+  const lead = (await listOwned()).find((c) => c.at.place === "team" && !c.egg);
   // A Soothe Bell makes it grow half again as fast.
   const pace = lead?.heldItem === SOOTHE_BELL ? 1.5 : 1;
   const gain = lead && lead.friendship < MAX_FRIENDSHIP && Math.random() < (elapsed * pace) / FRIENDSHIP_EVERY;
@@ -173,7 +180,7 @@ export async function openEncounter() {
   useEncounters.setState({ opening: true });
   try {
     await loadCreatures();
-    const team = (await listOwned()).filter((c) => c.at.place === "team");
+    const team = (await listOwned()).filter((c) => c.at.place === "team" && !c.egg);
     const found = await findWild(dexFor(useCreatures.getState().api), team.map((c) => c.level), undefined, { hiddenChance: hiddenChance(s.streak) });
     useEncounters.setState((x) => ({ current: found, waiting: Math.max(0, x.waiting - 1) }));
     await save();

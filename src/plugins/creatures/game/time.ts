@@ -25,3 +25,15 @@ export function nextChange(at: Date = new Date()): string {
 
 /** Whether an evolution's `time_of_day` ("" = any) fits now. */
 export const timeFits = (wanted: string, now: TimeOfDay) => !wanted || wanted === now;
+
+/**
+ * Where the sun or moon is (the banner's sky, live): the sun crosses from the first drop (8:45,
+ * rising on the left) to the last (16:30, setting on the right), the moon the night after. `t` 0–1
+ * along its way.
+ */
+export function skyBody(at: Date = new Date()): { body: "sun" | "moon"; t: number } {
+  const m = at.getHours() * 60 + at.getMinutes() + at.getSeconds() / 60;
+  if (m >= NIGHT_UNTIL && m < NIGHT_FROM) return { body: "sun", t: (m - NIGHT_UNTIL) / (NIGHT_FROM - NIGHT_UNTIL) };
+  const night = 24 * 60 - NIGHT_FROM + NIGHT_UNTIL;
+  return { body: "moon", t: ((m - NIGHT_FROM + 24 * 60) % (24 * 60)) / night };
+}

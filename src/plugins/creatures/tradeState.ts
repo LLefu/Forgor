@@ -132,14 +132,15 @@ function sendOffer(patch: Partial<OfferBody>): Promise<void> {
   return run;
 }
 
-/** Offers one of your creatures (null = none); never your only one. */
+/** Offers one of your creatures or eggs (null = none); never your only hatched one. */
 export async function offerCreature(id: string | null) {
   if (id === null) return sendOffer({ creature: null });
   if (useTrade.getState().session?.mine?.creature?.id === id) return;
   const owned = await listOwned();
   const c = owned.find((x) => x.id === id);
   if (!c) throw new Error("That creature isn't in your save any more.");
-  if (owned.length === 1) throw new Error("You can't trade away your only creature.");
+  if (!c.egg && !owned.some((x) => x.id !== id && !x.egg)) throw new Error("You can't trade away your only creature.");
+  if (c.at.place === "daycare") throw new Error("Take it out of the daycare first.");
   const { at: _at, ...creature } = c;
   return sendOffer({ creature });
 }

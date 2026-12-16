@@ -53,7 +53,7 @@ function Wild() {
   const name = shownName(c, species.data);
   const starting = useBattle((s) => s.busy);
   const save = useSave();
-  const canFight = !save.data || save.data.some((o) => o.at.place === "team" && o.hp > 0);
+  const canFight = !save.data || save.data.some((o) => o.at.place === "team" && !o.egg && o.hp > 0);
   const sprites = useCreatureSprites(c);
   const src = spriteOf(c.shiny, sprites);
   const scene = useRef<HTMLElement>(null);

@@ -624,6 +624,10 @@ test("Creatures: buying in the shop, using and giving items from the bag", async
   // Closing the bag shows the creature again (the starter is the one picked), holding it near the top.
   await page.getByTestId("open-bag").click();
   await expect(page.getByTestId("creature-held-slot")).toHaveAttribute("data-item", "poke-ball");
+  // Hovering it says what it is and does.
+  await page.getByTestId("creature-held-slot").hover();
+  await expect(page.getByTestId("held-item-hover")).toContainText("Poké Ball");
+  await page.mouse.move(0, 0);
   await expect(page.getByTestId("creature-held-name")).toHaveText("Poké Ball");
   await page.getByTestId("creature-take-item").click();
   await expect(page.getByTestId("creature-held-name")).toHaveText("None");
@@ -1145,4 +1149,110 @@ test("Creatures: asking another player to trade; they decline", async ({ page })
   }, MISTY);
   await expect(page.getByTestId("duel-outgoing")).toHaveCount(0);
   await expect(page.getByText("Misty declined your request.")).toBeVisible();
+});
+
+test("Creatures: the daycare lays an egg four hours after two parents go in; it hatches in the team", async ({ page }) => {
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await page.getByTestId("nav-creatures").click();
+  await page.getByTestId("starter-card").filter({ hasText: "Puddlepup" }).click();
+  await page.getByTestId("trainer-name").fill("Ash");
+  await page.getByRole("button", { name: "Choose Puddlepup" }).click();
+  // A female Emberkit and a male Grovehorn (both Field) that knows Razor Leaf, Emberkit's egg move.
+  await page.evaluate(async () => {
+    const { makeCreature } = await import("/src/plugins/creatures/game/create.ts");
+    const { addOwned } = await import("/src/data/creatures.ts");
+    const { dexFor, useCreatures } = await import("/src/plugins/creatures/state.ts");
+    const { refreshSave } = await import("/src/plugins/creatures/shared.tsx");
+    const dex = dexFor(useCreatures.getState().api);
+    const mom = await makeCreature(dex, 1, 10, "debug");
+    const dad = await makeCreature(dex, 8, 30, "debug");
+    await addOwned({ ...mom, gender: "female", nickname: "Mom" });
+    await addOwned({ ...dad, gender: "male", nickname: "Dad", moves: [{ name: "razor-leaf", pp: 25, maxPp: 25 }] });
+    await refreshSave();
+  });
+  await expect(page.getByTestId("team-card")).toHaveCount(3);
+
+  await page.getByTestId("open-daycare").click();
+  await expect(page.getByTestId("daycare")).toBeVisible();
+  await page.getByTestId("team-card").filter({ hasText: "Mom" }).dragTo(page.getByTestId("daycare-slot").nth(0));
+  await expect(page.getByTestId("daycare-parent")).toHaveCount(1);
+  await page.getByTestId("team-card").filter({ hasText: "Dad" }).dragTo(page.getByTestId("daycare-slot").nth(1));
+  await expect(page.getByTestId("daycare-parent")).toHaveCount(2);
+  await expect(page.getByTestId("team-card")).toHaveCount(1);
+  // The timer runs on the clock: four hours.
+  await expect(page.getByTestId("daycare-timer")).toHaveText(/^3:5\d:\d\d$|^4:00:00$/);
+
+  // Four hours later (moved back in time here), the egg is there.
+  await page.evaluate(async () => {
+    const d = await import("/src/plugins/creatures/daycare.ts");
+    d.useDaycare.setState({ since: new Date(Date.now() - 4 * 3600_000 - 1000).toISOString() });
+    await d.checkDaycare();
+  });
+  await expect(page.getByTestId("daycare-status")).toContainText("An Egg is waiting in the nest");
+  await expect(page.getByTestId("daycare-egg-dot")).toBeVisible();
+  await page.getByTestId("daycare-take-egg").click();
+  await expect(page.getByTestId("daycare-note")).toContainText("went to your team");
+  // The next timer starts at once.
+  await expect(page.getByTestId("daycare-timer")).toBeVisible();
+
+  const egg = page.locator('[data-testid="team-card"][data-egg]');
+  await expect(egg).toHaveCount(1);
+  await egg.click();
+  await expect(page.getByTestId("egg-detail")).toBeVisible();
+  await expect(page.getByTestId("egg-words")).toContainText("long time to hatch");
+  await expect(page.getByTestId("egg-time")).toContainText("more in your team");
+  await expect(page.getByTestId("sidebar-team").getByTestId("egg-sprite")).toHaveCount(1);
+
+  // Warmed up (its time moved on here): the sidebar shows it's ready, and the page hatches it.
+  await page.evaluate(async () => {
+    const data = await import("/src/data/creatures.ts");
+    const { refreshSave } = await import("/src/plugins/creatures/shared.tsx");
+    const e = (await data.listOwned()).find((c) => c.egg)!;
+    await data.setEggLeft(e.id, 0);
+    await refreshSave();
+  });
+  await expect(page.getByTestId("sidebar-egg-ready")).toBeVisible();
+  await expect(page.getByTestId("hatching-text")).toHaveText("Emberkit hatched from the Egg!");
+  await page.getByTestId("hatching-continue").click();
+  await expect(page.getByTestId("hatching")).toHaveCount(0);
+  await expect(page.locator('[data-testid="team-card"][data-egg]')).toHaveCount(0);
+  const detail = page.getByTestId("creature-detail");
+  await expect(detail).toContainText("Hatched");
+  await expect(page.getByTestId("creature-trainer")).toContainText("Ash");
+  // Level 1, with the egg move its father knew.
+  await expect(detail).toContainText("Lv. 1");
+  await expect(page.getByTestId("creature-moves")).toContainText("Razor Leaf");
+});
+
+test("Creatures: two creatures that can't breed get no timer; the shop sells breeding items", async ({ page }) => {
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await page.getByTestId("nav-creatures").click();
+  await page.getByTestId("starter-card").filter({ hasText: "Puddlepup" }).click();
+  await page.getByTestId("trainer-name").fill("Ash");
+  await page.getByRole("button", { name: "Choose Puddlepup" }).click();
+  await page.evaluate(async () => {
+    const { makeCreature } = await import("/src/plugins/creatures/game/create.ts");
+    const { addOwned } = await import("/src/data/creatures.ts");
+    const { dexFor, useCreatures } = await import("/src/plugins/creatures/state.ts");
+    const { refreshSave } = await import("/src/plugins/creatures/shared.tsx");
+    const dex = dexFor(useCreatures.getState().api);
+    await addOwned({ ...(await makeCreature(dex, 1, 10, "debug")), gender: "female", nickname: "Ann" });
+    await addOwned({ ...(await makeCreature(dex, 2, 20, "debug")), gender: "female", nickname: "Bea" });
+    await refreshSave();
+  });
+  await page.getByTestId("open-daycare").click();
+  await page.getByTestId("team-card").filter({ hasText: "Ann" }).dragTo(page.getByTestId("daycare-slot").nth(0));
+  await expect(page.getByTestId("daycare-parent")).toHaveCount(1);
+  await page.getByTestId("team-card").filter({ hasText: "Bea" }).dragTo(page.getByTestId("daycare-slot").nth(1));
+  await expect(page.getByTestId("daycare-refusal")).toContainText("a female and a male");
+  await expect(page.getByTestId("daycare-timer")).toHaveCount(0);
+  // Out again: back to the team.
+  await page.getByTestId("daycare-parent").first().dragTo(page.getByTestId("team-slot").nth(3));
+  await expect(page.getByTestId("daycare-parent")).toHaveCount(1);
+
+  await page.getByTestId("open-shop").click();
+  await expect(page.locator('[data-testid="shop-item"][data-item="everstone"]')).toBeVisible();
+  await expect(page.locator('[data-testid="shop-item"][data-item="destiny-knot"]')).toBeVisible();
 });

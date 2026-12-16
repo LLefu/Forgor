@@ -1,5 +1,5 @@
 /** The gap between PC slots. */
-export const PC_GAP = 6;
+export const PC_GAP = 0;
 
 export type BoxFit = { cols: number; rows: number };
 

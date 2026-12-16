@@ -54,6 +54,11 @@ export const useCreatures = create<{
   item: number | null;
   /** The bag opened from a creature's held item: the side panel keeps that creature, items drag (or click) onto it. */
   giving: string | null;
+  /**
+   * The daycare (daycare.ts), in the side panel: not a layer over the team and PC, since parents are
+   * dragged in from there. Opening a layer closes it, and the other way round.
+   */
+  daycareOpen: boolean;
   /** Dev builds only: show the starter screen over an existing save (choosing there adds nothing, it just ends the preview). */
   starterPreview: boolean;
   /** You as a trainer (trainer.ts); null until you've chosen a name. */
@@ -77,13 +82,17 @@ export const useCreatures = create<{
   shopOpen: false,
   item: null,
   giving: null,
+  daycareOpen: false,
   starterPreview: false,
   trainer: null,
   trainerLoaded: false,
 }));
 
 /** Every layer that slides up over the team and PC, closed (only one is up at a time). */
-export const NO_LAYER = { dexOpen: false, playersOpen: false, bagOpen: false, shopOpen: false, giving: null } as const;
+export const NO_LAYER = { dexOpen: false, playersOpen: false, bagOpen: false, shopOpen: false, giving: null, daycareOpen: false } as const;
+/** The daycare in the side panel (the team and PC stay to drag parents from). */
+export const openDaycare = () => useCreatures.setState({ ...NO_LAYER, daycareOpen: true, peek: null });
+export const closeDaycare = () => useCreatures.setState({ daycareOpen: false });
 /** Your creature in the Creatures page's side panel. */
 export const showOwned = (id: string) => useCreatures.setState({ mine: id, peek: null, asideOpen: true, ...NO_LAYER });
 /** A species' Dex entry in the side panel (a wild creature's), from its species link. */

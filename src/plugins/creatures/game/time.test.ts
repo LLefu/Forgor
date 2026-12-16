@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextChange, timeFits, timeOfDay } from "./time";
+import { nextChange, skyBody, timeFits, timeOfDay } from "./time";
 
 const at = (h: number, m: number) => new Date(2026, 11, 16, h, m);
 
@@ -21,5 +21,19 @@ describe("time of day", () => {
     expect(timeFits("", "night")).toBe(true);
     expect(timeFits("night", "night")).toBe(true);
     expect(timeFits("day", "dusk")).toBe(false);
+  });
+});
+
+describe("skyBody", () => {
+  const at = (h: number, m: number) => new Date(2026, 11, 16, h, m);
+  it("the sun rises at the first drop and sets at the last", () => {
+    expect(skyBody(at(8, 45))).toEqual({ body: "sun", t: 0 });
+    expect(skyBody(at(12, 37)).t).toBeCloseTo(0.5, 2);
+    expect(skyBody(at(16, 29)).body).toBe("sun");
+  });
+  it("the moon crosses the night, past midnight", () => {
+    expect(skyBody(at(16, 30))).toEqual({ body: "moon", t: 0 });
+    expect(skyBody(at(0, 37)).t).toBeCloseTo(0.5, 2);
+    expect(skyBody(at(8, 44)).t).toBeCloseTo(1, 1);
   });
 });

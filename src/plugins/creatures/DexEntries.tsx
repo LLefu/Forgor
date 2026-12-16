@@ -325,7 +325,7 @@ export function EntryHover({
  * The hover card in the game's pixel look: the device's paper, with the device's colours where it sits
  * in the device (`.pixel-device` on the card: it's portalled out of the page), else the light ones.
  */
-const PIXEL_CARD =
+export const PIXEL_CARD =
   "border-[3px] border-[#283040] bg-(--dev-paper,#f8f8f0) text-(--dev-text,#283040) shadow-[inset_0_0_0_3px_var(--dev-paper-line,#c8d0e0),4px_4px_0_0_rgba(16,20,32,0.35)]";
 
 /** A move's hover card in a battle: type, class, power, accuracy and its effect in one line. */

@@ -40,7 +40,7 @@ export function loadCollection() {
   loading ??= getPluginValue<Partial<Saved> | null>(PLUGIN, "dex", null).then(async (s) => {
     const caught = new Set(ids(s?.caught));
     // Saves from before the Dex kept a record: what you have counts as caught.
-    for (const c of await listOwned()) caught.add(c.speciesId);
+    for (const c of await listOwned()) if (!c.egg) caught.add(c.speciesId);
     useCollection.setState({
       loaded: true,
       caught,
@@ -93,14 +93,15 @@ export function useSeenOnly() {
 
 /**
  * Keeps the record (the plugin's `start`): every species in your save is caught (starter, catches,
- * evolutions, whichever way it got there), a wild creature that shows itself is seen.
+ * evolutions, hatched eggs, whichever way it got there; an egg not yet), a wild creature that shows itself is seen.
  */
 export function startCollection(): () => void {
   void loadCollection().then(() => markSeen(useEncounters.getState().current?.creature.speciesId ?? 0));
   const offSave = queryClient.getQueryCache().subscribe((e) => {
     if (e.type !== "updated" || e.action.type !== "success" || e.query.queryKey[0] !== SAVE_KEY[0]) return;
-    const owned = e.query.state.data as { speciesId: number }[] | undefined;
-    if (owned) markCaught(...owned.map((c) => c.speciesId));
+    const owned = e.query.state.data as { speciesId: number; egg?: unknown }[] | undefined;
+    // An egg's species counts once it hatches.
+    if (owned) markCaught(...owned.filter((c) => !c.egg).map((c) => c.speciesId));
   });
   const offWild = useEncounters.subscribe((s, before) => {
     const id = s.current?.creature.speciesId;

@@ -124,6 +124,10 @@ export interface CreatureDef {
   legendary?: boolean;
   /** [level, move] learned by levelling up (level 1 = knows it from the start). */
   moves: [number, string][];
+  /** Moves it can only get from a parent that knows them (PokeAPI's `egg` learn method). */
+  eggMoves?: string[];
+  /** Egg cycles to hatch (PokeAPI's `hatch_counter`); default 20. */
+  hatchCounter?: number;
   evolvesTo?: { name: string; minLevel?: number; item?: string; minHappiness?: number }[];
   /** Items it may hold when met in the wild, with the chance in % (PokeAPI's 5 / 50 / 100). */
   heldItems?: { item: string; rarity: number }[];
@@ -185,6 +189,7 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
   ["status", "physical", "special"].forEach((c) => idOf("move-damage-class", c));
   ["level-up", "trade", "use-item"].forEach((t) => idOf("evolution-trigger", t));
   idOf("move-learn-method", "level-up");
+  idOf("move-learn-method", "egg");
   def.types.forEach((t) => idOf("type", t.name));
   def.moves.forEach((m) => idOf("move", m.name));
   def.growthRates.forEach((g) => idOf("growth-rate", g.name));
@@ -220,6 +225,7 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
   const versionGroup = ref("version-group", "forgor");
   const version = ref("version", "forgor");
   const levelUp = ref("move-learn-method", "level-up");
+  const eggMethod = ref("move-learn-method", "egg");
 
   // Who learns what, who evolves how: needed on the moves, abilities, triggers.
   const learnedBy = new Map<string, string[]>();
@@ -229,7 +235,7 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
     c.types.forEach((t) => need("type", t, known.type, c.name));
     need("growth rate", c.growthRate, known.growth, c.name);
     [...c.abilities, ...(c.hiddenAbility ? [c.hiddenAbility] : [])].forEach((a) => need("ability", a, known.ability, c.name));
-    for (const [, m] of c.moves) {
+    for (const m of [...c.moves.map(([, m]) => m), ...(c.eggMoves ?? [])]) {
       need("move", m, known.move, c.name);
       learnedBy.set(m, [...new Set([...(learnedBy.get(m) ?? []), c.name])]);
     }
@@ -520,9 +526,12 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
       game_indices: [],
       held_items: (c.heldItems ?? []).map((h) => ({ item: ref("item", h.item), version_details: [{ rarity: h.rarity, version }] })),
       location_area_encounters: `${base}pokemon/${id}/encounters`,
-      moves: [...byMove].map(([m, levels]) => ({
+      moves: [...new Set([...byMove.keys(), ...(c.eggMoves ?? [])])].map((m) => ({
         move: ref("move", m),
-        version_group_details: levels.map((level) => ({ level_learned_at: level, move_learn_method: levelUp, version_group: versionGroup, order: null })),
+        version_group_details: [
+          ...(byMove.get(m) ?? []).map((level) => ({ level_learned_at: level, move_learn_method: levelUp, version_group: versionGroup, order: null })),
+          ...(c.eggMoves?.includes(m) ? [{ level_learned_at: 0, move_learn_method: eggMethod, version_group: versionGroup, order: null }] : []),
+        ],
       })),
       species: ref("pokemon-species", c.name),
       sprites: creatureSprites(options.spriteBase, id, { female: false }),
@@ -561,7 +570,7 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
       is_baby: false,
       is_legendary: !!c.legendary,
       is_mythical: false,
-      hatch_counter: 20,
+      hatch_counter: c.hatchCounter ?? 20,
       has_gender_differences: false,
       forms_switchable: false,
       growth_rate: ref("growth-rate", c.growthRate),
@@ -624,6 +633,13 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
     descriptions: [{ description: "Learned when it reaches a level.", language: en() }],
     version_groups: [versionGroup],
   });
+  files.set(address("move-learn-method", "egg"), {
+    id: idOf("move-learn-method", "egg"),
+    name: "egg",
+    names: names("egg"),
+    descriptions: [{ description: "Known when it hatches, if a parent knew it.", language: en() }],
+    version_groups: [versionGroup],
+  });
   for (const t of ["level-up", "trade", "use-item"]) {
     files.set(address("evolution-trigger", t), {
       id: idOf("evolution-trigger", t),
@@ -637,7 +653,7 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
     name: "forgor",
     order: 1,
     generation,
-    move_learn_methods: [levelUp],
+    move_learn_methods: [levelUp, eggMethod],
     pokedexes: [ref("pokedex", "national")],
     regions: [],
     versions: [version],

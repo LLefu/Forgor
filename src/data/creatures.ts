@@ -63,8 +63,14 @@ export interface OwnedCreature {
   heldItem: string | null;
   /** Its form (PokeAPI `pokemon-form` id) when not its variety's default one; null = the default. Schema v18. */
   formId: number | null;
+  /**
+   * An egg (schema v22): minutes of running time in the team left before it hatches, out of
+   * `total`. Null = a hatched creature. An egg's species, moves, IVs… are already decided; it gets
+   * its trainer, friendship and `caughtAt` when it hatches.
+   */
+  egg: { left: number; total: number } | null;
   caughtAt: string;
-  origin: "starter" | "wild" | "debug";
+  origin: "starter" | "wild" | "bred" | "debug";
 }
 
 export const TEAM_SIZE = 6;
@@ -78,7 +84,10 @@ export const BOX_SIZE = 60;
  * box"); their names live with the plugin. A box without creatures is simply empty here.
  * (Saves from when the PC was one list are split into boxes by `splitPc`.)
  */
-export type Placement = { place: "team"; slot: number } | { place: "box"; box: number; slot: number };
+export type Placement = { place: "team"; slot: number } | { place: "box"; box: number; slot: number } | { place: "daycare"; slot: number };
+/** Parents the daycare holds. */
+export const DAYCARE_SIZE = 2;
+export const isEgg = (c: Pick<OwnedCreature, "egg">) => !!c.egg;
 export type PlacedCreature = OwnedCreature & { at: Placement };
 
 interface Row {
@@ -106,6 +115,8 @@ interface Row {
   ot_name: string | null;
   ot_number: number | null;
   held_item: string | null;
+  egg_left: number | null;
+  egg_total: number | null;
   caught_at: string;
   origin: string;
   place: string;
@@ -146,14 +157,15 @@ const fromRow = (r: Row): PlacedCreature => ({
   hiddenAbility: !!r.hidden_ability,
   trainer: r.ot_id ? { id: r.ot_id, name: r.ot_name ?? "", number: r.ot_number ?? 0 } : null,
   heldItem: r.held_item || null,
+  egg: r.egg_left != null ? { left: Math.max(0, r.egg_left), total: Math.max(r.egg_total ?? r.egg_left, 1) } : null,
   caughtAt: r.caught_at,
-  origin: r.origin === "starter" || r.origin === "wild" ? r.origin : "debug",
-  at: r.place === "team" ? { place: "team", slot: r.slot } : { place: "box", box: r.box ?? 0, slot: r.slot },
+  origin: r.origin === "starter" || r.origin === "wild" || r.origin === "bred" ? r.origin : "debug",
+  at: r.place === "team" ? { place: "team", slot: r.slot } : r.place === "daycare" ? { place: "daycare", slot: r.slot } : { place: "box", box: r.box ?? 0, slot: r.slot },
 });
 
 /** Everything you own: the team first (in order), then box by box. */
 export async function listOwned(): Promise<PlacedCreature[]> {
-  const rows = await ctx().sql.select<Row>(`SELECT * FROM game_creatures ORDER BY place = 'box', box, slot`);
+  const rows = await ctx().sql.select<Row>(`SELECT * FROM game_creatures ORDER BY place = 'daycare', place = 'box', box, slot`);
   return rows.map(fromRow);
 }
 
@@ -206,23 +218,28 @@ export async function tradeOwned(give: string, receive: OwnedCreature): Promise<
 
 /**
  * A creature leaves the save (given away in a trade without one coming back). The team closes up
- * behind it; a team left empty gets the first creature of the PC.
+ * behind it; a team left without a hatched creature gets the first one from the PC.
  */
 export async function releaseOwned(id: string): Promise<void> {
   await ctx().sql.execute(`DELETE FROM game_creatures WHERE id = ?`, [id]);
   const owned = await listOwned();
   const team = owned.filter((c) => c.at.place === "team").sort((a, b) => a.at.slot - b.at.slot);
   for (const [slot, c] of team.entries()) if (c.at.slot !== slot) await setPlace(c.id, { place: "team", slot });
-  if (!team.length) {
-    const first = owned.filter((c) => c.at.place === "box").sort((a, b) => (a.at.place === "box" && b.at.place === "box" ? a.at.box - b.at.box || a.at.slot - b.at.slot : 0))[0];
-    if (first) await setPlace(first.id, { place: "team", slot: 0 });
+  if (!team.some((c) => !c.egg)) {
+    const first = owned.filter((c) => c.at.place === "box" && !c.egg).sort((a, b) => (a.at.place === "box" && b.at.place === "box" ? a.at.box - b.at.box || a.at.slot - b.at.slot : 0))[0];
+    if (first && team.length < TEAM_SIZE) await setPlace(first.id, { place: "team", slot: team.length });
+    else if (first) {
+      // A team of eggs only: the first egg swaps places with it.
+      await setPlace(team[0].id, first.at);
+      await setPlace(first.id, { place: "team", slot: 0 });
+    }
   }
 }
 
 async function insertAt(c: OwnedCreature, at: Placement) {
   await ctx().sql.execute(
-    `INSERT INTO game_creatures (id, species_id, pokemon_id, nickname, level, xp, nature, ability, gender, shiny, ivs, evs, moves, hp, status, size, friendship, ball, form_id, hidden_ability, ot_id, ot_name, ot_number, held_item, caught_at, origin, place, box, slot)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO game_creatures (id, species_id, pokemon_id, nickname, level, xp, nature, ability, gender, shiny, ivs, evs, moves, hp, status, size, friendship, ball, form_id, hidden_ability, ot_id, ot_name, ot_number, held_item, egg_left, egg_total, caught_at, origin, place, box, slot)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       c.id,
       c.speciesId,
@@ -248,6 +265,8 @@ async function insertAt(c: OwnedCreature, at: Placement) {
       c.trainer?.name ?? null,
       c.trainer?.number ?? null,
       c.heldItem ?? null,
+      c.egg ? c.egg.left : null,
+      c.egg ? c.egg.total : null,
       c.caughtAt,
       c.origin,
       at.place,
@@ -310,9 +329,9 @@ async function compactTeam() {
 }
 
 /**
- * Moves a creature to a team slot or a PC position. Onto another creature: the two
- * swap. A team slot past the last member = the end of the team. The team keeps
- * at least one creature. Throws the reason when it can't.
+ * Moves a creature to a team slot, a PC position or the daycare. Onto another creature: the two
+ * swap. A team slot past the last member = the end of the team. The team keeps at least one
+ * creature that has hatched; eggs can't go to the daycare. Throws the reason when it can't.
  */
 export async function moveOwned(id: string, to: Placement): Promise<void> {
   const owned = await listOwned();
@@ -321,8 +340,10 @@ export async function moveOwned(id: string, to: Placement): Promise<void> {
   const team = owned.filter((c) => c.at.place === "team");
   if (to.place === "box" && (!Number.isInteger(to.box) || to.box < 0 || !Number.isInteger(to.slot) || to.slot < 0 || to.slot >= BOX_SIZE))
     throw new Error("That PC slot doesn't exist.");
-  const same = (a: Placement, b: Placement) => a.place === b.place && a.slot === b.slot && (a.place === "team" || a.box === (b as typeof a).box);
+  if (to.place === "daycare" && (!Number.isInteger(to.slot) || to.slot < 0 || to.slot >= DAYCARE_SIZE)) throw new Error("The daycare has two places.");
+  const same = (a: Placement, b: Placement) => a.place === b.place && a.slot === b.slot && (a.place !== "box" || a.box === (b as typeof a).box);
   if (same(me.at, to)) return;
+  if (to.place === "daycare" && me.egg) throw new Error("An egg can't go to the daycare.");
 
   if (to.place === "team" && to.slot >= team.length) {
     if (me.at.place === "team") {
@@ -334,7 +355,12 @@ export async function moveOwned(id: string, to: Placement): Promise<void> {
     return compactTeam();
   }
   const other = owned.find((c) => c.id !== id && same(c.at, to));
-  if (me.at.place === "team" && to.place === "box" && !other && team.length <= 1) throw new Error("Your team needs at least one creature.");
+  if (other?.egg && me.at.place === "daycare") throw new Error("An egg can't go to the daycare.");
+  // Who's in the team afterwards: it must keep a creature that has hatched.
+  const inTeamAfter = (c: PlacedCreature) => (c.id === id ? to.place === "team" : other && c.id === other.id ? me.at.place === "team" : c.at.place === "team");
+  const after = owned.filter(inTeamAfter);
+  if (!after.length) throw new Error("Your team needs at least one creature.");
+  if (!after.some((c) => !c.egg)) throw new Error("Your team needs at least one creature that has hatched.");
   if (me.at.place === "team" && to.place === "team" && other) {
     // Within the team: take it out and put it in at the new place.
     const order = team.filter((c) => c.id !== id);
@@ -345,6 +371,24 @@ export async function moveOwned(id: string, to: Placement): Promise<void> {
   if (other) await setPlace(other.id, me.at);
   await setPlace(id, to);
   await compactTeam();
+}
+
+/** An egg's hatching time left (minutes of running time), or a hatched egg becoming a creature. */
+export async function setEggLeft(id: string, left: number) {
+  await ctx().sql.execute(`UPDATE game_creatures SET egg_left = ? WHERE id = ? AND egg_left IS NOT NULL`, [Math.max(0, left), id]);
+}
+
+/** The egg hatched: it's a creature now, the hatcher's, with its friendship and the day it came out. */
+export async function hatchOwned(id: string, hatched: { trainer: Trainer; friendship: number; at: string }) {
+  await ctx().sql.execute(
+    `UPDATE game_creatures SET egg_left = NULL, egg_total = NULL, ot_id = ?, ot_name = ?, ot_number = ?, friendship = ?, caught_at = ? WHERE id = ?`,
+    [hatched.trainer.id, hatched.trainer.name, hatched.trainer.number, Math.max(0, Math.min(MAX_FRIENDSHIP, Math.round(hatched.friendship))), hatched.at, id],
+  );
+}
+
+/** Its ability changes (an Ability Patch: to or from the hidden one). */
+export async function setAbility(id: string, ability: string, hidden: boolean) {
+  await ctx().sql.execute(`UPDATE game_creatures SET ability = ?, hidden_ability = ? WHERE id = ?`, [ability, hidden ? 1 : 0, id]);
 }
 
 /**

@@ -5,6 +5,8 @@ import { showError } from "@/components/Toasts";
 import type { OwnedCreature } from "@/data/creatures";
 import { CommandButton, DeviceCase, GenderMark, InfoButton, Plate, pixelBox } from "./PixelUi";
 import { Sprite } from "./Sprite";
+import { EggSprite } from "./Egg";
+import { crackStage, eggWords } from "./game/breeding";
 import { TextBox, YesNo } from "./LearnMove";
 import { shownName, spriteOf, useCreatureSprites, useSpeciesById } from "./shared";
 import { busyLinking, challenge, useDuels } from "./duelState";
@@ -158,14 +160,14 @@ function OfferCard({ title, offer: o, yes, testId, onInfo, mine }: { title: stri
       <div className="flex min-h-[64px] items-center gap-3" data-testid={`${testId}-creature`}>
         {c ? (
           <>
-            <Sprite src={spriteOf(c.shiny, sprites)} alt={name} trim className="size-16 shrink-0" />
+            {c.egg ? <EggSprite stage={crackStage(c.egg)} className="size-16 shrink-0" /> : <Sprite src={spriteOf(c.shiny, sprites)} alt={name} trim className="size-16 shrink-0" />}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-[19px] font-semibold">
                 {onInfo && <InfoButton label={`About ${name}`} onClick={onInfo} data-testid="trade-theirs-info" />}
                 <span className="truncate">{name}</span>
-                <GenderMark gender={c.gender} />
+                {!c.egg && <GenderMark gender={c.gender} />}
               </div>
-              <div className="text-[15px]">Lv. {c.level}</div>
+              <div className="text-[15px]">{c.egg ? eggWords(c.egg).split(".")[0] : `Lv. ${c.level}`}</div>
             </div>
             {mine && (
               <button type="button" title="Take it back" aria-label="Take the creature back" className="opacity-60 hover:opacity-100" onClick={() => tradeAction(() => offerCreature(null))} data-testid="trade-unoffer-creature">

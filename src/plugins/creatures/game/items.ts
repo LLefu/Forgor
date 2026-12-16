@@ -19,7 +19,8 @@ export type ItemUse =
   | { kind: "cure"; statuses: string[] | "all" }
   | { kind: "pp"; amount: number | "full"; all: boolean }
   | { kind: "effort"; stat: CreatureStat }
-  | { kind: "level" };
+  | { kind: "level" }
+  | { kind: "ability-patch" };
 
 const USES: Record<string, ItemUse> = {
   potion: { kind: "heal", hp: 20 },
@@ -52,6 +53,8 @@ const USES: Record<string, ItemUse> = {
   zinc: { kind: "effort", stat: "special-defense" },
   carbos: { kind: "effort", stat: "speed" },
   "rare-candy": { kind: "level" },
+  // To the hidden ability and back (Gen IX); needs the species' abilities: battleState does it.
+  "ability-patch": { kind: "ability-patch" },
   // Berries can be fed from the bag too, like the games (held, Showdown eats them in battle by itself).
   "oran-berry": { kind: "heal", hp: 10 },
   "sitrus-berry": { kind: "heal", hp: { part: 0.25 } },
@@ -73,7 +76,7 @@ export function itemUseOf(item: Pick<Item, "name" | "game">): ItemUse | null {
 }
 
 /** Can be used in a battle (medicine; vitamins and candy only outside one, like the games). */
-export const usableInBattle = (use: ItemUse | null) => !!use && use.kind !== "effort" && use.kind !== "level";
+export const usableInBattle = (use: ItemUse | null) => !!use && use.kind !== "effort" && use.kind !== "level" && use.kind !== "ability-patch";
 /** The move it needs picked: one move's PP. */
 export const needsMove = (use: ItemUse | null) => use?.kind === "pp" && !use.all;
 
@@ -128,7 +131,8 @@ export function applyUse(c: Pick<OwnedCreature, "hp" | "status" | "moves" | "evs
       return { creature: { ...c, evs: { ...c.evs, [use.stat]: c.evs[use.stat] + add } }, text: `${name}'s ${STAT_LABELS[use.stat]} effort went up.` };
     }
     case "level":
-      // Levelling needs the growth rate, moves and evolutions: battleState does it.
+    case "ability-patch":
+      // Levelling needs the growth rate, moves and evolutions, a patch the species' abilities: battleState does them.
       return { creature: c, text: "" };
   }
 }
@@ -316,7 +320,10 @@ export const DUEL_PRIZES: Prize[] = [
     ["choice-band", 197],
     ["choice-specs", 274],
     ["choice-scarf", 264],
+    ["destiny-knot", 257],
   ]),
+  // The rare one (the user's call): switches to the hidden ability.
+  ...prizes(1, [["ability-patch", 1657]]),
 ];
 
 /** What a paid duel's loser can get: a berry. */
@@ -355,12 +362,12 @@ export function duelPrizes(won: boolean, rand: () => number = Math.random): Priz
 
 /* ---------- The shop ---------- */
 
-/** Always for sale, by PokeAPI's item numbers: balls, potions, revives, status cures, PP. */
-export const SHOP_ITEMS = [4, 3, 2, 17, 26, 25, 24, 23, 28, 18, 19, 20, 21, 22, 27, 38, 40];
-/** Today's special comes from these categories (PokeAPI's numbers: evolution, special balls, vitamins)… */
-export const SPECIAL_CATEGORIES = [10, 33, 26];
-/** …or is one of these (max revive, max ether, max elixir). */
-export const SPECIAL_ITEMS = [29, 39, 41];
+/** Always for sale, by PokeAPI's item numbers: balls, potions, revives, status cures, PP, and for breeding the Everstone and Destiny Knot. */
+export const SHOP_ITEMS = [4, 3, 2, 17, 26, 25, 24, 23, 28, 18, 19, 20, 21, 22, 27, 38, 40, 206, 257];
+/** Today's special comes from these categories (PokeAPI's numbers: evolution, special balls, vitamins, effort training = the Power items)… */
+export const SPECIAL_CATEGORIES = [10, 33, 26, 14];
+/** …or is one of these (max revive, max ether, max elixir, Ability Patch). */
+export const SPECIAL_ITEMS = [29, 39, 41, 1657];
 
 /** Coins, for the game's economy (PokeAPI's own prices are per game and mostly missing). */
 const PRICES: Record<string, number> = {
@@ -385,6 +392,16 @@ const PRICES: Record<string, number> = {
   elixir: 3000,
   "max-elixir": 4500,
   "rare-candy": 10000,
+  // Breeding: not sold in Scarlet/Violet's marts (Battle Points, raids), so Forgor's own prices.
+  everstone: 3000,
+  "destiny-knot": 10000,
+  "power-weight": 10000,
+  "power-bracer": 10000,
+  "power-belt": 10000,
+  "power-lens": 10000,
+  "power-band": 10000,
+  "power-anklet": 10000,
+  "ability-patch": 100000,
 };
 const CATEGORY_PRICES: Record<string, number> = { evolution: 3000, "special-balls": 1000, vitamins: 10000 };
 
@@ -403,6 +420,9 @@ export function priceOf(item: Pick<Item, "name" | "cost" | "prices" | "category"
   return CATEGORY_PRICES[item.category.name] ?? 1000;
 }
 
+/** The Power items: breeding passes their stat's IV (game/breeding.ts). */
+const POWER_PRICE_NAMES = { "power-weight": 1, "power-bracer": 1, "power-belt": 1, "power-lens": 1, "power-band": 1, "power-anklet": 1 };
+
 /** Today, as the shop counts days (local time): "2026-12-16". */
 export function dayKey(d = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -414,6 +434,7 @@ export function canBeSpecial(item: Pick<Item, "name" | "category">): boolean {
   if (item.name === "master-ball") return false;
   if (item.category.name === "evolution") return true;
   if (item.category.name === "special-balls" || item.category.name === "standard-balls") return knownBall(item.name);
+  if (item.name in POWER_PRICE_NAMES) return true;
   return !!USES[item.name];
 }
 

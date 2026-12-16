@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryVault, SqlJsDriver } from "@/platform/memory";
 import { setCtx } from "./context";
 import { migrate } from "./schema";
-import { addOwned, tradeOwned, firstFreePc, flattenPc, lastUsedBox, listOwned, moveOwned, splitPc,
+import { addOwned, hatchOwned, releaseOwned, setEggLeft, tradeOwned, firstFreePc, flattenPc, lastUsedBox, listOwned, moveOwned, splitPc,
   updateOwned, setNickname, type OwnedCreature } from "./creatures";
 
 beforeEach(async () => {
@@ -35,10 +35,11 @@ const creature = (id: string): OwnedCreature => ({
   hiddenAbility: false,
   trainer: { id: "t1", name: "Ash", number: 123 },
   heldItem: null,
+  egg: null,
   caughtAt: "2026-12-15T10:00:00.000Z",
   origin: "starter",
 });
-const where = async () => Object.fromEntries((await listOwned()).map((c) => [c.id, c.at.place === "team" ? `t${c.at.slot}` : `b${c.at.box}:${c.at.slot}`]));
+const where = async () => Object.fromEntries((await listOwned()).map((c) => [c.id, c.at.place === "team" ? `t${c.at.slot}` : c.at.place === "daycare" ? `d${c.at.slot}` : `b${c.at.box}:${c.at.slot}`]));
 
 describe("the game's save", () => {
   it("trades: the arrival takes the given creature's place; a known id gets a new one", async () => {
@@ -139,5 +140,40 @@ describe("the game's save", () => {
     await updateOwned({ ...creature("c1"), speciesId: 2, pokemonId: 2, level: 16, xp: 3000, hp: 3, status: "brn", moves: [{ name: "ember", pp: 1, maxPp: 25 }] });
     const [c] = await listOwned();
     expect(c).toMatchObject({ speciesId: 2, pokemonId: 2, level: 16, xp: 3000, hp: 3, status: "brn", moves: [{ name: "ember", pp: 1, maxPp: 25 }], at: { place: "team", slot: 0 } });
+  });
+
+  it("keeps eggs: their time left, out of the daycare, never a team of only eggs; hatching makes them yours", async () => {
+    await addOwned(creature("mom"));
+    await addOwned({ ...creature("egg"), egg: { left: 120, total: 120 } });
+    await addOwned(creature("dad"));
+    expect((await listOwned()).find((c) => c.id === "egg")?.egg).toEqual({ left: 120, total: 120 });
+    await setEggLeft("egg", 30.5);
+    expect((await listOwned()).find((c) => c.id === "egg")?.egg).toEqual({ left: 30.5, total: 120 });
+
+    await expect(moveOwned("egg", { place: "daycare", slot: 0 })).rejects.toThrow(/egg can't go/i);
+    await moveOwned("mom", { place: "daycare", slot: 0 });
+    // dad is the last hatched one in the team: it stays.
+    await expect(moveOwned("dad", { place: "daycare", slot: 1 })).rejects.toThrow(/hatched/);
+    await addOwned(creature("helper"));
+    await moveOwned("dad", { place: "daycare", slot: 1 });
+    expect(await where()).toMatchObject({ mom: "d0", dad: "d1", egg: "t0", helper: "t1" });
+    // Back out of the daycare onto a team member: they swap.
+    await moveOwned("mom", { place: "team", slot: 1 });
+    expect(await where()).toMatchObject({ mom: "t1", helper: "d0" });
+
+    await hatchOwned("egg", { trainer: { id: "t9", name: "Misty", number: 7 }, friendship: 70, at: "2026-12-16T12:00:00.000Z" });
+    const hatched = (await listOwned()).find((c) => c.id === "egg")!;
+    expect(hatched.egg).toBeNull();
+    expect(hatched.trainer?.name).toBe("Misty");
+    expect(hatched.friendship).toBe(70);
+  });
+
+  it("a trade that leaves only eggs in the team brings a hatched creature from the PC", async () => {
+    await addOwned(creature("a"));
+    for (let i = 0; i < 5; i++) await addOwned({ ...creature(`e${i}`), egg: { left: 9, total: 9 } });
+    await addOwned(creature("pc"));
+    await releaseOwned("a");
+    const team = (await listOwned()).filter((c) => c.at.place === "team");
+    expect(team.some((c) => c.id === "pc")).toBe(true);
   });
 });

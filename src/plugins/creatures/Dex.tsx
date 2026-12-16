@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Eye, Search, X } from "lucide-react";
-import { useFold } from "@/app/folds";
 import { useUI } from "@/app/store";
 import { cn } from "@/lib/utils";
 import { pluginView } from "../host";
@@ -367,11 +366,12 @@ export function MoreButton({ left, onClick }: { left: number; onClick: () => voi
 }
 
 /**
- * One generation's creatures, folded away with its heading (remembered). Only the first starts open:
+ * One generation's creatures, folded away with its heading (not remembered). Only the first starts open:
  * every row loads its creature, so the others load when opened, filtered on or searched.
  */
 function GenerationSection({ group, first, grouped, forceOpen, selected, onSelect }: { group: Group; first: boolean; grouped: boolean; forceOpen: boolean; selected: number | null; onSelect: (id: number) => void }) {
-  const [folded, setFolded] = useFold("creatures-generation", group.key, !first);
+  // Not remembered (the user's rule): every time the Dex opens only the first generation is open, plus a picked creature's.
+  const [folded, setFolded] = useState(!first);
   const [shown, setShown] = useState(PAGE);
   const open = forceOpen || !grouped || !folded;
   // A creature picked from elsewhere (a link, an evolution) opens its generation and shows its row.

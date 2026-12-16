@@ -8,6 +8,7 @@ import { BOX_SIZE, MAX_FRIENDSHIP, TEAM_SIZE, addOwned, listOwned, moveOwned, se
 import { DexError } from "./dex/client";
 import { PC_GAP, fitBox, type BoxFit } from "./game/pcFit";
 import { boxList, loadBoxNames, useBoxNames } from "./boxes";
+import { liftSprite } from "./spriteDrag";
 import { BoxDrops, BoxPicker, DRAG_TYPE, NewBoxButton, useDragging } from "./BoxParts";
 import type { Species } from "./dex/format";
 import { makeCreature } from "./game/create";
@@ -35,6 +36,10 @@ import { teamLocked, useTeamLocked } from "./encounterState";
 import { EncounterCard } from "./EncounterCard";
 import { CommandButton, DEVICE, DeviceCase, GenderMark, PixelBar, PixelStatus, PixelTag, Plate, SquareButton, devicePaper, typeColor, HEADING, SMALL_COMMAND } from "./PixelUi";
 import { BallIcon } from "./Ball";
+import { EggSprite } from "./Egg";
+import { crackStage } from "./game/breeding";
+import { DaycarePanel, DeviceDaycareButton, EggDetail, HatchLayer } from "./DaycareParts";
+import { checkDaycare } from "./daycare";
 
 /**
  * The Team page: your team (6) and the PC (boxes of 60). With nothing saved yet
@@ -293,10 +298,11 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
   // Nothing picked = the side panel's "Select a creature" screen (no default pick).
   const current = owned.find((c) => c.id === (fighting && fighter ? fighter : mine)) ?? null;
   // Clicking the shown creature again unselects it (back to "Select a creature"); from a Dex peek it shows it.
-  const select = (id: string) => useCreatures.setState((s) => ({ mine: s.mine === id && !s.peek ? null : id, peek: null }));
+  const select = (id: string) => useCreatures.setState((s) => ({ mine: s.mine === id && !s.peek && !s.daycareOpen ? null : id, peek: null, daycareOpen: false }));
   const peek = useCreatures((s) => s.peek);
   const dexOpen = useCreatures((s) => s.dexOpen);
   const playersOpen = useCreatures((s) => s.playersOpen);
+  const daycareOpen = useCreatures((s) => s.daycareOpen);
   const layer = useDexLayer();
   const playersLayer = usePlayersLayer();
   const bagLayer = useBagLayer("bagOpen");
@@ -314,7 +320,11 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
   const move = (id: string, to: Placement) =>
     (inBattle() || teamLocked() || inTrade() ? Promise.resolve() : moveOwned(id, to))
       .catch((e: unknown) => showError(e, "Couldn't move it"))
-      .finally(() => void refreshSave());
+      .finally(() => {
+        void refreshSave();
+        // A parent came or went: the daycare's timer starts or stops.
+        void checkDaycare().catch((e: unknown) => console.warn("[creatures] daycare:", e));
+      });
 
   // State, not a ref: the list is made again after every battle (it isn't shown during one), and the sprite size must follow the new one.
   const [teamList, setTeamList] = useState<HTMLDivElement | null>(null);
@@ -330,6 +340,8 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
         <div className="relative flex min-w-[380px] flex-1">
         <EvolutionLayer />
         <LearnLayer />
+        {/* Eggs ready in the team hatch here, only while this page is open. */}
+        <HatchLayer />
         <div ref={scroller} className="@container/page min-w-0 flex-1 space-y-6 overflow-y-auto px-6 py-4" data-remember-scroll>
           {/* A wrapper that stays: the team/PC heights watch it, and the banner, wild card and battle inside it are each new elements. */}
           <div className="empty:hidden">
@@ -392,8 +404,9 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
         {/* The casing fits the page's height; only its screen scrolls (a device doesn't scroll its case). */}
         <aside className={ASIDE} data-testid="creatures-aside">
           <DeviceCase lights className="flex min-h-0 flex-1 flex-col">
-            <div className="mb-3 flex items-center gap-2">
-              <Plate className="min-w-0 flex-1">{dexOpen ? "Dex" : playersOpen ? "Player" : viewing ? "Their offer" : receiver ? "Your creature" : bagOpen ? "Bag" : shopOpen ? "Shop" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <Plate className="min-w-[7.5rem] flex-1 whitespace-nowrap">{dexOpen ? "Dex" : playersOpen ? "Player" : viewing ? "Their offer" : receiver ? "Your creature" : bagOpen ? "Bag" : shopOpen ? "Shop" : daycareOpen && !fighting ? "Daycare" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
+              <DeviceDaycareButton />
               <DeviceShopButton />
               <DeviceBagButton />
               <DevicePlayersButton />
@@ -438,6 +451,11 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
                     Pick an item
                   </p>
                 )}
+              </PaperScreen>
+            ) : daycareOpen && !fighting ? (
+              // The daycare: in the side panel, so parents drag in from the team and PC beside it.
+              <PaperScreen>
+                <DaycarePanel owned={owned} locked={locked} onMove={move} />
               </PaperScreen>
             ) : peek ? (
               // A wild creature's entry in the device's look, battle facts first (DexPanel).
@@ -499,8 +517,9 @@ function Slot({ at, onDrop, testId, className, children }: { at: Placement; onDr
     <div
       className={cn(
         // Empty: a dent in the team's screen, or an unlit key on the PC's.
-        !children && (at.place === "team" ? "border-2 border-dashed border-(--dev-empty-line) bg-(--dev-empty)" : "border-2 border-[#34487a] bg-[#26345c]"),
-        over && "outline outline-[3px] outline-[#f8c030]",
+        // Empty: a dent in the team's screen; the PC's slots are just room on its screen.
+        !children && at.place === "team" && "border-2 border-dashed border-(--dev-empty-line) bg-(--dev-empty)",
+        over && (at.place === "team" ? "outline outline-[3px] outline-[#f8c030]" : "shadow-[inset_0_0_0_2px_#f8c030]"),
         className,
       )}
       onDragOver={(e) => {
@@ -547,6 +566,7 @@ const tradeDragProps = (c: PlacedCreature) => ({
   onDragStart: (e: React.DragEvent) => {
     e.dataTransfer.setData(TRADE_CREATURE_DRAG, c.id);
     e.dataTransfer.effectAllowed = "move";
+    liftSprite(e);
   },
 });
 
@@ -555,6 +575,7 @@ const dragProps = (c: PlacedCreature) => ({
   onDragStart: (e: React.DragEvent) => {
     e.dataTransfer.setData(DRAG_TYPE, c.id);
     e.dataTransfer.effectAllowed = "move";
+    liftSprite(e);
     // Later: the box select only shows a frame after the drag picture was taken.
     requestAnimationFrame(() => useDragging.setState({ id: c.id }));
   },
@@ -595,7 +616,7 @@ function useHeights(scroller: React.RefObject<HTMLDivElement | null>, columns: R
 const CASE_BOTTOM = 19;
 
 /** The PC grid's padding. */
-const PC_PAD = 8;
+const PC_PAD = 4;
 
 /**
  * The PC: named boxes of `BOX_SIZE` slots (the user's design, Dec 2026). + adds a box, the select
@@ -674,12 +695,12 @@ function PcSection({ owned, height, current, onSelect, onMove }: { owned: Placed
   );
 }
 
-/** Room for the name row under the picture plus the card's padding. */
-const CARD_TEXT = 36;
+/** The card's padding and border above and below the picture (the name only shows on hover, over it). */
+const CARD_TEXT = 16;
 /** Room beside the picture: the HP bar on the left, its gap and the card's padding. */
 const CARD_SIDE = 30;
 /** The picture when the row has no room to spare (and in the narrow layout). */
-const SMALL_SPRITE = 72;
+const SMALL_SPRITE = 96;
 
 /**
  * The team as a column is as tall as the PC beside it: each card's picture is
@@ -712,36 +733,75 @@ function TeamCard({ creature: c, active, onClick, sprite }: { creature: PlacedCr
   const maxHp = mon.data ? statsOf(mon.data, c).hp : null;
   const name = shownName(c, species.data);
   const drag = useDragProps(c);
+  if (c.egg) return <EggCard creature={c} active={active} onClick={onClick} size={size} drag={drag} />;
   return (
     <button
       {...drag}
       onClick={onClick}
       className={cn(
-        "flex size-full items-stretch gap-1.5 border-2 border-[#283040] p-1.5 text-(--dev-text) shadow-[2px_2px_0_0_rgba(16,20,32,0.3)]",
+        "group flex size-full items-stretch gap-1.5 border-2 border-[#283040] p-1.5 text-(--dev-text) shadow-[2px_2px_0_0_rgba(16,20,32,0.3)]",
         active ? "bg-(--dev-paper-active) outline outline-[3px] outline-[#f8c030]" : "bg-(--dev-paper) hover:bg-(--dev-paper-hover)",
       )}
       data-testid="team-card"
       data-fainted={c.hp <= 0 || undefined}
     >
       <PixelBar vertical value={maxHp ? c.hp / maxHp : 0} kind="hp" className={cn("shrink-0", maxHp === null && "invisible")} />
-      <div className="flex min-w-0 flex-1 flex-col items-center justify-between gap-0.5">
-        <div className="relative grid min-h-0 w-full flex-1 place-items-center">
-          <div data-testid="team-sprite" style={{ width: size, height: size }}>
-            <Sprite src={spriteOf(c.shiny, sprites)} alt={c.nickname ?? species.data?.name ?? ""} trim className={cn("size-full", c.hp <= 0 && "opacity-40 grayscale")} />
+      {/* The picture gets the whole card: the level sits in the top right, the name only shows on hover (the user's ask). */}
+      <div className="relative grid min-h-0 min-w-0 flex-1 place-items-center">
+        {/* The whole free area, not a square: a wide creature gets the card's width, a tall one its height.
+            Standing on the bottom with a shadow under it (like the daycare), so they all stand on the same ground. */}
+        <div className={sprite === null ? "relative w-full" : "absolute inset-0"} style={sprite === null ? { height: SMALL_SPRITE } : undefined}>
+          <span
+            className="absolute bottom-0 left-1/2 h-2.5 -translate-x-1/2 rounded-[50%] bg-(--dev-ground-shadow)"
+            style={{ width: Math.round(size * 0.55) }}
+            aria-hidden
+          />
+          <div data-testid="team-sprite" data-drag-sprite className="absolute inset-x-0 bottom-1 top-0">
+            <Sprite src={spriteOf(c.shiny, sprites)} alt={c.nickname ?? species.data?.name ?? ""} trim anchor="bottom" className={cn("size-full", c.hp <= 0 && "opacity-40 grayscale")} />
           </div>
-          <span className="absolute right-0 top-0">
-            <PixelStatus status={c.hp <= 0 ? "fnt" : c.status} />
-          </span>
         </div>
-        <div className="flex w-full min-w-0 items-baseline justify-center gap-1.5" title={name}>
-          <span className="flex min-w-0 items-center gap-1 text-[15px] font-semibold" data-testid="creature-name">
-            <span className="truncate">{name}</span>
-            <GenderMark gender={c.gender} px={1.5} />
+        <span className="absolute right-0 top-0 flex flex-col items-end gap-1">
+          <span className="flex items-center gap-1 text-[13px] leading-none text-(--dev-muted)">
             {c.shiny && <Sparkles className="size-3.5 shrink-0 text-amber-500" aria-label="Shiny" />}
+            Lv. {c.level}
           </span>
-          <span className="shrink-0 text-[13px] text-(--dev-muted)">Lv. {c.level}</span>
+          <PixelStatus status={c.hp <= 0 ? "fnt" : c.status} />
+        </span>
+        <span
+          className="pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 translate-y-1 items-center justify-center gap-1 border-2 border-[#283040] bg-(--dev-paper) px-1.5 py-0.5 text-[15px] font-semibold opacity-0 shadow-[2px_2px_0_0_rgba(16,20,32,0.3)] transition-[opacity,translate] duration-150 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none"
+          title={name}
+          data-testid="creature-name"
+        >
+          <span className="truncate">{name}</span>
+          <GenderMark gender={c.gender} px={1.5} />
+        </span>
+      </div>
+    </button>
+  );
+}
+
+/** An egg in the team: its cracks (how close it is), no HP or level. */
+function EggCard({ creature: c, active, onClick, size, drag }: { creature: PlacedCreature; active: boolean; onClick: () => void; size: number; drag: ReturnType<typeof useDragProps> }) {
+  const ready = !!c.egg && c.egg.left <= 0;
+  return (
+    <button
+      {...drag}
+      onClick={onClick}
+      className={cn(
+        "flex size-full flex-col items-center justify-between gap-0.5 border-2 border-[#283040] p-1.5 text-(--dev-text) shadow-[2px_2px_0_0_rgba(16,20,32,0.3)]",
+        active ? "bg-(--dev-paper-active) outline outline-[3px] outline-[#f8c030]" : "bg-(--dev-paper) hover:bg-(--dev-paper-hover)",
+      )}
+      data-testid="team-card"
+      data-egg
+    >
+      <div className="grid min-h-0 w-full flex-1 place-items-center">
+        <div data-testid="team-sprite" data-drag-sprite style={{ width: size * 0.8, height: size * 0.8 }}>
+          <EggSprite stage={crackStage(c.egg!)} wobble={ready} className="size-full" />
         </div>
       </div>
+      <span className="text-[15px] font-semibold" data-testid="creature-name">
+        {ready ? "Egg!" : "Egg"}
+      </span>
     </button>
   );
 }
@@ -754,19 +814,20 @@ function BoxCard({ creature: c, active, onClick }: { creature: PlacedCreature; a
   return (
     <button
       onClick={onClick}
-      title={`${name} · Lv. ${c.level}`}
+      title={c.egg ? "Egg" : `${name} · Lv. ${c.level}`}
       {...drag}
-      className="grid size-full place-items-center border-2 border-[#283040] relative after:pointer-events-none after:absolute after:inset-0 after:bg-white/0 hover:after:bg-white/15"
-      style={
-        active
-          ? // A key pressed in and lit: brighter, shaded at the top, with a yellow frame inside its own border.
-            { background: "var(--dev-key-active)", boxShadow: "inset 0 0 0 3px #f8c030, inset 0 6px 0 rgba(0,0,0,0.18)" }
-          : { background: DEVICE.key, boxShadow: "inset 0 3px 0 rgba(255,255,255,0.35), inset 0 -4px 0 rgba(0,0,0,0.2)" }
-      }
+      // Just the picture, edge to edge (the user's ask): lit behind it while picked, a light layer on hover.
+      className={cn("relative grid size-full place-items-center", active ? "bg-[#f8c030]/25 shadow-[inset_0_0_0_2px_#f8c030]" : "hover:bg-white/10")}
       data-active={active || undefined}
       data-testid="box-card"
     >
-      <Sprite src={spriteOf(c.shiny, sprites)} alt={name} trim className="size-[76%]" />
+      {c.egg ? (
+        <span data-drag-sprite className="block size-[70%]">
+          <EggSprite stage={crackStage(c.egg)} className="size-full" />
+        </span>
+      ) : (
+        <Sprite src={spriteOf(c.shiny, sprites)} alt={name} trim className="size-full" />
+      )}
     </button>
   );
 }
@@ -783,8 +844,14 @@ const STAT_LABEL: Record<(typeof STAT_NAMES)[number], string> = {
   speed: "Speed",
 };
 
-/** `foreign`: another player's creature (a trade offer): read-only. */
-function CreatureDetail({ creature: c, foreign }: { creature: PlacedCreature; foreign?: boolean }) {
+/** `foreign`: another player's creature (a trade offer): read-only. An egg shows only how close it is. */
+function CreatureDetail({ creature, foreign }: { creature: PlacedCreature; foreign?: boolean }) {
+  const save = useSave();
+  if (creature.egg) return <EggDetail creature={creature} owned={save.data} foreign={foreign} />;
+  return <HatchedDetail creature={creature} foreign={foreign} />;
+}
+
+function HatchedDetail({ creature: c, foreign }: { creature: PlacedCreature; foreign?: boolean }) {
   const species = useSpeciesById(c.speciesId);
   const mon = usePokemonById(c.pokemonId);
   const growth = useResource("growth-rate", species.data?.growth_rate);
@@ -1000,7 +1067,7 @@ function CreatureDetail({ creature: c, foreign }: { creature: PlacedCreature; fo
           <BallIcon className="size-4 shrink-0" />
           {ballLabel(c.ball)}
         </dd>
-        <dt className="text-(--dev-muted)">{c.origin === "starter" ? "Chosen" : "Caught"}</dt>
+        <dt className="text-(--dev-muted)">{c.origin === "starter" ? "Chosen" : c.origin === "bred" ? "Hatched" : "Caught"}</dt>
         <dd>{new Date(c.caughtAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</dd>
       </dl>
     </div>

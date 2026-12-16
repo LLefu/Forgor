@@ -142,9 +142,19 @@ export function checkCreature(v: unknown): OwnedCreature | null {
     trainer,
     // The item it holds comes along, like the games (only a name: what it does is this computer's API's).
     heldItem: typeof c.heldItem === "string" && /^[a-z0-9-]{1,60}$/.test(c.heldItem) ? c.heldItem : null,
+    egg: eggOf(c.egg),
     caughtAt: typeof c.caughtAt === "string" && !Number.isNaN(Date.parse(c.caughtAt)) ? c.caughtAt : new Date().toISOString(),
-    origin: c.origin === "starter" || c.origin === "wild" ? c.origin : "debug",
+    origin: c.origin === "starter" || c.origin === "wild" || c.origin === "bred" ? c.origin : "debug",
   };
+}
+
+/** An egg's hatching time (minutes left of a total, at most a week's worth), or null: not an egg (or not a sensible one). */
+function eggOf(v: unknown): OwnedCreature["egg"] {
+  if (!v || typeof v !== "object") return null;
+  const e = v as Record<string, unknown>;
+  const num = (x: unknown) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 10_080;
+  if (!num(e.left) || !num(e.total) || (e.total as number) < 1) return null;
+  return { left: Math.min(e.left as number, e.total as number), total: e.total as number };
 }
 
 /**

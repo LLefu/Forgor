@@ -216,6 +216,8 @@ export const MIGRATIONS: string[][] = [
   [`ALTER TABLE game_creatures ADD COLUMN ot_id TEXT`, `ALTER TABLE game_creatures ADD COLUMN ot_name TEXT`, `ALTER TABLE game_creatures ADD COLUMN ot_number INTEGER`],
   // v21: the item a creature holds (an item name as PokeAPI has them, "charcoal"), null = none.
   [`ALTER TABLE game_creatures ADD COLUMN held_item TEXT`],
+  // v22: eggs (minutes of running time in the team left to hatch, of a total; null = hatched). The daycare is a place ('daycare', slot 0/1).
+  [`ALTER TABLE game_creatures ADD COLUMN egg_left REAL`, `ALTER TABLE game_creatures ADD COLUMN egg_total REAL`],
 ];
 
 export async function migrate(sql: SqlDriver): Promise<void> {

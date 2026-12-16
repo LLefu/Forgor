@@ -181,7 +181,7 @@ export async function challenge(opponent: string, kind: "duel" | "trade" = "duel
   if (inBattle()) throw new Error("Finish your battle first.");
   if (kind === "trade" && teamLocked()) throw new Error("A wild creature is out: fight it or let it go first.");
   if (busyLinking()) throw new Error("You're already in a duel or a trade, or have a request waiting.");
-  if (!(await listOwned()).some((c) => c.at.place === "team")) throw new Error("You need a team first.");
+  if (!(await listOwned()).some((c) => c.at.place === "team" && !c.egg)) throw new Error("You need a team first.");
   const row = await duelsApi().challenge(me, opponent, apiId(), kind);
   useDuels.setState({ outgoing: row });
 }
@@ -290,7 +290,7 @@ async function beginDuel(row: DuelRow, role: "host" | "guest") {
   live?.watch(row.id);
   if (role === "guest") {
     // Your team as it is (it fights fully healed); the challenger's game runs the battle.
-    const team = (await listOwned()).filter((c) => c.at.place === "team").map(({ at: _at, ...c }) => c);
+    const team = (await listOwned()).filter((c) => c.at.place === "team" && !c.egg).map(({ at: _at, ...c }) => c);
     await duelsApi().send(me, row.id, "team", { name: useCreatures.getState().trainer?.name ?? "Trainer", team });
   }
 }
@@ -303,7 +303,7 @@ async function hostStart(d: RunningDuel, body: unknown) {
   try {
     if (!theirs.length) throw new Error(`${d.foe.name} has no team.`);
     const dex = dexFor(useCreatures.getState().api);
-    const mine = (await listOwned()).filter((c) => c.at.place === "team");
+    const mine = (await listOwned()).filter((c) => c.at.place === "team" && !c.egg);
     const { DuelBattle } = await import("./battle/duel");
     engine = new DuelBattle(
       { name: useCreatures.getState().trainer?.name ?? "Trainer", team: await Promise.all(mine.map((c) => fighterOf(dex, c))) },
