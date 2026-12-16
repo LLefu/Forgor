@@ -74,10 +74,20 @@ export function placedRect(el: HTMLElement): Rect {
 export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (rect: Rect, zoom: number) => Promise<void>, hide: () => Promise<void>, label: WebviewLabel) {
   const zoom = useUI((s) => s.settings.zoom);
   const placeNow = useMemo(() => (rect: Rect, z: number) => inTurn(label, () => place(rect, z)), [place, label]);
-  const hideNow = useMemo(() => () => inTurn(label, hide), [hide, label]);
+  // `restore`: a reveal left it invisible (alpha 0), so it's shown again once parked, for next time.
+  const hideNow = useMemo(
+    () => (restore?: () => boolean) =>
+      inTurn(label, async () => {
+        await hide();
+        if (restore?.()) await setWebviewShown(label, true);
+      }),
+    [hide, label],
+  );
+  const shownNow = useMemo(() => (shown: boolean) => inTurn(label, () => setWebviewShown(label, shown)), [label]);
   useEffect(() => {
     const place = placeNow;
     const hide = hideNow;
+    const setShown = shownNow;
     const el = ref.current;
     if (!el) return;
     // The window the page is in (a tab can be in a window of their own): its document, frames and size.
@@ -89,6 +99,8 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     let hidden = false;
     let shooting = false;
     let revealing = false;
+    // The webview's alpha was set to 0 by reveal() and not back to 1 yet.
+    let alphaOff = false;
     let shot: HTMLImageElement | null = null;
     let alive = true;
     const covered = () => {
@@ -157,15 +169,22 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     const reveal = async (rect: Rect) => {
       revealing = true;
       try {
-        await setWebviewShown(label, false);
+        // Unmounted during any of these waits: stop, the cleanup parks it and puts its alpha back.
+        // Placing it anyway put it back over other tabs with no page left to park it (Dec 2026).
+        alphaOff = true;
+        await setShown(false);
+        if (!alive) return;
         await place(rect, zoom);
+        if (!alive) return;
         await nextFrames(win, 2);
         await new Promise((r) => setTimeout(r, REVEAL_WAIT));
-        if (alive) await setWebviewShown(label, true);
-        else return;
+        if (!alive) return;
+        await setShown(true);
+        alphaOff = false;
         hidden = false;
       } catch (e) {
-        await setWebviewShown(label, true).catch(() => {});
+        await setShown(true).catch(() => {});
+        alphaOff = false;
         throw e;
       } finally {
         revealing = false;
@@ -196,12 +215,10 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
       overlays.disconnect();
       win.removeEventListener("resize", update);
       dropShot();
-      // Left mid-reveal it would stay invisible: hidden (parked) and shown again for next time.
-      void hide()
-        .then(() => (revealing ? setWebviewShown(label, true) : undefined))
-        .catch(showError);
+      // Left mid-reveal it would stay invisible: hidden (parked) and shown again for next time, in its turn.
+      void hide(() => alphaOff).catch(showError);
     };
-  }, [ref, placeNow, hideNow, zoom, label]);
+  }, [ref, placeNow, hideNow, shownNow, zoom, label]);
 }
 
 const nextFrames = (win: Window, n: number) => new Promise<void>((done) => {
