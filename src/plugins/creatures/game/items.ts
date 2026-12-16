@@ -364,10 +364,24 @@ export function duelPrizes(won: boolean, rand: () => number = Math.random): Priz
 
 /** Always for sale, by PokeAPI's item numbers: balls, potions, revives, status cures, PP, and for breeding the Everstone and Destiny Knot. */
 export const SHOP_ITEMS = [4, 3, 2, 17, 26, 25, 24, 23, 28, 18, 19, 20, 21, 22, 27, 38, 40, 206, 257];
-/** Today's special comes from these categories (PokeAPI's numbers: evolution, special balls, vitamins, effort training = the Power items)… */
-export const SPECIAL_CATEGORIES = [10, 33, 26, 14];
+/** Today's special comes from these categories (PokeAPI's numbers: special balls, vitamins, effort training = the Power items)… */
+export const SPECIAL_CATEGORIES = [33, 26, 14];
 /** …or is one of these (max revive, max ether, max elixir, Ability Patch). */
 export const SPECIAL_ITEMS = [29, 39, 41, 1657];
+/** Today's evolution item, a second special: PokeAPI's evolution category (stones, sweets, apples…)… */
+export const EVOLUTION_CATEGORY = 10;
+/**
+ * …and the items evolutions need that PokeAPI files elsewhere: two collectibles, two scrolls and a
+ * picnic item used on a creature (only ever for evolving), and the held ones (traded or levelled up
+ * holding them), which otherwise only come from the few wild creatures that hold them.
+ */
+export const EVOLUTION_EXTRA_ITEMS = [1633, 1643, 1675, 1676, 2045];
+export const EVOLUTION_HELD_ITEMS = [198, 303, 304, 203, 204, 210];
+
+/** Whether it's an item only for evolving (PokeAPI's evolution category, or one filed elsewhere): it has a Use, is never turned into coins, and is priced as one. */
+export function isEvolutionItem(item: Pick<Item, "category"> & { id?: number }): boolean {
+  return item.category.name === "evolution" || (item.id !== undefined && EVOLUTION_EXTRA_ITEMS.includes(item.id));
+}
 
 /** Coins, for the game's economy (PokeAPI's own prices are per game and mostly missing). */
 const PRICES: Record<string, number> = {
@@ -406,7 +420,7 @@ const PRICES: Record<string, number> = {
 const CATEGORY_PRICES: Record<string, number> = { evolution: 3000, "special-balls": 1000, vitamins: 10000 };
 
 /** What it costs in the shop: Scarlet/Violet's mart price (checked on Serebii, Dec 2026), else the API's, else by category. */
-export function priceOf(item: Pick<Item, "name" | "cost" | "prices" | "category">): number {
+export function priceOf(item: Pick<Item, "name" | "cost" | "prices" | "category"> & { id?: number }): number {
   const own = PRICES[item.name];
   if (own) return own;
   // Scarlet/Violet's price where the API lists one (the last entry can be a spin-off's: Legends Z-A sells a Great Ball for 300), else the last.
@@ -417,7 +431,7 @@ export function priceOf(item: Pick<Item, "name" | "cost" | "prices" | "category"
   if (sv) return sv.purchase_price;
   if (listed.length) return listed[listed.length - 1].purchase_price;
   if (item.cost && item.cost > 0) return item.cost;
-  return CATEGORY_PRICES[item.category.name] ?? 1000;
+  return CATEGORY_PRICES[isEvolutionItem(item) ? "evolution" : item.category.name] ?? 1000;
 }
 
 /** The Power items: breeding passes their stat's IV (game/breeding.ts). */
@@ -429,20 +443,20 @@ export function dayKey(d = new Date()): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** Whether an item can be today's special: one whose effect the game knows, or an evolution item. */
+/** Whether an item can be today's special: one whose effect the game knows (evolution items have a special of their own). */
 export function canBeSpecial(item: Pick<Item, "name" | "category">): boolean {
   if (item.name === "master-ball") return false;
-  if (item.category.name === "evolution") return true;
+  if (item.category.name === "evolution") return false;
   if (item.category.name === "special-balls" || item.category.name === "standard-balls") return knownBall(item.name);
   if (item.name in POWER_PRICE_NAMES) return true;
   return !!USES[item.name];
 }
 
-/** Today's special out of the candidates: the same for everyone on a day (a hash of the day). */
-export function dailyPick<T extends NamedRef>(candidates: T[], day: string): T | null {
+/** Today's special out of the candidates: the same for everyone on a day (a hash of the day; each `slot` its own). */
+export function dailyPick<T extends NamedRef>(candidates: T[], day: string, slot: "shop" | "evolution" = "shop"): T | null {
   const list = [...new Map(candidates.map((c) => [c.name, c])).values()].sort((a, b) => a.name.localeCompare(b.name));
   if (!list.length) return null;
   let h = 2166136261;
-  for (const ch of `forgor-shop:${day}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  for (const ch of `forgor-${slot}:${day}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   return list[h % list.length];
 }

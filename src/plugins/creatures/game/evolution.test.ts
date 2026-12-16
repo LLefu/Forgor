@@ -109,6 +109,20 @@ describe("level-up conditions", () => {
     expect(rollOf("abc")).toBeGreaterThanOrEqual(0);
   });
 
+  it("two forms split by nature", () => {
+    const l = link("spark", [], [
+      link("rocker", [
+        { min_level: 30, allowed_natures: [ref("hardy"), ref("jolly")], evolved_pokemon_form: ref("rocker-amped") },
+        { min_level: 30, allowed_natures: [ref("bold"), ref("calm")], evolved_pokemon_form: ref("rocker-low-key") },
+      ]),
+    ]);
+    expect(evolutionAt(l, "spark", { ...base, nature: "jolly" })?.form).toBe("rocker-amped");
+    expect(evolutionAt(l, "spark", { ...base, nature: "calm" })?.form).toBe("rocker-low-key");
+    // A nature neither lists (or none known): no evolution, never a guessed form.
+    expect(evolutionAt(l, "spark", { ...base, nature: "lonely" })).toBeNull();
+    expect(evolutionAt(l, "spark", base)).toBeNull();
+  });
+
   it("the full moon at night", () => {
     const l = link("a", [], [link("b", [{ min_level: 10, time_of_day: "full-moon" }])]);
     const full = new Date(Date.UTC(2025, 0, 13, 22, 27));

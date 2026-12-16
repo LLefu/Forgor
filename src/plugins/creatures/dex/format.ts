@@ -232,6 +232,8 @@ const evolutionDetail = object({
   needs_multiplayer: optional(bool),
   /** A chance fixed per creature (the games' encryption constant): `{ percentage_chance: 1 }` = 1 in 100. */
   condition_expression: optional(nullable(object({ percentage_chance: optional(nullable(num)) }))),
+  /** Only creatures with one of these natures (two forms split by nature). */
+  allowed_natures: optional(nullable(list(ref))),
 });
 export type EvolutionDetail = Out<typeof evolutionDetail>;
 

@@ -14,7 +14,7 @@ import { addBattle, type BattleTally } from "./game/tally";
 import { formTarget, makeCreature } from "./game/create";
 import { currentRegionIds } from "./regionState";
 import { isOutsider } from "./game/trade";
-import { AMULET_COIN, EXP_SHARE, FRIEND_BALL_FRIENDSHIP, LUCKY_EGG, applyUse, coinsForWin, holdable, itemName, itemUseOf, priceOf, valuableCoins } from "./game/items";
+import { AMULET_COIN, EXP_SHARE, FRIEND_BALL_FRIENDSHIP, LUCKY_EGG, applyUse, coinsForWin, holdable, isEvolutionItem, itemName, itemUseOf, priceOf, valuableCoins } from "./game/items";
 import { addCoins, addItem, countOf, idOf, loadBag, spendCoins, takeItem, useBag } from "./bag";
 import { useCollection } from "./collection";
 import { MAX_LEVEL, MAX_MOVES, levelForXp, rememberedMoves, startingFriendship, statsOf, xpForLevel, type KnownMove, type OwnedCreature } from "./game/rules";
@@ -400,7 +400,7 @@ async function dropItem(dex: Dex, pokemon: Pokemon, name: string | null | undefi
   useBattle.setState({ found: { id: item.id, label } });
   await say(`${lead} ${/^[aeiou]/i.test(label) ? "an" : "a"} ${label}!`);
   // Valuables (only for selling in the games), and anything this game can't use or hold, become coins.
-  const worth = valuableCoins(item) ?? (holdable(item) || itemUseOf(item) || item.category.name === "evolution" ? null : Math.max(10, Math.round(priceOf(item) / 20)));
+  const worth = valuableCoins(item) ?? (holdable(item) || itemUseOf(item) || isEvolutionItem(item) ? null : Math.max(10, Math.round(priceOf(item) / 20)));
   if (worth !== null) {
     await addCoins(worth);
     await say(`It's worth ${worth.toLocaleString("en-US")} coins!`);
@@ -493,6 +493,7 @@ async function evolveCheck(dex: Dex, c: OwnedCreature, f: Fighter, extra: Partia
     tally: c.tally ?? null,
     coins: useBag.getState().coins,
     roll: rollOf(c.id),
+    nature: c.nature,
     ...extra,
   };
 }

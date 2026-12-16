@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { showError } from "@/components/Toasts";
 import type { PlacedCreature } from "@/data/creatures";
 import type { Item } from "./dex/format";
-import { SHOP_ITEMS, SPECIAL_CATEGORIES, SPECIAL_ITEMS, canBeSpecial, dailyPick, dayKey, holdable, isBall, itemEffect, itemName, needsMove, priceOf, itemUseOf } from "./game/items";
+import { EVOLUTION_CATEGORY, EVOLUTION_EXTRA_ITEMS, EVOLUTION_HELD_ITEMS, SHOP_ITEMS, SPECIAL_CATEGORIES, SPECIAL_ITEMS, canBeSpecial, isEvolutionItem, dailyPick, dayKey, holdable, isBall, itemEffect, itemName, needsMove, priceOf, itemUseOf } from "./game/items";
 import { buy, loadBag, useBag, MAX_COUNT } from "./bag";
 import { giveItem, inBattle, maxHpOf, takeHeldItem, applyItemOutside } from "./battleState";
 import { LcdSwitch, SlideLayer } from "./Dex";
@@ -310,21 +310,31 @@ export function ShopLayer({ cover, leaving, onGone }: { cover: boolean; leaving:
   );
 }
 
-/** Today's special: one item a day out of evolution items, special balls and vitamins (the same for everyone). */
-export function useSpecial() {
+/** Today's specials, the same for everyone: one item out of special balls, vitamins and Power items, and one evolution item. */
+export function useSpecials() {
   const dex = useDex();
   const key = useDexKey();
   const day = dayKey();
   return useQuery({
-    queryKey: [...key, "shop-special", day],
+    queryKey: [...key, "shop-specials", day],
     queryFn: async () => {
-      const categories = await Promise.all(SPECIAL_CATEGORIES.map((id) => dex.get("item-category", id).catch(() => null)));
-      const fromCategories = categories.flatMap((c) => (c ? c.items.map((i) => ({ ...i, category: c.name })) : []));
-      const extra = (await Promise.all(SPECIAL_ITEMS.map((id) => dex.get("item", id).catch(() => null)))).flatMap((i) => (i ? [{ name: i.name, url: `${dex.base}item/${i.id}/`, category: i.category.name }] : []));
       const fixed = new Set(SHOP_ITEMS);
-      const candidates = [...fromCategories, ...extra].filter((i) => !fixed.has(idOf(i.url)) && canBeSpecial({ name: i.name, category: { name: i.category, url: "" } }));
-      const pick = dailyPick(candidates, day);
-      return pick ? idOf(pick.url) : null;
+      const fromCategories = async (ids: number[]) =>
+        (await Promise.all(ids.map((id) => dex.get("item-category", id).catch(() => null)))).flatMap((c) => (c ? c.items.map((i) => ({ ...i, category: c.name })) : []));
+      const items = async (ids: number[]) =>
+        (await Promise.all(ids.map((id) => dex.get("item", id).catch(() => null)))).flatMap((i) => (i ? [{ name: i.name, url: `${dex.base}item/${i.id}/`, category: i.category.name }] : []));
+      const [shop, shopExtra, evolution, evolutionExtra] = await Promise.all([
+        fromCategories(SPECIAL_CATEGORIES),
+        items(SPECIAL_ITEMS),
+        fromCategories([EVOLUTION_CATEGORY]),
+        items([...EVOLUTION_EXTRA_ITEMS, ...EVOLUTION_HELD_ITEMS]),
+      ]);
+      const special = dailyPick(
+        [...shop, ...shopExtra].filter((i) => !fixed.has(idOf(i.url)) && canBeSpecial({ name: i.name, category: { name: i.category, url: "" } })),
+        day,
+      );
+      const evolve = dailyPick([...evolution, ...evolutionExtra], day, "evolution");
+      return { special: special ? idOf(special.url) : null, evolution: evolve ? idOf(evolve.url) : null };
     },
     staleTime: Infinity,
     retry: false,
@@ -334,7 +344,11 @@ export function useSpecial() {
 function ShopBody() {
   const bag = useBag();
   const picked = useCreatures((s) => s.item);
-  const special = useSpecial();
+  const specials = useSpecials();
+  const today = [
+    { id: specials.data?.special, label: "Today's special", testId: "shop-special" },
+    { id: specials.data?.evolution, label: "Today's evolution item", testId: "shop-evolution" },
+  ].filter((t): t is { id: number; label: string; testId: string } => t.id != null);
   useEffect(() => {
     void loadBag().catch((e: unknown) => showError(e, "Couldn't read your bag"));
   }, []);
@@ -351,14 +365,16 @@ function ShopBody() {
         </div>
       </div>
       <Screen>
-        {special.data != null && (
-          <div className="mb-3">
-            <div className="mb-1.5 px-1 text-[12px] uppercase tracking-wide" style={{ color: DEVICE.lcd }}>
-              Today&apos;s special
-            </div>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-1.5">
-              <ShopKey id={special.data} active={picked === special.data} special />
-            </div>
+        {today.length > 0 && (
+          <div className="mb-3 grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-x-1.5 gap-y-3">
+            {today.map((t) => (
+              <div key={t.testId} className="min-w-0">
+                <div className="mb-1.5 px-1 text-[12px] uppercase tracking-wide" style={{ color: DEVICE.lcd }}>
+                  {t.label}
+                </div>
+                <ShopKey id={t.id} active={picked === t.id} special={t.testId} />
+              </div>
+            ))}
           </div>
         )}
         <div className="mb-1.5 px-1 text-[12px] uppercase tracking-wide" style={{ color: DEVICE.lcd }}>
@@ -374,7 +390,8 @@ function ShopBody() {
   );
 }
 
-function ShopKey({ id, active, special }: { id: number; active: boolean; special?: boolean }) {
+/** A key in the shop; `special` = its test id when it's one of today's specials (drawn yellow). */
+function ShopKey({ id, active, special }: { id: number; active: boolean; special?: string }) {
   const item = useItemById(id);
   // An item this API doesn't have isn't for sale.
   if (!item.data) return null;
@@ -385,7 +402,7 @@ function ShopKey({ id, active, special }: { id: number; active: boolean; special
       aria-current={active || undefined}
       className="relative flex min-w-0 items-center gap-2 border-2 border-[#283040] p-1.5 text-left text-[#283040] after:pointer-events-none after:absolute after:inset-0 after:bg-white/0 hover:after:bg-white/15"
       style={special && !active ? { ...keyStyle(false), background: "#f8c030" } : keyStyle(active)}
-      data-testid={special ? "shop-special" : "shop-item"}
+      data-testid={special ?? "shop-item"}
       data-item={item.data.name}
     >
       <ItemIcon item={item.data} className="size-8" />
@@ -411,7 +428,7 @@ export function ItemPanel({ id, shop }: { id: number; shop?: boolean }) {
   if (!item.data) return null;
   const it = item.data;
   const use = itemUseOf(it);
-  const usable = !!use || it.category.name === "evolution";
+  const usable = !!use || isEvolutionItem(it);
   const say = (l: string[]) => setLines(l);
   return (
     <div className="space-y-4 p-4 text-(--dev-text)" data-testid="item-panel" data-item={it.name}>

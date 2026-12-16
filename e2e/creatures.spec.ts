@@ -1350,6 +1350,9 @@ test("Creatures: two creatures that can't breed get no timer; the shop sells bre
   await page.getByTestId("open-shop").click();
   await expect(page.locator('[data-testid="shop-item"][data-item="everstone"]')).toBeVisible();
   await expect(page.locator('[data-testid="shop-item"][data-item="destiny-knot"]')).toBeVisible();
+  // Today's evolution item, next to today's special (the starter set's only one is the Leaf Stone), never in the first.
+  await expect(page.locator('[data-testid="shop-evolution"][data-item="leaf-stone"]')).toBeVisible();
+  await expect(page.locator('[data-testid="shop-special"][data-item="leaf-stone"]')).toHaveCount(0);
 });
 
 test("Creatures: back and forward step through what the page showed, then to the page before", async ({ page }) => {

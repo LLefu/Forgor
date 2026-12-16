@@ -13,6 +13,7 @@ import type { Tally } from "./tally";
  *   regional form doesn't take the plain form's way). `evolved_pokemon_form` names the form it becomes.
  * - Regions: a detail with a `region` only works in a week with that region (game/regions.ts: an item
  *   evolution into a regional form there), and wins over the plain way there.
+ * - Natures: a detail with `allowed_natures` only works for those (one species, two forms by nature).
  * - A chance fixed per creature (`condition_expression.percentage_chance`, the games' encryption
  *   constant: the rare 1-in-100 form): `roll` 0–99.
  *
@@ -51,6 +52,8 @@ export interface EvolveCheck {
   inBattle?: boolean;
   /** 0–99, fixed per creature (`rollOf`). */
   roll?: number;
+  /** Its nature's name (evolutions that split by nature into two forms). */
+  nature?: string;
 }
 
 /** An evolution that happens: into this species (and `form`), using up a held item or coins. */
@@ -122,6 +125,7 @@ function score(d: EvolutionDetail, siblings: EvolutionDetail[], c: EvolveCheck):
   if (d.min_steps && (c.tally?.steps ?? 0) < d.min_steps) return -1;
   if (d.needs_multiplayer && !c.multiplayer) return -1;
   if (!chanceFits(d, siblings, c.roll ?? 0)) return -1;
+  if (d.allowed_natures?.length && !d.allowed_natures.some((n) => n.name === c.nature)) return -1;
   // Things the game has no part for yet.
   if (d.min_beauty !== null || d.min_affection !== null || d.needs_overworld_rain || d.turn_upside_down) return -1;
   return (d.region ? 4 : 0) + (d.required_pokemon_form ? 2 : 0);

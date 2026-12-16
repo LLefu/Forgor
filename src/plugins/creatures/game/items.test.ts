@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyUse, ballMultiplier, canBeSpecial, coinsForWin, dailyPick, dayKey, DUEL_BERRIES, DUEL_PRIZES, duelPrizes, priceOf, itemUseOf, valuableCoins, wildHeldItem } from "./items";
+import { applyUse, ballMultiplier, canBeSpecial, EVOLUTION_EXTRA_ITEMS, EVOLUTION_HELD_ITEMS, isEvolutionItem, coinsForWin, dailyPick, dayKey, DUEL_BERRIES, DUEL_PRIZES, duelPrizes, priceOf, itemUseOf, valuableCoins, wildHeldItem } from "./items";
 
 const ref = (name: string) => ({ name, url: `https://x/api/v2/thing/${name}/` });
 const mon = { hp: 10, status: "psn" as string | null, moves: [{ name: "tackle", pp: 3, maxPp: 35 }, { name: "growl", pp: 40, maxPp: 40 }], evs: { hp: 0, attack: 250, defense: 0, "special-attack": 0, "special-defense": 0, speed: 0 } };
@@ -81,6 +81,8 @@ describe("coins and the shop", () => {
     expect(priceOf({ name: "poke-ball", category: ref("standard-balls") })).toBe(200);
     expect(priceOf({ name: "net-ball", category: ref("special-balls"), prices: [{ purchase_price: 0 }, { purchase_price: 1000 }] })).toBe(1000);
     expect(priceOf({ name: "moon-stone", category: ref("evolution"), prices: [] })).toBe(3000);
+    // An evolution item PokeAPI files elsewhere is priced as one.
+    expect(priceOf({ id: EVOLUTION_EXTRA_ITEMS[0], name: "cuff", category: ref("collectibles"), prices: [] })).toBe(3000);
   });
 
   it("today's special is the same all day and changes with the day", () => {
@@ -89,15 +91,27 @@ describe("coins and the shop", () => {
     const days = new Set(Array.from({ length: 20 }, (_, i) => dailyPick(pool, `2026-12-${10 + i}`)?.name));
     expect(days.size).toBeGreaterThan(1);
     expect(dailyPick([], "x")).toBeNull();
+    // The evolution item is a slot of its own: not always the same pick as the special's.
+    const slots = Array.from({ length: 20 }, (_, i) => `2026-12-${10 + i}`).filter((d) => dailyPick(pool, d)?.name !== dailyPick(pool, d, "evolution")?.name);
+    expect(slots.length).toBeGreaterThan(0);
     expect(dayKey(new Date(2026, 0, 5))).toBe("2026-01-05");
   });
 
   it("only items the game can use are specials", () => {
-    expect(canBeSpecial({ name: "fire-stone", category: ref("evolution") })).toBe(true);
+    // Evolution items have a special of their own.
+    expect(canBeSpecial({ name: "fire-stone", category: ref("evolution") })).toBe(false);
     expect(canBeSpecial({ name: "dream-ball", category: ref("special-balls") })).toBe(false);
     expect(canBeSpecial({ name: "master-ball", category: ref("standard-balls") })).toBe(false);
     expect(canBeSpecial({ name: "zinc", category: ref("vitamins") })).toBe(true);
     expect(canBeSpecial({ name: "ability-capsule", category: ref("vitamins") })).toBe(false);
+  });
+
+  it("evolution items: the category, and the ones filed elsewhere", () => {
+    expect(isEvolutionItem({ category: ref("evolution") })).toBe(true);
+    for (const id of EVOLUTION_EXTRA_ITEMS) expect(isEvolutionItem({ id, category: ref("collectibles") })).toBe(true);
+    // Held ones have other uses (holding): not "only for evolving".
+    expect(isEvolutionItem({ id: EVOLUTION_HELD_ITEMS[0], category: ref("held-items") })).toBe(false);
+    expect(isEvolutionItem({ id: 1, category: ref("standard-balls") })).toBe(false);
   });
 });
 
