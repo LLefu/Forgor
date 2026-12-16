@@ -147,12 +147,23 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     const update = () => {
       win.cancelAnimationFrame(frame);
       frame = win.requestAnimationFrame(() => {
-        win.clearTimeout(uncover);
-        if (covered()) return void cover().catch(showError);
+        if (covered()) {
+          win.clearTimeout(uncover);
+          uncover = 0;
+          return void cover().catch(showError);
+        }
+        // Only one wait at a time: restarting it on every change of the page (a terminal's output, a toast)
+        // kept the picture up for as long as the page kept changing. It checks again when it runs out.
         if (hidden && shot) {
-          if (!revealing) uncover = win.setTimeout(() => alive && hidden && !revealing && !covered() && void reveal(placedRect(el)).catch(showError), UNCOVER_WAIT);
+          if (!revealing && !uncover)
+            uncover = win.setTimeout(() => {
+              uncover = 0;
+              if (alive && hidden && !revealing && !covered()) void reveal(placedRect(el)).catch(showError);
+            }, UNCOVER_WAIT);
           return;
         }
+        win.clearTimeout(uncover);
+        uncover = 0;
         const rect = placedRect(el);
         void place(rect, zoom)
           .then(() => {

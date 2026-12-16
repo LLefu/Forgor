@@ -48,6 +48,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - Copying text from Forgor in dark mode and pasting it into a light document (Google Docs, Word, a mail) gave white text on white. The copy now leaves the colors out; headings, bold, links and lists stay.
 - Bitbucket (1.8.1): a pipeline Bitbucket halted (another pipeline was deploying to the same environment) shows as Halted, with Rerun, instead of paused with Stop.
 - Switching tabs right after a menu, tooltip or notice closed over Slack, Gmail, Calendar, T3 Code, Hubspot or a browser tab could leave that page on top of the other tabs, where it stayed until you went back to its tab.
+- After a menu or tooltip over Slack, Gmail, Calendar, T3 Code, Hubspot or a browser tab closed, the page could stay a still picture you couldn't click while something else in Forgor kept changing (a Hubspot terminal printing, a notice). It comes back right away now.
 
 ## 2.2.0 (2026-12-10)
 
