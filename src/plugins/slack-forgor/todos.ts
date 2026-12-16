@@ -288,7 +288,7 @@ export function startSlackTodos(): () => void {
     const emoji = await getPluginValue<EmojiSetting>(PLUGIN, KEY.emoji, DEFAULT_EMOJI);
     if (stopped) return;
     useSlackTodos.setState({ mode, links, meta: state.meta, emoji: { on: emoji?.on === true, name: emojiName(String(emoji?.name ?? "")) || DEFAULT_EMOJI.name } });
-    if (mode !== "off") await setSlackSaved(true).catch(() => {});
+    if (mode !== "off") await setSlackSaved(true).catch((e: unknown) => console.warn("Slack Forgor: couldn't ask Slack for saved items", e));
   })();
 
   void onSlackEvent((e) => {
@@ -307,7 +307,7 @@ export function startSlackTodos(): () => void {
       for (const i of plan.create) {
         await newTodo(i, links);
         // Only new saves (not "from before"); the page leaves the user's own messages alone.
-        if (emoji.on) void reactSlack(i, emoji.name).catch(() => {});
+        if (emoji.on) void reactSlack(i, emoji.name).catch((e: unknown) => console.warn("Slack Forgor: couldn't add the emoji reaction", e));
       }
       for (const id of plan.complete) await setDone(id, true, { by: PLUGIN });
       for (const id of plan.reopen) await setDone(id, false, { by: PLUGIN });
