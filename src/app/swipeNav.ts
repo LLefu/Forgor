@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { isMac } from "@/lib/keys";
 import { onAllWindows } from "./allWindows";
-import { useUI } from "./store";
+import { canGoBack, canGoForward, useUI } from "./store";
 
 /**
  * Two-finger swipe on a Mac trackpad goes back / forward, like Chrome: the
@@ -179,8 +179,8 @@ export function useSwipeNavigation() {
           modified: e.ctrlKey || e.shiftKey,
           // Only asked when a gesture starts (the first event decides).
           scrollsSideways: state.mode === null || e.timeStamp - state.last > GESTURE_GAP ? scrollsSideways(target, e.deltaX) || !!target?.closest?.("[role=dialog]") : false,
-          canBack: ui.back.length > 0,
-          canForward: ui.forward.length > 0,
+          canBack: canGoBack(ui),
+          canForward: canGoForward(ui),
         });
         state = result.state;
         const doc = target?.ownerDocument ?? document;

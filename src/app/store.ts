@@ -169,6 +169,8 @@ interface UIState {
   view: View | null;
   back: View[];
   forward: View[];
+  /** Bumped when a page's own history (`addPageHistory`) changes, so the back/forward arrows look again. */
+  pageHistoryTick: number;
   setView: (v: View, opts?: OpenOptions) => void;
   /** Keeps a preview tab open (it stops being replaced). */
   pinTab: (id: string) => void;
@@ -534,6 +536,28 @@ export function addCloseGuard(guard: CloseGuard): () => void {
 }
 
 /**
+ * A page's own history inside its tab (Dec 2026; not plugin API): back/forward (the sidebar's arrows,
+ * the shortcuts, mouse side buttons, swipes) step through it first while that page is in front, then
+ * through the views. `back`/`forward` return false when there's nothing left. Call
+ * `pageHistoryChanged()` when what `can()` says changes, so the arrows update.
+ */
+export type PageHistory = { matches: (v: View) => boolean; back: () => boolean; forward: () => boolean; can: () => { back: boolean; forward: boolean } };
+const pageHistories = new Set<PageHistory>();
+export function addPageHistory(h: PageHistory): () => void {
+  pageHistories.add(h);
+  pageHistoryChanged();
+  return () => {
+    pageHistories.delete(h);
+    pageHistoryChanged();
+  };
+}
+export const pageHistoryChanged = () => useUI.setState((s) => ({ pageHistoryTick: s.pageHistoryTick + 1 }));
+const pageHistoryFor = (v: View | null) => (v ? [...pageHistories].find((h) => h.matches(v)) : undefined);
+/** Whether back / forward would go anywhere (the view history or the page's own). */
+export const canGoBack = (s: { view: View | null; back: View[] }) => s.back.length > 0 || !!pageHistoryFor(s.view)?.can().back;
+export const canGoForward = (s: { view: View | null; forward: View[] }) => s.forward.length > 0 || !!pageHistoryFor(s.view)?.can().forward;
+
+/**
  * Bringing a window to the front (app/windows.tsx does it): something was shown in a
  * window other than the one in use (a notification, the search popup, a link opening a
  * tab that lives in a window of its own). The user clicking or focusing a window
@@ -762,6 +786,7 @@ export const useUI = create<UIState>((set, get) => {
     ...derived(initial.groups, initial.activeGroup),
     back: [],
     forward: [],
+    pageHistoryTick: 0,
     // Global browser-style history over everything shown in any tab.
     setView: (asked, opts) => {
       if (isSearchPage(asked)) return set({ searchOverlay: true });
@@ -832,6 +857,8 @@ export const useUI = create<UIState>((set, get) => {
     },
     pinView: (v) => pin((t) => sameView(t.view, v)),
     goBack: () => {
+      // The page in front first steps back through its own history (the Creatures page's picks).
+      if (pageHistoryFor(get().view)?.back()) return;
       const back = [...get().back];
       const prev = back.pop();
       if (!prev) return;
@@ -840,6 +867,7 @@ export const useUI = create<UIState>((set, get) => {
       navigate(redirect(prev) ?? prev);
     },
     goForward: () => {
+      if (pageHistoryFor(get().view)?.forward()) return;
       const [next, ...forward] = get().forward;
       if (!next) return;
       const cur = get().view;

@@ -4,7 +4,7 @@ import { BookOpen, Lock, Pencil, Sparkles, X } from "lucide-react";
 import { LoadError } from "@/components/LoadError";
 import { showError } from "@/components/Toasts";
 import { cn } from "@/lib/utils";
-import { BOX_SIZE, MAX_FRIENDSHIP, TEAM_SIZE, addOwned, listOwned, moveOwned, setNickname, type PlacedCreature, type Placement } from "@/data/creatures";
+import { BOX_SIZE, MAX_FRIENDSHIP, TEAM_SIZE, addOwned, listOwned, setNickname, type PlacedCreature, type Placement } from "@/data/creatures";
 import { DexError } from "./dex/client";
 import { PC_GAP, fitBox, type BoxFit } from "./game/pcFit";
 import { boxList, loadBoxNames, useBoxNames } from "./boxes";
@@ -16,9 +16,9 @@ import { MAX_TRAINER_NAME, becomeTrainer, cleanTrainerName, trainerNumber } from
 import { STAT_NAMES, ballLabel, friendshipLabel, levelProgress, measure, natureMultiplier, sizeLabel, statsOf, xpForLevel, MAX_LEVEL } from "./game/rules";
 import { STARTER_LEVEL, STARTER_SPECIES } from "./game/starters";
 import { genTitle } from "./dexInfo";
-import { DexPanel } from "./DexPanel";
+import { DexPanel, Fold } from "./DexPanel";
 import { DuelArea } from "./DuelParts";
-import { TRADE_CREATURE_DRAG, inTrade, useTrade } from "./tradeState";
+import { TRADE_CREATURE_DRAG, useTrade } from "./tradeState";
 import { useDuels } from "./duelState";
 import { PlayerPanel, PlayersLayer, DevicePlayersButton, usePlayersLayer } from "./PlayerList";
 import { Dex, useDexLayer } from "./Dex";
@@ -29,17 +29,16 @@ import { EntryHover, EntryPanel, useEntryByName } from "./DexEntries";
 import { english, number, refreshSave, openDex, closeDex, shownName, speciesName, creatureArtwork, spriteOf, title, useCreatureSprites, useFormById, usePokemonById, useResource, useSave, useSpeciesById } from "./shared";
 import { closeAside, loadCreatures, useCreatures, useDex, useDexKey } from "./state";
 import { Sprite } from "./Sprite";
-import { inBattle, useBattle } from "./battleState";
+import { useBattle } from "./battleState";
 import { EvolutionLayer } from "./Evolution";
 import { LearnLayer } from "./LearnMove";
-import { teamLocked, useTeamLocked } from "./encounterState";
 import { EncounterCard } from "./EncounterCard";
-import { CommandButton, DEVICE, DeviceCase, GenderMark, PixelBar, PixelStatus, PixelTag, Plate, SquareButton, devicePaper, typeColor, HEADING, SMALL_COMMAND } from "./PixelUi";
+import { CommandButton, DEVICE, DeviceCase, GenderMark, PixelBar, PixelStatus, PixelTag, Plate, SquareButton, devicePaper, typeColor, HEADING } from "./PixelUi";
 import { BallIcon } from "./Ball";
 import { EggSprite } from "./Egg";
 import { crackStage } from "./game/breeding";
 import { DaycarePanel, DeviceDaycareButton, EggDetail, HatchLayer } from "./DaycareParts";
-import { checkDaycare } from "./daycare";
+import { CreatureMenu, ReleaseHost, TRADING_WHY, moveCreature, useLocked } from "./CreatureMenu";
 
 /**
  * The Team page: your team (6) and the PC (boxes of 60). With nothing saved yet
@@ -316,15 +315,8 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
   const trading = useTrade((s) => !!s.session);
   const viewing = useTrade((s) => (s.viewing && s.session?.theirs?.creature ? s.session : null));
 
-  // Not mid-battle (the battle's TEAM menu switches), nor while a wild creature is out (no lining up a counter after a look).
-  const move = (id: string, to: Placement) =>
-    (inBattle() || teamLocked() || inTrade() ? Promise.resolve() : moveOwned(id, to))
-      .catch((e: unknown) => showError(e, "Couldn't move it"))
-      .finally(() => {
-        void refreshSave();
-        // A parent came or went: the daycare's timer starts or stops.
-        void checkDaycare().catch((e: unknown) => console.warn("[creatures] daycare:", e));
-      });
+  // Not mid-battle (the battle's TEAM menu switches), nor while a wild creature is out or a trade runs.
+  const move = moveCreature;
 
   // State, not a ref: the list is made again after every battle (it isn't shown during one), and the sprite size must follow the new one.
   const [teamList, setTeamList] = useState<HTMLDivElement | null>(null);
@@ -342,6 +334,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
         <LearnLayer />
         {/* Eggs ready in the team hatch here, only while this page is open. */}
         <HatchLayer />
+        <ReleaseHost />
         <div ref={scroller} className="@container/page min-w-0 flex-1 space-y-6 overflow-y-auto px-6 py-4" data-remember-scroll>
           {/* A wrapper that stays: the team/PC heights watch it, and the banner, wild card and battle inside it are each new elements. */}
           <div className="empty:hidden">
@@ -387,7 +380,11 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
                 const c = team[slot];
                 return (
                   <Slot key={slot} at={{ place: "team", slot }} onDrop={move} testId="team-slot" className="min-h-[124px] @xl/page:min-h-0">
-                    {c && <TeamCard creature={c} active={c.id === current?.id} onClick={() => select(c.id)} sprite={cardSprite} />}
+                    {c && (
+                      <CreatureMenu creature={c}>
+                        <TeamCard creature={c} active={c.id === current?.id} onClick={() => select(c.id)} sprite={cardSprite} />
+                      </CreatureMenu>
+                    )}
                   </Slot>
                 );
               })}
@@ -543,16 +540,6 @@ function Slot({ at, onDrop, testId, className, children }: { at: Placement; onDr
   );
 }
 
-const LOCKED_WHY = "A wild creature is here: your team stays as it is until you fight it or let it go";
-const TRADING_WHY = "You're trading: your team and PC stay as they are until the trade is over";
-
-/** Why the team and PC can't be rearranged now (a wild creature is out, or a trade), else null. */
-function useLocked(): string | null {
-  const wild = useTeamLocked();
-  const trading = useTrade((s) => s.session?.phase === "choosing" || s.session?.phase === "trading");
-  return wild ? LOCKED_WHY : trading ? TRADING_WHY : null;
-}
-
 /** Drag a creature to another slot; not while a wild creature is out. Mid-trade it drags onto your offer instead. */
 function useDragProps(c: PlacedCreature) {
   const locked = useLocked();
@@ -685,7 +672,11 @@ function PcSection({ owned, height, current, onSelect, onMove }: { owned: Placed
             const c = inBox.find((x) => x.at.slot === slot);
             return (
               <Slot key={`${box}:${slot}`} at={{ place: "box", box, slot }} onDrop={onMove} testId="pc-slot">
-                {c && <BoxCard creature={c} active={c.id === current} onClick={() => onSelect(c.id)} />}
+                {c && (
+                  <CreatureMenu creature={c}>
+                    <BoxCard creature={c} active={c.id === current} onClick={() => onSelect(c.id)} />
+                  </CreatureMenu>
+                )}
               </Slot>
             );
           })}
@@ -862,6 +853,14 @@ function HatchedDetail({ creature: c, foreign }: { creature: PlacedCreature; for
   const formName = form.data && !form.data.is_default ? (english(form.data.form_names)?.name ?? title(form.data.form_name || form.data.name)) : null;
   const [nick, setNick] = useState(c.nickname ?? "");
   const [editing, setEditing] = useState(false);
+  // The right-click menu's Rename: open the name field once this creature shows.
+  const renaming = useCreatures((s) => s.renaming === c.id);
+  useEffect(() => {
+    if (!renaming || foreign) return;
+    setNick(c.nickname ?? "");
+    setEditing(true);
+    useCreatures.setState({ renaming: null });
+  }, [renaming, foreign, c.nickname]);
   const p = mon.data;
   const stats = p ? statsOf(p, c, nature.data) : null;
 
@@ -881,8 +880,17 @@ function HatchedDetail({ creature: c, foreign }: { creature: PlacedCreature; for
     <div className="space-y-4 p-4 text-(--dev-text)" data-testid="creature-detail">
       <div className="flex flex-col items-center gap-2 text-center">
         {/* The whole width of the panel: the artwork is the point of this screen. */}
-        <div className="grid w-full place-items-center border-[3px] border-[#283040] p-2" style={{ background: DEVICE.screen, boxShadow: "inset 3px 3px 0 rgba(0,0,0,0.12)" }}>
+        <div className="relative grid w-full place-items-center border-[3px] border-[#283040] p-2" style={{ background: DEVICE.screen, boxShadow: "inset 3px 3px 0 rgba(0,0,0,0.12)" }}>
           <Sprite src={art?.src} alt={species.data?.name ?? ""} smooth={!art?.pixel} className="aspect-square w-full max-w-60" />
+          {/* Its Dex entry, in the picture's corner (a row of its own took room). */}
+          <SquareButton
+            title="Open in Dex"
+            onClick={() => openDex({ species: c.speciesId })}
+            className="absolute right-1.5 top-1.5 w-auto gap-1 px-1.5 text-[12px] uppercase tracking-wide"
+            data-testid="creature-open-dex"
+          >
+            <BookOpen className="size-3" strokeWidth={2.5} /> Dex
+          </SquareButton>
         </div>
         <div>
           <div className="flex items-center justify-center gap-1.5 text-[20px] font-semibold" data-testid="creature-detail-name">
@@ -935,25 +943,22 @@ function HatchedDetail({ creature: c, foreign }: { creature: PlacedCreature; for
             {formName && ` · ${formName}`}
           </div>
         </div>
-        <div className="flex gap-1">
-          {p?.types.map((t) => (
-            <PixelTag key={t.type.name} color={typeColor(t.type.name)} testId="type-chip">
-              {t.type.name}
-            </PixelTag>
-          ))}
+        {/* Its types and what it holds on one row (click the slot to open the bag next to it and drag an item on). */}
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          <div className="flex gap-1">
+            {p?.types.map((t) => (
+              <PixelTag key={t.type.name} color={typeColor(t.type.name)} testId="type-chip">
+                {t.type.name}
+              </PixelTag>
+            ))}
+          </div>
+          <HeldItemSlot creature={c} foreign={foreign} />
         </div>
-        {/* What it holds, right under its name: click to open the bag next to it and drag an item on. */}
-        <HeldItemSlot creature={c} foreign={foreign} />
       </div>
 
-      <div className="flex flex-wrap justify-center gap-2">
-        {/* Moving (team, PC, boxes) is a drag; no buttons for it here (the user's call). */}
-        <CommandButton label="Open in Dex" color="#e86838" className={SMALL_COMMAND} onClick={() => openDex({ species: c.speciesId })} data-testid="creature-open-dex" />
-      </div>
-
-      <div className="space-y-2">
-        <div>
-          <div className="mb-1 flex justify-between text-[13px]">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="min-w-0">
+          <div className="mb-1 flex justify-between gap-2 text-[13px]">
             <span className={HEADING}>HP</span>
             <span className="flex items-center gap-1.5" data-testid="creature-hp">
               <PixelStatus status={c.status} />
@@ -962,48 +967,14 @@ function HatchedDetail({ creature: c, foreign }: { creature: PlacedCreature; for
           </div>
           {stats && <PixelBar value={c.hp / stats.hp} kind="hp" />}
         </div>
-        <div>
-          <div className="mb-1 flex justify-between text-[13px]">
-            <span className={HEADING}>Experience</span>
-            <span>{toNext !== null ? `${toNext} to Lv. ${c.level + 1}` : c.xp}</span>
+        <div className="min-w-0">
+          <div className="mb-1 flex justify-between gap-2 text-[13px]">
+            <span className={HEADING}>Exp.</span>
+            <span className="truncate" title={toNext !== null ? `${toNext} Exp. to Lv. ${c.level + 1}` : `${c.xp} Exp.`}>{toNext !== null ? `${toNext} to ${c.level + 1}` : c.xp}</span>
           </div>
           {growth.data && <PixelBar value={levelProgress(growth.data, c.xp)} kind="exp" />}
         </div>
       </div>
-
-      <section>
-        <h4 className={cn(HEADING, "mb-1.5")}>Stats</h4>
-        <table className="w-full text-[13px] tabular-nums" data-testid="creature-stats">
-          <thead className="text-(--dev-muted)">
-            <tr>
-              <th className="py-0.5 text-left font-normal" />
-              <th className="text-right font-normal">Base</th>
-              <th className="text-right font-normal">IV</th>
-              <th className="text-right font-normal">EV</th>
-              <th className="text-right font-normal">Value</th>
-            </tr>
-          </thead>
-          <tbody>
-            {STAT_NAMES.map((s) => {
-              const mult = natureMultiplier(nature.data, s);
-              const base = p?.stats.find((x) => x.stat.name === s)?.base_stat;
-              return (
-                <tr key={s}>
-                  <td className="py-0.5">
-                    {STAT_LABEL[s]}
-                    {mult > 1 && <span className="ml-1 text-emerald-600" title="Raised by its nature">▲</span>}
-                    {mult < 1 && <span className="ml-1 text-red-500" title="Lowered by its nature">▼</span>}
-                  </td>
-                  <td className="text-right text-(--dev-muted)">{base ?? "–"}</td>
-                  <td className="text-right">{c.ivs[s]}</td>
-                  <td className="text-right">{c.evs[s]}</td>
-                  <td className="text-right font-medium">{stats ? stats[s] : "–"}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </section>
 
       <section>
         <h4 className={cn(HEADING, "mb-1.5")}>Moves</h4>
@@ -1070,6 +1041,40 @@ function HatchedDetail({ creature: c, foreign }: { creature: PlacedCreature; for
         <dt className="text-(--dev-muted)">{c.origin === "starter" ? "Chosen" : c.origin === "bred" ? "Hatched" : "Caught"}</dt>
         <dd>{new Date(c.caughtAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</dd>
       </dl>
+      {/* Folded by default: the moves matter more day to day (the user's call). */}
+      <Fold id="creature-stats" title="Stats">
+        <table className="w-full text-[13px] tabular-nums" data-testid="creature-stats">
+          <thead className="text-(--dev-muted)">
+            <tr>
+              <th className="py-0.5 text-left font-normal" />
+              <th className="text-right font-normal">Base</th>
+              <th className="text-right font-normal">IV</th>
+              <th className="text-right font-normal">EV</th>
+              <th className="text-right font-normal">Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {STAT_NAMES.map((s) => {
+              const mult = natureMultiplier(nature.data, s);
+              const base = p?.stats.find((x) => x.stat.name === s)?.base_stat;
+              return (
+                <tr key={s}>
+                  <td className="py-0.5">
+                    {STAT_LABEL[s]}
+                    {mult > 1 && <span className="ml-1 text-emerald-600" title="Raised by its nature">▲</span>}
+                    {mult < 1 && <span className="ml-1 text-red-500" title="Lowered by its nature">▼</span>}
+                  </td>
+                  <td className="text-right text-(--dev-muted)">{base ?? "–"}</td>
+                  <td className="text-right">{c.ivs[s]}</td>
+                  <td className="text-right">{c.evs[s]}</td>
+                  <td className="text-right font-medium">{stats ? stats[s] : "–"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Fold>
+
     </div>
   );
 }
@@ -1081,7 +1086,7 @@ function MoveRow({ move, link }: { move: { name: string; pp: number; maxPp: numb
     <EntryHover section="moves" name={move.name} pixel="device">
       <button
         onClick={() => openDex({ section: "moves", name: move.name })}
-        className="flex w-full items-center gap-2 border-2 border-[#283040] bg-(--dev-field) px-2 py-1 text-left text-[13px] hover:bg-(--dev-field-hover)"
+        className="flex w-full items-center gap-2 border-2 border-[#283040] bg-(--dev-field) px-2 py-0.5 text-left text-[13px] hover:bg-(--dev-field-hover)"
         data-testid="creature-move"
       >
         <span className="min-w-0 flex-1 truncate font-medium">{name}</span>

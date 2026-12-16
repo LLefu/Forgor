@@ -10,7 +10,7 @@ import {
   Puzzle,
 } from "lucide-react";
 import { useResizableWidth } from "@/components/ResizeHandle";
-import { useUI } from "./store";
+import { canGoBack, canGoForward, useUI } from "./store";
 import { overlayTitleBar, SIDEBAR_INSET } from "./titleBar";
 import { useUpdates } from "./updates";
 import { Download, ArrowLeft, ArrowRight, PanelLeftClose, PanelLeftOpen, LayoutDashboard, Eye, EyeOff } from "lucide-react";
@@ -40,8 +40,9 @@ export function Sidebar() {
   const backKeys = useShortcutLabel("back");
   const forwardKeys = useShortcutLabel("forward");
   const goForward = useUI((s) => s.goForward);
-  const canBack = useUI((s) => s.back.length > 0);
-  const canForward = useUI((s) => s.forward.length > 0);
+  // Read again on pageHistoryTick too: the page's own history (addPageHistory) counts.
+  const canBack = useUI((s) => (s.pageHistoryTick, canGoBack(s)));
+  const canForward = useUI((s) => (s.pageHistoryTick, canGoForward(s)));
   const treeRef = useRef<TreeApi<TreeItem> | null>(null);
   const rootDrop = useRootDropZone(() => treeRef.current);
 

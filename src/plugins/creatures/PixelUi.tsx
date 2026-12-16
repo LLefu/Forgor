@@ -88,6 +88,9 @@ export function PixelStatus({ status }: { status: string | null }) {
 }
 
 /** A big command button (FIGHT, BAG…): a coloured block with a light top edge, pressed down when clicked. */
+/** A command button's colour: its own, or a flat grey while it can't be used (a washed-out colour read as broken). */
+export const linkColor = (color: string, off: boolean) => (off ? "#5a6078" : color);
+
 export function CommandButton({
   label,
   color,

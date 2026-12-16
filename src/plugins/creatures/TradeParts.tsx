@@ -3,7 +3,7 @@ import { ArrowLeftRight, Check, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { showError } from "@/components/Toasts";
 import type { OwnedCreature } from "@/data/creatures";
-import { CommandButton, DeviceCase, GenderMark, InfoButton, Plate, pixelBox } from "./PixelUi";
+import { CommandButton, linkColor, DeviceCase, GenderMark, InfoButton, Plate, pixelBox } from "./PixelUi";
 import { Sprite } from "./Sprite";
 import { EggSprite } from "./Egg";
 import { crackStage, eggWords } from "./game/breeding";
@@ -261,36 +261,38 @@ function CoinsField({ coins }: { coins: number }) {
   );
 }
 
-/** The side panel's Trade button for a player, under Challenge. */
-export function TradeRequestButton({ player }: { player: string }) {
-  const me = useCreatures((s) => s.trainer?.id);
+/** Why you can't ask `player` to trade now (null = you can). */
+export function useTradeWhy(player: string): string | null {
   const ready = useDuels((s) => s.ready);
   const status = useDuels((s) => s.presence[player]);
   const waiting = useDuels((s) => !!(s.duel || s.outgoing || s.incoming));
   const trading = useTrade((s) => !!s.session);
-  const busy = waiting || trading;
+  // Read again when a battle or a wild creature changes what whyNotTrade says.
   useBattle((s) => s.battle);
   useTeamLocked();
+  return !ready ? "Connecting…" : !status ? "Not in Forgor right now" : (whyNotTrade() ?? (waiting || trading || busyLinking() ? "You're already in a duel or a trade, or have a request waiting" : null));
+}
+
+/** The side panel's Trade button for a player (the reason it's off shows under both buttons: PlayerPanel). */
+export function TradeRequestButton({ player }: { player: string }) {
+  const me = useCreatures((s) => s.trainer?.id);
+  const why = useTradeWhy(player);
   const [sending, setSending] = useState(false);
   if (player === me) return null;
-  const why = !ready ? "Connecting…" : !status ? "Not in Forgor right now" : (whyNotTrade() ?? (busy || busyLinking() ? "You're already in a duel or a trade, or have a request waiting" : null));
   return (
-    <div className="space-y-1">
-      <CommandButton
-        label="Trade"
-        color="#38a848"
-        disabled={!!why || sending}
-        onClick={() => {
-          setSending(true);
-          challenge(player, "trade")
-            .catch((e: unknown) => showError(e, "Trade"))
-            .finally(() => setSending(false));
-        }}
-        className="h-11 w-full"
-        data-testid="player-trade"
-      />
-      {/* The reasons both share show under Challenge already. */}
-      {why && why === whyNotTrade() && !useBattle.getState().battle && <p className="text-center text-[12px] text-(--dev-muted)">{why}</p>}
-    </div>
+    <CommandButton
+      label="Trade"
+      color={linkColor("#38a848", !!why)}
+      disabled={!!why || sending}
+      title={why ?? undefined}
+      onClick={() => {
+        setSending(true);
+        challenge(player, "trade")
+          .catch((e: unknown) => showError(e, "Trade"))
+          .finally(() => setSending(false));
+      }}
+      className="h-10 w-full px-2 text-center text-[16px] disabled:opacity-100"
+      data-testid="player-trade"
+    />
   );
 }

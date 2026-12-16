@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useFold } from "@/app/folds";
 import { showError } from "@/components/Toasts";
 import { cn } from "@/lib/utils";
-import { setEggLeft, type OwnedCreature, type PlacedCreature, type Placement } from "@/data/creatures";
+import { type OwnedCreature, type PlacedCreature, type Placement } from "@/data/creatures";
 import { DRAG_TYPE, useDragging } from "./BoxParts";
 import { liftSprite } from "./spriteDrag";
 import { EggSprite } from "./Egg";
@@ -9,13 +11,14 @@ import { DaycareScene, Nest } from "./DaycareHouse";
 import { DAYCARE_TIME, crackStage, eggDueAt, eggProgress, eggWords, hatchPace } from "./game/breeding";
 import { checkDaycare, hatch, loadDaycare, parentsOf, readyEgg, takeEgg, useDaycare } from "./daycare";
 import { closeDaycare, openDaycare, showOwned, useCreatures } from "./state";
-import { refreshSave, shownName, speciesName, spriteOf, useCreatureSprites, useSave, useSpeciesById } from "./shared";
+import { shownName, speciesName, spriteOf, useCreatureSprites, useSave, useSpeciesById } from "./shared";
 import { Sprite } from "./Sprite";
 import { CommandButton, DeviceCase, GenderMark, HEADING, MoreArrow, PIXEL_FONT, PixelBar, Plate, SMALL_COMMAND, SquareButton, pixelBox } from "./PixelUi";
 import { fast, useBattle } from "./battleState";
 import { reduced } from "./GrassBanner";
 import { useDuels } from "./duelState";
 import { useTrade } from "./tradeState";
+import { CreatureMenu } from "./CreatureMenu";
 
 /** The daycare's button at the top of the side panel (a dot while an egg waits). */
 export function DeviceDaycareButton() {
@@ -70,12 +73,6 @@ export function DaycarePanel({ owned, locked, onMove }: { owned: PlacedCreature[
     if (dueNow) void checkDaycare().catch((e: unknown) => showError(e, "Daycare"));
   }, [dueNow]);
 
-  // Temporary: the timer as if four hours had passed.
-  const finishNow = () => {
-    useDaycare.setState({ since: new Date(Date.now() - DAYCARE_TIME - 1000).toISOString() });
-    checkDaycare().catch((e: unknown) => showError(e, "Daycare"));
-  };
-
   const take = () => {
     setBusy(true);
     takeEgg()
@@ -86,9 +83,6 @@ export function DaycarePanel({ owned, locked, onMove }: { owned: PlacedCreature[
 
   return (
     <div className="space-y-4 p-4 text-(--dev-text)" data-testid="daycare">
-      <p className="text-[13px] leading-snug text-(--dev-muted)">
-        Leave two creatures here and an Egg turns up {DAYCARE_TIME / 3600_000} hours later, even while Forgor is closed. Take it, and the next one is on its way.
-      </p>
       <DaycareScene
         left={<ParentPlace slot={0} parent={parents.find((p) => p.at.slot === 0) ?? null} locked={locked} onMove={onMove} />}
         right={<ParentPlace slot={1} parent={parents.find((p) => p.at.slot === 1) ?? null} locked={locked} onMove={onMove} />}
@@ -127,8 +121,6 @@ export function DaycarePanel({ owned, locked, onMove }: { owned: PlacedCreature[
               {left > 0 ? clock(left) : "0:00"}
             </div>
             <PixelBar value={1 - Math.max(0, left) / DAYCARE_TIME} kind="exp" className="w-full max-w-48" />
-            {/* Temporary, for checking eggs: lays it now. */}
-            <CommandButton label="Finish breed now" color="#7890b8" className={SMALL_COMMAND} disabled={busy} onClick={finishNow} data-testid="daycare-finish-now" />
           </>
         ) : (
           <p className="text-[14px] text-(--dev-muted)">Looking at the two…</p>
@@ -139,8 +131,9 @@ export function DaycarePanel({ owned, locked, onMove }: { owned: PlacedCreature[
           </p>
         )}
       </div>
-      <section className="space-y-3 text-[12px] leading-snug text-(--dev-muted)" data-testid="daycare-help">
+      <section className="text-[12px] leading-snug text-(--dev-muted)" data-testid="daycare-help">
         <HelpList
+          id="egg"
           title="What the Egg gets"
           rows={[
             ["Kind", "The mother's, at its first stage. With a Ditto-like parent: the other parent's."],
@@ -151,6 +144,7 @@ export function DaycarePanel({ owned, locked, onMove }: { owned: PlacedCreature[
           ]}
         />
         <HelpList
+          id="items"
           title="Held items that help"
           rows={[
             ["Everstone", "The baby gets the holder's nature."],
@@ -159,8 +153,10 @@ export function DaycarePanel({ owned, locked, onMove }: { owned: PlacedCreature[
           ]}
         />
         <HelpList
+          id="good-to-know"
           title="Good to know"
           rows={[
+            ["Timer", `An Egg turns up ${DAYCARE_TIME / 3600_000} hours after two parents go in, even while Forgor is closed. Take it and the next one is on its way.`],
             ["Shiny", "A parent from another trainer makes a shiny Egg 6 times likelier."],
             ["Experience", "Parents don't gain any while they're here."],
           ]}
@@ -171,17 +167,24 @@ export function DaycarePanel({ owned, locked, onMove }: { owned: PlacedCreature[
 }
 
 /** A titled list of short "label: explanation" rows, for the daycare's help. */
-function HelpList({ title, rows }: { title: string; rows: [string, string][] }) {
+function HelpList({ id, title, rows }: { id: string; title: string; rows: [string, string][] }) {
+  // Folded by default (the user's ask), remembered per section like the Dex panel's.
+  const [folded, setFolded] = useFold("creatures-daycare-help", id, true);
   return (
-    <div className="space-y-1">
-      <h4 className={HEADING}>{title}</h4>
-      <ul className="space-y-1">
-        {rows.map(([label, text]) => (
-          <li key={label}>
-            <span className="font-semibold text-(--dev-text)">{label}:</span> {text}
-          </li>
-        ))}
-      </ul>
+    <div className="border-t-2 border-dashed border-(--dev-paper-line) py-2.5">
+      <button className={cn(HEADING, "flex w-full items-center gap-1 text-left hover:text-(--dev-text)")} onClick={() => setFolded()} aria-expanded={!folded} data-testid={`daycare-help-${id}`}>
+        {folded ? <ChevronRight className="size-3.5" strokeWidth={3} /> : <ChevronDown className="size-3.5" strokeWidth={3} />}
+        {title}
+      </button>
+      {!folded && (
+        <ul className="mt-1.5 space-y-1">
+          {rows.map(([label, text]) => (
+            <li key={label}>
+              <span className="font-semibold text-(--dev-text)">{label}:</span> {text}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -212,7 +215,9 @@ function ParentPlace({ slot, parent, locked, onMove }: { slot: number; parent: P
       {/* Over it while dragging: the rug lights up (no box: the user found the frame ugly). */}
       {over && <span className="pointer-events-none absolute bottom-[-2%] left-1/2 h-[18%] w-[80%] -translate-x-1/2 rounded-[50%] bg-[#f8c030]/45" aria-hidden />}
       {parent ? (
-        <Parent creature={parent} locked={locked} />
+        <CreatureMenu creature={parent}>
+          <Parent creature={parent} locked={locked} />
+        </CreatureMenu>
       ) : (
         // Empty: just the rug. While a creature is dragged, a pixel arrow bounces over it.
         dragging &&
@@ -316,16 +321,6 @@ export function EggDetail({ creature: c, owned, foreign }: { creature: OwnedCrea
               ? `About ${duration(egg.left / pace)} more in your team while Forgor runs${pace > 1 ? " (a creature with Flame Body is warming it)" : ""}.`
               : `It only warms up in your team. About ${duration(egg.left)} there to go.`}
         </p>
-      )}
-      {/* Temporary, for checking eggs: ready to hatch now (it hatches from the team). */}
-      {!foreign && inTeam && egg.left > 0 && (
-        <CommandButton
-          label="Hatch now"
-          color="#7890b8"
-          className={SMALL_COMMAND}
-          onClick={() => void setEggLeft(c.id, 0).then(refreshSave).catch((e: unknown) => showError(e, "Couldn't hatch it"))}
-          data-testid="egg-hatch-now"
-        />
       )}
     </div>
   );

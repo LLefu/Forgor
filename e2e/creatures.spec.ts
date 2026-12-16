@@ -1256,3 +1256,97 @@ test("Creatures: two creatures that can't breed get no timer; the shop sells bre
   await expect(page.locator('[data-testid="shop-item"][data-item="everstone"]')).toBeVisible();
   await expect(page.locator('[data-testid="shop-item"][data-item="destiny-knot"]')).toBeVisible();
 });
+
+test("Creatures: back and forward step through what the page showed, then to the page before", async ({ page }) => {
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await page.getByTestId("nav-creatures").click();
+  await page.getByTestId("starter-card").first().click();
+  await page.getByTestId("trainer-name").fill("Ash");
+  await page.getByRole("button", { name: /^Choose / }).click();
+  await addCreatures(page, 2);
+  const team = page.getByTestId("team-card");
+  await expect(team).toHaveCount(3);
+  const nameOf = async (i: number) => (await team.nth(i).getByTestId("creature-name").textContent())!.trim();
+  const shown = page.getByTestId("creature-detail-name");
+  const back = page.getByTestId("nav-back");
+  const forward = page.getByTestId("nav-forward");
+
+  await team.nth(1).click();
+  await expect(shown).toContainText(await nameOf(1));
+  await team.nth(2).click();
+  await expect(shown).toContainText(await nameOf(2));
+  await page.getByTestId("open-dex").click();
+  await expect(page.getByTestId("dex-page")).toBeVisible();
+
+  // Back: the Dex closes, then the creature before shows again.
+  await back.click();
+  await expect(page.getByTestId("dex-page")).toHaveCount(0);
+  await expect(shown).toContainText(await nameOf(2));
+  await back.click();
+  await expect(shown).toContainText(await nameOf(1));
+  // Forward goes the other way.
+  await forward.click();
+  await expect(shown).toContainText(await nameOf(2));
+  // Picking something new drops what was ahead.
+  await team.nth(0).click();
+  await expect(forward).toBeDisabled();
+});
+
+test("Creatures: right-clicking a creature opens the games' menu: Dex, rename, PC, letting it go", async ({ page }) => {
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await page.getByTestId("nav-creatures").click();
+  await page.getByTestId("starter-card").first().click();
+  await page.getByTestId("trainer-name").fill("Ash");
+  await page.getByRole("button", { name: /^Choose / }).click();
+  const team = page.getByTestId("team-card");
+  await expect(team).toHaveCount(1);
+  const menu = page.getByTestId("creature-menu");
+
+  // Your only creature can't be let go or leave the team.
+  await team.first().click({ button: "right" });
+  await expect(menu).toBeVisible();
+  await expect(page.getByTestId("creature-menu-release")).toHaveAttribute("data-disabled", "");
+  await expect(page.getByTestId("creature-menu-pc")).toHaveAttribute("data-disabled", "");
+  // Open in Dex shows its entry.
+  await page.getByTestId("creature-menu-dex").click();
+  await expect(page.getByTestId("dex-page")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("dex-page")).toHaveCount(0);
+
+  // Rename opens the name field in the side panel.
+  await team.first().click({ button: "right" });
+  await page.getByTestId("creature-menu-rename").click();
+  await expect(page.getByTestId("creature-nickname")).toBeFocused();
+  await page.getByTestId("creature-nickname").fill("Sparky");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("creature-detail-name")).toContainText("Sparky");
+
+  // Send to PC → a box; Add to team brings it back.
+  await addCreatures(page, 1);
+  await expect(team).toHaveCount(2);
+  await team.nth(1).click({ button: "right" });
+  await page.getByTestId("creature-menu-pc").click();
+  await page.getByTestId("creature-menu-box").first().click();
+  await expect(team).toHaveCount(1);
+  await expect(page.getByTestId("box-card")).toHaveCount(1);
+  await page.getByTestId("box-card").click({ button: "right" });
+  await page.getByTestId("creature-menu-team").click();
+  await expect(team).toHaveCount(2);
+  await expect(page.getByTestId("box-card")).toHaveCount(0);
+
+  // Let it go: asked first (No keeps it), then Bye-bye.
+  await team.nth(1).click({ button: "right" });
+  await page.getByTestId("creature-menu-release").click();
+  await expect(page.getByTestId("creature-release-dialog")).toBeVisible();
+  await page.getByTestId("creature-release-no").click();
+  await expect(team).toHaveCount(2);
+  await team.nth(1).click({ button: "right" });
+  await page.getByTestId("creature-menu-release").click();
+  await page.getByTestId("creature-release-yes").click();
+  await expect(page.getByTestId("creature-release-text")).toContainText("Bye-bye");
+  await page.getByTestId("creature-release-ok").click();
+  await expect(team).toHaveCount(1);
+  await expect(team.first().getByTestId("creature-name")).toContainText("Sparky");
+});

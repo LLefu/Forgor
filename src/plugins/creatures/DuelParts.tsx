@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { showError } from "@/components/Toasts";
 import { BattleDriverContext, BattleView, type BattleDriver } from "./BattleView";
 import { useBattle } from "./battleState";
-import { CommandButton, DeviceCase, Plate, pixelBox } from "./PixelUi";
+import { CommandButton, linkColor, DeviceCase, Plate, pixelBox } from "./PixelUi";
 import { PENDING_FOR, answerChallenge, cancelChallenge, challenge, closeDuel, duelChoose, useDuelBattle, useDuels } from "./duelState";
 import { usePlayers } from "./players";
 import { useCreatures } from "./state";
@@ -146,34 +146,36 @@ export function PresenceDot({ status, className }: { status: Presence | undefine
   );
 }
 
-/** The side panel's Challenge button for a player. */
-export function ChallengeButton({ player }: { player: string }) {
-  const me = useCreatures((s) => s.trainer?.id);
+/** Why `player` can't be challenged now (null = they can). */
+export function useChallengeWhy(player: string): string | null {
   const ready = useDuels((s) => s.ready);
   const status = useDuels((s) => s.presence[player]);
   const waiting = useDuels((s) => !!(s.duel || s.outgoing || s.incoming));
   const trading = useTrade((s) => !!s.session);
-  const busy = waiting || trading;
   const battling = useBattle((s) => !!s.battle && !s.finished);
+  return !ready ? "Connecting…" : !status ? "Not in Forgor right now" : battling ? "Finish your battle first" : waiting || trading ? "You're already in a duel or a trade, or have a request waiting" : null;
+}
+
+/** The side panel's Challenge button for a player (the reason it's off shows under both buttons: PlayerPanel). */
+export function ChallengeButton({ player }: { player: string }) {
+  const me = useCreatures((s) => s.trainer?.id);
+  const why = useChallengeWhy(player);
   const [sending, setSending] = useState(false);
   if (player === me) return null;
-  const why = !ready ? "Connecting…" : !status ? "Not in Forgor right now" : battling ? "Finish your battle first" : busy ? "You're already in a duel or a trade, or have a request waiting" : null;
   return (
-    <div className="space-y-1">
-      <CommandButton
-        label="Challenge"
-        color="#e04838"
-        disabled={!!why || sending}
-        onClick={() => {
-          setSending(true);
-          challenge(player)
-            .catch((e: unknown) => showError(e, "Duel"))
-            .finally(() => setSending(false));
-        }}
-        className="h-11 w-full"
-        data-testid="player-challenge"
-      />
-      {why && <p className="text-center text-[12px] text-(--dev-muted)">{why}</p>}
-    </div>
+    <CommandButton
+      label="Challenge"
+      color={linkColor("#e04838", !!why)}
+      disabled={!!why || sending}
+      title={why ?? undefined}
+      onClick={() => {
+        setSending(true);
+        challenge(player)
+          .catch((e: unknown) => showError(e, "Duel"))
+          .finally(() => setSending(false));
+      }}
+      className="h-10 w-full px-2 text-center text-[16px] disabled:opacity-100"
+      data-testid="player-challenge"
+    />
   );
 }

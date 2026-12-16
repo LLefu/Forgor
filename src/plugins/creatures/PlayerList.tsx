@@ -6,13 +6,14 @@ import { useCreatures } from "./state";
 import { closePlayers, loadPlayers, openPlayers, usePlayers } from "./players";
 import { trainerNumber } from "./trainer";
 import { SlideLayer } from "./Dex";
-import { ChallengeButton, PresenceDot } from "./DuelParts";
-import { TradeRequestButton } from "./TradeParts";
+import { ChallengeButton, PresenceDot, useChallengeWhy } from "./DuelParts";
+import { TradeRequestButton, useTradeWhy } from "./TradeParts";
 import { useDuels } from "./duelState";
 import { DEVICE, GenderMark, Plate, SquareButton } from "./PixelUi";
 import { Sprite } from "./Sprite";
 import { BallIcon } from "./Ball";
-import { speciesName, spriteOf, useCreatureSprites, useSpeciesById, number } from "./shared";
+import { speciesName, spriteOf, useCreatureSprites, usePokemonById, useSpeciesById, number } from "./shared";
+import { creatureArtwork } from "./game/pictures";
 
 /**
  * Multiplayer, step 1 (the user's design, Dec 2026): every player in one list, no filters (about
@@ -165,6 +166,7 @@ export function PlayerPanel() {
   const me = useCreatures((s) => s.trainer?.id);
   const player = usePlayers((s) => s.players?.find((p) => p.id === id) ?? null);
   const sprites = useCreatureSprites(player?.best);
+  const mon = usePokemonById(player?.best?.pokemonId);
   const name = useBestName(player?.best ?? null);
   if (!player) {
     return (
@@ -176,34 +178,39 @@ export function PlayerPanel() {
     );
   }
   const best = player.best;
+  const mine = player.id === me;
+  const art = best && mon.data ? creatureArtwork(mon.data.sprites, best, sprites?.form) : null;
   return (
-    <div className="space-y-4 p-4 text-(--dev-text)" data-testid="player-panel">
-      <div>
-        <div className="text-[22px] font-semibold leading-tight" data-testid="player-panel-name">
-          {player.name}
-          {player.id === me && <span className="ml-1.5 text-[14px] font-normal text-(--dev-muted)">(you)</span>}
+    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 text-(--dev-text)" data-testid="player-panel">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="truncate text-[22px] font-semibold leading-tight" data-testid="player-panel-name">
+            {player.name}
+            {mine && <span className="ml-1.5 text-[14px] font-normal text-(--dev-muted)">(you)</span>}
+          </div>
+          <div className="text-[13px] text-(--dev-muted)">ID {trainerNumber(player.number)}</div>
         </div>
-        <div className="text-[13px] text-(--dev-muted)">ID {trainerNumber(player.number)}</div>
+        {!mine && <PresenceChip player={player.id} />}
       </div>
-      <ChallengeButton player={player.id} />
-      <TradeRequestButton player={player.id} />
-      {best ? (
-        <div className="text-center">
-          <div className="mx-auto aspect-square w-full max-w-48">
-            <Sprite src={spriteOf(best.shiny, sprites)} alt={name ?? ""} trim className="size-full" />
+      {/* Their strongest creature, standing on a screen like the team's. */}
+      <div className="border-[3px] border-[#283040] px-3 pb-2 pt-3 text-center" style={{ background: DEVICE.screen, boxShadow: "inset 3px 3px 0 rgba(0,0,0,0.12)" }}>
+        {best ? (
+          <>
+            {/* The artwork, like the creature's own summary (shiny / female where there is one; a form's sprite). */}
+            <Sprite src={art?.src} alt={name ?? ""} smooth={!art?.pixel} className="mx-auto aspect-square w-full max-w-60" />
+            <div className="mt-2 flex items-center justify-center gap-1.5 text-[16px] font-semibold">
+              {name}
+              <GenderMark gender={best.gender} px={1.5} />
+              {best.shiny && <Sparkles className="size-3.5 text-amber-500" aria-label="Shiny" />}
+            </div>
+            <div className="text-[13px] text-(--dev-muted)">Strongest · Lv. {best.level}</div>
+          </>
+        ) : (
+          <div className="flex justify-center py-6">
+            <BallIcon className="size-12 opacity-50 grayscale" />
           </div>
-          <div className="mt-1 flex items-center justify-center gap-1.5 text-[16px] font-semibold">
-            {name}
-            <GenderMark gender={best.gender} px={1.5} />
-            {best.shiny && <Sparkles className="size-3.5 text-amber-500" aria-label="Shiny" />}
-          </div>
-          <div className="text-[13px] text-(--dev-muted)">Strongest · Lv. {best.level}</div>
-        </div>
-      ) : (
-        <div className="flex justify-center py-4">
-          <BallIcon className="size-12 opacity-50 grayscale" />
-        </div>
-      )}
+        )}
+      </div>
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-[14px] tabular-nums">
         <dt className="text-(--dev-muted)">Battles won</dt>
         <dd className="text-right">{player.battlesWon}</dd>
@@ -216,6 +223,39 @@ export function PlayerPanel() {
           {player.dexCaught} / {player.dexTotal} · {pct(player)}%
         </dd>
       </dl>
+      {!mine && <PlayerActions player={player.id} />}
+    </div>
+  );
+}
+
+/** Online / Away / Offline, by the player's name. */
+function PresenceChip({ player }: { player: string }) {
+  const status = useDuels((s) => s.presence[player]);
+  return (
+    <span className="mt-1 flex shrink-0 items-center gap-1.5 text-[12px] text-(--dev-muted)" data-testid="player-panel-presence">
+      {status ? <PresenceDot status={status} /> : <span className="inline-block size-2.5 border-2 border-[#283040] bg-[#5a6078]" />}
+      {status === "online" ? "Online" : status === "away" ? "Away" : "Offline"}
+    </span>
+  );
+}
+
+/** Challenge and Trade under the stats, with why they're off underneath (once when it's the same). */
+function PlayerActions({ player }: { player: string }) {
+  const challengeWhy = useChallengeWhy(player);
+  const tradeWhy = useTradeWhy(player);
+  const reasons = [...new Set([challengeWhy, tradeWhy].filter((w): w is string => !!w))];
+  return (
+    <div className="space-y-2">
+      {/* Side by side when there's room, else one above the other. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3">
+        <ChallengeButton player={player} />
+        <TradeRequestButton player={player} />
+      </div>
+      {reasons.map((r) => (
+        <p key={r} className="text-center text-[12px] text-(--dev-muted)" data-testid="player-why">
+          {r}
+        </p>
+      ))}
     </div>
   );
 }

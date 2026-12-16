@@ -10,6 +10,7 @@ import { startEncounters } from "./encounterState";
 import { startCollection } from "./collection";
 import { startPlayers } from "./players";
 import { startDuels } from "./duelState";
+import { startPageHistory } from "./history";
 import { PLUGIN } from "./state";
 
 /**
@@ -30,7 +31,7 @@ export const creaturesPlugin: Plugin = {
   sidebar: () => <NavItem icon={BallIcon} label="Creatures" target={pluginView(PLUGIN, "game")} testId="nav-creatures" />,
   sidebarShelf: SidebarTeam,
   start: () => {
-    const stops = [startEncounters(), startCollection(), startPlayers(), startDuels()];
+    const stops = [startEncounters(), startCollection(), startPlayers(), startDuels(), startPageHistory()];
     return () => stops.forEach((stop) => stop());
   },
   notifications: [{ kind: "duel", label: "Duel challenges", hint: "Another player challenges you to a duel." }, { kind: "trade", label: "Trade requests", hint: "Another player wants to trade with you." }],
