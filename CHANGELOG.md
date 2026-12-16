@@ -50,6 +50,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - Switching tabs right after a menu, tooltip or notice closed over Slack, Gmail, Calendar, T3 Code, Hubspot or a browser tab could leave that page on top of the other tabs, where it stayed until you went back to its tab.
 - After a menu or tooltip over Slack, Gmail, Calendar, T3 Code, Hubspot or a browser tab closed, the page could stay a still picture you couldn't click while something else in Forgor kept changing (a Hubspot terminal printing, a notice). It comes back right away now.
 - Hubspot (1.3.1): pasting a longer text into a script's terminal (or typing a lot into a watch or dev server, which never reads it) froze all of Forgor, and Stop couldn't end the script anymore.
+- Hubspot (1.3.1): on some large pages with accented text, Edit, Preview and Live kept waiting for good. Forgor also no longer downloads a whole large file just to find out whether it's a HubSpot page.
 
 ## 2.2.0 (2026-12-10)
 

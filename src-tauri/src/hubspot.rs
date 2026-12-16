@@ -965,9 +965,29 @@ pub async fn hubspot_page_info(webview: Webview, url: String) -> Result<PageInfo
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
     let res = client.get(parsed).header("accept", "text/html").send().await.map_err(|e| e.to_string())?;
     let headers = res.headers().clone();
-    let body = res.text().await.unwrap_or_default();
-    let head = &body[..body.len().min(400_000)];
-    Ok(page_info_from(&headers, head))
+    Ok(page_info_from(&headers, &read_head(res, PAGE_HEAD).await))
+}
+
+/// How much of a page `hubspot_page_info` reads: the headers and `hsVars` are near the top.
+const PAGE_HEAD: usize = 400_000;
+
+/// A page's first `max` bytes as text, without downloading the rest (any address the tab shows: a large file too).
+async fn read_head(mut res: reqwest::Response, max: usize) -> String {
+    let mut bytes = Vec::new();
+    while bytes.len() < max {
+        match res.chunk().await {
+            Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
+            _ => break,
+        }
+    }
+    head_text(bytes, max)
+}
+
+/// Cut by bytes, read leniently: cutting the text itself panicked inside a multi-byte character (up to Dec 2026),
+/// and the page's call never answered.
+fn head_text(mut bytes: Vec<u8>, max: usize) -> String {
+    bytes.truncate(max);
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 #[cfg(test)]
@@ -988,6 +1008,16 @@ mod tests {
         input.send(b"\x03".to_vec()).unwrap();
         assert!(started.elapsed() < std::time::Duration::from_millis(100));
         let _ = child.kill();
+    }
+
+    #[test]
+    fn page_head_cut_inside_a_character() {
+        let mut page = "a".repeat(PAGE_HEAD - 1).into_bytes();
+        page.extend_from_slice("ë and more".as_bytes());
+        let head = head_text(page, PAGE_HEAD);
+        assert!(head.starts_with("aaa"));
+        assert_eq!(head.chars().count(), PAGE_HEAD);
+        assert_eq!(head_text(b"short".to_vec(), PAGE_HEAD), "short");
     }
 
     #[test]
