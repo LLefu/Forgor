@@ -159,10 +159,19 @@ async function sound() {
  * Shows it on the desktop. macOS only puts it in Notification Center while
  * Forgor is the app in front, so then it's also shown inside the app.
  */
-async function show(n: DesktopNotification): Promise<boolean> {
+async function show(n: DesktopNotification, inApp: InApp = {}): Promise<boolean> {
   const ok = await notifications().send(n);
-  if (ok && notifications().hiddenWhileInFront && document.hasFocus()) showNotice(n.title, n.body);
+  // With an action (a meeting's Join), the notice shows on every system: clicks on the desktop
+  // notification aren't reported, so the notice is the only place that button can be.
+  if (!inApp.action && !(ok && notifications().hiddenWhileInFront)) return ok;
+  if (document.hasFocus()) showNotice(n.title, n.body, inApp.action ? { action: inApp.action, duration: inApp.actionFor } : undefined);
   return ok;
+}
+
+/** The in-app notice (shown while Forgor is in front) gets a button, shown `actionFor` ms. Not plugin API. */
+interface InApp {
+  action?: { label: string; run: () => unknown };
+  actionFor?: number;
 }
 
 /**
@@ -170,10 +179,10 @@ async function show(n: DesktopNotification): Promise<boolean> {
  * `silent`: no Forgor sound, for a source that plays its own (Slack's page
  * does; both at once was one sound too many, and Slack's tells you it's Slack).
  */
-export async function notify(source: string, kind: string, n: DesktopNotification & { open?: NotificationTarget }, opts: { silent?: boolean } = {}): Promise<string | null> {
+export async function notify(source: string, kind: string, n: DesktopNotification & { open?: NotificationTarget }, opts: { silent?: boolean } & InApp = {}): Promise<string | null> {
   if (!isNotificationOn(source, kind)) return null;
   const [id] = await record(source, kind, [n]);
-  if ((await show(n)) && !opts.silent) await sound();
+  if ((await show(n, opts)) && !opts.silent) await sound();
   return id;
 }
 

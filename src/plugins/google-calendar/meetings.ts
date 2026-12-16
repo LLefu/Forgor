@@ -105,3 +105,45 @@ export function barState(
   if (m.call && o.now - m.start < OTHER_CALL_RED_MS) return { live: "started", join: { url: m.call, meet: false } };
   return { live: null, join: null };
 }
+
+/** How long before a meeting its reminder comes (minutes; 0 = when it starts), or none. */
+export type RemindBefore = "off" | 0 | 1 | 2 | 5 | 10 | 15;
+export const REMIND_CHOICES: readonly RemindBefore[] = ["off", 0, 1, 2, 5, 10, 15];
+export const DEFAULT_REMIND: RemindBefore = 1;
+/** A reminder missed by more than this (the computer slept, Forgor was closed) isn't sent anymore. */
+export const REMIND_LATE_MS = 5 * 60_000;
+
+export const remindLabel = (r: RemindBefore) => (r === "off" ? "Off" : r === 0 ? "When it starts" : `${r} min before`);
+export const readRemind = (v: unknown): RemindBefore => (REMIND_CHOICES.includes(v as RemindBefore) ? (v as RemindBefore) : DEFAULT_REMIND);
+
+/** One reminder per meeting: by its call (or title) and start, so a moved meeting reminds again. */
+export const reminderKey = (m: Pick<Meeting, "meet" | "call" | "title" | "start">) => `${m.meet ?? m.call ?? m.title}@${m.start}`;
+
+/**
+ * The meetings whose reminder is due now: from `before` minutes ahead of the start, for
+ * REMIND_LATE_MS, never after the meeting ended. Not for meetings you declined, ones already
+ * reminded (`sent`), or a Meet call you're already in (or were in, around its time).
+ */
+export function dueReminders(meetings: readonly Meeting[], now: number, before: RemindBefore, sent: ReadonlySet<string>, joined: readonly Joined[]): Meeting[] {
+  if (before === "off") return [];
+  return meetings.filter((m) => {
+    if (m.declined || sent.has(reminderKey(m)) || now >= m.end) return false;
+    const at = m.start - before * 60_000;
+    return now >= at && now - at <= REMIND_LATE_MS && !wasIn(m, joined);
+  });
+}
+
+/** The call's name for a reminder: "Google Meet", "Teams", "Zoom". */
+function callName(m: Pick<Meeting, "meet" | "call">): string | null {
+  if (m.meet) return "Google Meet";
+  if (!m.call) return null;
+  return /teams\./i.test(m.call) ? "Teams" : /zoom/i.test(m.call) ? "Zoom" : "Call";
+}
+
+/** "Starts in 5 min · 10:00 · Google Meet", "Starting now · 10:00", "Started at 10:00 · Teams". */
+export function reminderText(m: Pick<Meeting, "meet" | "call" | "start">, now: number): string {
+  const ms = m.start - now;
+  const when = ms > 30_000 ? `Starts ${untilText(ms)} · ${timeText(m.start)}` : ms > -60_000 ? `Starting now · ${timeText(m.start)}` : `Started at ${timeText(m.start)}`;
+  const call = callName(m);
+  return call ? `${when} · ${call}` : when;
+}

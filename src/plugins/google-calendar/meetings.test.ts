@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barMeeting, barState, dayBounds, mergeMeetings, untilText, wasIn } from "./meetings";
+import { barMeeting, barState, dayBounds, dueReminders, mergeMeetings, readRemind, reminderKey, reminderText, untilText, wasIn, type Meeting } from "./meetings";
 import type { CalEvent } from "@/platform/calendar";
 
 const at = (h: number, m = 0) => new Date(2026, 11, 8, h, m).getTime();
@@ -90,5 +90,36 @@ describe("meeting bar", () => {
     expect(barState(going({ call: teams }), { ...o, now: at(10, 10) }).live).toBeNull();
     // Not started yet: plain.
     expect(barState({ ...going({ meet }), now: false }, o).live).toBeNull();
+  });
+});
+
+describe("reminders", () => {
+  const at = new Date(2026, 11, 16, 10, 0).getTime();
+  const m = (o: Partial<Meeting> = {}): Meeting => ({ id: "1", title: "Standup", start: at, end: at + 30 * 60_000, meet: "https://meet.google.com/abc-defg-hij", call: null, link: null, declined: false, accepted: true, email: "me@x.nl", ...o });
+  const none = new Set<string>();
+
+  it("comes from the chosen time before the start, for a few minutes, once", () => {
+    expect(dueReminders([m()], at - 6 * 60_000, 5, none, [])).toEqual([]);
+    expect(dueReminders([m()], at - 5 * 60_000, 5, none, [])).toHaveLength(1);
+    expect(dueReminders([m()], at - 60_000, 5, none, [])).toHaveLength(1);
+    // Missed by more than REMIND_LATE_MS (asleep): not anymore.
+    expect(dueReminders([m()], at + 60_000, 5, none, [])).toEqual([]);
+    expect(dueReminders([m()], at, 0, none, [])).toHaveLength(1);
+    expect(dueReminders([m()], at - 60_000, 5, new Set([reminderKey(m())]), [])).toEqual([]);
+    expect(dueReminders([m()], at, "off", none, [])).toEqual([]);
+  });
+
+  it("skips declined meetings and a call you're already in", () => {
+    expect(dueReminders([m({ declined: true })], at, 0, none, [])).toEqual([]);
+    expect(dueReminders([m()], at + 60_000, 0, none, [{ url: m().meet!, at: at - 2 * 60_000 }])).toEqual([]);
+    expect(dueReminders([m({ end: at })], at, 0, none, [])).toEqual([]);
+  });
+
+  it("says when and which call", () => {
+    expect(reminderText(m(), at - 5 * 60_000)).toMatch(/^Starts in 5 min · .+ · Google Meet$/);
+    expect(reminderText(m({ meet: null, call: "https://teams.microsoft.com/l/meetup-join/x" }), at)).toMatch(/^Starting now · .+ · Teams$/);
+    expect(reminderText(m({ meet: null }), at + 3 * 60_000)).toMatch(/^Started at /);
+    expect(readRemind("x")).toBe(1);
+    expect(readRemind(10)).toBe(10);
   });
 });

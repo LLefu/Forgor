@@ -12,6 +12,7 @@ import {
   pipelineDone,
   sameRepo,
   sumDiffstat,
+  conflictPaths,
   toBuilds,
   toComment,
   toCommit,
@@ -300,10 +301,11 @@ export function useDiffStat(pr: PullRequest | null | undefined) {
 }
 
 /**
- * Files that conflict when the PR is merged: the merge preview's diffstat (`paths.mergeDiffstat`,
+ * Files that conflict when the PR is merged: Bitbucket's conflicts answer (`paths.conflicts`,
  * keyed with both head commits, so a destination that moved on is checked again), plus any the
- * PR's own diffstat marks. The PR's diffstat alone said nothing on real Bitbucket (a topic diff
- * never reports conflicts). Fails soft: no answer = no notice, a warning in the console.
+ * PR's own diffstat marks. Up to Bitbucket 1.8.0 this asked the merge preview
+ * (`diffstat/<a>..<b>?merge=true`), which Bitbucket switched off in September 2026 (410): the
+ * notice never showed. Fails soft: no answer = no notice, a warning in the console.
  */
 export function useMergeConflicts(pr: PullRequest | null | undefined): string[] {
   const accounts = useBitbucketAccounts();
@@ -313,12 +315,12 @@ export function useMergeConflicts(pr: PullRequest | null | undefined): string[] 
   const commits = pr?.commits;
   const { data: preview } = useQuery({
     queryKey: ["bitbucket", account?.uuid, "merge-preview", ref?.workspace, ref?.slug, commits?.source, commits?.destination],
-    enabled: !!account && !!ref && !!commits && pr?.state === "OPEN",
+    enabled: !!account && !!ref && pr?.state === "OPEN",
     ...REMOTE,
     retry: false,
     queryFn: async (): Promise<string[]> => {
       try {
-        return sumDiffstat(await all(account!, paths.mergeDiffstat(ref!.workspace, ref!.slug, commits!.source, commits!.destination))).conflicts;
+        return conflictPaths(await all(account!, paths.conflicts(ref!.workspace, ref!.slug, ref!.id)));
       } catch (e) {
         console.warn("Bitbucket: couldn't check the pull request for merge conflicts", e);
         return [];

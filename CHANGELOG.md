@@ -33,10 +33,20 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
   - The Dex opens with only the first generation unfolded.
   - Back and forward (the arrows, the shortcuts, mouse buttons, swipes) now step through what you looked at on the Crinkle page before going to the page before.
   - A crinkle's summary takes less room: moves come first and the stats fold away. A player's page shows their strongest crinkle's artwork, whether they're online, and Challenge and Trade side by side.
+- Google Calendar (1.3.0): meeting reminders. Pick when in the plugin's settings (Remind me: when it starts, or 1, 2, 5, 10 or 15 minutes before; default 1 minute, or off). Only for meetings you're going to, never declined ones, and not for a call you're already in. With Forgor in front, the reminder also shows inside Forgor with a Join button. Switch "Meeting reminders" off on the plugin's card like any other notification.
 
 ### Changed
 - **New app icon**: an F made of the window's own panels (sidebar, top bar, a card), frosted glass with a soft light behind each one and the sidebar's three dots, in Forgor's new look.
 - macOS builds are for Apple Silicon Macs only: Intel Macs are no longer supported.
+- Jira (1.10.0): links to a Jira ticket on a site you've connected open the ticket's page in Forgor (from notes, todos and the Overview, and from Slack and Gmail when Forgor is your default browser) instead of a web page.
+
+### Fixed
+- Gmail Forgor (1.2.2): with a dark theme, text in the reply and compose box was nearly unreadable (dark on dark). It's light again, and what you write still goes out as dark text.
+- Browser (1.0.1) and Hubspot (1.3.1): the Web Inspector opened from a page's own menu (Inspect Element) covered the whole window, sidebar included; it stays inside the tab like the toolbar's Inspector button.
+- Proton Pass and Keeper: in a window of its own, the toolbar panel showed in the main window, behind its page.
+- Bitbucket (1.8.1): pull requests with merge conflicts say so again (the notice at the top of the pull request, Merge disabled). Bitbucket switched off the way Forgor asked in September 2026, so the notice never showed; Forgor now uses Bitbucket's own conflicts check.
+- Copying text from Forgor in dark mode and pasting it into a light document (Google Docs, Word, a mail) gave white text on white. The copy now leaves the colors out; headings, bold, links and lists stay.
+- Bitbucket (1.8.1): a pipeline Bitbucket halted (another pipeline was deploying to the same environment) shows as Halted, with Rerun, instead of paused with Stop.
 
 ## 2.2.0 (2026-12-10)
 

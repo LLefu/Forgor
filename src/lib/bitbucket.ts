@@ -57,7 +57,7 @@ export interface PullRequest {
   /** Everyone on the PR (author, reviewers, participants): names for `@{…}` mentions. */
   people: PrPerson[];
   /**
-   * The branches' head commits, for the merge preview (conflicts: `paths.mergeDiffstat`).
+   * The branches' head commits: the conflict check is asked again when either moves on.
    * Absent when Bitbucket didn't send them or the source is a fork (another repository).
    */
   commits?: { source: string; destination: string };
@@ -159,13 +159,12 @@ export const paths = {
   diffstat: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/diffstat?pagelen=500`,
   diff: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/diff`,
   /**
-   * The merge preview's diffstat: the source commit merged into the destination commit
-   * (`merge=true`), which marks files that conflict ("merge conflict", "remote deleted"…).
-   * The PR's own diffstat is a topic ("three-dot") diff since Bitbucket switched pull requests
-   * to those, and a topic diff never reports conflicts.
+   * Files that conflict when the PR is merged (`{ path, scenario, message }`; Bitbucket redirects
+   * it to `/file-conflicts/…`). It replaced the merge preview (`diffstat/<a>..<b>?merge=true`),
+   * which answers 410 since September 2026; the PR's own diffstat is a topic ("three-dot") diff,
+   * which never reports conflicts.
    */
-  mergeDiffstat: (workspace: string, slug: string, source: string, destination: string) =>
-    `/2.0/repositories/${enc(workspace)}/${enc(slug)}/diffstat/${source}..${destination}?merge=true&pagelen=500`,
+  conflicts: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/conflicts`,
   comments: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/comments?pagelen=100`,
   activity: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/activity?pagelen=50`,
   commits: (workspace: string, slug: string, id: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests/${id}/commits?pagelen=100`,
@@ -421,6 +420,11 @@ export function sumDiffstat(values: unknown[]): DiffStat {
   );
 }
 
+/** The conflicts answer (`paths.conflicts`) → the files, each once. */
+export function conflictPaths(values: unknown[]): string[] {
+  return [...new Set(values.map((v) => str(obj(v).path) || "(unnamed file)"))];
+}
+
 /** Diffstat statuses that mean the file can't be merged as it is ("added"/"removed"/"modified"/"renamed" can). */
 const isConflict = (status: string) => /conflict/i.test(status) || /^(local|remote|local and remote) deleted$/i.test(status);
 
@@ -485,8 +489,13 @@ export function matchRepos(repos: BitbucketRepoRef[], query: string): BitbucketR
 
 // ---------------------------------------------------------------- pipelines
 
-/** A pipeline run or step, as one word: waiting, running, paused (a manual step), or how it ended. */
-export type PipelineState = "pending" | "running" | "paused" | "passed" | "failed" | "stopped";
+/**
+ * A pipeline run or step, as one word: waiting, running, paused (a manual step), halted, or how it
+ * ended. Halted = Bitbucket stopped it itself (another pipeline was deploying to the same
+ * environment): the API still says IN_PROGRESS with stage HALTED, but nothing will continue it, and
+ * Bitbucket offers only Rerun.
+ */
+export type PipelineState = "pending" | "running" | "paused" | "halted" | "passed" | "failed" | "stopped";
 
 export interface Pipeline {
   /** "{…}" */
@@ -521,13 +530,15 @@ export function pipelineState(v: unknown): PipelineState {
   const name = str(s.name).toUpperCase();
   const result = str(obj(s.result).name).toUpperCase();
   const stage = str(obj(s.stage).name).toUpperCase();
+  if (name === "HALTED" || stage === "HALTED" || result === "HALTED") return "halted";
   if (name === "COMPLETED") return result === "SUCCESSFUL" ? "passed" : result === "STOPPED" ? "stopped" : "failed";
-  if (name === "IN_PROGRESS") return stage === "PAUSED" || stage === "HALTED" ? "paused" : "running";
-  if (name === "PAUSED" || name === "HALTED") return "paused";
+  if (name === "IN_PROGRESS") return stage === "PAUSED" ? "paused" : "running";
+  if (name === "PAUSED") return "paused";
   return "pending";
 }
 
-export const pipelineDone = (s: PipelineState) => s === "passed" || s === "failed" || s === "stopped";
+/** Nothing more will happen to it by itself: no refreshing, Rerun instead of Stop. */
+export const pipelineDone = (s: PipelineState) => s === "passed" || s === "failed" || s === "stopped" || s === "halted";
 
 const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : s);
 

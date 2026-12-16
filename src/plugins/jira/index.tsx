@@ -12,6 +12,7 @@ import { FolderJira } from "./FolderJira";
 import { JiraSettings } from "./JiraSettings";
 import { useMyIssues } from "./state";
 import { JIRA_NOTIFICATIONS, startJiraNotifications } from "./notify";
+import { startJiraLinks } from "./links";
 import { jiraChat } from "./chat";
 import { jiraItems } from "./items";
 import { jiraAssign } from "./assign";
@@ -31,7 +32,7 @@ export const jiraPlugin: Plugin = {
   id: "jira",
   name: "Jira",
   description: "See the Jira tickets assigned to you: per folder (link boards in the folder's panel) and all together, with a project rail to filter by folder and open its board (backlog and active sprint). On a ticket's page: edit the title and description, change the status, assignee, priority and sprint, and comment with @mentions.",
-  version: "1.9.0",
+  version: "1.10.0",
   author: "Forgor",
   icon: Ticket,
   favicon: jiraFavicon,
@@ -58,7 +59,15 @@ export const jiraPlugin: Plugin = {
   useOverviewActions: useJiraOverviewActions,
   remoteQueries: ["jira"],
   notifications: JIRA_NOTIFICATIONS,
-  start: startJiraNotifications,
+  start: () => {
+    const stopNotifications = startJiraNotifications();
+    // Jira links open the ticket's page here.
+    const stopLinks = startJiraLinks();
+    return () => {
+      stopLinks();
+      stopNotifications();
+    };
+  },
   chat: jiraChat,
   items: jiraItems,
   overviewAssign: jiraAssign,

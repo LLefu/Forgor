@@ -7,7 +7,7 @@ import { reloadCalendarView } from "@/platform/calendar";
 import { CalendarPage, MeetPage, useMeetWorkSubject } from "./pages";
 import { CalendarSettings } from "./CalendarSettings";
 import { MeetingBar } from "./MeetingBar";
-import { PLUGIN, startCalendar, useCalendar } from "./state";
+import { PLUGIN, REMINDER, startCalendar, useCalendar } from "./state";
 
 /**
  * Google Calendar (plugin id `google-calendar`): Google Calendar's own web app in a tab (a child
@@ -23,7 +23,7 @@ export const googleCalendarPlugin: Plugin = {
   id: PLUGIN,
   name: "Google Calendar",
   description: "Google Calendar itself in a tab, and Google Meet calls in a tab of their own. The meeting bar above the sidebar's buttons shows your next meeting today and how long until it starts; click it for today's meetings with Join buttons.",
-  version: "1.2.0",
+  version: "1.3.0",
   author: "Forgor",
   icon: CalendarDays,
   favicon: calendarFavicon,
@@ -47,5 +47,6 @@ export const googleCalendarPlugin: Plugin = {
     },
   },
   settings: CalendarSettings,
+  notifications: [{ kind: REMINDER, label: "Meeting reminders", hint: "Before a meeting you're going to (not declined ones), at the time picked in the plugin's settings. With Forgor in front, a notice with Join." }],
   start: startCalendar,
 };

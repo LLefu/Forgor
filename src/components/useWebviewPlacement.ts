@@ -33,9 +33,15 @@ const REVEAL_WAIT = 80;
 /** Where a child webview goes: CSS pixels of the page it's on, that page's height, and its window ("main" or an extra window's id). */
 export type Rect = { x: number; y: number; width: number; height: number; viewport: number; window: string };
 
-/** The window an element is drawn in: "main" or an extra window's id (app/windows.tsx marks their workspace). */
-function windowIdOf(el: HTMLElement): string {
-  return el.closest<HTMLElement>("[data-window]")?.dataset.window ?? MAIN_WINDOW;
+/**
+ * The window an element is drawn in: "main" or an extra window's id (Shell marks their workspace).
+ * Popovers and menus are portalled to the window's body, outside that mark: then the mark in the
+ * same document (the main window has none). Up to Dec 2026 a toolbar panel (Proton Pass, Keeper)
+ * opened in a window of its own put its webview in the main window.
+ */
+function windowIdOf(el: Element): string {
+  const mark = el.closest<HTMLElement>("[data-window]") ?? el.ownerDocument.querySelector<HTMLElement>("[data-window]");
+  return mark?.dataset.window ?? MAIN_WINDOW;
 }
 
 /**

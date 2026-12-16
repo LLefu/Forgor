@@ -22,14 +22,9 @@ fn secret(email: &str) -> String {
     format!("bitbucket:{email}")
 }
 
-/// Only GETs on the API's own paths. ".." only as a commit range (`<hash>..<hash>`, the merge
-/// preview's diffstat: lib/bitbucket.ts `paths.mergeDiffstat`), never to climb out of the API.
+/// Only GETs on the API's own paths, never ".." (to climb out of the API).
 fn valid_path(path: &str) -> bool {
-    let (route, query) = path.split_once('?').unwrap_or((path, ""));
-    let hash = |s: &str| (7..=40).contains(&s.len()) && s.chars().all(|c| c.is_ascii_hexdigit());
-    let range = |seg: &str| seg.split_once("..").is_some_and(|(a, b)| hash(a) && hash(b));
-    let dots_ok = !query.contains("..") && route.split('/').all(|seg| !seg.contains("..") || range(seg));
-    path.starts_with("/2.0/") && dots_ok && !path.contains("://") && !path.contains('#')
+    path.starts_with("/2.0/") && !path.contains("..") && !path.contains("://") && !path.contains('#')
 }
 
 fn client() -> Result<reqwest::Client, String> {
@@ -249,9 +244,8 @@ mod tests {
         assert!(!valid_path("https://evil.example/2.0/user"));
         assert!(!valid_path("/2.0/../internal"));
         assert!(!valid_path("/2.0/x?next=https://evil.example"));
-        // A commit range (the merge preview), and nothing else with "..".
-        assert!(valid_path("/2.0/repositories/acme/web/diffstat/1a2b3c4d5e6f..abcdef123456?merge=true&pagelen=500"));
-        assert!(!valid_path("/2.0/repositories/acme/web/diffstat/..abcdef123456"));
+        assert!(!valid_path("/2.0/repositories/acme/web/diffstat/1a2b3c4d5e6f..abcdef123456"));
+        assert!(valid_path("/2.0/repositories/acme/web/pullrequests/7/conflicts"));
         assert!(!valid_path("/2.0/repositories/acme/web/diffstat/1a2b3c4d5e6f../x"));
         assert!(!valid_path("/2.0/repositories/../web"));
         assert!(!valid_path("/2.0/user?x=.."));

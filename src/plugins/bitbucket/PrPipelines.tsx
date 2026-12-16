@@ -15,6 +15,7 @@ const STATE: Record<PipelineState, { label: string; icon: typeof CircleCheck; cl
   failed: { label: "Failed", icon: CircleX, cls: "text-destructive" },
   running: { label: "In progress", icon: Loader2, cls: "animate-spin text-primary" },
   paused: { label: "Paused", icon: CirclePause, cls: "text-warning" },
+  halted: { label: "Halted", icon: CirclePause, cls: "text-warning" },
   pending: { label: "Pending", icon: CircleDashed, cls: "text-muted-foreground" },
   stopped: { label: "Stopped", icon: CircleSlash, cls: "text-muted-foreground" },
 };
@@ -90,6 +91,15 @@ export function PipelineRun({ repo, run, open, onToggle, where }: { repo: Pipeli
           <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
           <StateIcon state={run.state} />
           <span className="font-medium tabular-nums">#{run.number}</span>
+          {(run.state === "halted" || run.state === "paused") && (
+            <span
+              className="shrink-0 text-xs font-medium text-warning"
+              title={run.state === "halted" ? "Bitbucket halted it, usually because another pipeline was deploying to the same environment. Rerun it to continue." : "Waiting for a manual step."}
+              data-testid="pr-pipeline-state"
+            >
+              {STATE[run.state].label}
+            </span>
+          )}
           <span className="min-w-0 truncate text-sm">{where ?? run.pipeline}</span>
           <span className="hidden min-w-0 truncate text-xs text-muted-foreground md:inline">
             {[run.trigger, run.creator].filter(Boolean).join(" · ")}

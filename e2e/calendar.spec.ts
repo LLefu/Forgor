@@ -141,3 +141,33 @@ test("Google Calendar: the meeting bar, today's meetings, Join and the Meet tab"
   await enablePlugin(page, "gmail-forgor");
   await expect(page.getByTestId("gmail-account-row")).toContainText(ME);
 });
+
+test("Google Calendar: a reminder before a meeting, with Join while Forgor is in front", async ({ page }) => {
+  type R = W & { __wn: { fakeCalendar: { remind: null | (() => Promise<void>) }; notifications: { sent(): { title: string; body: string }[] } } };
+  await page.goto("/");
+  await enablePlugin(page, "google-calendar");
+  await page.getByTestId("calendar-add-account").click();
+  await expect(page.getByTestId("calendar-account-row")).toContainText(ME);
+  // Five minutes before.
+  await page.getByTestId("calendar-remind").selectOption("5");
+
+  const now = await page.evaluate(() => Date.now());
+  const min = 60_000;
+  await setDay(page, [
+    { id: "soon", title: "Planning", start: now + 4 * min, end: now + 30 * min, meet: MEET, link: null, declined: false },
+    { id: "later", title: "Retro", start: now + 20 * min, end: now + 40 * min, meet: null, link: null, declined: false },
+    { id: "no", title: "Declined soon", start: now + 3 * min, end: now + 10 * min, meet: null, link: null, declined: true },
+  ]);
+  const remind = () => page.evaluate(() => (window as unknown as R).__wn.fakeCalendar.remind?.());
+  const sent = () => page.evaluate(() => (window as unknown as R).__wn.notifications.sent().map((n) => n.title));
+  await remind();
+  await expect.poll(sent).toEqual(["Planning"]);
+  // Once only.
+  await remind();
+  expect(await sent()).toEqual(["Planning"]);
+
+  const notice = page.getByTestId("notice").filter({ hasText: "Planning" });
+  await expect(notice).toContainText("Google Meet");
+  await notice.getByTestId("notice-action").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__wn.fakeCalendar.meets)).toEqual([MEET]);
+});

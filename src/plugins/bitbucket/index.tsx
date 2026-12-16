@@ -29,7 +29,7 @@ export const bitbucketPlugin: Plugin = {
   name: "Bitbucket",
   description:
     "See your open pull requests and the ones from colleagues (you're a reviewer): per folder (link repositories in the folder's panel) and all together. On a pull request's page: read the diff, approve or request changes, comment (also on a line), manage reviewers, merge or decline.",
-  version: "1.8.0",
+  version: "1.8.1",
   author: "Forgor",
   icon: GitPullRequest,
   favicon: bitbucketFavicon,

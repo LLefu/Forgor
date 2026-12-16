@@ -273,6 +273,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .map(|(s, f)| LogicalSize::new(s.width as f64 / f, s.height as f64 / f))
         .unwrap_or(LogicalSize::new(1200.0, 800.0));
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
+    crate::inspector::prepare_soon(&view);
     crate::code_view::park(&view)?;
     Ok(view)
 }

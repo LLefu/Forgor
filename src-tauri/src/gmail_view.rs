@@ -548,6 +548,11 @@ const THEME_SCRIPT: &str = r##"
   const KEY = "forgor:theme", VARS = "forgor-theme", RULES = "forgor-theme-rules", COPY = "forgor-theme-copy-", COMPOSE = "forgor-theme-compose", ICONS = "forgor-theme-icons";
   // Compose and reply editors: what's in them is what gets sent.
   const EDITOR = '[contenteditable="true"]';
+  // Gmail's own light-mode text color (Material's on-surface). In dark mode an editor gets it
+  // itself: otherwise it inherited the recolored (light) text color of the page around it, which
+  // the inversion turned near-black on the dark background, and WebKit wrote that light color
+  // into the HTML Gmail sends (and copies).
+  const EDITOR_TEXT = "#1f1f1f";
   try {
     if (theme === undefined) theme = JSON.parse(localStorage.getItem(KEY) || "null");
     else if (theme) localStorage.setItem(KEY, JSON.stringify(theme));
@@ -842,7 +847,7 @@ const THEME_SCRIPT: &str = r##"
     const editors = EDITOR.split(", ");
     return (
       ".a3s[" + MARK + "], .a3s [" + MARK + "]:not(" + editors.map((e) => e + " *").join(", ") + "){color:" + fg + "!important}\n" +
-      editors.join(",") + "{color-scheme:light!important;" + ownVars + "filter:" + INVERT + "}\n" +
+      editors.join(",") + "{color-scheme:light!important;color:" + EDITOR_TEXT + "!important;" + ownVars + "filter:" + INVERT + "}\n" +
       editors.flatMap((e) => ["img", "video", "picture", "canvas", "iframe"].map((t) => e + " " + t)).join(",") + "{filter:" + INVERT + "}"
     );
   };

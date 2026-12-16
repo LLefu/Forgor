@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commentThreads, mentionNames, summarizeBuilds, toBuilds, toComment, toCommit, toEvents, jiraKeys, mergePullRequests, myReview, nextPath, parsePrRef, paths, plainDescription, prRef, sumDiffstat, toPullRequest, withMentionIds, formatDuration, pipelineState, toPipeline } from "./bitbucket";
+import { commentThreads, conflictPaths, mentionNames, summarizeBuilds, toBuilds, toComment, toCommit, toEvents, jiraKeys, mergePullRequests, myReview, nextPath, parsePrRef, paths, plainDescription, prRef, sumDiffstat, toPullRequest, withMentionIds, formatDuration, pipelineDone, pipelineState, toPipeline } from "./bitbucket";
 
 const ME = "{me}";
 const raw = (over: Record<string, unknown> = {}) => ({
@@ -104,7 +104,7 @@ describe("helpers", () => {
     expect(plainDescription("## What\n**Bold** and [a link](https://x) with `code`\n![img](y.png)")).toBe("What\nBold and a link with code");
   });
 
-  it("asks the merge preview about conflicts with both head commits (not for a fork)", () => {
+  it("keeps both head commits (not for a fork) and reads the conflicts answer", () => {
     const pr = toPullRequest(
       raw({
         source: { branch: { name: "feature/x" }, commit: { hash: "1a2b3c4d5e6f" }, repository: { full_name: "acme/website" } },
@@ -113,7 +113,9 @@ describe("helpers", () => {
       ME,
     );
     expect(pr.commits).toEqual({ source: "1a2b3c4d5e6f", destination: "abcdef123456" });
-    expect(paths.mergeDiffstat("acme", "website", pr.commits!.source, pr.commits!.destination)).toBe("/2.0/repositories/acme/website/diffstat/1a2b3c4d5e6f..abcdef123456?merge=true&pagelen=500");
+    expect(paths.conflicts("acme", "website", 7)).toBe("/2.0/repositories/acme/website/pullrequests/7/conflicts");
+    // Real answer (atlassian/aui, Dec 2026).
+    expect(conflictPaths([{ path: "CHANGELOG.md", scenario: "content", message: "File modified in both source and destination" }, { path: "CHANGELOG.md" }, {}])).toEqual(["CHANGELOG.md", "(unnamed file)"]);
     const fork = toPullRequest(
       raw({
         source: { branch: { name: "x" }, commit: { hash: "1a2b3c4d5e6f" }, repository: { full_name: "someone/website" } },
@@ -199,6 +201,11 @@ describe("pipelines", () => {
     expect(pipelineState({ name: "COMPLETED", result: { name: "STOPPED" } })).toBe("stopped");
     expect(pipelineState({ name: "IN_PROGRESS", stage: { name: "RUNNING" } })).toBe("running");
     expect(pipelineState({ name: "IN_PROGRESS", stage: { name: "PAUSED" } })).toBe("paused");
+    // Bitbucket halted it (another pipeline deploying to the same environment): only a rerun helps.
+    expect(pipelineState({ name: "IN_PROGRESS", stage: { name: "HALTED" } })).toBe("halted");
+    expect(pipelineState({ name: "HALTED" })).toBe("halted");
+    expect(pipelineDone("halted")).toBe(true);
+    expect(pipelineDone("paused")).toBe(false);
     expect(pipelineState({ name: "PENDING" })).toBe("pending");
   });
   it("reads a run: number, pipeline, branch, trigger", () => {

@@ -26,7 +26,7 @@ export const browserPlugin: Plugin = {
   id: PLUGIN,
   name: "Browser",
   description: "Web pages in Forgor's tabs: an address bar that also searches and suggests, favourites with a bar and folders, history, import from Chrome, Safari and Zen, most visited sites on the new tab page, back and forward with their page lists, find on the page, downloads, zoom per site, tablet, phone and responsive widths, the Web Inspector, private tabs, page dialogs and sign-in prompts, camera, microphone, location and notifications asked per site, a pop-up blocker, an ad blocker, error pages, and clearing browsing data. It has its own logins (not your other browser's), and works in split views and windows of their own like any tab.",
-  version: "1.0.0",
+  version: "1.0.1",
   author: "Forgor",
   icon: Globe,
   builtIn: true,

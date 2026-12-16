@@ -151,3 +151,33 @@ test("with many themes only a few show until Show more", async ({ page }) => {
   await expect(cards).toHaveCount(5);
   await expect(page.getByTestId("theme-card-many:t7")).toBeVisible();
 });
+
+test("copying in dark mode leaves the light text colors out (pasting into a light document stays readable)", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-tab-appearance").click();
+  // Copies the test block's text; what would go to the clipboard, or null when the browser does it.
+  const copy = () =>
+    page.evaluate(() => {
+      document.getElementById("copy-test")?.remove();
+      const box = document.createElement("div");
+      box.id = "copy-test";
+      box.style.userSelect = "text"; // the app is select-none outside text
+      box.innerHTML = `<h2 class="text-lg text-foreground">Plan</h2><p style="color: rgb(250, 250, 250)">Some <strong class="font-bold">bold</strong>, <a class="underline" href="https://example.com/x">a site</a> and <a href="forgor://note/1">a note</a><svg></svg><button>Copy</button></p>`;
+      document.body.append(box);
+      getSelection()!.selectAllChildren(box);
+      const e = new ClipboardEvent("copy", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+      box.dispatchEvent(e);
+      box.remove();
+      return e.defaultPrevented ? { html: e.clipboardData!.getData("text/html"), text: e.clipboardData!.getData("text/plain") } : null;
+    });
+
+  await page.getByTestId("theme-mode").getByRole("radio", { name: "Light" }).click();
+  expect(await copy()).toBeNull();
+
+  await page.getByTestId("theme-mode").getByRole("radio", { name: "Dark" }).click();
+  await expect(html(page)).toHaveClass(/dark/);
+  const copied = await copy();
+  expect(copied?.html).toBe('<h2>Plan</h2><p>Some <strong>bold</strong>, <a href="https://example.com/x">a site</a> and <a>a note</a></p>');
+  expect(copied?.text).toContain("Some bold, a site and a note");
+});

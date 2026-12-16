@@ -4,6 +4,9 @@ import { onRefresh } from "@/app/refresh";
 import { loadGoogleAccounts, refreshGranted, registerGoogleNeeds, useGoogle } from "@/app/google";
 import { runShortcutById } from "@/app/shortcuts";
 import { showError } from "@/components/Toasts";
+import { openLink } from "@/app/links";
+import { notify } from "@/app/notifications";
+import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import {
   NEEDS_CALENDAR,
   calendarEvents,
@@ -15,7 +18,7 @@ import {
   stopCalendarView,
   type CalEvent,
 } from "@/platform/calendar";
-import { dayBounds, mergeMeetings, type Meeting, type Joined } from "./meetings";
+import { dayBounds, dueReminders, mergeMeetings, readRemind, reminderKey, reminderText, type Joined, type Meeting, type RemindBefore } from "./meetings";
 import { startCalendarThemeSync } from "./theme";
 
 export const PLUGIN = "google-calendar";
@@ -40,7 +43,44 @@ export const useCalendar = create<{
   inCall: boolean;
   /** Meet calls you were in today (left early: the bar doesn't turn red again). */
   joined: Joined[];
-}>(() => ({ meetings: [], day: 0, needsAllow: [], problems: {}, loaded: false, meet: null, inCall: false, joined: [] }));
+  /** When a meeting's reminder comes (plugin storage `remind`). */
+  remind: RemindBefore;
+}>(() => ({ meetings: [], day: 0, needsAllow: [], problems: {}, loaded: false, meet: null, inCall: false, joined: [], remind: readRemind(undefined) }));
+
+/** The notification kind of meeting reminders (a switch on the plugin's card). */
+export const REMINDER = "meeting";
+
+export async function setRemind(remind: RemindBefore) {
+  useCalendar.setState({ remind });
+  await setPluginValue(PLUGIN, "remind", remind);
+}
+
+/** Joins a call: Meet in Forgor's Meet tab, Teams or Zoom the usual way (the browser, or their app). */
+export function joinCall(call: { url: string; meet: boolean }, title: string) {
+  const opened = call.meet ? openMeet(call.url, title) : openLink(call.url);
+  return opened.catch((e) => showError(e, "Couldn't open the call"));
+}
+
+/** Meetings already reminded of (plugin storage `reminded`, the newest 100), so a restart doesn't remind again. */
+let reminded: string[] = [];
+
+/** Sends the reminders that are due (every 15 s from `start`). Desktop notification; with Forgor in front, a notice with Join. */
+async function remindNow() {
+  const { meetings, remind, joined } = useCalendar.getState();
+  const due = dueReminders(meetings, Date.now(), remind, new Set(reminded), joined);
+  if (!due.length) return;
+  reminded = [...reminded, ...due.map(reminderKey)].slice(-100);
+  await setPluginValue(PLUGIN, "reminded", reminded);
+  for (const m of due) {
+    const call = m.meet ? { url: m.meet, meet: true } : m.call ? { url: m.call, meet: false } : null;
+    await notify(
+      PLUGIN,
+      REMINDER,
+      { title: m.title || "Meeting", body: reminderText(m, Date.now()), open: { page: "main" } },
+      call ? { action: { label: "Join", run: () => joinCall(call, m.title) }, actionFor: 60_000 } : {},
+    );
+  }
+}
 
 let reading: Promise<void> | null = null;
 
@@ -122,6 +162,16 @@ export function startCalendar(): () => void {
   stops.push(startCalendarThemeSync());
   stops.push(onRefresh(PLUGIN, readToday));
   fakeCalendar.check = readToday;
+  fakeCalendar.remind = remindNow;
+
+  void (async () => {
+    const [remind, sent] = await Promise.all([getPluginValue<unknown>(PLUGIN, "remind", undefined), getPluginValue<string[]>(PLUGIN, "reminded", [])]);
+    if (stopped) return;
+    useCalendar.setState({ remind: readRemind(remind) });
+    reminded = Array.isArray(sent) ? sent.filter((k) => typeof k === "string") : [];
+  })();
+  const reminders = setInterval(() => void remindNow().catch((e) => console.warn("Google Calendar: reminder failed", e)), 15_000);
+  stops.push(() => clearInterval(reminders));
 
   let last = 0;
   const read = () => {
@@ -143,6 +193,7 @@ export function startCalendar(): () => void {
     clearInterval(timer);
     window.removeEventListener("focus", onFocus);
     fakeCalendar.check = null;
+    fakeCalendar.remind = null;
   });
   // Leaving the Calendar tab: read again (you may have answered an invitation there).
   let onCalendar = isCalendarTab(useUI.getState().view);

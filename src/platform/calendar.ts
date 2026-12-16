@@ -60,6 +60,8 @@ export const fakeCalendar = {
   },
   /** Reads the calendars now (set by the plugin while it runs). */
   check: null as null | (() => Promise<void>),
+  /** Sends the meeting reminders that are due now (set by the plugin while it runs; it also checks every 15 s). */
+  remind: null as null | (() => Promise<void>),
 };
 
 /** The meetings between `from` and `to` (ms) in the account's primary calendar. */

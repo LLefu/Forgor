@@ -267,6 +267,22 @@ pub(crate) fn prepare(_view: &Webview) -> bool {
     false
 }
 
+/// `prepare` without waiting, right after a webview with an inspector is made: the inspector can
+/// also be opened from the page's own menu (Inspect Element), which never asks Forgor first. Until
+/// Dec 2026 only Forgor's button prepared it, so a page inspected from its menu docked over the
+/// whole window (the sidebar too). Where WebKit can't, nothing changes.
+#[cfg(target_os = "macos")]
+pub(crate) fn prepare_soon(view: &Webview) {
+    let _ = view.with_webview(|wv| {
+        // SAFETY: as in `prepare`.
+        let web = unsafe { &*(wv.inner() as *const objc2_app_kit::NSView) };
+        mac::prepare(web);
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn prepare_soon(_view: &Webview) {}
+
 /// After the webview was placed, parked or hidden (see the module comment).
 /// `area`: the tab's whole area `(x, width)` in logical px, when the page is narrower (device widths).
 #[cfg(target_os = "macos")]

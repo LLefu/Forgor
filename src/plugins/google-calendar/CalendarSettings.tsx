@@ -9,7 +9,32 @@ import { showError } from "@/components/Toasts";
 import { connectGoogle, disconnectGoogle, useGoogle } from "@/app/google";
 import { isTauri } from "@/platform/env";
 import { readableServiceError } from "@/lib/serviceError";
-import { recheckAllow, useCalendar } from "./state";
+import { Select } from "@/components/ui/select";
+import { isNotificationOn } from "@/app/notifications";
+import { REMIND_CHOICES, remindLabel, type RemindBefore } from "./meetings";
+import { PLUGIN, REMINDER, recheckAllow, setRemind, useCalendar } from "./state";
+
+function Remind() {
+  const remind = useCalendar((s) => s.remind);
+  // Re-read when notifications are switched on or off (the kind's switch on the plugin's card, or Settings).
+  useUI((s) => s.settings.notificationsMuted);
+  useUI((s) => s.settings.notificationsEnabled);
+  const off = !isNotificationOn(PLUGIN, REMINDER);
+  return (
+    <Setting
+      label="Remind me"
+      hint={`A notification before each meeting you're going to today (not declined ones), with Join when Forgor is in front.${off && remind !== "off" ? " Meeting reminders are switched off under Notifications." : ""}`}
+    >
+      <Select
+        value={String(remind)}
+        onChange={(v) => void setRemind((v === "off" ? "off" : Number(v)) as RemindBefore).catch((e) => showError(e, "Couldn't save"))}
+        options={REMIND_CHOICES.map((r) => ({ value: String(r), label: remindLabel(r) }))}
+        aria-label="Remind me"
+        data-testid="calendar-remind"
+      />
+    </Setting>
+  );
+}
 
 function MatchTheme() {
   const on = useUI((s) => s.settings.calendarMatchTheme);
@@ -92,6 +117,7 @@ export function CalendarSettings() {
           </div>
         </div>
       </Setting>
+      <Remind />
       <MatchTheme />
       <Setting label="Meeting bar" hint="Above the sidebar's buttons: your next meeting today and how long until it starts, highlighted while one is going on. Click it for today's meetings, with Join for those with a Google Meet link. Calls open in a Meet tab, which is highlighted while you're in the call; closing that tab leaves the call." />
     </div>

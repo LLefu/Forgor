@@ -825,6 +825,7 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>, private: bool) -> Result
         }
     };
     crate::browser_page::install(&view, id, private);
+    crate::inspector::prepare_soon(&view);
     crate::code_view::park(&view)?;
     if let Some(file) = first.filter(|u| u.scheme() == "file") {
         load(&view, file)?;

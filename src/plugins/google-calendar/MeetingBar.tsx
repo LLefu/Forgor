@@ -6,11 +6,10 @@ import { Button } from "@/components/ui/button";
 import { useNavCompact } from "@/components/NavItem";
 import { showError } from "@/components/Toasts";
 import { useUI } from "@/app/store";
-import { openLink } from "@/app/links";
 import { openInCalendar } from "@/platform/calendar";
 import { cn } from "@/lib/utils";
 import { barMeeting, barState, timeText, untilText, wasIn, type Meeting } from "./meetings";
-import { PLUGIN, openMeet, showMeetTab, useCalendar } from "./state";
+import { PLUGIN, joinCall, showMeetTab, useCalendar } from "./state";
 
 /** The time now, again every 15 s (the countdown). */
 function useNow(): number {
@@ -188,10 +187,4 @@ function TodayList({ now, close }: { now: number; close: () => void }) {
       </div>
     </div>
   );
-}
-
-/** Joins a call: Meet in Forgor's Meet tab, Teams or Zoom the usual way (the browser, or their app). */
-function joinCall(call: { url: string; meet: boolean }, title: string) {
-  const opened = call.meet ? openMeet(call.url, title) : openLink(call.url);
-  return opened.catch((e) => showError(e, "Couldn't open the call"));
 }
