@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { GRASS_SKY, useTimeOfDay } from "./TimeOfDay";
 import { CommandButton, PIXEL_FONT, pixelBox } from "./PixelUi";
 
 /**
@@ -103,6 +104,27 @@ export function popMark(layer: HTMLElement, x: number, y: number, duration = 130
  * Shakes a tuft (barely) and kicks up leaves, like the games' rustling grass.
  * `px` is the tuft's pixel size: everything scales with it.
  */
+/**
+ * Runs `fn` every `ms`, but only on a frame that's actually drawn: timers keep ticking while the window
+ * is covered or in the background (Forgor keeps background throttling off), and WebKit holds the
+ * animations started meanwhile until the window shows again, then played every queued leaf at once.
+ * At most one waits for a frame, so coming back plays one rustle, not all of them.
+ */
+export function everyDrawnTick(ms: number, fn: () => void): () => void {
+  let waiting = 0;
+  const timer = window.setInterval(() => {
+    if (waiting || document.hidden) return;
+    waiting = requestAnimationFrame(() => {
+      waiting = 0;
+      fn();
+    });
+  }, ms);
+  return () => {
+    window.clearInterval(timer);
+    if (waiting) cancelAnimationFrame(waiting);
+  };
+}
+
 export function rustle(tuft: HTMLElement, layer: HTMLElement, { px = PX, leaves = 5 }: { px?: number; leaves?: number } = {}) {
   const k = px / PX;
   // Jumps sideways a whole pixel step and hops, lit up while it shakes.
@@ -150,12 +172,14 @@ export function GrassScene({
   children,
   ...props
 }: { sceneRef?: React.Ref<HTMLElement>; height: number; middle?: React.ReactNode; children?: React.ReactNode } & React.HTMLAttributes<HTMLElement> & { "data-testid"?: string }) {
+  // The sky follows the game's time of day (dusk orange, night blue).
+  const time = useTimeOfDay();
   return (
     <section
       ref={sceneRef}
       {...props}
       className="relative overflow-hidden border-[3px] border-[#283040] shadow-[4px_4px_0_0_rgba(16,20,32,0.25)]"
-      style={{ ...PIXEL_FONT, height, background: "linear-gradient(#a8dcf8 0%, #d8f0ff 55%, #e8f8e0 100%)" }}
+      style={{ ...PIXEL_FONT, height, background: GRASS_SKY[time] }}
     >
       {/* distant hills */}
       <div className="absolute inset-x-0 bottom-[42px] h-6" style={{ background: "#9ad078", clipPath: "polygon(0 60%,8% 30%,18% 55%,30% 20%,42% 50%,55% 25%,68% 55%,80% 15%,92% 45%,100% 30%,100% 100%,0 100%)" }} />
@@ -199,13 +223,12 @@ export function GrassBanner({ waiting, searching, onOpen }: { waiting: number; s
     if (!el || reduced()) return;
     // Busier grass with more waiting; while searching, it all goes.
     const every = searching ? 260 : Math.max(450, 1300 - waiting * 120);
-    const timer = window.setInterval(() => {
+    return everyDrawnTick(every, () => {
       const shown = shownTufts(el);
       if (!shown.length) return;
       const n = searching ? 2 : 1;
       for (let i = 0; i < n; i++) rustle(shown[Math.floor(Math.random() * shown.length)], el);
-    }, every);
-    return () => window.clearInterval(timer);
+    });
   }, [waiting, searching]);
 
   const text = searching ? "Looking in the grass…" : waiting === 1 ? "Something is moving in the grass!" : `${waiting} wild creatures wait in the grass!`;

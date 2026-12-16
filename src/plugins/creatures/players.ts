@@ -3,7 +3,7 @@ import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { listOwned, type PlacedCreature } from "@/data/creatures";
 import { secrets } from "@/platform/secrets";
 import { playersApi, type BestCreature, type Player, type PlayerStats } from "@/platform/creaturePlayers";
-import { dexFor, PLUGIN, useCreatures } from "./state";
+import { dexFor, NO_LAYER, PLUGIN, useCreatures } from "./state";
 import { loadCollection, useCollection } from "./collection";
 
 /**
@@ -136,7 +136,7 @@ export async function loadPlayers() {
 }
 
 export const openPlayers = () => {
-  useCreatures.setState({ playersOpen: true, dexOpen: false, player: null });
+  useCreatures.setState({ ...NO_LAYER, playersOpen: true, player: null });
   void loadPlayers();
 };
 export const closePlayers = () => useCreatures.setState({ playersOpen: false });

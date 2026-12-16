@@ -14,7 +14,7 @@ export function howItEvolves(d: EvolutionDetail) {
   if (d.held_item) parts.push(`Holding ${title(d.held_item.name)}`);
   if (d.min_happiness !== null) parts.push(`Happiness ${d.min_happiness}`);
   if (d.known_move) parts.push(`Knows ${title(d.known_move.name)}`);
-  if (d.time_of_day) parts.push(`During the ${d.time_of_day}`);
+  if (d.time_of_day) parts.push(`During the ${d.time_of_day} (${d.time_of_day === "night" ? "16:30–8:45" : d.time_of_day === "dusk" ? "15:30–16:30" : "8:45–15:30"})`);
   if (d.trigger.name === "trade") parts.push("Trade");
   return parts.join(", ") || title(d.trigger.name);
 }

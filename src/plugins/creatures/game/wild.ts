@@ -1,3 +1,4 @@
+import { wildHeldItem } from "./items";
 import type { Dex } from "../dex/client";
 import type { NamedRef, Species } from "../dex/format";
 import { makeCreature } from "./create";
@@ -55,5 +56,9 @@ export async function findWild(dex: Dex, teamLevels: number[], rng: Rng = crypto
   }
   if (!nearest) throw new Error("No creature in the API can appear in the wild (all legendary, or none at this level).");
   const hidden = rng() < (opts.hiddenChance ?? 0);
-  return { creature: await makeCreature(dex, nearest.species.id, level, "wild", rng, { hidden }), tier: TIERS[nearest.tier] };
+  const creature = await makeCreature(dex, nearest.species.id, level, "wild", rng, { hidden });
+  // What it holds, by the chances in its `held_items` (beating or catching it gets you that item).
+  const pokemon = await dex.get("pokemon", creature.pokemonId).catch(() => null);
+  creature.heldItem = pokemon ? wildHeldItem(pokemon.held_items, rng) : null;
+  return { creature, tier: TIERS[nearest.tier] };
 }

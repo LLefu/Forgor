@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OwnedCreature } from "@/data/creatures";
-import { agreement, arrived, checkCreature, isOutsider, type TradeEvent } from "./trade";
+import { agreement, arrived, checkCreature, checkOffer, isOutsider, offerIsEmpty, type TradeEvent } from "./trade";
 
 const stats = (n: number) => ({ hp: n, attack: n, defense: n, "special-attack": n, "special-defense": n, speed: n });
 const creature: OwnedCreature = {
@@ -25,6 +25,7 @@ const creature: OwnedCreature = {
   ball: "poke-ball",
   hiddenAbility: false,
   trainer: { id: "22222222-2222-4222-8222-222222222222", name: "Misty", number: 42 },
+  heldItem: null,
   caughtAt: "2026-12-01T10:00:00.000Z",
   origin: "wild",
 };
@@ -41,6 +42,20 @@ describe("trading", () => {
     expect(checkCreature({ ...creature, trainer: null })).toBeNull();
     expect(checkCreature({ ...creature, status: "cursed" })).toBeNull();
     expect(checkCreature("a creature")).toBeNull();
+  });
+
+  it("takes offers of a creature, up to four item stacks and coins, any of them left out", () => {
+    expect(checkOffer({ creature })).toMatchObject({ creature: { id: creature.id }, items: [], coins: 0 });
+    const full = checkOffer({ creature: null, items: [{ name: "potion", id: 17, count: 3 }], coins: 500 })!;
+    expect(full).toEqual({ creature: null, items: [{ name: "potion", id: 17, count: 3 }], coins: 500 });
+    expect(offerIsEmpty(full)).toBe(false);
+    expect(offerIsEmpty(checkOffer({ creature: null, items: [], coins: 0 })!)).toBe(true);
+    const five = ["a", "b", "c", "d", "e"].map((name, i) => ({ name, id: i + 1, count: 1 }));
+    expect(checkOffer({ creature: null, items: five, coins: 0 })).toBeNull();
+    expect(checkOffer({ creature: null, items: [{ name: "potion", id: 17, count: 0 }], coins: 0 })).toBeNull();
+    expect(checkOffer({ creature: null, items: [{ name: "potion", id: 17, count: 1 }, { name: "potion", id: 17, count: 1 }], coins: 0 })).toBeNull();
+    expect(checkOffer({ creature: null, items: [], coins: -5 })).toBeNull();
+    expect(checkOffer({ creature: { id: "nope" }, items: [], coins: 0 })).toBeNull();
   });
 
   it("is agreed when both said yes to the latest two offers", () => {

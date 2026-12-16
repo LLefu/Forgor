@@ -69,7 +69,7 @@ test("Dex: lists the starter set and shows a creature's data, with the fallback 
   await expect(page.getByTestId("dex-name")).toHaveText("Sproutle");
   await expect(page.getByTestId("dex-stats")).toBeVisible();
   await expect(detail).toContainText("Total 318");
-  await expect(page.getByTestId("dex-evolution")).toContainText("Use Growth Seed");
+  await expect(page.getByTestId("dex-evolution")).toContainText("Use Leaf Stone");
   await expect(page.getByTestId("dex-evolution")).toContainText("Grovehorn");
   await expect(page.getByTestId("dex-matchups")).toContainText(/2×fire/i);
   await expect(detail).toContainText("Overgrow");
@@ -532,6 +532,12 @@ test("Creatures: throwing balls until the wild creature is caught; it joins the 
   // (healed before every try, like a drop does).
   for (let round = 0; round < 10; round++) {
     await page.evaluate(async () => (await import("/src/plugins/creatures/encounterState.ts")).healFully());
+    // Balls come from the bag now (ten to start with): plenty for every try.
+    await page.evaluate(async () => {
+      const bag = await import("/src/plugins/creatures/bag.ts");
+      await bag.loadBag();
+      if (bag.countOf("poke-ball") < 50) await bag.addItem("poke-ball", 4, 50);
+    });
     await page.getByTestId("creatures-spawn").click();
     await page.getByTestId("creatures-grass").click();
     if (!(await page.getByTestId("encounter-fight").isEnabled())) break;
@@ -541,7 +547,7 @@ test("Creatures: throwing balls until the wild creature is caught; it joins the 
       const phase = await battle.getAttribute("data-phase");
       if (phase !== "choose") break;
       await page.getByTestId("battle-bag").click();
-      await page.getByTestId("battle-catch").click();
+      await page.locator('[data-testid="battle-catch"][data-item="poke-ball"]').click();
       await expect(battle).not.toHaveAttribute("data-busy", "true");
     }
     const phase = await battle.getAttribute("data-phase");
@@ -562,6 +568,77 @@ test("Creatures: throwing balls until the wild creature is caught; it joins the 
     await openSettings(page);
   }
   throw new Error("Never caught one in ten encounters");
+});
+
+test("Creatures: buying in the shop, using and giving items from the bag", async ({ page }) => {
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await page.getByTestId("nav-creatures").click();
+  await page.getByTestId("starter-card").first().click();
+  await page.getByTestId("trainer-name").fill("Ash");
+  await page.getByRole("button", { name: /^Choose / }).click();
+  await expect(page.getByTestId("team-card")).toHaveCount(1);
+  // The starting gift: 500 coins, ten Poké Balls and three Potions.
+  await page.getByTestId("open-bag").click();
+  await expect(page.getByTestId("bag-coins")).toHaveText("500");
+  await page.getByTestId("bag-pockets").getByText("Balls").click();
+  await expect(page.locator('[data-testid="bag-item"][data-item="poke-ball"]')).toContainText("×10");
+  // The shop: three Potions for 600 is too much, two for 400 aren't.
+  await page.getByTestId("open-shop").click();
+  await expect(page.getByTestId("shop")).toBeVisible();
+  await page.locator('[data-testid="shop-item"][data-item="potion"]').click();
+  await expect(page.getByTestId("item-price")).toHaveText("200");
+  await page.getByTestId("buy-more").click();
+  await page.getByTestId("buy-more").click();
+  await expect(page.getByTestId("buy")).toBeDisabled();
+  await page.getByTestId("buy-less").click();
+  await page.getByTestId("buy").click();
+  await expect(page.getByTestId("item-message")).toHaveText("You bought 2 Potions!");
+  await expect(page.getByTestId("shop-coins")).toHaveText("100");
+  await expect(page.getByTestId("item-panel-count")).toHaveText("In your bag: 5");
+  // A Potion on a creature at full HP does nothing and isn't used up.
+  await page.getByTestId("open-bag").click();
+  await page.getByTestId("bag-pockets").getByText("Medicine").click();
+  await page.locator('[data-testid="bag-item"][data-item="potion"]').click();
+  await page.getByTestId("item-use").click();
+  await page.getByTestId("item-target").first().click();
+  await expect(page.getByTestId("item-message")).toHaveText("It won't have any effect.");
+  await expect(page.getByTestId("item-panel-count")).toHaveText("In your bag: 5");
+  // Hurt, it heals 20 HP.
+  await page.evaluate(async () => {
+    const data = await import("/src/data/creatures.ts");
+    const [c] = await data.listOwned();
+    await data.updateOwned({ ...c, hp: 1 });
+    (await import("/src/plugins/creatures/shared.tsx")).refreshSave();
+  });
+  // The picker stays open after "no effect".
+  await page.getByTestId("item-target").first().click();
+  await expect(page.getByTestId("item-message")).toContainText("HP was restored");
+  await expect(page.getByTestId("item-panel-count")).toHaveText("In your bag: 4");
+  // A Poké Ball can be held: given from the bag's item panel, it leaves the bag.
+  await page.getByTestId("bag-pockets").getByText("Balls").click();
+  await page.locator('[data-testid="bag-item"][data-item="poke-ball"]').click();
+  await page.getByTestId("item-give").click();
+  await page.getByTestId("item-target").first().click();
+  await expect(page.getByTestId("item-panel-count")).toHaveText("In your bag: 9");
+  // Closing the bag shows the creature again (the starter is the one picked), holding it near the top.
+  await page.getByTestId("open-bag").click();
+  await expect(page.getByTestId("creature-held-slot")).toHaveAttribute("data-item", "poke-ball");
+  await expect(page.getByTestId("creature-held-name")).toHaveText("Poké Ball");
+  await page.getByTestId("creature-take-item").click();
+  await expect(page.getByTestId("creature-held-name")).toHaveText("None");
+  // Clicking the held item opens the bag next to the creature: an item dragged onto the slot is given.
+  await page.getByTestId("creature-held-slot").click();
+  await expect(page.getByTestId("bag-giving")).toBeVisible();
+  await expect(page.getByTestId("creature-detail")).toBeVisible();
+  await page.getByTestId("bag-pockets").getByText("Balls").click();
+  await page.locator('[data-testid="bag-item"][data-item="poke-ball"]').dragTo(page.getByTestId("creature-held-slot"));
+  await expect(page.getByTestId("creature-held-slot")).toHaveAttribute("data-item", "poke-ball");
+  await expect(page.locator('[data-testid="bag-item"][data-item="poke-ball"]')).toContainText("×9");
+  // Dragged back onto the bag's screen, it goes back in the bag.
+  await page.getByTestId("creature-held-slot").dragTo(page.getByTestId("bag-items"));
+  await expect(page.getByTestId("creature-held-name")).toHaveText("None");
+  await expect(page.locator('[data-testid="bag-item"][data-item="poke-ball"]')).toContainText("×10");
 });
 
 test("Creatures: a creature with four moves asks which one to forget, like the games", async ({ page }) => {
@@ -644,11 +721,22 @@ test("Creatures: evolving shows the games' screen; Stop keeps it as it is", asyn
   await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: "Choose Emberkit" }).click();
-  const detail = page.getByTestId("creature-detail");
-  // The dev button: one level at a time, up to the level it evolves at (16).
+  // Rare Candies from the bag: one level at a time, up to the level it evolves at (16).
+  await page.evaluate(async () => {
+    const bag = await import("/src/plugins/creatures/bag.ts");
+    await bag.loadBag();
+    await bag.addItem("rare-candy", 50, 20);
+  });
+  await page.getByTestId("open-bag").click();
+  await page.getByTestId("bag-pockets").getByText("Medicine").click();
+  await page.locator('[data-testid="bag-item"][data-item="rare-candy"]').click();
+  const candy = async () => {
+    await page.getByTestId("item-use").click();
+    await page.getByTestId("item-target").first().click();
+  };
   for (let level = 6; level <= 16; level++) {
-    await page.getByTestId("creature-level-up").click();
-    if (level < 16) await expect(detail).toContainText(`Lv. ${level}`);
+    await candy();
+    if (level < 16) await expect(page.getByTestId("item-panel-count")).toHaveText(`In your bag: ${20 - (level - 5)}`);
   }
   const screen = page.getByTestId("evolution");
   await expect(page.getByTestId("evolution-text")).toHaveText("What? Emberkit is evolving!");
@@ -656,15 +744,52 @@ test("Creatures: evolving shows the games' screen; Stop keeps it as it is", asyn
   await expect(page.getByTestId("evolution-text")).toHaveText("Huh? Emberkit stopped evolving!");
   await page.getByTestId("evolution-continue").click();
   await expect(screen).toHaveCount(0);
-  await expect(page.getByTestId("creature-detail-name")).toContainText("Emberkit");
   // The next level asks again; this time it plays out (flicker, flash) and evolves.
-  await page.getByTestId("creature-level-up").click();
+  await candy();
   await expect(screen).toHaveAttribute("data-phase", "swap", { timeout: 5000 });
   await expect(page.getByTestId("evolution-text")).toContainText("Congratulations! Your Emberkit evolved into", { timeout: 10000 });
   await page.getByTestId("evolution-continue").click();
   await expect(screen).toHaveCount(0);
+  await page.getByTestId("open-bag").click();
   await expect(page.getByTestId("creature-detail-name")).not.toContainText("Emberkit");
-  await expect(detail).toContainText("Lv. 17");
+  await expect(page.getByTestId("creature-detail")).toContainText("Lv. 17");
+});
+
+test("Creatures: a Rare Candy outside battles asks which move to forget when it knows four", async ({ page }) => {
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await page.getByTestId("nav-creatures").click();
+  await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
+  await page.getByTestId("trainer-name").fill("Ash");
+  await page.getByRole("button", { name: "Choose Emberkit" }).click();
+  // Four moves already, none of them Ember (which it learns at 7).
+  await page.evaluate(async () => {
+    const data = await import("/src/data/creatures.ts");
+    const [c] = await data.listOwned();
+    await data.updateOwned({ ...c, moves: ["tackle", "growl", "quick-attack", "fire-fang"].map((name) => ({ name, pp: 10, maxPp: 10 })) });
+    const bag = await import("/src/plugins/creatures/bag.ts");
+    await bag.loadBag();
+    await bag.addItem("rare-candy", 50, 5);
+  });
+  await page.getByTestId("open-bag").click();
+  await page.getByTestId("bag-pockets").getByText("Medicine").click();
+  await page.locator('[data-testid="bag-item"][data-item="rare-candy"]').click();
+  const candy = async () => {
+    await page.getByTestId("item-use").click();
+    await page.getByTestId("item-target").first().click();
+  };
+  await candy();
+  await expect(page.getByTestId("item-panel-count")).toHaveText("In your bag: 4");
+  await candy();
+  // Lv. 7: the battle's question, over the team and PC.
+  await expect(page.getByTestId("learn-layer")).toBeVisible();
+  await expect(page.getByTestId("learn-text")).toContainText("wants to learn the move Ember");
+  await page.getByTestId("learn-yes").click();
+  await page.getByTestId("learn-known-move").nth(1).click();
+  await expect(page.getByTestId("learn-layer")).toHaveCount(0);
+  await expect(page.getByTestId("item-message")).toContainText("learned Ember");
+  const moves = await page.evaluate(async () => (await (await import("/src/data/creatures.ts")).listOwned())[0].moves.map((m: { name: string }) => m.name));
+  expect(moves).toEqual(["tackle", "ember", "quick-attack", "fire-fang"]);
 });
 
 test("Creatures: a save from before trainers asks your name once; your creatures keep it as their trainer", async ({ page }) => {
@@ -972,7 +1097,7 @@ test("Creatures: trading with another player, the games' way", async ({ page }) 
   await expect(page.getByTestId("trade-text")).toContainText("for Misty's Bubbles?");
   await page.getByTestId("trade-yes").click();
   await expect(page.getByTestId("trade-mine-yes")).toBeVisible();
-  const myOffer = await page.evaluate(({ trade, me }) => (window as unknown as Wn).__wn.fakeDuels.eventsOf(trade).find((e: { kind: string; sender: string }) => e.kind === "offer" && e.sender === me)?.id as number, { trade, me });
+  const myOffer = await page.evaluate(({ trade, me }) => (window as unknown as Wn).__wn.fakeDuels.eventsOf(trade).filter((e: { kind: string; sender: string }) => e.kind === "offer" && e.sender === me).at(-1)?.id as number, { trade, me });
 
   // Misty changes her pick: both are asked again.
   const offer2 = await send("offer", { creature: offers[1] });

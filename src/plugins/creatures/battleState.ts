@@ -1,13 +1,17 @@
 import { create } from "zustand";
-import { DEFAULT_BALL, addOwned, listOwned, updateOwned, type PlacedCreature } from "@/data/creatures";
+import { timeOfDay } from "./game/time";
+import { DEFAULT_BALL, addOwned, listOwned, setFriendship, setHeldItem, updateOwned, type PlacedCreature } from "@/data/creatures";
 import { showError } from "@/components/Toasts";
 import { queryClient } from "@/app/queries";
 import type { Dex } from "./dex/client";
 import type { Nature, Pokemon, Species } from "./dex/format";
-import type { BattleState, Fighter, SavedBattle, Side, WildBattle } from "./battle/engine";
+import type { BallChoice, BattleState, Fighter, ItemChoice, SavedBattle, Side, WildBattle } from "./battle/engine";
 import type { Step } from "./battle/log";
-import { addEffort, evolutionAt, movesLearnedBetween, movesOnEvolving, tradeEvolution, xpGained } from "./game/battleRules";
+import { addEffort, evolutionAt, itemEvolution, movesLearnedBetween, movesOnEvolving, tradeEvolution, xpGained } from "./game/battleRules";
 import { isOutsider } from "./game/trade";
+import { AMULET_COIN, EXP_SHARE, FRIEND_BALL_FRIENDSHIP, LUCKY_EGG, applyUse, coinsForWin, holdable, itemName, itemUseOf, priceOf, valuableCoins } from "./game/items";
+import { addCoins, addItem, countOf, idOf, loadBag, takeItem } from "./bag";
+import { useCollection } from "./collection";
 import { MAX_LEVEL, MAX_MOVES, levelForXp, statsOf, xpForLevel, type KnownMove, type OwnedCreature } from "./game/rules";
 import { endEncounter, saveCurrentWild, useEncounters } from "./encounterState";
 import { countBattle, syncPlayer } from "./players";
@@ -41,6 +45,14 @@ export interface BattleUi {
   learning: LearnPrompt | null;
   /** The evolution screen (after a battle, or a level-up elsewhere), like the games'. */
   evolving: EvolvePrompt | null;
+  /** An item the wild creature held, just found: the battle shows it with a little fanfare. */
+  found: FoundItem | null;
+}
+
+export interface FoundItem {
+  /** The item's number (for its picture) and the name shown. */
+  id: number;
+  label: string;
 }
 
 export interface EvolvePrompt {
@@ -58,6 +70,8 @@ export interface LearnPrompt {
   name: string;
   moves: KnownMove[];
   move: KnownMove;
+  /** Its picture, for the screen outside battles (`LearnLayer`). */
+  sprite?: string | null;
   /** The move to forget, or null to give up on the new one. */
   resolve: (forget: string | null) => void;
 }
@@ -70,7 +84,7 @@ export interface Shown {
   ball: BallShown | null;
 }
 
-export const emptyBattle = (): BattleUi => ({ battle: null, state: null, busy: false, after: [], finished: false, wild: null, shown: null, learning: null, evolving: null });
+export const emptyBattle = (): BattleUi => ({ battle: null, state: null, busy: false, after: [], finished: false, wild: null, shown: null, learning: null, evolving: null, found: null });
 export const useBattle = create<BattleUi>(emptyBattle);
 /** The battle screen's store: the wild battle's (`useBattle`), or a duel's (duelState.ts) of the same shape. */
 export type BattleStore = typeof useBattle;
@@ -208,7 +222,7 @@ export async function startBattle() {
   if (useBattle.getState().battle || useBattle.getState().busy) return;
   const wild = useEncounters.getState().current;
   if (!wild) return;
-  useBattle.setState({ busy: true, after: [], finished: false });
+  useBattle.setState({ busy: true, after: [], finished: false, found: null });
   try {
     await loadCreatures();
     const dex = currentDex();
@@ -219,6 +233,7 @@ export async function startBattle() {
       team: await Promise.all(team.map((c) => fighterOf(dex, c))),
       wild: await fighterOf(dex, wild.creature),
       caughtKinds: new Set(owned.map((c) => c.speciesId)).size,
+      caughtSpecies: [...new Set([...owned.map((c) => c.speciesId), ...useCollection.getState().caught])],
     });
     const state = battle.state();
     useBattle.setState({ battle, state, wild: { pokemonId: wild.creature.pokemonId, formId: wild.creature.formId ?? null, gender: wild.creature.gender, shiny: wild.creature.shiny }, shown: { me: state.me, wild: state.wild, log: [], ball: null } });
@@ -233,15 +248,23 @@ export async function startBattle() {
   }
 }
 
-/** Runs one of your choices, saves, and settles the battle when it ended. */
-export async function act(choice: (b: WildBattle) => unknown) {
+/**
+ * Runs one of your choices, saves, and settles the battle when it ended. `spend` = the item it uses
+ * up (a ball thrown, medicine used): only taken from the bag when the choice went through.
+ */
+export async function act(choice: (b: WildBattle) => unknown, spend?: string) {
   const { battle, busy } = useBattle.getState();
   if (!battle || busy) return;
   useBattle.setState({ busy: true });
   skipping = false;
   try {
+    if (spend) {
+      await loadBag();
+      if (countOf(spend) < 1) throw new Error("You don't have any left.");
+    }
     const before = battle.state().steps.length;
     choice(battle);
+    if (spend) await takeItem(spend);
     const state = battle.state();
     useBattle.setState({ state });
     const saving = Promise.all([saveTurn(battle), keep(battle)]);
@@ -257,12 +280,19 @@ export async function act(choice: (b: WildBattle) => unknown) {
   }
 }
 
+/** Throws a ball from the bag. */
+export const throwBallFromBag = (ball: BallChoice) => act((b) => b.throwBall(ball), ball.name);
+/** Uses medicine from the bag on a creature in the battle (`move` = a move's index for one-move PP items). */
+export const itemInBattle = (item: ItemChoice, id: string, move?: number) => act((b) => b.useItem(item, id, move), item.name);
+
 async function saveTurn(battle: WildBattle) {
   const out = battle.outcome();
   const owned = await listOwned();
   for (const t of out.team) {
     const c = owned.find((o) => o.id === t.id);
     if (c) await updateOwned({ ...c, hp: t.hp, status: t.status, moves: t.moves });
+    // A berry eaten or a sash used is gone for good.
+    if (c && (c.heldItem ?? null) !== t.heldItem) await setHeldItem(c.id, t.heldItem);
   }
   await saveCurrentWild(out.wild);
   await refresh();
@@ -282,12 +312,26 @@ async function settle(battle: WildBattle) {
     if ((phase === "won" || phase === "caught") && wild) {
       const dex = currentDex();
       const wildFighter = await fighterOf(dex, wild.creature);
+      const wildName = battle.state().wild.name;
       if (phase === "caught") {
-        // The ball it was caught with (one kind so far); a wild one saved before friendship existed gets it filled in later.
-        const caught: OwnedCreature = { ...wild.creature, hp: out.wild.hp, status: out.wild.status, ball: DEFAULT_BALL, formId: wild.creature.formId ?? null, trainer: useCreatures.getState().trainer, caughtAt: new Date().toISOString(), origin: "wild" };
+        // In the ball it was caught with. The item it held goes in your bag (below), not with it.
+        const ball = out.ball ?? DEFAULT_BALL;
+        const caught: OwnedCreature = { ...wild.creature, hp: out.wild.hp, status: out.wild.status, ball, heldItem: null, formId: wild.creature.formId ?? null, trainer: useCreatures.getState().trainer, caughtAt: new Date().toISOString(), origin: "wild" };
+        // A Heal Ball heals it fully; a Friend Ball makes it friendly at once.
+        if (ball === "heal-ball") Object.assign(caught, { hp: await maxHpOf(dex, caught), status: null });
+        if (ball === "friend-ball") caught.friendship = Math.max(caught.friendship, FRIEND_BALL_FRIENDSHIP);
         const at = await addOwned(caught);
-        await say(at.place === "team" ? `${battle.state().wild.name} joined your team!` : `${battle.state().wild.name} was sent to the PC.`);
+        if (ball === "friend-ball") await setFriendship(caught.id, caught.friendship);
+        await say(at.place === "team" ? `${wildName} joined your team!` : `${wildName} was sent to the PC.`);
       }
+      // What it held (unless it used it up in the battle): yours, with a little fanfare.
+      await dropItem(dex, wildFighter.pokemon, out.wild.heldItem, phase === "caught" ? `${wildName} was holding` : `The wild ${wildName} dropped`, say);
+      // An Amulet Coin held by a creature that fought doubles them.
+      const fought = (await listOwned()).filter((c) => out.participants.includes(c.id));
+      const amulet = fought.some((c) => c.heldItem === AMULET_COIN);
+      const coins = coinsForWin(wild.creature.level) * (amulet ? 2 : 1);
+      await addCoins(coins);
+      await say(`You got ${amulet ? "double the " : ""}${coins} coins!`);
       await reward(dex, wildFighter.pokemon, wild.creature.level, out.participants, say);
     }
     if (phase === "lost") await say("Your team has fainted. It heals over time, and fully when the next creatures arrive.");
@@ -301,22 +345,48 @@ async function settle(battle: WildBattle) {
   }
 }
 
+/** The item a beaten or caught wild creature held goes in the bag; the battle shows it found (the tada). */
+async function dropItem(dex: Dex, pokemon: Pokemon, name: string | null | undefined, lead: string, say: (line: string) => Promise<void>) {
+  if (!name) return;
+  const link = pokemon.held_items.find((h) => h.item.name === name)?.item;
+  const item = link ? await dex.follow("item", link).catch(() => null) : null;
+  if (!item) return;
+  const label = itemName(item);
+  useBattle.setState({ found: { id: item.id, label } });
+  await say(`${lead} ${/^[aeiou]/i.test(label) ? "an" : "a"} ${label}!`);
+  // Valuables (only for selling in the games), and anything this game can't use or hold, become coins.
+  const worth = valuableCoins(item) ?? (holdable(item) || itemUseOf(item) || item.category.name === "evolution" ? null : Math.max(10, Math.round(priceOf(item) / 20)));
+  if (worth !== null) {
+    await addCoins(worth);
+    await say(`It's worth ${worth.toLocaleString("en-US")} coins!`);
+    return;
+  }
+  await addItem(item.name, item.id);
+  await say(`You put the ${label} in your Bag.`);
+}
+
 /**
  * Experience (split) and effort (in full) for the creatures that fought and
  * are still standing; then levels, moves and evolutions. No Exp. Share.
  */
 async function reward(dex: Dex, defeated: Pokemon, defeatedLevel: number, participants: string[], say: (line: string) => Promise<void>) {
-  const team = (await listOwned()).filter((c) => c.at.place === "team" && c.hp > 0 && participants.includes(c.id));
-  for (const c of team) {
+  const standing = (await listOwned()).filter((c) => c.at.place === "team" && c.hp > 0);
+  const team = standing.filter((c) => participants.includes(c.id));
+  // A held Exp. Share: half of what it would get had it fought alone, without fighting (no effort values).
+  const sharing = standing.filter((c) => !participants.includes(c.id) && c.heldItem === EXP_SHARE);
+  for (const c of [...team, ...sharing]) {
+    const fought = team.includes(c);
     const f = await fighterOf(dex, c);
     const name = c.nickname || f.species.names.find((n) => n.language.name === "en")?.name || f.species.name;
     // From another trainer (traded): 1.5×, and the games say it's boosted.
     const outsider = isOutsider(c, useCreatures.getState().trainer?.id);
-    const gained = xpGained({ baseExperience: defeated.base_experience ?? 0, defeatedLevel, level: c.level, splitBetween: team.length, outsider });
-    const next: PlacedCreature = { ...c, evs: addEffort(c.evs, defeated) };
+    const base = xpGained({ baseExperience: defeated.base_experience ?? 0, defeatedLevel, level: c.level, splitBetween: fought ? team.length : 1, outsider });
+    // A Lucky Egg: ×1.5.
+    const gained = Math.floor((fought ? base : base / 2) * (c.heldItem === LUCKY_EGG ? 1.5 : 1));
+    const next: PlacedCreature = fought ? { ...c, evs: addEffort(c.evs, defeated) } : { ...c };
     if (gained > 0) {
       next.xp = c.xp + gained;
-      await say(`${name} gained ${outsider ? "a boosted " : ""}${gained} Exp. Points!`);
+      await say(`${name} gained ${outsider || c.heldItem === LUCKY_EGG ? "a boosted " : ""}${gained} Exp. Points${fought ? "" : " from the Exp. Share"}!`);
     }
     await grow(dex, next, f, name, say);
   }
@@ -339,15 +409,15 @@ async function learn(dex: Dex, pokemon: Pokemon, c: OwnedCreature, move: string,
     await say(`${name} learned ${label(move)}!`);
     return [...c.moves, known];
   }
-  // Outside a battle (the dev level-up) there's no battle card to ask on: it doesn't learn it.
-  if (!useBattle.getState().battle) return c.moves;
-  // The games' way: the battle card asks, then shows the moves to pick one to forget.
+  // The games' way: the battle card asks (outside a battle, `LearnLayer` over the team and PC: a
+  // Rare Candy, an evolution by an item or a trade), then shows the moves to pick one to forget.
   const forget = await new Promise<string | null>((resolve) =>
     useBattle.setState({
       learning: {
         name,
         moves: c.moves,
         move: known,
+        sprite: spriteOf(c.shiny, creatureSprites(pokemon.sprites, c.gender)) ?? null,
         resolve: (choice) => {
           useBattle.setState({ learning: null });
           resolve(choice);
@@ -381,19 +451,24 @@ async function grow(dex: Dex, c: PlacedCreature, f: Fighter, name: string, say: 
     // Through the creature's own move links: static APIs can't be read by name.
     const links = c.moves.map((m) => f.pokemon.moves.find((x) => x.move.name === m.name)?.move);
     const moveTypes = await Promise.all(links.map((l) => (l ? dex.follow("move", l).then((x) => x.type.name).catch(() => "") : "")));
-    const into = chain
-      ? evolutionAt(chain.chain, f.species.name, { level, gender: c.gender, friendship: c.friendship, moves: c.moves.map((m) => m.name), moveTypes, hour: new Date().getHours() })
+    // An Everstone held keeps it from evolving.
+    const into = chain && c.heldItem !== "everstone"
+      ? evolutionAt(chain.chain, f.species.name, { level, gender: c.gender, friendship: c.friendship, moves: c.moves.map((m) => m.name), moveTypes, time: timeOfDay(), held: c.heldItem })
       : null;
-    if (into) await evolve(dex, c, f, into, name, say);
+    // An item it evolved by holding is used up.
+    if (into && (await evolve(dex, c, f, into, name, say)) && into.usedItem) {
+      c.heldItem = null;
+      await setHeldItem(c.id, null);
+    }
   }
   await updateOwned(c);
 }
 
-async function evolve(dex: Dex, c: PlacedCreature, f: Fighter, into: { name: string; url: string }, name: string, say: (line: string) => Promise<void>) {
+async function evolve(dex: Dex, c: PlacedCreature, f: Fighter, into: { name: string; url: string }, name: string, say: (line: string) => Promise<void>): Promise<boolean> {
   const species: Species = await dex.follow("pokemon-species", into);
   const newName = species.names.find((n) => n.language.name === "en")?.name ?? species.name;
   const variety = species.varieties.find((v) => v.is_default) ?? species.varieties[0];
-  if (!variety) return;
+  if (!variety) return false;
   const pokemon = await dex.follow("pokemon", variety.pokemon);
   // The games' evolution screen: it says what happens itself (evolved or stopped), so nothing goes in the battle's log.
   const go = await new Promise<boolean>((resolve) =>
@@ -410,7 +485,7 @@ async function evolve(dex: Dex, c: PlacedCreature, f: Fighter, into: { name: str
       },
     }),
   );
-  if (!go) return;
+  if (!go) return false;
   const oldMax = statsOf(f.pokemon, c, f.nature).hp;
   // The same ability slot as before, like the games.
   // In the hidden slot: the new species' hidden ability (even when the old one had none).
@@ -426,6 +501,7 @@ async function evolve(dex: Dex, c: PlacedCreature, f: Fighter, into: { name: str
   c.hp = Math.max(0, c.hp + statsOf(pokemon, c, f.nature).hp - oldMax);
   const shown = c.nickname || newName;
   for (const move of movesOnEvolving(pokemon, c.level, c.moves.map((m) => m.name))) c.moves = await learn(dex, pokemon, c, move, shown, say);
+  return true;
 }
 
 /**
@@ -438,42 +514,103 @@ export async function evolveTraded(id: string, partner: string | null, say: (lin
   const dex = currentDex();
   const f = await fighterOf(dex, c);
   const chain = f.species.evolution_chain ? await dex.follow("evolution-chain", f.species.evolution_chain).catch(() => null) : null;
-  const into = chain ? tradeEvolution(chain.chain, f.species.name, partner) : null;
+  const into = chain ? tradeEvolution(chain.chain, f.species.name, partner, c.heldItem) : null;
   if (!into) return false;
   const before = c.speciesId;
   const name = c.nickname || f.species.names.find((n) => n.language.name === "en")?.name || f.species.name;
   await evolve(dex, c, f, into, name, say);
   await updateOwned(c);
+  // The item it evolved by holding is used up.
+  if (into.usedItem && c.speciesId !== before) await setHeldItem(c.id, null);
   await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
   return c.speciesId !== before;
 }
 
+const shownName = (c: OwnedCreature, f: Fighter) => c.nickname || f.species.names.find((n) => n.language.name === "en")?.name || f.species.name;
+
 /**
- * Dev builds only (a button in the creature's panel, to try evolving): one level up, with what comes
- * with it (moves with room for them, an evolution with its screen). Not while a battle runs.
+ * Uses an item from the bag on one of your creatures outside a battle: medicine, vitamins, a Rare
+ * Candy (a level with what comes with it), or an evolution item (the evolution screen). Returns
+ * what the games say; throws the reason when it has no effect (nothing is used up then).
  */
-export async function levelUpForTesting(id: string) {
-  if (useBattle.getState().battle || useBattle.getState().evolving) return;
-  const c = (await listOwned()).find((x) => x.id === id);
-  if (!c) return;
+export async function applyItemOutside(item: { name: string; id: number }, creatureId: string, move?: number): Promise<string[]> {
+  if (inBattle() || useBattle.getState().evolving || useBattle.getState().learning) throw new Error("Not now.");
+  await loadBag();
+  if (countOf(item.name) < 1) throw new Error("You don't have any left.");
+  const c = (await listOwned()).find((x) => x.id === creatureId);
+  if (!c) throw new Error("That creature isn't in your save any more.");
+  const dex = currentDex();
+  const [it, f] = await Promise.all([dex.get("item", item.id), fighterOf(dex, c)]);
+  const name = shownName(c, f);
+  const lines: string[] = [];
+  const say = async (line: string) => void lines.push(line);
+  const use = itemUseOf(it);
   try {
-    const dex = currentDex();
-    const f = await fighterOf(dex, c);
-    const growth = await dex.follow("growth-rate", f.species.growth_rate);
-    if (c.level >= MAX_LEVEL) return;
-    const name = c.nickname || f.species.names.find((n) => n.language.name === "en")?.name || f.species.name;
-    await grow(dex, { ...c, xp: Math.max(c.xp, xpForLevel(growth, c.level + 1)) }, f, name, async (line) => console.info(`[creatures] ${line}`));
-  } catch (e) {
-    showError(e, "Couldn't level it up");
+    if (!use) {
+      // An evolution item (a stone): it evolves now, if this item does that for it.
+      const chain = f.species.evolution_chain ? await dex.follow("evolution-chain", f.species.evolution_chain).catch(() => null) : null;
+      const into = chain ? itemEvolution(chain.chain, f.species.name, it.name, { gender: c.gender, time: timeOfDay() }) : null;
+      if (!into) throw new Error("It won't have any effect.");
+      const before = c.speciesId;
+      await evolve(dex, c, f, into, name, say);
+      if (c.speciesId === before) return [`${name} didn't evolve.`];
+      await updateOwned(c);
+      await takeItem(it.name);
+      return [`${name} evolved!`, ...lines];
+    }
+    if (use.kind === "level") {
+      if (c.level >= MAX_LEVEL) throw new Error("It won't have any effect.");
+      const growth = await dex.follow("growth-rate", f.species.growth_rate);
+      await takeItem(it.name);
+      await grow(dex, { ...c, xp: Math.max(c.xp, xpForLevel(growth, c.level + 1)) }, f, name, say);
+      return lines;
+    }
+    const done = applyUse(c, use, name, statsOf(f.pokemon, c, f.nature).hp, move);
+    await updateOwned({ ...c, ...done.creature });
+    await takeItem(it.name);
+    return [done.text];
   } finally {
     await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
   }
 }
 
+/** Gives one of your creatures an item from the bag to hold; what it held before goes back in the bag. */
+export async function giveItem(item: { name: string; id: number }, creatureId: string): Promise<string | null> {
+  if (inBattle()) throw new Error("Not during a battle.");
+  await loadBag();
+  const c = (await listOwned()).find((x) => x.id === creatureId);
+  if (!c) throw new Error("That creature isn't in your save any more.");
+  if (c.heldItem === item.name) throw new Error("It's holding one already.");
+  await takeItem(item.name);
+  const old = c.heldItem;
+  if (old) await addItem(old, idOf(old) ?? (await itemIdByName(old)));
+  await setHeldItem(c.id, item.name);
+  await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
+  return old;
+}
+
+/** Takes the item a creature holds back into the bag. */
+export async function takeHeldItem(creatureId: string) {
+  if (inBattle()) throw new Error("Not during a battle.");
+  await loadBag();
+  const c = (await listOwned()).find((x) => x.id === creatureId);
+  if (!c?.heldItem) return;
+  await addItem(c.heldItem, idOf(c.heldItem) ?? (await itemIdByName(c.heldItem)));
+  await setHeldItem(c.id, null);
+  await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
+}
+
+/** An item's number by its name: APIs like pokeapi.co answer names (static ones don't: then it can't go in the bag). */
+async function itemIdByName(name: string): Promise<number> {
+  const it = await currentDex().get("item", name).catch(() => null);
+  if (!it) throw new Error("This API can't tell that item's number, so it can't go in the bag.");
+  return it.id;
+}
+
 /** Closes a finished battle. */
 export function closeBattle() {
   if (!useBattle.getState().finished) return;
-  useBattle.setState({ battle: null, state: null, after: [], finished: false, wild: null, shown: null });
+  useBattle.setState({ battle: null, state: null, after: [], finished: false, wild: null, shown: null, found: null });
 }
 
 /** A battle is going on (healing waits for it). */

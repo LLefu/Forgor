@@ -77,7 +77,7 @@ describe("a wild battle", () => {
     expect(b.throwBall()).toBe(true);
     expect(b.state().steps.filter((x) => "ball" in x).map((x) => ("ball" in x ? x.ball : ""))).toEqual(["throw", "shake", "shake", "shake", "caught"]);
     expect(b.phase).toBe("caught");
-    expect(b.outcome().wild).toEqual({ hp: 1, status: "slp" });
+    expect(b.outcome().wild).toEqual({ hp: 1, status: "slp", heldItem: null });
   });
 
   it("a fainted lead asks for another", async () => {
@@ -142,5 +142,46 @@ describe("the battle log", () => {
       "Emberkit was hurt by its burn!",
       "The wild Sproutle fainted!",
     ]);
+  });
+});
+
+describe("items in a wild battle", () => {
+  it("medicine heals, cures and revives, and costs the turn", async () => {
+    const down = await fighter(4, 10, 3, { hp: 0 });
+    const hurt = await fighter(1, 20, 4, { hp: 5, status: "psn" });
+    const b = new WildBattle({ team: [down, hurt], wild: await fighter(7, 3, 5), rng: seededRng(2) });
+    const before = b.state().turn;
+    b.useItem({ name: "potion", label: "Potion", use: { kind: "heal", hp: 20 } }, hurt.creature.id);
+    expect(b.state().turn).toBe(before + 1);
+    expect(b.state().log).toContain("You used a Potion!");
+    expect(b.state().log).toContain("Emberkit's HP was restored by 20 points.");
+    expect(() => b.useItem({ name: "burn-heal", label: "Burn Heal", use: { kind: "cure", statuses: ["brn"] } }, hurt.creature.id)).toThrow("won't have any effect");
+    b.useItem({ name: "revive", label: "Revive", use: { kind: "revive", part: 0.5 } }, down.creature.id);
+    const revived = b.state().team.find((t) => t.id === down.creature.id)!;
+    expect(revived.fainted).toBe(false);
+    expect(revived.hp).toBe(Math.floor(revived.maxHp / 2));
+    expect(() => b.switchTo(down.creature.id)).not.toThrow();
+  });
+
+  it("held items work in the battle; a berry eaten is gone afterwards, others come back", async () => {
+    const me = await fighter(1, 40, 1, { heldItem: "charcoal" });
+    const wild = await fighter(7, 12, 2, { heldItem: "oran-berry" });
+    const b = new WildBattle({ team: [me], wild, rng: seededRng(3) });
+    const ember = b.state().moves.find((m) => m.name === "ember")!;
+    for (let i = 0; i < 10 && b.phase === "choose"; i++) b.move(ember.slot);
+    const out = b.outcome();
+    expect(out.team[0].heldItem).toBe("charcoal");
+    // Whether it got to eat its berry depends on the hits; either way the result says so.
+    const ate = b.state().log.some((l) => /Oran Berry/.test(l));
+    expect(out.wild.heldItem).toBe(ate ? null : "oran-berry");
+  });
+
+  it("throws the ball picked and remembers it", async () => {
+    const me = await fighter(1, 30, 1);
+    const wild = await fighter(7, 3, 2);
+    const b = new WildBattle({ team: [me], wild, rng: () => 0 });
+    expect(b.throwBall({ name: "great-ball", label: "Great Ball" })).toBe(true);
+    expect(b.state().log).toContain("You threw a Great Ball!");
+    expect(b.outcome().ball).toBe("great-ball");
   });
 });

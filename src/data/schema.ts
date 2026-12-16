@@ -214,6 +214,8 @@ export const MIGRATIONS: string[][] = [
   [`ALTER TABLE game_creatures ADD COLUMN hidden_ability INTEGER NOT NULL DEFAULT 0`],
   // v20: a creature's original trainer (the plugin's trainer: id, name, six-digit number), null until claimed.
   [`ALTER TABLE game_creatures ADD COLUMN ot_id TEXT`, `ALTER TABLE game_creatures ADD COLUMN ot_name TEXT`, `ALTER TABLE game_creatures ADD COLUMN ot_number INTEGER`],
+  // v21: the item a creature holds (an item name as PokeAPI has them, "charcoal"), null = none.
+  [`ALTER TABLE game_creatures ADD COLUMN held_item TEXT`],
 ];
 
 export async function migrate(sql: SqlDriver): Promise<void> {

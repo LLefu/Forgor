@@ -59,6 +59,8 @@ export interface OwnedCreature {
   hiddenAbility: boolean;
   /** Its original trainer; null only until `claimUnowned` gives creatures from before trainers to you. Schema v20. */
   trainer: Trainer | null;
+  /** The item it holds: an item name as PokeAPI has them ("charcoal"), null = none. Schema v21. */
+  heldItem: string | null;
   /** Its form (PokeAPI `pokemon-form` id) when not its variety's default one; null = the default. Schema v18. */
   formId: number | null;
   caughtAt: string;
@@ -103,6 +105,7 @@ interface Row {
   ot_id: string | null;
   ot_name: string | null;
   ot_number: number | null;
+  held_item: string | null;
   caught_at: string;
   origin: string;
   place: string;
@@ -142,6 +145,7 @@ const fromRow = (r: Row): PlacedCreature => ({
   formId: r.form_id ?? null,
   hiddenAbility: !!r.hidden_ability,
   trainer: r.ot_id ? { id: r.ot_id, name: r.ot_name ?? "", number: r.ot_number ?? 0 } : null,
+  heldItem: r.held_item || null,
   caughtAt: r.caught_at,
   origin: r.origin === "starter" || r.origin === "wild" ? r.origin : "debug",
   at: r.place === "team" ? { place: "team", slot: r.slot } : { place: "box", box: r.box ?? 0, slot: r.slot },
@@ -200,10 +204,25 @@ export async function tradeOwned(give: string, receive: OwnedCreature): Promise<
   return at;
 }
 
+/**
+ * A creature leaves the save (given away in a trade without one coming back). The team closes up
+ * behind it; a team left empty gets the first creature of the PC.
+ */
+export async function releaseOwned(id: string): Promise<void> {
+  await ctx().sql.execute(`DELETE FROM game_creatures WHERE id = ?`, [id]);
+  const owned = await listOwned();
+  const team = owned.filter((c) => c.at.place === "team").sort((a, b) => a.at.slot - b.at.slot);
+  for (const [slot, c] of team.entries()) if (c.at.slot !== slot) await setPlace(c.id, { place: "team", slot });
+  if (!team.length) {
+    const first = owned.filter((c) => c.at.place === "box").sort((a, b) => (a.at.place === "box" && b.at.place === "box" ? a.at.box - b.at.box || a.at.slot - b.at.slot : 0))[0];
+    if (first) await setPlace(first.id, { place: "team", slot: 0 });
+  }
+}
+
 async function insertAt(c: OwnedCreature, at: Placement) {
   await ctx().sql.execute(
-    `INSERT INTO game_creatures (id, species_id, pokemon_id, nickname, level, xp, nature, ability, gender, shiny, ivs, evs, moves, hp, status, size, friendship, ball, form_id, hidden_ability, ot_id, ot_name, ot_number, caught_at, origin, place, box, slot)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO game_creatures (id, species_id, pokemon_id, nickname, level, xp, nature, ability, gender, shiny, ivs, evs, moves, hp, status, size, friendship, ball, form_id, hidden_ability, ot_id, ot_name, ot_number, held_item, caught_at, origin, place, box, slot)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       c.id,
       c.speciesId,
@@ -228,6 +247,7 @@ async function insertAt(c: OwnedCreature, at: Placement) {
       c.trainer?.id ?? null,
       c.trainer?.name ?? null,
       c.trainer?.number ?? null,
+      c.heldItem ?? null,
       c.caughtAt,
       c.origin,
       at.place,
@@ -243,6 +263,16 @@ export async function updateOwned(c: Pick<OwnedCreature, "id" | "speciesId" | "p
     `UPDATE game_creatures SET species_id = ?, pokemon_id = ?, form_id = ?, level = ?, xp = ?, ability = ?, evs = ?, moves = ?, hp = ?, status = ? WHERE id = ?`,
     [c.speciesId, c.pokemonId, c.formId, c.level, c.xp, c.ability, JSON.stringify(c.evs), JSON.stringify(c.moves), c.hp, c.status, c.id],
   );
+}
+
+/** Gives a creature an item to hold (an item name), or takes it (null). */
+export async function setHeldItem(id: string, item: string | null) {
+  await ctx().sql.execute(`UPDATE game_creatures SET held_item = ? WHERE id = ?`, [item || null, id]);
+}
+
+/** Sets a creature's ball (a catch with a special ball, or a ball's effect). */
+export async function setBall(id: string, ball: string) {
+  await ctx().sql.execute(`UPDATE game_creatures SET ball = ? WHERE id = ?`, [ball || DEFAULT_BALL, id]);
 }
 
 /** Creatures without an original trainer (from before trainers, or added for testing) become this trainer's. */

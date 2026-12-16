@@ -8,6 +8,7 @@ import { showError } from "@/components/Toasts";
 import { pluginView } from "../host";
 import { MAX_TICK_GAP, MAX_WAITING, collectDrops, hiddenChance, type Schedule } from "./game/encounters";
 import { FRIENDSHIP_EVERY, healStep } from "./game/battleRules";
+import { SOOTHE_BELL } from "./game/items";
 import { startingFriendship } from "./game/rules";
 import { findWild, type WildEncounter } from "./game/wild";
 import { PLUGIN, dexFor, loadCreatures, useCreatures } from "./state";
@@ -156,7 +157,9 @@ async function befriend(elapsed: number) {
   const dex = dexFor(useCreatures.getState().api);
   const filled = await fillFriendship(async (id) => startingFriendship(await dex.get("pokemon-species", id)));
   const lead = (await listOwned()).find((c) => c.at.place === "team" && c.at.slot === 0);
-  const gain = lead && lead.friendship < MAX_FRIENDSHIP && Math.random() < elapsed / FRIENDSHIP_EVERY;
+  // A Soothe Bell makes it grow half again as fast.
+  const pace = lead?.heldItem === SOOTHE_BELL ? 1.5 : 1;
+  const gain = lead && lead.friendship < MAX_FRIENDSHIP && Math.random() < (elapsed * pace) / FRIENDSHIP_EVERY;
   if (lead && gain) await setFriendship(lead.id, lead.friendship + 1);
   if (filled || gain) await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
 }

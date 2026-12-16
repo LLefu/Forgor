@@ -7,7 +7,7 @@ import { queryClient } from "@/app/queries";
 import { useUI } from "@/app/store";
 import { pluginView } from "../host";
 import { claimUnowned, listOwned, type OwnedCreature } from "@/data/creatures";
-import { PLUGIN, useCreatures, useDex, useDexKey, type DexSection } from "./state";
+import { NO_LAYER, PLUGIN, useCreatures, useDex, useDexKey, type DexSection } from "./state";
 
 export const idOf = (url: string) => Number(url.replace(/\/(index\.json)?$/, "").split("/").pop());
 export const title = (name: string) => name.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -115,8 +115,8 @@ export type DexTarget = { species: number } | { section: Exclude<DexSection, "cr
 export function showInDex(target: DexTarget) {
   useCreatures.setState({
     ...("species" in target ? { section: "creatures" as const, selected: target.species, generation: null } : { section: target.section, entry: target.name }),
+    ...NO_LAYER,
     dexOpen: true,
-    playersOpen: false,
     asideOpen: true,
   });
 }
@@ -124,7 +124,7 @@ export function showInDex(target: DexTarget) {
 /** Opens the Dex on the Creatures page (shown where it is, else in a tab), on an entry when given. */
 export function openDex(target?: DexTarget) {
   if (target) showInDex(target);
-  else useCreatures.setState({ dexOpen: true, playersOpen: false });
+  else useCreatures.setState({ ...NO_LAYER, dexOpen: true });
   useUI.getState().setView(pluginView(PLUGIN, "game"));
 }
 

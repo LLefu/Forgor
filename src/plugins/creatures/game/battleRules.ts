@@ -1,4 +1,5 @@
 import type { ChainLink, NamedRef, Pokemon } from "../dex/format";
+import { timeFits, type TimeOfDay } from "./time";
 import { MAX_EV, MAX_EV_TOTAL, MAX_LEVEL, STAT_NAMES, levelUpMoves, type OwnedCreature, type Rng, type StatBlock } from "./rules";
 
 /**
@@ -127,17 +128,10 @@ export interface EvolveCheck {
   /** Its moves' names and their types' names. */
   moves: string[];
   moveTypes: string[];
-  /** The hour now (0–23), for day / night / dusk evolutions. */
-  hour: number;
-}
-
-/** The games' times of day: day 6:00–17:59 (dusk is 17:00–17:59), night 18:00–5:59. */
-export function timeOfDayFits(wanted: string, hour: number): boolean {
-  if (!wanted) return true;
-  if (wanted === "day") return hour >= 6 && hour < 18;
-  if (wanted === "night") return hour >= 18 || hour < 6;
-  if (wanted === "dusk") return hour === 17;
-  return false;
+  /** The game's time of day now (game/time.ts), for day / night / dusk evolutions. */
+  time: TimeOfDay;
+  /** The item it holds (level-up evolutions while holding one, like a fang at night). */
+  held?: string | null;
 }
 
 /**
@@ -146,22 +140,24 @@ export function timeOfDayFits(wanted: string, hour: number): boolean {
  * move of a type. Evolutions by items, trading, affection, places… need parts of the game that don't
  * exist yet, so they don't happen. One with none of level/friendship doesn't either.
  */
-export function evolutionAt(chain: ChainLink, speciesName: string, c: EvolveCheck): NamedRef | null {
+export function evolutionAt(chain: ChainLink, speciesName: string, c: EvolveCheck): (NamedRef & { usedItem?: string }) | null {
   const link = findLink(chain, speciesName);
   if (!link) return null;
   for (const next of link.evolves_to) {
     for (const d of next.evolution_details) {
       if (d.trigger.name !== "level-up") continue;
-      if (d.min_level === null && d.min_happiness === null) continue;
+      // Holding an item counts as a condition of its own (those evolve on any level-up), and uses it up.
+      if (d.held_item && d.held_item.name !== (c.held ?? null)) continue;
+      if (d.min_level === null && d.min_happiness === null && !d.held_item) continue;
       if (d.min_level !== null && c.level < d.min_level) continue;
       if (d.min_happiness !== null && c.friendship < d.min_happiness) continue;
       if (d.gender !== null && d.gender !== (c.gender === "female" ? 1 : c.gender === "male" ? 2 : 0)) continue;
-      if (!timeOfDayFits(d.time_of_day, c.hour)) continue;
+      if (!timeFits(d.time_of_day, c.time)) continue;
       if (d.known_move && !c.moves.includes(d.known_move.name)) continue;
       if (d.known_move_type && !c.moveTypes.includes(d.known_move_type.name)) continue;
-      const others = d.item ?? d.held_item ?? d.location ?? d.min_beauty ?? d.min_affection ?? d.party_species ?? d.party_type ?? d.relative_physical_stats ?? d.trade_species;
+      const others = d.item ?? d.location ?? d.min_beauty ?? d.min_affection ?? d.party_species ?? d.party_type ?? d.relative_physical_stats ?? d.trade_species;
       if (others !== null || d.needs_overworld_rain || d.turn_upside_down) continue;
-      return next.species;
+      return d.held_item ? { ...next.species, usedItem: d.held_item.name } : next.species;
     }
   }
   return null;
@@ -170,17 +166,37 @@ export function evolutionAt(chain: ChainLink, speciesName: string, c: EvolveChec
 /**
  * What it evolves into by being traded, if anything (PokeAPI trigger `trade`): plain trade
  * evolutions, and those for one particular partner (`trade_species`: the creature it was traded for,
- * like the games' snail-and-beetle pair). Ones that need a held item don't happen: there are no held
- * items yet. `partner` = the species name of the creature it was traded for.
+ * like the games' snail-and-beetle pair) and those while holding an item (`held_item`: used up, so
+ * the result names it as `usedItem`). `partner` = the species name of the creature it was traded for;
+ * `held` = the item it holds. An Everstone keeps it from evolving.
  */
-export function tradeEvolution(chain: ChainLink, speciesName: string, partner: string | null): NamedRef | null {
+export function tradeEvolution(chain: ChainLink, speciesName: string, partner: string | null, held: string | null = null): (NamedRef & { usedItem?: string }) | null {
+  if (held === "everstone") return null;
   const link = findLink(chain, speciesName);
   if (!link) return null;
   for (const next of link.evolves_to) {
     for (const d of next.evolution_details) {
       if (d.trigger.name !== "trade") continue;
-      if (d.held_item) continue;
+      if (d.held_item && d.held_item.name !== held) continue;
       if (d.trade_species && d.trade_species.name !== partner) continue;
+      return d.held_item ? { ...next.species, usedItem: d.held_item.name } : next.species;
+    }
+  }
+  return null;
+}
+
+/**
+ * What using this item on it evolves it into, if anything (PokeAPI trigger `use-item`, like the
+ * games' stones), when the evolution's other conditions (gender, time of day) fit.
+ */
+export function itemEvolution(chain: ChainLink, speciesName: string, item: string, c: Pick<EvolveCheck, "gender" | "time">): NamedRef | null {
+  const link = findLink(chain, speciesName);
+  if (!link) return null;
+  for (const next of link.evolves_to) {
+    for (const d of next.evolution_details) {
+      if (d.trigger.name !== "use-item" || d.item?.name !== item) continue;
+      if (d.gender !== null && d.gender !== (c.gender === "female" ? 1 : c.gender === "male" ? 2 : 0)) continue;
+      if (!timeFits(d.time_of_day, c.time)) continue;
       return next.species;
     }
   }

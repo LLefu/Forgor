@@ -22,12 +22,16 @@ import { inTrade, useTrade } from "./tradeState";
 import { useDuels } from "./duelState";
 import { PlayerPanel, PlayersLayer, DevicePlayersButton, usePlayersLayer } from "./PlayerList";
 import { Dex, useDexLayer } from "./Dex";
+import { loadBag } from "./bag";
+import { TimeBadge } from "./TimeOfDay";
+import { BagLayer, DeviceBagButton, DeviceShopButton, HeldItemSlot, ItemPanel, ShopLayer, useBagLayer } from "./BagParts";
 import { EntryHover, EntryPanel, useEntryByName } from "./DexEntries";
 import { english, number, refreshSave, openDex, closeDex, shownName, speciesName, creatureArtwork, spriteOf, title, useCreatureSprites, useFormById, usePokemonById, useResource, useSave, useSpeciesById } from "./shared";
 import { closeAside, loadCreatures, useCreatures, useDex, useDexKey } from "./state";
 import { Sprite } from "./Sprite";
-import { inBattle, levelUpForTesting, useBattle } from "./battleState";
+import { inBattle, useBattle } from "./battleState";
 import { EvolutionLayer } from "./Evolution";
+import { LearnLayer } from "./LearnMove";
 import { teamLocked, useTeamLocked } from "./encounterState";
 import { EncounterCard } from "./EncounterCard";
 import { CommandButton, DEVICE, DeviceCase, GenderMark, PixelBar, PixelStatus, PixelTag, Plate, SquareButton, devicePaper, typeColor, HEADING, SMALL_COMMAND } from "./PixelUi";
@@ -43,6 +47,7 @@ import { BallIcon } from "./Ball";
 export function GamePage() {
   const { loaded } = useCreatures();
   useEffect(() => void loadCreatures(), []);
+  useEffect(() => void loadBag().catch((e: unknown) => showError(e, "Couldn't read your bag")), []);
   const save = useSave();
   const preview = useCreatures((s) => import.meta.env.DEV && s.starterPreview);
   const askName = useCreatures((s) => s.trainerLoaded && !s.trainer);
@@ -295,9 +300,16 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
   const playersOpen = useCreatures((s) => s.playersOpen);
   const layer = useDexLayer();
   const playersLayer = usePlayersLayer();
+  const bagLayer = useBagLayer("bagOpen");
+  const shopLayer = useBagLayer("shopOpen");
+  const bagOpen = bagLayer.open;
+  const shopOpen = shopLayer.open;
+  const item = useCreatures((s) => s.item);
+  const giving = useCreatures((s) => (s.bagOpen ? s.giving : null));
+  const receiver = giving ? (owned.find((c) => c.id === giving) ?? null) : null;
   const locked = useLocked();
   const trading = useTrade((s) => !!s.session);
-  const viewing = useTrade((s) => (s.viewing && s.session?.theirs ? s.session : null));
+  const viewing = useTrade((s) => (s.viewing && s.session?.theirs?.creature ? s.session : null));
 
   // Not mid-battle (the battle's TEAM menu switches), nor while a wild creature is out (no lining up a counter after a look).
   const move = (id: string, to: Placement) =>
@@ -318,6 +330,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
         {/* The evolution screen covers this side (team and PC, or the battle that just ended), not the side panel. */}
         <div className="relative flex min-w-[380px] flex-1">
         <EvolutionLayer />
+        <LearnLayer />
         <div ref={scroller} className="@container/page min-w-0 flex-1 space-y-6 overflow-y-auto px-6 py-4" data-remember-scroll>
           {/* A wrapper that stays: the team/PC heights watch it, and the banner, wild card and battle inside it are each new elements. */}
           <div className="empty:hidden">
@@ -330,6 +343,9 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
           {layer.mounted && <Dex cover={!fighting} leaving={!layer.open} onGone={layer.gone} />}
           {/* The player list, the same way (never both up). */}
           {playersLayer.mounted && <PlayersLayer cover={!fighting} leaving={!playersLayer.open} onGone={playersLayer.gone} />}
+          {/* The bag and the shop, the same way. */}
+          {bagLayer.mounted && <BagLayer cover={!fighting} leaving={!bagLayer.open} onGone={bagLayer.gone} />}
+          {shopLayer.mounted && <ShopLayer cover={!fighting} leaving={!shopLayer.open} onGone={shopLayer.gone} />}
           {/* Your team and PC can't be touched mid-battle: switching happens in the battle's own TEAM menu. */}
           {!fighting && (
           // The team and PC in a gadget's red casing. Wide: the team as a column on the left, the PC beside it. Narrow: the team on top.
@@ -347,6 +363,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
                   Locked
                 </span>
               )}
+              <TimeBadge className="ml-auto" />
             </div>
             {/* As a column it's exactly as tall as the page shows, in six equal rows: tall rows get big pictures. A light screen framed like the PC's. */}
             <div
@@ -377,16 +394,18 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
         <aside className={ASIDE} data-testid="creatures-aside">
           <DeviceCase lights className="flex min-h-0 flex-1 flex-col">
             <div className="mb-3 flex items-center gap-2">
-              <Plate className="min-w-0 flex-1">{dexOpen ? "Dex" : playersOpen ? "Player" : viewing ? "Their offer" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
+              <Plate className="min-w-0 flex-1">{dexOpen ? "Dex" : playersOpen ? "Player" : receiver ? "Your creature" : bagOpen ? "Bag" : shopOpen ? "Shop" : viewing ? "Their offer" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
+              <DeviceShopButton />
+              <DeviceBagButton />
               <DevicePlayersButton />
               <DeviceDexButton />
               {/* The Dex button closes the Dex itself; × is for a Dex entry. */}
-              {!dexOpen && !playersOpen && viewing && (
+              {!dexOpen && !playersOpen && !bagOpen && !shopOpen && viewing && (
                 <SquareButton title="Close" aria-label="Close" onClick={() => useTrade.setState({ viewing: false })} data-testid="creatures-aside-close">
                   <X className="size-3.5" />
                 </SquareButton>
               )}
-              {!dexOpen && !playersOpen && !viewing && peek && (
+              {!dexOpen && !playersOpen && !bagOpen && !shopOpen && !viewing && peek && (
                 <SquareButton title="Close" aria-label="Close" onClick={closeAside} data-testid="creatures-aside-close">
                   <X className="size-3.5" />
                 </SquareButton>
@@ -401,10 +420,25 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
               <PaperScreen>
                 <PlayerPanel />
               </PaperScreen>
+            ) : receiver ? (
+              // The bag opened from this creature's held item: it stays here, items drag onto it.
+              <PaperScreen>
+                <CreatureDetail key={receiver.id} creature={receiver} />
+              </PaperScreen>
+            ) : bagOpen || shopOpen ? (
+              <PaperScreen>
+                {item != null ? (
+                  <ItemPanel key={item} id={item} shop={shopOpen} />
+                ) : (
+                  <p className="p-6 text-center text-[15px] text-(--dev-muted)" data-testid="item-nothing">
+                    Pick an item
+                  </p>
+                )}
+              </PaperScreen>
             ) : viewing?.theirs ? (
               // The other player's offer, its whole summary (the games show it before you say yes).
               <PaperScreen>
-                <CreatureDetail key={viewing.theirs.event} creature={{ ...viewing.theirs.creature, at: { place: "team", slot: 0 } }} foreign />
+                <CreatureDetail key={viewing.theirs.event} creature={{ ...viewing.theirs.creature!, at: { place: "team", slot: 0 } }} foreign />
               </PaperScreen>
             ) : peek ? (
               // A wild creature's entry in the device's look, battle facts first (DexPanel).
@@ -833,15 +867,13 @@ function CreatureDetail({ creature: c, foreign }: { creature: PlacedCreature; fo
             </PixelTag>
           ))}
         </div>
+        {/* What it holds, right under its name: click to open the bag next to it and drag an item on. */}
+        <HeldItemSlot creature={c} foreign={foreign} />
       </div>
 
       <div className="flex flex-wrap justify-center gap-2">
         {/* Moving (team, PC, boxes) is a drag; no buttons for it here (the user's call). */}
         <CommandButton label="Open in Dex" color="#e86838" className={SMALL_COMMAND} onClick={() => openDex({ species: c.speciesId })} data-testid="creature-open-dex" />
-        {/* Temporary, dev builds only: to try levelling up and evolving without battles. */}
-        {import.meta.env.DEV && !foreign && (
-          <CommandButton label="Lv. +1" color="#48a058" className={SMALL_COMMAND} onClick={() => void levelUpForTesting(c.id)} title="Dev only: one level up" data-testid="creature-level-up" />
-        )}
       </div>
 
       <div className="space-y-2">

@@ -125,7 +125,8 @@ export const pokemon = object({
   abilities: list(object({ is_hidden: bool, slot: int, ability: nullable(ref) })),
   forms: list(ref),
   game_indices: loose,
-  held_items: loose,
+  /** What it may hold when met in the wild, with the chance (%) per game. */
+  held_items: list(object({ item: ref, version_details: list(object({ rarity: int, version: ref })) })),
   location_area_encounters: str,
   moves: list(
     object({
@@ -354,6 +355,10 @@ export const item = object({
 });
 export type Item = Out<typeof item>;
 
+/** A kind of item (balls, healing, evolution…), and the bag pocket its items go in. */
+export const itemCategory = object({ id: int, name: str, items: list(ref), names: list(name), pocket: ref });
+export type ItemCategory = Out<typeof itemCategory>;
+
 export const ability = object({
   id: int,
   name: str,
@@ -408,6 +413,7 @@ export const RESOURCES = {
   stat,
   nature,
   item,
+  "item-category": itemCategory,
   ability,
   generation,
   "move-damage-class": moveDamageClass,

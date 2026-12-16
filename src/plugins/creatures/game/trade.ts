@@ -13,9 +13,48 @@ export interface TradeEvent {
   body: unknown;
 }
 
-/** An offer: the creature as it is in its owner's save (no place). */
+/** Items offered: up to `MAX_OFFER_ITEMS` stacks (the user's design: 1 creature, 4 item slots, coins). */
+export const MAX_OFFER_ITEMS = 4;
+export const MAX_OFFER_COINS = 9_999_999;
+
+export interface OfferedItem {
+  name: string;
+  /** The item's number (static APIs only serve items by number). */
+  id: number;
+  count: number;
+}
+
+/**
+ * An offer: at most one creature (as it is in its owner's save, no place), up to four item stacks
+ * from the bag, and coins; any of them may be left out. Each player starts with an empty one.
+ */
 export interface OfferBody {
-  creature: OwnedCreature;
+  creature: OwnedCreature | null;
+  items: OfferedItem[];
+  coins: number;
+}
+
+export const EMPTY_OFFER: OfferBody = { creature: null, items: [], coins: 0 };
+export const offerIsEmpty = (o: Pick<OfferBody, "creature" | "items" | "coins">) => !o.creature && !o.items.length && !o.coins;
+
+/** An offer that came from another player, checked; null when it isn't one (an offer from before items = a creature only). */
+export function checkOffer(v: unknown): OfferBody | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const creature = o.creature === null || o.creature === undefined ? null : checkCreature(o.creature);
+  if (o.creature && !creature) return null;
+  const raw = o.items === undefined ? [] : o.items;
+  if (!Array.isArray(raw) || raw.length > MAX_OFFER_ITEMS) return null;
+  const items: OfferedItem[] = [];
+  for (const x of raw) {
+    const i = x as Record<string, unknown>;
+    if (!i || typeof i.name !== "string" || !/^[a-z0-9-]{1,60}$/.test(i.name) || !int(i.id, 1, 100_000) || !int(i.count, 1, 999)) return null;
+    if (items.some((y) => y.name === i.name)) return null;
+    items.push({ name: i.name, id: i.id as number, count: i.count as number });
+  }
+  const coins = o.coins === undefined ? 0 : o.coins;
+  if (!int(coins, 0, MAX_OFFER_COINS)) return null;
+  return { creature, items, coins: coins as number };
 }
 
 /** Yes to trading this offer of yours (`mine`) for that one of theirs (`theirs`): their event ids. */
@@ -101,6 +140,8 @@ export function checkCreature(v: unknown): OwnedCreature | null {
     ball: c.ball as string,
     hiddenAbility: c.hiddenAbility === true,
     trainer,
+    // The item it holds comes along, like the games (only a name: what it does is this computer's API's).
+    heldItem: typeof c.heldItem === "string" && /^[a-z0-9-]{1,60}$/.test(c.heldItem) ? c.heldItem : null,
     caughtAt: typeof c.caughtAt === "string" && !Number.isNaN(Date.parse(c.caughtAt)) ? c.caughtAt : new Date().toISOString(),
     origin: c.origin === "starter" || c.origin === "wild" ? c.origin : "debug",
   };

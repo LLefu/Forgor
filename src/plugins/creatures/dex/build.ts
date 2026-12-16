@@ -62,6 +62,9 @@ export interface GrowthRateDef {
 
 export interface ItemDef {
   name: string;
+  /** Its number; default the next free one. Use PokeAPI's numbers (the game's shop names items by them). */
+  id?: number;
+  /** One of `categories`. */
   category: string;
   cost: number;
   effect: string;
@@ -69,6 +72,15 @@ export interface ItemDef {
   /** Kept in the item's `game` field (PokeAPI only has this as text). */
   catchRateMultiplier?: number;
   healHp?: number;
+}
+
+/** A kind of item, with the bag pocket its items go in (PokeAPI's `item-category`). */
+export interface ItemCategoryDef {
+  name: string;
+  /** Its number; default the next free one. Use PokeAPI's numbers. */
+  id?: number;
+  /** PokeAPI's pockets: misc, medicine, pokeballs, machines, berries, mail, battle, key. */
+  pocket: string;
 }
 
 export interface AbilityDef {
@@ -113,6 +125,8 @@ export interface CreatureDef {
   /** [level, move] learned by levelling up (level 1 = knows it from the start). */
   moves: [number, string][];
   evolvesTo?: { name: string; minLevel?: number; item?: string; minHappiness?: number }[];
+  /** Items it may hold when met in the wild, with the chance in % (PokeAPI's 5 / 50 / 100). */
+  heldItems?: { item: string; rarity: number }[];
 }
 
 export interface DexDefinition {
@@ -121,6 +135,7 @@ export interface DexDefinition {
   types: TypeDef[];
   moves: MoveDef[];
   growthRates: GrowthRateDef[];
+  itemCategories: ItemCategoryDef[];
   items: ItemDef[];
   abilities: AbilityDef[];
   natures: NatureDef[];
@@ -173,6 +188,9 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
   def.types.forEach((t) => idOf("type", t.name));
   def.moves.forEach((m) => idOf("move", m.name));
   def.growthRates.forEach((g) => idOf("growth-rate", g.name));
+  def.itemCategories.filter((c) => c.id !== undefined).forEach((c) => idOf("item-category", c.name, c.id));
+  def.itemCategories.forEach((c) => idOf("item-category", c.name));
+  def.items.filter((i) => i.id !== undefined).forEach((i) => idOf("item", i.name, i.id));
   def.items.forEach((i) => idOf("item", i.name));
   def.abilities.forEach((a) => idOf("ability", a.name));
   def.natures.forEach((n) => idOf("nature", n.name));
@@ -187,6 +205,7 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
     move: new Set(def.moves.map((m) => m.name)),
     growth: new Set(def.growthRates.map((g) => g.name)),
     item: new Set(def.items.map((i) => i.name)),
+    category: new Set(def.itemCategories.map((c) => c.name)),
     ability: new Set(def.abilities.map((a) => a.name)),
     creature: new Set(def.creatures.map((c) => c.name)),
   };
@@ -214,6 +233,7 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
       need("move", m, known.move, c.name);
       learnedBy.set(m, [...new Set([...(learnedBy.get(m) ?? []), c.name])]);
     }
+    for (const h of c.heldItems ?? []) need("item", h.item, known.item, c.name);
     for (const e of c.evolvesTo ?? []) {
       need("creature", e.name, known.creature, c.name);
       if (e.item) need("item", e.item, known.item, c.name);
@@ -369,7 +389,17 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
   }
 
   // ── Items, abilities ──
+  for (const c of def.itemCategories) {
+    files.set(address("item-category", c.name), {
+      id: idOf("item-category", c.name),
+      name: c.name,
+      items: def.items.filter((i) => i.category === c.name).map((i) => ref("item", i.name)),
+      names: names(c.name),
+      pocket: ref("item-pocket", c.pocket),
+    });
+  }
   for (const i of def.items) {
+    need("item category", i.category, known.category, i.name);
     const game = { ...(i.catchRateMultiplier !== undefined ? { catch_rate_multiplier: i.catchRateMultiplier } : {}), ...(i.healHp !== undefined ? { heal_hp: i.healHp } : {}) };
     files.set(address("item", i.name), {
       id: idOf("item", i.name),
@@ -382,8 +412,11 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
       effect_entries: [{ effect: i.effect, short_effect: i.effect, language: en() }],
       flavor_text_entries: [{ text: i.effect, language: en(), version_group: versionGroup }],
       game_indices: [],
-      names: names(i.name),
-      held_by_pokemon: [],
+      // The games write the basic ball with an accent (like game/items.ts#label).
+      names: [{ name: i.name === "poke-ball" ? "Poké Ball" : title(i.name), language: en() }],
+      held_by_pokemon: def.creatures.flatMap((c) =>
+        (c.heldItems ?? []).filter((h) => h.item === i.name).map((h) => ({ pokemon: ref("pokemon", c.name), version_details: [{ rarity: h.rarity, version }] })),
+      ),
       sprites: { default: itemSprite(options.spriteBase, i.name) },
       baby_trigger_for: null,
       machines: [],
@@ -485,7 +518,7 @@ export function buildDex(def: DexDefinition, options: BuildOptions): Map<string,
       ],
       forms: [ref("pokemon-form", c.name)],
       game_indices: [],
-      held_items: [],
+      held_items: (c.heldItems ?? []).map((h) => ({ item: ref("item", h.item), version_details: [{ rarity: h.rarity, version }] })),
       location_area_encounters: `${base}pokemon/${id}/encounters`,
       moves: [...byMove].map(([m, levels]) => ({
         move: ref("move", m),

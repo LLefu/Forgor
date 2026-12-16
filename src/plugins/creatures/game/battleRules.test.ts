@@ -13,6 +13,7 @@ import {
   movesLearnedBetween,
   throwBall,
   tradeEvolution,
+  itemEvolution,
   xpGained,
 } from "./battleRules";
 import { seededRng, type StatBlock } from "./rules";
@@ -70,7 +71,7 @@ describe("growing", () => {
   it("evolves by level", async () => {
     const species = await dex().get("pokemon-species", 1);
     const chain = await dex().follow("evolution-chain", species.evolution_chain!);
-    const at = (level: number) => ({ level, gender: "male" as const, friendship: 70, moves: [], moveTypes: [], hour: 12 });
+    const at = (level: number) => ({ level, gender: "male" as const, friendship: 70, moves: [], moveTypes: [], time: "day" as const });
     expect(evolutionAt(chain.chain, "emberkit", at(15))).toBeNull();
     expect(evolutionAt(chain.chain, "emberkit", at(16))?.name).toBe("blazefox");
     expect(evolutionAt(chain.chain, "blazefox", at(50))).toBeNull();
@@ -115,15 +116,20 @@ describe("growing", () => {
         link("by-place", [{ min_happiness: 100, location: { name: "cave", url: "" } }]),
       ],
     };
-    const c = { level: 10, gender: null, friendship: 159, moves: ["tackle"], moveTypes: ["normal"], hour: 12 };
+    const c = { level: 10, gender: null, friendship: 159, moves: ["tackle"], moveTypes: ["normal"], time: "day" as const };
     expect(evolutionAt(chain, "base", c)).toBeNull();
     expect(evolutionAt(chain, "base", { ...c, friendship: 160 })?.name).toBe("by-day");
-    expect(evolutionAt(chain, "base", { ...c, friendship: 200, hour: 22 })?.name).toBe("by-night");
-    expect(evolutionAt(chain, "base", { ...c, friendship: 160, hour: 3, moveTypes: ["fairy"] })?.name).toBe("by-night");
+    expect(evolutionAt(chain, "base", { ...c, friendship: 200, time: "night" as const })?.name).toBe("by-night");
+    expect(evolutionAt(chain, "base", { ...c, friendship: 160, time: "night" as const, moveTypes: ["fairy"] })?.name).toBe("by-night");
     // Night and the fairy line both fit: the first that fits wins, like the games' order.
     const noTime = { ...chain, evolves_to: chain.evolves_to.slice(2) };
     expect(evolutionAt(noTime, "base", { ...c, friendship: 160, moveTypes: ["fairy"] })?.name).toBe("by-fairy");
     expect(evolutionAt(noTime, "base", { ...c, friendship: 255 })).toBeNull();
+    // Holding an item at night (a fang): any level-up, and the item is used up.
+    const fang = { ...chain, evolves_to: [link("by-fang", [{ held_item: { name: "razor-fang", url: "" }, time_of_day: "night" }])] };
+    expect(evolutionAt(fang, "base", { ...c, time: "night" as const })).toBeNull();
+    expect(evolutionAt(fang, "base", { ...c, held: "razor-fang" })).toBeNull();
+    expect(evolutionAt(fang, "base", { ...c, time: "night" as const, held: "razor-fang" })).toMatchObject({ name: "by-fang", usedItem: "razor-fang" });
   });
 });
 
@@ -156,15 +162,29 @@ describe("trading", () => {
     evolves_to: [{ is_baby: false, species: { name: into, url: "" }, evolution_details: [detail(d)], evolves_to: [] }],
   });
 
-  it("evolves by trading, for a particular partner, never by a held item (none exist yet)", () => {
+  it("evolves by trading, for a particular partner, or holding an item (used up)", () => {
     expect(tradeEvolution(line("rocky", "boulder", {}), "rocky", "anyone")?.name).toBe("boulder");
     expect(tradeEvolution(line("rocky", "boulder", {}), "boulder", "anyone")).toBeNull();
     const pair = line("snail", "knight", { trade_species: { name: "beetle", url: "" } });
     expect(tradeEvolution(pair, "snail", "beetle")?.name).toBe("knight");
     expect(tradeEvolution(pair, "snail", "rocky")).toBeNull();
-    expect(tradeEvolution(line("scaly", "shiny", { held_item: { name: "prism-scale", url: "" } }), "scaly", "x")).toBeNull();
+    const scale = line("scaly", "shiny", { held_item: { name: "prism-scale", url: "" } });
+    expect(tradeEvolution(scale, "scaly", "x")).toBeNull();
+    expect(tradeEvolution(scale, "scaly", "x", "charcoal")).toBeNull();
+    expect(tradeEvolution(scale, "scaly", "x", "prism-scale")).toEqual({ name: "shiny", url: "", usedItem: "prism-scale" });
+    // An Everstone keeps it as it is.
+    expect(tradeEvolution(line("rocky", "boulder", {}), "rocky", "x", "everstone")).toBeNull();
     // A level-up evolution isn't a trade one.
     expect(tradeEvolution(line("kit", "fox", { trigger: { name: "level-up", url: "" }, min_level: 16 }), "kit", "x")).toBeNull();
+  });
+
+  it("evolves by using an item on it (a stone), when its conditions fit", () => {
+    const stone = line("sprout", "grove", { trigger: { name: "use-item", url: "" }, item: { name: "leaf-stone", url: "" } });
+    expect(itemEvolution(stone, "sprout", "leaf-stone", { gender: null, time: "day" as const })?.name).toBe("grove");
+    expect(itemEvolution(stone, "sprout", "fire-stone", { gender: null, time: "day" as const })).toBeNull();
+    const female = line("kit", "queen", { trigger: { name: "use-item", url: "" }, item: { name: "moon-stone", url: "" }, gender: 1 });
+    expect(itemEvolution(female, "kit", "moon-stone", { gender: "male", time: "day" as const })).toBeNull();
+    expect(itemEvolution(female, "kit", "moon-stone", { gender: "female", time: "day" as const })?.name).toBe("queen");
   });
 
   it("gives creatures from another trainer 1.5× experience", () => {

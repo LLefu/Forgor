@@ -47,6 +47,13 @@ export const useCreatures = create<{
   playersOpen: boolean;
   /** The player shown in the side panel while the list is up. */
   player: string | null;
+  /** Your bag (bag.ts) and the shop, slid up like the Dex; only one of these layers is up at a time. */
+  bagOpen: boolean;
+  shopOpen: boolean;
+  /** The item picked in the bag or the shop (its number), shown in the side panel. */
+  item: number | null;
+  /** The bag opened from a creature's held item: the side panel keeps that creature, items drag (or click) onto it. */
+  giving: string | null;
   /** Dev builds only: show the starter screen over an existing save (choosing there adds nothing, it just ends the preview). */
   starterPreview: boolean;
   /** You as a trainer (trainer.ts); null until you've chosen a name. */
@@ -66,15 +73,27 @@ export const useCreatures = create<{
   dexOpen: false,
   playersOpen: false,
   player: null,
+  bagOpen: false,
+  shopOpen: false,
+  item: null,
+  giving: null,
   starterPreview: false,
   trainer: null,
   trainerLoaded: false,
 }));
 
+/** Every layer that slides up over the team and PC, closed (only one is up at a time). */
+export const NO_LAYER = { dexOpen: false, playersOpen: false, bagOpen: false, shopOpen: false, giving: null } as const;
 /** Your creature in the Creatures page's side panel. */
-export const showOwned = (id: string) => useCreatures.setState({ mine: id, peek: null, asideOpen: true, dexOpen: false, playersOpen: false });
+export const showOwned = (id: string) => useCreatures.setState({ mine: id, peek: null, asideOpen: true, ...NO_LAYER });
 /** A species' Dex entry in the side panel (a wild creature's), from its species link. */
-export const showDexEntry = (link: { url: string; id: number }) => useCreatures.setState({ peek: link, asideOpen: true, dexOpen: false, playersOpen: false });
+export const showDexEntry = (link: { url: string; id: number }) => useCreatures.setState({ peek: link, asideOpen: true, ...NO_LAYER });
+/** Opens the bag or the shop over the team and PC (nothing picked). */
+export const openBag = () => useCreatures.setState({ ...NO_LAYER, bagOpen: true, item: null });
+export const openShop = () => useCreatures.setState({ ...NO_LAYER, shopOpen: true, item: null });
+export const closeBag = () => useCreatures.setState({ bagOpen: false, shopOpen: false, item: null, giving: null });
+/** Opens the bag to give a creature something to hold (from its held item): the side panel keeps showing it. */
+export const openBagFor = (id: string) => useCreatures.setState({ ...NO_LAYER, bagOpen: true, item: null, giving: id, mine: id, peek: null });
 export const closeAside = () => useCreatures.setState({ peek: null, asideOpen: false });
 
 let loading: Promise<void> | null = null;

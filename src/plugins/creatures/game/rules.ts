@@ -211,6 +211,7 @@ export function newCreature(input: NewCreatureInput): OwnedCreature {
     hiddenAbility: !!input.hidden,
     // Set when it becomes someone's (a starter chosen, a wild one caught).
     trainer: null,
+    heldItem: null,
     caughtAt: (input.now ?? new Date()).toISOString(),
     origin: input.origin,
   };

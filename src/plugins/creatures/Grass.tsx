@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { BACK, FRONT, Tuft, reduced, rustle } from "./GrassBanner";
+import { BACK, FRONT, Tuft, everyDrawnTick, reduced, rustle } from "./GrassBanner";
 import { PIXEL_FONT } from "./PixelUi";
 
 /** Pixel size of the sidebar's tufts (the banner uses 4). */
@@ -26,10 +26,10 @@ export function Grass({ count, shakeKey, onClick, compact }: { count: number; sh
       if (tufts.length) rustle(tufts[Math.floor(Math.random() * tufts.length)], el, { px: PX, leaves });
     };
     const arrival = [150, 700, 1250].map((ms) => window.setTimeout(() => one(4), ms));
-    const idle = window.setInterval(() => one(2), 7000);
+    const idle = everyDrawnTick(7000, () => one(2));
     return () => {
       arrival.forEach(window.clearTimeout);
-      window.clearInterval(idle);
+      idle();
     };
   }, [shakeKey]);
   const label = count === 1 ? "Something is moving in the grass" : `${count} wild creatures are waiting in the grass`;

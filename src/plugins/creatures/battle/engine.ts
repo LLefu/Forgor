@@ -1,6 +1,8 @@
 import { Battle, Dex, toID, type ModdedDex, type Pokemon as SimPokemon } from "@pkmn/sim";
-import type { Nature, Pokemon, Species } from "../dex/format";
+import { timeOfDay } from "../game/time";
+import type { Item, Nature, Pokemon, Species } from "../dex/format";
 import { escapes, isStatus, throwBall, type Status } from "../game/battleRules";
+import { applyUse, ballMultiplier, type ItemUse } from "../game/items";
 import { STAT_NAMES, cryptoRng, type KnownMove, type OwnedCreature, type Rng } from "../game/rules";
 import { formatSteps, stepTexts, type Step } from "./log";
 
@@ -28,7 +30,23 @@ export interface BattleSetup {
   wild: Fighter;
   /** How many kinds you've caught (critical captures). */
   caughtKinds?: number;
+  /** The species you've caught (a Repeat Ball's bonus). */
+  caughtSpecies?: number[];
   rng?: Rng;
+}
+
+/** A ball thrown: its API name, the name shown, and an API's own multiplier if it has one. */
+export interface BallChoice {
+  name: string;
+  label: string;
+  game?: Item["game"];
+}
+
+/** Medicine used on one of your creatures (it costs the turn, like the games). */
+export interface ItemChoice {
+  name: string;
+  label: string;
+  use: ItemUse;
 }
 
 /** `wait`: a duel waiting on the other player; `over`: a duel that ended without a winner (someone left). */
@@ -94,15 +112,20 @@ export interface SavedBattle {
   escapeTries: number;
   result: Phase | null;
   caughtKinds: number;
+  caughtSpecies?: number[];
+  /** The ball that caught it. */
+  ball?: string;
 }
 
 export interface Outcome {
   phase: Phase;
   /** Each of your creatures as it is now. */
-  team: Pick<OwnedCreature, "id" | "hp" | "status" | "moves">[];
+  team: Pick<OwnedCreature, "id" | "hp" | "status" | "moves" | "heldItem">[];
   /** Your creatures that were sent out and are still standing (full experience). */
   participants: string[];
-  wild: Pick<OwnedCreature, "hp" | "status">;
+  wild: Pick<OwnedCreature, "hp" | "status" | "heldItem">;
+  /** The ball that caught it (when caught). */
+  ball: string | null;
 }
 
 const STAY = "forgorstay";
@@ -164,8 +187,27 @@ export function setOf(f: Fighter, name = fighterName(f)) {
     ivs: Object.fromEntries(STAT_NAMES.map((s) => [STAT_IDS[s], c.ivs[s]])),
     gender: c.gender === "female" ? "F" : c.gender === "male" ? "M" : "N",
     shiny: c.shiny,
-    item: "",
+    item: itemFor(c.heldItem),
   };
+}
+
+/** Showdown's item for a held item's API name ("kings-rock" = King's Rock); one it doesn't know does nothing. */
+function itemFor(name: string | null): string {
+  if (!name) return "";
+  const item = Dex.items.get(toID(name));
+  return item.exists ? item.name : "";
+}
+
+/**
+ * What a creature holds once the battle is over: gone when it was used up (a berry eaten, a sash
+ * used: Showdown keeps it as `lastItem`), else what it held before, also when it was knocked off or
+ * swapped away (the games give those back after a battle).
+ */
+export function heldAfter(p: SimPokemon, before: string | null): string | null {
+  if (!before) return null;
+  const id = toID(before);
+  if (!p.item && p.lastItem === id) return null;
+  return before;
 }
 
 /**
@@ -217,6 +259,8 @@ export class WildBattle {
   private escapeTries = 0;
   private result: Phase | null = null;
   private readonly caughtKinds: number;
+  private readonly caughtSpecies: number[];
+  private ball: string | null = null;
 
   private readonly format: string;
   private readonly started: { team: OwnedCreature[]; wild: OwnedCreature };
@@ -233,6 +277,8 @@ export class WildBattle {
       for (const f of setup.team) this.fighters.set(f.creature.id, f);
       this.teamOrder = saved.teamOrder;
       this.caughtKinds = saved.caughtKinds;
+      this.caughtSpecies = saved.caughtSpecies ?? [];
+      this.ball = saved.ball ?? null;
       this.format = saved.format;
       this.started = { team: saved.team, wild: saved.wild };
       modFor([...setup.team, setup.wild], saved.format);
@@ -251,6 +297,7 @@ export class WildBattle {
     for (const f of team) this.fighters.set(f.creature.id, f);
     this.teamOrder = setup.team.map((f) => f.creature.id);
     this.caughtKinds = setup.caughtKinds ?? 0;
+    this.caughtSpecies = setup.caughtSpecies ?? [];
     this.started = { team: setup.team.map((f) => f.creature), wild: setup.wild.creature };
     this.format = `[Gen 9] Forgor Wild ${Math.floor(this.rng() * 2 ** 32).toString(36)}`;
     const dex = modFor([...team, setup.wild], this.format);
@@ -281,6 +328,8 @@ export class WildBattle {
       escapeTries: this.escapeTries,
       result: this.result,
       caughtKinds: this.caughtKinds,
+      caughtSpecies: this.caughtSpecies,
+      ...(this.ball ? { ball: this.ball } : {}),
     };
   }
 
@@ -412,17 +461,24 @@ export class WildBattle {
     return false;
   }
 
-  /** Throw a ball (the basic ball = 1); true when it's caught. */
-  throwBall(ball = 1): boolean {
+  /** Throw a ball (the basic one when none is named); true when it's caught. */
+  throwBall(choice: BallChoice = { name: "poke-ball", label: "Poké Ball" }): boolean {
     if (this.phase !== "choose") throw new Error("You can't throw a ball now.");
     const wild = this.battle.p2.pokemon[0];
     const name = fighterName(this.wildFighter);
     const status = wild.status && isStatus(wild.status) ? wild.status : null;
+    const ball = ballMultiplier(choice, {
+      types: this.wildFighter.pokemon.types.map((t) => t.type.name),
+      level: wild.level,
+      turn: Math.max(1, this.battle.turn),
+      caughtBefore: this.caughtSpecies.includes(this.wildFighter.species.id),
+      time: timeOfDay(),
+    });
     const result = throwBall(
       { maxHp: wild.maxhp, hp: wild.hp, captureRate: this.wildFighter.species.capture_rate, level: wild.level, status, ball, caughtKinds: this.caughtKinds },
       this.rng,
     );
-    this.say("You threw a ball!");
+    this.say(`You threw a ${choice.label}!`);
     this.steps.push({ ball: "throw" });
     if (result.critical) this.say("A critical capture!");
     for (let i = 0; i < result.shakes; i++) this.steps.push({ ball: "shake" });
@@ -430,12 +486,52 @@ export class WildBattle {
       this.steps.push({ ball: "caught" });
       this.say(`Gotcha! The wild ${name} was caught!`);
       this.result = "caught";
+      this.ball = choice.name;
       return true;
     }
     this.steps.push({ ball: "free" });
     this.say(["Oh no! It broke free!", "Aww! It appeared to be caught!", "Aargh! Almost had it!", "Gah! It was so close, too!"][result.shakes] ?? "It broke free!");
     this.wasteTurn();
     return false;
+  }
+
+  /**
+   * Uses medicine on one of your creatures (by id; `move` = a move's index for one-move PP items).
+   * Costs the turn, like the games. Throws the reason when it has no effect (nothing is used up then).
+   */
+  useItem(item: ItemChoice, id: string, move?: number) {
+    if (this.phase !== "choose") throw new Error("You can't use that now.");
+    const p = this.battle.p1.pokemon.find((x) => x.m.forgorId === id);
+    const f = p && this.fighters.get(id);
+    if (!p || !f) throw new Error("That creature isn't in this battle.");
+    const fainted = p.fainted || p.hp <= 0;
+    const status = !fainted && p.status && isStatus(p.status) ? p.status : null;
+    const moves = f.creature.moves.map((m) => {
+      const slot = p.baseMoveSlots.find((s) => s.id === toID(m.name));
+      return slot ? { ...m, pp: slot.pp, maxPp: slot.maxpp } : m;
+    });
+    const done = applyUse({ hp: fainted ? 0 : p.hp, status, moves, evs: f.creature.evs }, item.use, fighterName(f), p.maxhp, move);
+    const after = done.creature;
+    if (fainted && after.hp > 0) {
+      // Showdown's own revive (Revival Blessing): back on the team, not sent out.
+      p.side.pokemonLeft++;
+      p.fainted = false;
+      p.faintQueued = false;
+      p.subFainted = false;
+      p.status = "" as never;
+      p.hp = 1;
+    }
+    if (after.hp !== p.hp) p.sethp(after.hp);
+    if (status && !after.status) {
+      p.setStatus("");
+    }
+    for (const m of after.moves) {
+      for (const slot of [...p.baseMoveSlots, ...p.moveSlots]) if (slot.id === toID(m.name)) slot.pp = m.pp;
+    }
+    this.say(`You used a ${item.label}!`);
+    if (p === this.battle.p1.active[0]) this.steps.push({ hp: { side: "p1", hp: p.hp, maxHp: p.maxhp, status: after.status } });
+    this.say(done.text);
+    this.wasteTurn();
   }
 
   /** Everything the save needs once the battle ends (or after each turn). */
@@ -448,7 +544,7 @@ export class WildBattle {
         const slot = p.baseMoveSlots.find((s) => s.id === toID(m.name));
         return slot ? { ...m, pp: Math.max(0, Math.min(m.maxPp, slot.pp)) } : m;
       });
-      return { id: f.creature.id, hp: fainted ? 0 : p.hp, status, moves };
+      return { id: f.creature.id, hp: fainted ? 0 : p.hp, status, moves, heldItem: heldAfter(p, f.creature.heldItem) };
     });
     const wild = this.battle.p2.pokemon[0];
     const wildFainted = wild.fainted || wild.hp <= 0;
@@ -456,7 +552,12 @@ export class WildBattle {
       phase: this.phase,
       team,
       participants: [...this.seen].filter((id) => team.find((t) => t.id === id)?.hp),
-      wild: { hp: wildFainted ? 0 : wild.hp, status: !wildFainted && wild.status && isStatus(wild.status) ? (wild.status === "tox" ? "psn" : wild.status) : null },
+      wild: {
+        hp: wildFainted ? 0 : wild.hp,
+        status: !wildFainted && wild.status && isStatus(wild.status) ? (wild.status === "tox" ? "psn" : wild.status) : null,
+        heldItem: heldAfter(wild, this.wildFighter.creature.heldItem),
+      },
+      ball: this.ball,
     };
   }
 }

@@ -8,7 +8,7 @@ import { pluginView } from "../host";
 import { genTitle } from "./dexInfo";
 import { EntryList } from "./DexEntries";
 import { closeDex, defaultVariety, idOf, number, speciesName, title, useResource, useSpecies } from "./shared";
-import { PLUGIN, useCreatures, useDex, useDexKey, type DexSection } from "./state";
+import { NO_LAYER, PLUGIN, useCreatures, useDex, useDexKey, type DexSection } from "./state";
 import { DEVICE, DeviceCase, PixelTag, Plate, SquareButton, typeColor } from "./PixelUi";
 import { Sprite } from "./Sprite";
 import { BallIcon } from "./Ball";
@@ -313,7 +313,7 @@ function SectionTabs() {
 }
 
 /** An LCD strip with the picked option lit. */
-function LcdSwitch<T extends string>({ label, value, options, onChange, testId }: { label: string; value: T; options: { value: T; label: string; hint?: string }[]; onChange: (v: T) => void; testId: string }) {
+export function LcdSwitch<T extends string>({ label, value, options, onChange, testId }: { label: string; value: T; options: { value: T; label: string; hint?: string }[]; onChange: (v: T) => void; testId: string }) {
   return (
     <div role="radiogroup" aria-label={label} className="flex border-2 border-[#283040]" style={{ background: DEVICE.screenDark }} data-testid={testId}>
       {options.map((o) => (
@@ -479,7 +479,7 @@ export function DexMoved() {
   useEffect(() => {
     const ui = useUI.getState();
     const own = ui.tabs.find((t) => t.view.kind === "plugin" && t.view.plugin === PLUGIN && t.view.page === "dex");
-    useCreatures.setState({ dexOpen: true });
+    useCreatures.setState({ ...NO_LAYER, dexOpen: true });
     ui.setView(pluginView(PLUGIN, "game"));
     if (own) ui.closeTab(own.id, { force: true });
   }, []);

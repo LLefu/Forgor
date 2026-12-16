@@ -6,6 +6,9 @@
 
 import type { DexDefinition } from "./build.ts";
 
+const BALL = ["countable", "consumable", "usable-in-battle", "holdable"];
+const MEDICINE = ["countable", "consumable", "usable-overworld", "usable-in-battle", "holdable"];
+
 /** Where the starter set "lives": served from memory, never fetched. */
 export const STARTER_BASE = "https://starter.dex.invalid/api/v2/";
 /** No pictures exist for it yet: every one shows the fallback. */
@@ -45,11 +48,64 @@ export const STARTER: DexDefinition = {
     { name: "slow", formula: "\\frac{5x^3}{4}", experience: (n) => (5 * n ** 3) / 4, description: "slow" },
     { name: "fast", formula: "\\frac{4x^3}{5}", experience: (n) => (4 * n ** 3) / 5, description: "fast" },
   ],
+  // Item categories and items with PokeAPI's names and numbers: the game's shop and effects go by them.
+  itemCategories: [
+    { name: "standard-balls", id: 34, pocket: "pokeballs" },
+    { name: "special-balls", id: 33, pocket: "pokeballs" },
+    { name: "healing", id: 27, pocket: "medicine" },
+    { name: "revival", id: 29, pocket: "medicine" },
+    { name: "status-cures", id: 30, pocket: "medicine" },
+    { name: "pp-recovery", id: 28, pocket: "medicine" },
+    { name: "vitamins", id: 26, pocket: "medicine" },
+    { name: "medicine", id: 3, pocket: "berries" },
+    { name: "evolution", id: 10, pocket: "misc" },
+    { name: "type-enhancement", id: 19, pocket: "misc" },
+    { name: "training", id: 13, pocket: "misc" },
+  ],
   items: [
-    { name: "snare", category: "catching", cost: 200, effect: "Used in battle to catch a wild creature.", catchRateMultiplier: 1 },
-    { name: "fine-snare", category: "catching", cost: 600, effect: "Catches a wild creature more easily than a snare.", catchRateMultiplier: 1.5 },
-    { name: "tonic", category: "healing", cost: 300, effect: "Restores 20 HP.", healHp: 20 },
-    { name: "growth-seed", category: "evolution", cost: 2000, effect: "Makes certain creatures evolve.", attributes: ["countable", "consumable", "usable-overworld"] },
+    { name: "ultra-ball", id: 2, category: "standard-balls", cost: 800, effect: "A very good ball for catching wild creatures.", attributes: BALL, catchRateMultiplier: 2 },
+    { name: "great-ball", id: 3, category: "standard-balls", cost: 600, effect: "A good ball, better at catching than the basic one.", attributes: BALL, catchRateMultiplier: 1.5 },
+    { name: "poke-ball", id: 4, category: "standard-balls", cost: 200, effect: "The basic ball for catching wild creatures.", attributes: BALL, catchRateMultiplier: 1 },
+    { name: "net-ball", id: 6, category: "special-balls", cost: 1000, effect: "Works especially well on Water- and Bug-type creatures.", attributes: BALL },
+    { name: "nest-ball", id: 8, category: "special-balls", cost: 1000, effect: "Works better the lower the wild creature's level.", attributes: BALL },
+    { name: "repeat-ball", id: 9, category: "special-balls", cost: 1000, effect: "Works especially well on kinds you've caught before.", attributes: BALL },
+    { name: "timer-ball", id: 10, category: "special-balls", cost: 1000, effect: "Works better the longer the battle has gone on.", attributes: BALL },
+    { name: "luxury-ball", id: 11, category: "special-balls", cost: 3000, effect: "A comfy ball: the creature inside grows friendly faster.", attributes: BALL },
+    { name: "premier-ball", id: 12, category: "special-balls", cost: 200, effect: "A rare ball made to celebrate something.", attributes: BALL },
+    { name: "dusk-ball", id: 13, category: "special-balls", cost: 1000, effect: "Works especially well at night.", attributes: BALL },
+    { name: "heal-ball", id: 14, category: "special-balls", cost: 300, effect: "Fully heals the creature it catches.", attributes: BALL },
+    { name: "quick-ball", id: 15, category: "special-balls", cost: 1000, effect: "Works especially well on the battle's first turn.", attributes: BALL },
+    { name: "potion", id: 17, category: "healing", cost: 300, effect: "Restores 20 HP.", healHp: 20, attributes: MEDICINE },
+    { name: "antidote", id: 18, category: "status-cures", cost: 200, effect: "Cures poison.", attributes: MEDICINE },
+    { name: "burn-heal", id: 19, category: "status-cures", cost: 200, effect: "Heals a burn.", attributes: MEDICINE },
+    { name: "ice-heal", id: 20, category: "status-cures", cost: 200, effect: "Thaws a frozen creature.", attributes: MEDICINE },
+    { name: "awakening", id: 21, category: "status-cures", cost: 200, effect: "Wakes a sleeping creature.", attributes: MEDICINE },
+    { name: "paralyze-heal", id: 22, category: "status-cures", cost: 200, effect: "Cures paralysis.", attributes: MEDICINE },
+    { name: "full-restore", id: 23, category: "healing", cost: 3000, effect: "Restores all HP and cures any status.", attributes: MEDICINE },
+    { name: "max-potion", id: 24, category: "healing", cost: 2500, effect: "Restores all HP.", attributes: MEDICINE },
+    { name: "hyper-potion", id: 25, category: "healing", cost: 1500, effect: "Restores 120 HP.", healHp: 120, attributes: MEDICINE },
+    { name: "super-potion", id: 26, category: "healing", cost: 700, effect: "Restores 60 HP.", healHp: 60, attributes: MEDICINE },
+    { name: "full-heal", id: 27, category: "status-cures", cost: 400, effect: "Cures any status.", attributes: MEDICINE },
+    { name: "revive", id: 28, category: "revival", cost: 2000, effect: "Revives a fainted creature with half its HP.", attributes: MEDICINE },
+    { name: "max-revive", id: 29, category: "revival", cost: 4000, effect: "Revives a fainted creature with all its HP.", attributes: MEDICINE },
+    { name: "ether", id: 38, category: "pp-recovery", cost: 1200, effect: "Restores 10 PP of one move.", attributes: MEDICINE },
+    { name: "max-ether", id: 39, category: "pp-recovery", cost: 2000, effect: "Restores all PP of one move.", attributes: MEDICINE },
+    { name: "elixir", id: 40, category: "pp-recovery", cost: 3000, effect: "Restores 10 PP of every move.", attributes: MEDICINE },
+    { name: "max-elixir", id: 41, category: "pp-recovery", cost: 4500, effect: "Restores all PP of every move.", attributes: MEDICINE },
+    { name: "hp-up", id: 45, category: "vitamins", cost: 10000, effect: "Raises HP effort by 10.", attributes: MEDICINE },
+    { name: "protein", id: 46, category: "vitamins", cost: 10000, effect: "Raises Attack effort by 10.", attributes: MEDICINE },
+    { name: "iron", id: 47, category: "vitamins", cost: 10000, effect: "Raises Defense effort by 10.", attributes: MEDICINE },
+    { name: "carbos", id: 48, category: "vitamins", cost: 10000, effect: "Raises Speed effort by 10.", attributes: MEDICINE },
+    { name: "calcium", id: 49, category: "vitamins", cost: 10000, effect: "Raises Special Attack effort by 10.", attributes: MEDICINE },
+    { name: "rare-candy", id: 50, category: "vitamins", cost: 10000, effect: "Raises a creature's level by one.", attributes: MEDICINE },
+    { name: "zinc", id: 52, category: "vitamins", cost: 10000, effect: "Raises Special Defense effort by 10.", attributes: MEDICINE },
+    { name: "leaf-stone", id: 85, category: "evolution", cost: 3000, effect: "Makes certain creatures evolve.", attributes: ["underground"] },
+    { name: "oran-berry", id: 132, category: "medicine", cost: 100, effect: "Held: restores 10 HP when HP falls to half or below.", attributes: ["holdable-active"] },
+    { name: "sitrus-berry", id: 135, category: "medicine", cost: 400, effect: "Held: restores a quarter of its HP when HP falls to half or below.", attributes: ["holdable-active"] },
+    { name: "everstone", id: 206, category: "training", cost: 3000, effect: "Held: the creature doesn't evolve.", attributes: ["holdable", "holdable-active"] },
+    { name: "miracle-seed", id: 216, category: "type-enhancement", cost: 3000, effect: "Held: Grass-type moves are 20% stronger.", attributes: ["holdable", "holdable-active"] },
+    { name: "mystic-water", id: 220, category: "type-enhancement", cost: 3000, effect: "Held: Water-type moves are 20% stronger.", attributes: ["holdable", "holdable-active"] },
+    { name: "charcoal", id: 226, category: "type-enhancement", cost: 3000, effect: "Held: Fire-type moves are 20% stronger.", attributes: ["holdable", "holdable-active"] },
   ],
   abilities: [
     // Real abilities (the battle engine runs their effects by name).
@@ -92,6 +148,7 @@ export const STARTER: DexDefinition = {
       eggGroups: ["field"],
       moves: [[1, "tackle"], [1, "growl"], [7, "ember"], [13, "fire-fang"], [20, "quick-attack"]],
       evolvesTo: [{ name: "blazefox", minLevel: 16 }],
+      heldItems: [{ item: "oran-berry", rarity: 50 }, { item: "charcoal", rarity: 5 }],
     },
     {
       name: "blazefox",
@@ -111,6 +168,7 @@ export const STARTER: DexDefinition = {
       color: "red",
       shape: "quadruped",
       eggGroups: ["field"],
+      heldItems: [{ item: "sitrus-berry", rarity: 5 }],
       moves: [[1, "tackle"], [1, "growl"], [1, "ember"], [13, "fire-fang"], [24, "quick-attack"], [32, "flamethrower"]],
     },
     {
@@ -131,6 +189,7 @@ export const STARTER: DexDefinition = {
       eggGroups: ["water"],
       moves: [[1, "tackle"], [1, "harden"], [7, "water-gun"], [13, "withdraw"], [22, "aqua-tail"]],
       evolvesTo: [{ name: "tidehound", minLevel: 16 }],
+      heldItems: [{ item: "oran-berry", rarity: 50 }, { item: "mystic-water", rarity: 5 }],
     },
     {
       name: "tidehound",
@@ -149,6 +208,7 @@ export const STARTER: DexDefinition = {
       color: "blue",
       shape: "quadruped",
       eggGroups: ["water"],
+      heldItems: [{ item: "everstone", rarity: 5 }],
       moves: [[1, "tackle"], [1, "harden"], [1, "water-gun"], [13, "withdraw"], [22, "aqua-tail"], [30, "quick-attack"]],
     },
     {
@@ -169,7 +229,8 @@ export const STARTER: DexDefinition = {
       shape: "upright",
       eggGroups: ["plant"],
       moves: [[1, "tackle"], [1, "growl"], [7, "vine-whip"], [12, "sleep-powder"], [18, "mega-drain"]],
-      evolvesTo: [{ name: "grovehorn", item: "growth-seed" }],
+      evolvesTo: [{ name: "grovehorn", item: "leaf-stone" }],
+      heldItems: [{ item: "miracle-seed", rarity: 5 }],
     },
     {
       name: "grovehorn",
@@ -189,6 +250,7 @@ export const STARTER: DexDefinition = {
       color: "green",
       shape: "quadruped",
       eggGroups: ["plant", "field"],
+      heldItems: [{ item: "sitrus-berry", rarity: 50 }],
       moves: [[1, "tackle"], [1, "growl"], [1, "vine-whip"], [12, "sleep-powder"], [18, "mega-drain"], [26, "razor-leaf"]],
     },
   ],

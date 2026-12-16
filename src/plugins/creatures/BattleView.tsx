@@ -1,8 +1,14 @@
-import { BALL_PIXELS, BallIcon, ballRects } from "./Ball";
+import { BALL_PIXELS, ballRects } from "./Ball";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import type { BattleState, MoveChoice, Side } from "./battle/engine";
-import { act, closeBattle, skipAhead, useBattle, type BallShown, type BattleStore } from "./battleState";
+import type { BallChoice, BattleState, ItemChoice, MoveChoice, Side } from "./battle/engine";
+import type { FoundItem } from "./battleState";
+import { act, closeBattle, skipAhead, throwBallFromBag, useBattle, itemInBattle, type BallShown, type BattleStore } from "./battleState";
+import { ItemIcon, useBagItems, useItemById } from "./BagParts";
+import { BATTLE_SKY, useTimeOfDay } from "./TimeOfDay";
+import { useBag } from "./bag";
+import { isBall, itemEffect, itemName, needsMove, usableInBattle, itemUseOf } from "./game/items";
+import type { Item } from "./dex/format";
 import { EntryHover, useEntryByName } from "./DexEntries";
 import { levelProgress } from "./game/rules";
 import { LearnMove, TextBox, YesNo } from "./LearnMove";
@@ -39,7 +45,8 @@ export interface BattleDriver {
   store: BattleStore;
   move(slot: number): void;
   switchTo(id: string): void;
-  throwBall(): void;
+  throwBall(ball: BallChoice): void;
+  useItem(item: ItemChoice, id: string, move?: number): void;
   run(): void;
   close(): void;
   duel?: { foe: string };
@@ -49,7 +56,8 @@ const wildDriver: BattleDriver = {
   store: useBattle,
   move: (slot) => void act((b) => b.move(slot)),
   switchTo: (id) => void act((b) => b.switchTo(id)),
-  throwBall: () => void act((b) => b.throwBall()),
+  throwBall: (ball) => void throwBallFromBag(ball),
+  useItem: (item, id, move) => void itemInBattle(item, id, move),
   run: () => void act((b) => b.run()),
   close: closeBattle,
 };
@@ -67,7 +75,6 @@ const useDriver = () => useContext(BattleDriverContext);
  */
 type Menu = "main" | "fight" | "bag" | "team" | "forfeit";
 
-const SKY = "linear-gradient(180deg, #b8e0f8 0%, #d8f0f8 38%, #e8f4e0 56%, #b0dc90 56%, #98d078 78%, #88c068 100%)";
 
 function InfoBox({ side, testId, mine, exp, onInfo }: { side: Side; testId: string; mine?: boolean; exp?: number; onInfo?: () => void }) {
   return (
@@ -241,6 +248,107 @@ function TeamMember({ member, disabled, onPick }: { member: BattleState["team"][
   );
 }
 
+/**
+ * The battle's BAG: the balls and the medicine in your bag (with how many are left). A ball is thrown at
+ * once; medicine asks which creature (and, for one-move PP items, which move), like the games.
+ */
+function BattleBag({ team, busy, onBack }: { team: BattleState["team"]; busy: boolean; onBack: () => void }) {
+  const driver = useDriver();
+  const bag = useBag();
+  const save = useSave();
+  const items = useBagItems(Object.values(bag.items).map((e) => e.id).sort((a, b) => a - b));
+  const [focus, setFocus] = useState<Item | null>(null);
+  const [using, setUsing] = useState<{ item: Item; creature?: string } | null>(null);
+  const balls = items.list.filter((i) => i.pocket === "balls" || isBall(i.item));
+  const medicine = items.list.filter((i) => !balls.includes(i) && usableInBattle(itemUseOf(i.item)));
+  const shown = [...balls, ...medicine].filter((i) => (bag.items[i.item.name]?.count ?? 0) > 0);
+  const choice = (item: Item): ItemChoice => ({ name: item.name, label: itemName(item), use: itemUseOf(item)! });
+
+  if (using) {
+    const use = itemUseOf(using.item);
+    const picked = using.creature ? save.data?.find((c) => c.id === using.creature) : undefined;
+    if (picked && needsMove(use)) {
+      return (
+        <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(8rem,11rem)] gap-2.5" data-testid="battle-item-move">
+          <div className="grid grid-cols-2 grid-rows-2 gap-2">
+            {picked.moves.map((m, i) => (
+              <button
+                key={m.name}
+                type="button"
+                disabled={busy}
+                onClick={() => driver.useItem(choice(using.item), picked.id, i)}
+                className={cn(pixelBox, "flex items-center justify-between px-3 text-left text-[17px] hover:bg-white disabled:opacity-60")}
+                data-testid="battle-item-move-pick"
+              >
+                <span className="truncate">{m.name.replace(/-/g, " ").replace(/\b\w/g, (x) => x.toUpperCase())}</span>
+                <span className="tabular-nums text-[14px]">
+                  {m.pp}/{m.maxPp}
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-col gap-2">
+            <div className={cn(pixelBox, "flex-1 px-3 py-1.5 text-[15px] leading-snug")}>Restore which move?</div>
+            <BackButton onClick={() => setUsing({ item: using.item })} />
+          </div>
+        </div>
+      );
+    }
+    const revive = use?.kind === "revive";
+    return (
+      <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(8rem,11rem)] gap-2.5" data-testid="battle-item-target">
+        <div className="grid grid-cols-3 grid-rows-2 gap-2">
+          {team.map((t) => (
+            <TeamMember
+              key={t.id}
+              member={t}
+              disabled={busy || (revive ? !t.fainted : t.fainted)}
+              onPick={() => (needsMove(use) ? setUsing({ item: using.item, creature: t.id }) : driver.useItem(choice(using.item), t.id))}
+            />
+          ))}
+        </div>
+        <div className="flex flex-col gap-2">
+          <div className={cn(pixelBox, "flex-1 px-3 py-1.5 text-[15px] leading-snug")}>Use the {itemName(using.item)} on which creature?</div>
+          <BackButton onClick={() => setUsing(null)} />
+        </div>
+      </div>
+    );
+  }
+
+  const shownFocus = focus && shown.some((i) => i.item.name === focus.name) ? focus : (shown[0]?.item ?? null);
+  return (
+    <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(13rem,17rem)] gap-2.5">
+      <div className={cn(pixelBox, "space-y-0.5 overflow-y-auto px-3 py-2")} data-testid="battle-bag-items">
+        {shown.map(({ item }) => {
+          const ball = balls.some((b) => b.item === item);
+          return (
+            <button
+              key={item.name}
+              type="button"
+              disabled={busy}
+              onMouseEnter={() => setFocus(item)}
+              onFocus={() => setFocus(item)}
+              onClick={() => (ball ? driver.throwBall({ name: item.name, label: itemName(item), game: item.game }) : setUsing({ item }))}
+              className="group flex w-full items-center gap-2 px-1 py-0.5 text-left text-[18px] hover:bg-[#e8f0f8] disabled:opacity-60"
+              data-testid={ball ? "battle-catch" : "battle-item"}
+              data-item={item.name}
+            >
+              <ItemIcon item={item} className="size-6" />
+              <span className="min-w-0 flex-1 truncate">{itemName(item)}</span>
+              <span className="tabular-nums">×{bag.items[item.name]?.count ?? 0}</span>
+            </button>
+          );
+        })}
+        {!items.loading && shown.length === 0 && <p className="px-1 py-2 text-[15px] opacity-70" data-testid="battle-bag-empty">Nothing to use. Buy balls and medicine in the shop.</p>}
+      </div>
+      <div className="flex flex-col gap-2">
+        <div className={cn(pixelBox, "min-h-0 flex-1 overflow-hidden px-3 py-1.5 text-[14px] leading-snug")}>{shownFocus ? itemEffect(shownFocus) || itemName(shownFocus) : ""}</div>
+        <BackButton onClick={onBack} />
+      </div>
+    </div>
+  );
+}
+
 function useExp(id: string | undefined) {
   const save = useSave();
   const c = save.data?.find((x) => x.id === id);
@@ -256,6 +364,8 @@ export function BattleView() {
   const shown = useStore((s) => s.shown);
   const learning = useStore((s) => s.learning);
   const wildPic = useStore((s) => s.wild);
+  const found = useStore((s) => s.found);
+  const time = useTimeOfDay();
   const duel = driver.duel;
   const save = useSave();
   const [menu, setMenu] = useState<Menu>("main");
@@ -341,7 +451,7 @@ export function BattleView() {
       data-busy={busy || undefined}
     >
       {/* Sizes from the field's height (--field-h, set by FitScreen), not container units: WebKit applies FitScreen's zoom to cqh a second time (huge sprites). */}
-      <div ref={arena} className="relative h-(--field-h,432px) overflow-hidden" style={{ background: SKY }}>
+      <div ref={arena} className="relative h-(--field-h,432px) overflow-hidden" style={{ background: BATTLE_SKY[time] }}>
         <Fighter
           side={wildSide}
           spot={wildSpot}
@@ -372,6 +482,8 @@ export function BattleView() {
           <InfoBox side={me} testId="battle-me" mine exp={exp} onInfo={mine ? () => showOwned(mine.id) : undefined} />
         </div>
         {ball && <CaptureBall ball={ball} arena={arena} from={meSpot} to={wildSpot} ground={wildSide} />}
+        {/* The wild creature's held item, found: a little fanfare as the end says so. */}
+        {found && !learning && <FoundTada key={`${found.id}:${found.label}`} found={found} />}
       </div>
 
       {/* One height for every menu, so the screen never jumps. */}
@@ -398,24 +510,7 @@ export function BattleView() {
             </div>
           </div>
         ) : shownMenu === "bag" ? (
-          <div className="grid grid-rows-1 grid-cols-[minmax(0,1fr)_minmax(13rem,17rem)] gap-2.5">
-            <div className={cn(pixelBox, "space-y-1 overflow-y-auto px-3 py-2")}>
-              <button
-                type="button"
-                onClick={driver.throwBall}
-                className="group flex w-full items-center gap-2 px-1 py-1 text-left text-[18px] hover:bg-[#e8f0f8]"
-                data-testid="battle-catch"
-              >
-                <BallIcon className="size-5 shrink-0" />
-                <span className="flex-1">Ball</span>
-                <span className="tabular-nums">×∞</span>
-              </button>
-              <p className="px-1 text-[14px] opacity-70">Throw it at the wild creature. Weaker, sleeping or frozen ones are easier to catch.</p>
-            </div>
-            <div className="flex flex-col justify-end">
-              <BackButton onClick={() => setMenu("main")} />
-            </div>
-          </div>
+          <BattleBag team={state.team} busy={busy} onBack={() => setMenu("main")} />
         ) : shownMenu === "forfeit" && duel ? (
           // Asked in the text box, like the games ask anything: Yes forfeits, No (or Esc) goes back.
           <TextBox menu={<YesNo testId="forfeit" onAnswer={(yes) => (yes ? driver.run() : setMenu("main"))} />}>
@@ -448,6 +543,65 @@ export function BattleView() {
       </div>
     </section>
     </FitScreen>
+  );
+}
+
+/**
+ * Found an item: its picture pops up in the middle of the field with pixel rays spinning behind it and
+ * a label under it, then it all fades (a click hides it at once). Without motion (reduced motion, e2e's
+ * fast mode) it just shows, and stays until clicked or the battle closes.
+ */
+const RAYS = 12;
+function FoundTada({ found }: { found: FoundItem }) {
+  const item = useItemById(found.id);
+  const box = useRef<HTMLDivElement>(null);
+  const pic = useRef<HTMLDivElement>(null);
+  const rays = useRef<HTMLDivElement>(null);
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches || localStorage.getItem("forgor.creatures.fast") === "1";
+    if (quiet) return;
+    pic.current?.animate(
+      [
+        { transform: "translateY(30%) scale(0)", offset: 0 },
+        { transform: "translateY(-12%) scale(1.35)", offset: 0.35 },
+        { transform: "translateY(0) scale(0.92)", offset: 0.55 },
+        { transform: "translateY(0) scale(1)", offset: 0.7 },
+        { transform: "translateY(0) scale(1)", offset: 1 },
+      ],
+      { duration: 700, easing: "steps(10, end)" },
+    );
+    rays.current?.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(90deg)" }], { duration: 2400, easing: "steps(12, end)", iterations: Infinity });
+    rays.current?.animate([{ opacity: 0 }, { opacity: 1, offset: 0.3 }, { opacity: 1 }], { duration: 700, fill: "both" });
+    const out = box.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, delay: 2600, easing: "steps(4, end)", fill: "forwards" });
+    if (out) out.onfinish = () => setGone(true);
+    return () => out?.cancel();
+  }, []);
+  if (gone) return null;
+  return (
+    <div
+      ref={box}
+      onClick={() => setGone(true)}
+      className="absolute inset-0 z-20 flex cursor-pointer flex-col items-center justify-center gap-3 bg-[#283040]/25"
+      data-testid="battle-found"
+      data-item={item.data?.name}
+    >
+      <div className="relative grid size-[calc(var(--field-h,432px)*0.34)] place-items-center">
+        <div ref={rays} className="absolute inset-[-40%]" aria-hidden>
+          {Array.from({ length: RAYS }, (_, i) => (
+            <span
+              key={i}
+              className="absolute left-1/2 top-1/2 h-[46%] w-[6%] origin-top -translate-x-1/2"
+              style={{ transform: `rotate(${(360 / RAYS) * i}deg)`, background: i % 2 ? "#f8f8f0" : "#f8c030", clipPath: "polygon(30% 0, 70% 0, 100% 100%, 0 100%)", opacity: 0.85 }}
+            />
+          ))}
+        </div>
+        <div ref={pic} className={cn(pixelBox, "relative grid size-[70%] place-items-center")}>
+          <ItemIcon item={item.data} className="size-[80%]" />
+        </div>
+      </div>
+      <div className={cn(pixelBox, "px-4 py-1.5 text-[20px] font-semibold")}>Found {/^[aeiou]/i.test(found.label) ? "an" : "a"} {found.label}!</div>
+    </div>
   );
 }
 

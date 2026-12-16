@@ -1,3 +1,5 @@
+import { addItem, payDuel } from "./bag";
+import { duelPrizes, itemName } from "./game/items";
 import { create } from "zustand";
 import { showError, showNotice, dismissNotice } from "@/components/Toasts";
 import { notify } from "@/app/notifications";
@@ -371,7 +373,7 @@ async function guestTurn(body: { state: BattleState; error?: string }) {
     showFinal(state, useDuelBattle);
     if (ended(state.phase)) {
       finishing = true;
-      useDuelBattle.setState({ after: [resultLine(state.phase)], finished: true });
+      useDuelBattle.setState({ after: [resultLine(state.phase), ...(await duelCoins(state.phase))], finished: true });
     }
   } finally {
     useDuelBattle.setState({ busy: false });
@@ -386,7 +388,39 @@ async function finish() {
   finishing = true;
   const w = engine.winner;
   await endDuel(w === "p1" ? "challenger" : w === "p2" ? "opponent" : null);
-  useDuelBattle.setState({ after: [resultLine(engine.phase("p1"))], finished: true });
+  const phase = engine.phase("p1");
+  useDuelBattle.setState({ after: [resultLine(phase), ...(await duelCoins(phase))], finished: true });
+}
+
+/**
+ * A duel won or lost pays coins, for the first few a day (bag.ts); a duel nobody won pays nothing.
+ * Those paid duels sometimes give an item too (game/items.ts#duelPrizes: a held item for the winner,
+ * a berry for the loser), each game rolling its own, shown with the battle's tada.
+ */
+async function duelCoins(phase: string): Promise<string[]> {
+  if (phase !== "won" && phase !== "lost") return [];
+  try {
+    const coins = await payDuel(phase === "won");
+    if (!coins) return [];
+    return [`You got ${coins} coins!`, ...(await duelPrize(phase === "won"))];
+  } catch (e) {
+    console.warn("[creatures] couldn't pay the duel's coins", e);
+    return [];
+  }
+}
+
+/** The first of the rolled prizes the creature data has (the starter set has only a few items). */
+async function duelPrize(won: boolean): Promise<string[]> {
+  const dex = dexFor(useCreatures.getState().api);
+  for (const p of duelPrizes(won)) {
+    const item = await dex.get("item", p.id).catch(() => null);
+    if (!item || item.name !== p.name) continue;
+    const label = itemName(item);
+    await addItem(item.name, item.id);
+    useDuelBattle.setState({ found: { id: item.id, label } });
+    return [`You also got ${/^[aeiou]/i.test(label) ? "an" : "a"} ${label}! It's in your Bag.`];
+  }
+  return [];
 }
 
 async function endDuel(winner: "challenger" | "opponent" | null) {

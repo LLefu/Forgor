@@ -102,6 +102,7 @@ function DuelScreen() {
       move: (slot) => duelChoose({ move: slot }),
       switchTo: (id) => duelChoose({ switchTo: id }),
       throwBall: () => {},
+      useItem: () => {},
       // BattleView asks first, in its own text box.
       run: () => duelChoose("forfeit"),
       close: closeDuel,

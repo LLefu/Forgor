@@ -34,6 +34,7 @@ const creature = (id: string): OwnedCreature => ({
   formId: null,
   hiddenAbility: false,
   trainer: { id: "t1", name: "Ash", number: 123 },
+  heldItem: null,
   caughtAt: "2026-12-15T10:00:00.000Z",
   origin: "starter",
 });

@@ -52,3 +52,22 @@ export function creatureOk(v: unknown): boolean {
     text(t.name, 12)
   );
 }
+
+/**
+ * A trade offer (the game checks the same: game/trade.ts#checkOffer): at most one creature (or none),
+ * up to four item stacks ({ name, id, count }) and coins. Offers from before items are a creature only.
+ */
+export function offerOk(v: unknown): boolean {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  if (o.creature !== null && o.creature !== undefined && !creatureOk(o.creature)) return false;
+  const items = o.items === undefined ? [] : o.items;
+  if (!Array.isArray(items) || items.length > 4) return false;
+  const names = new Set<string>();
+  for (const x of items) {
+    const i = x as Record<string, unknown>;
+    if (!i || typeof i.name !== "string" || !/^[a-z0-9-]{1,60}$/.test(i.name) || !int(i.id, 1, 100_000) || !int(i.count, 1, 999) || names.has(i.name)) return false;
+    names.add(i.name);
+  }
+  return o.coins === undefined || int(o.coins, 0, 9_999_999);
+}

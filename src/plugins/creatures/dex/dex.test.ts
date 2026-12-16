@@ -42,7 +42,7 @@ describe("the starter set", () => {
     const chain = await dex.follow("evolution-chain", sproutle.evolution_chain!);
     expect(chain.chain.species.name).toBe("sproutle");
     expect(chain.chain.evolves_to[0].species.name).toBe("grovehorn");
-    expect(chain.chain.evolves_to[0].evolution_details[0]).toMatchObject({ trigger: { name: "use-item" }, item: { name: "growth-seed" }, min_level: null });
+    expect(chain.chain.evolves_to[0].evolution_details[0]).toMatchObject({ trigger: { name: "use-item" }, item: { name: "leaf-stone" }, min_level: null });
     const ember = await dex.follow("evolution-chain", (await dex.get("pokemon-species", 1)).evolution_chain!);
     expect(ember.chain.evolves_to[0].evolution_details[0]).toMatchObject({ trigger: { name: "level-up" }, min_level: 16 });
   });
@@ -52,8 +52,8 @@ describe("the starter set", () => {
     expect(mon.sprites.front_default).toBe("https://example.com/sprites-repo/sprites/pokemon/5.png");
     expect(mon.sprites.back_default).toBe("https://example.com/sprites-repo/sprites/pokemon/back/5.png");
     expect(mon.sprites.other?.["official-artwork"]?.front_default).toBe("https://example.com/sprites-repo/sprites/pokemon/other/official-artwork/5.png");
-    const item = await starterDex().get("item", 1);
-    expect(item.sprites.default).toBe("https://example.com/sprites-repo/sprites/items/snare.png");
+    const item = await starterDex().get("item", 4);
+    expect(item.sprites.default).toBe("https://example.com/sprites-repo/sprites/items/poke-ball.png");
     expect(item.game).toEqual({ catch_rate_multiplier: 1 });
   });
 

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { KnownMove } from "./game/rules";
-import type { LearnPrompt } from "./battleState";
+import { useBattle, type LearnPrompt } from "./battleState";
 import { Effect, useEntryByName } from "./DexEntries";
-import { Cursor, pixelBox, typeColor } from "./PixelUi";
+import { Cursor, DeviceCase, PIXEL_FONT, Plate, pixelBox, typeColor } from "./PixelUi";
+import { Sprite } from "./Sprite";
 import { english, title } from "./shared";
 
 /**
@@ -185,6 +186,34 @@ export function LearnMove({ prompt }: { prompt: LearnPrompt }) {
         </div>
         <MoveDetails move={all[at]} />
       </div>
+    </div>
+  );
+}
+
+/**
+ * A move to learn outside a battle (a Rare Candy, an evolution by an item, a trade evolution): the same
+ * question and move screen, over the team and PC like the evolution screen. In a battle (also one that
+ * just ended) the battle card asks instead.
+ */
+export function LearnLayer() {
+  const prompt = useBattle((s) => s.learning);
+  const battle = useBattle((s) => s.battle);
+  if (!prompt || battle) return null;
+  return (
+    <div className="absolute inset-0 z-40 flex flex-col bg-background px-6 pb-[20px] pt-4" data-testid="learn-layer">
+      <DeviceCase lights className="flex min-h-0 flex-1 flex-col">
+        <div className="mb-3 flex h-[26px] items-center">
+          <Plate>New move</Plate>
+        </div>
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden border-[3px] border-[#283040]" style={{ ...PIXEL_FONT, boxShadow: "inset 3px 3px 0 rgba(0,0,0,0.35)" }}>
+          <div className="grid min-h-0 flex-1 place-items-center" style={{ background: "radial-gradient(circle at 50% 46%, #4a5ca8 0%, #233064 45%, #0e1430 100%)" }}>
+            <Sprite src={prompt.sprite ?? null} alt={prompt.name} trim className="size-48 max-h-[70%] max-w-[70%]" />
+          </div>
+          <div className="h-[148px] shrink-0 border-t-[3px] border-[#283040] bg-[#3c4860] p-2.5 [&>*]:h-full">
+            <LearnMove key={`${prompt.name}:${prompt.move.name}`} prompt={prompt} />
+          </div>
+        </div>
+      </DeviceCase>
     </div>
   );
 }

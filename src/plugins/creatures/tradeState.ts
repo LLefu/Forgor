@@ -3,22 +3,26 @@ import { showError, showNotice } from "@/components/Toasts";
 import { useUI } from "@/app/store";
 import { queryClient } from "@/app/queries";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
-import { listOwned, tradeOwned, type OwnedCreature } from "@/data/creatures";
+import { addOwned, listOwned, releaseOwned, tradeOwned, type OwnedCreature } from "@/data/creatures";
 import { duelsApi, type DuelEvent, type DuelRow } from "@/platform/creatureDuels";
-import { agreement, arrived, checkCreature, type ConfirmBody, type TradeEvent } from "./game/trade";
+import { EMPTY_OFFER, MAX_OFFER_ITEMS, agreement, arrived, checkOffer, offerIsEmpty, type ConfirmBody, type OfferBody, type OfferedItem, type TradeEvent } from "./game/trade";
+import { loadBag, tradeBag, useBag } from "./bag";
+import { itemName } from "./game/items";
 import { evolveTraded, inBattle } from "./battleState";
 import { inTurn, link, nameOf, useDuels } from "./duelState";
 import { teamLocked } from "./encounterState";
 import { SAVE_KEY, speciesName } from "./shared";
-import { PLUGIN, dexFor, useCreatures } from "./state";
+import { NO_LAYER, PLUGIN, dexFor, useCreatures } from "./state";
 import { pluginView } from "../host";
 
 /**
  * Trading between players (multiplayer, after duels; the user's ask: "the exact same systems as in
  * the games"). Asked for like a duel (Trade on a player's panel → a notification → Accept), in the
- * same sessions on the server (`kind: "trade"`). Then the games' link trade: each picks one of their
- * creatures (team or PC) and offers it, sees the other's offer (its whole summary), and both say yes
- * to that pair; a new offer asks both again. Once both said yes, the server marks it done
+ * same sessions on the server (`kind: "trade"`). Then the games' link trade, with more in it (the
+ * user's design): each offers at most one creature (team or PC), up to four item stacks from the bag
+ * and coins, any of them left out (each starts with an empty offer, so a gift works too); sees the
+ * other's offer (a creature's whole summary), and both say yes to that pair; any change is a new
+ * offer and asks both again. Once both said yes, the server marks it done
  * (`trade-end`, which checks the yeses itself) and each game swaps on its own: yours leaves, theirs
  * takes its place (team slot or PC slot). Like the games: it keeps its original trainer, nickname
  * and level, its friendship starts again at its species' base value, it gets 1.5× experience as an
@@ -29,9 +33,8 @@ import { pluginView } from "../host";
 /** The other player gone from the lobby this long (closed Forgor) ends the session. */
 const GONE_AFTER = 60_000;
 
-export interface Offer {
+export interface Offer extends OfferBody {
   event: number;
-  creature: OwnedCreature;
 }
 
 export interface TradeSession {
@@ -81,25 +84,67 @@ export async function beginTrade(row: DuelRow) {
   lastEvent = 0;
   missingSince = 0;
   useTrade.setState({ session: { row, foe, mine: null, theirs: null, myYes: false, theirYes: false, phase: "choosing", lines: [], received: null }, viewing: false });
-  useCreatures.setState({ playersOpen: false, dexOpen: false, peek: null });
+  useCreatures.setState({ ...NO_LAYER, peek: null });
   useUI.getState().setView(pluginView(PLUGIN, "game"));
   live?.watch(row.id);
   window.clearInterval(timer);
   timer = window.setInterval(checkGone, 5_000);
+  // An empty offer to start with: the other side can then give you something for nothing.
+  await sendOffer({}).catch((e: unknown) => console.warn("[creatures] couldn't send the empty offer", e));
 }
 
 // ── Your side ───────────────────────────────────────────────────────────────
 
-/** Offers one of your creatures (a new offer replaces the old one; both are asked again). */
-export async function offer(id: string) {
+/** Changes your offer (what isn't named stays as it was); a new offer asks both again. */
+async function sendOffer(patch: Partial<OfferBody>) {
   const { me } = link();
   const s = useTrade.getState().session;
   if (!me || !s || s.phase !== "choosing") return;
-  const c = (await listOwned()).find((x) => x.id === id);
+  const { event: _event, ...now } = s.mine ?? { event: 0, ...EMPTY_OFFER };
+  const body: OfferBody = { ...now, ...patch };
+  const event = await duelsApi().send(me, s.row.id, "offer", body);
+  take({ id: event, duelId: s.row.id, sender: me.id, kind: "offer", body });
+}
+
+/** Offers one of your creatures (null = none). Your last one only goes if one comes back (`confirmTrade`). */
+export async function offerCreature(id: string | null) {
+  if (id === null) return sendOffer({ creature: null });
+  const owned = await listOwned();
+  const c = owned.find((x) => x.id === id);
   if (!c) throw new Error("That creature isn't in your save any more.");
   const { at: _at, ...creature } = c;
-  const event = await duelsApi().send(me, s.row.id, "offer", { creature });
-  take({ id: event, duelId: s.row.id, sender: me.id, kind: "offer", body: { creature } });
+  return sendOffer({ creature });
+}
+/** The old name: offers a creature. */
+export const offer = (id: string) => offerCreature(id);
+
+/** Adds `n` of an item from the bag to your offer (a stack of its own, up to four stacks). */
+export async function offerItem(item: { name: string; id: number }, n = 1) {
+  await loadBag();
+  const s = useTrade.getState().session;
+  const items = s?.mine?.items ?? [];
+  const have = useBag.getState().items[item.name]?.count ?? 0;
+  const now = items.find((i) => i.name === item.name)?.count ?? 0;
+  if (now + n > have) throw new Error(have ? `You only have ${have}.` : "You don't have any.");
+  if (!now && items.length >= MAX_OFFER_ITEMS) throw new Error(`At most ${MAX_OFFER_ITEMS} kinds of items in one trade.`);
+  const next: OfferedItem[] = now ? items.map((i) => (i.name === item.name ? { ...i, count: now + n } : i)) : [...items, { name: item.name, id: item.id, count: n }];
+  return sendOffer({ items: next });
+}
+
+/** Takes `n` of an item back out of your offer (all = the whole stack). */
+export async function unofferItem(name: string, n: number | "all" = 1) {
+  const items = useTrade.getState().session?.mine?.items ?? [];
+  const next = items.flatMap((i) => (i.name !== name ? [i] : n === "all" || i.count <= n ? [] : [{ ...i, count: i.count - n }]));
+  return sendOffer({ items: next });
+}
+
+/** The coins in your offer (no more than you have). */
+export async function offerCoins(n: number) {
+  await loadBag();
+  const coins = Math.max(0, Math.floor(n));
+  if (coins > useBag.getState().coins) throw new Error("You don't have that many coins.");
+  if (coins === (useTrade.getState().session?.mine?.coins ?? 0)) return;
+  return sendOffer({ coins });
 }
 
 /** Yes (or no) to trading your offer for theirs, as they are now. */
@@ -107,6 +152,7 @@ export async function confirmTrade(yes: boolean) {
   const { me } = link();
   const s = useTrade.getState().session;
   if (!me || !s || s.phase !== "choosing" || !s.mine || !s.theirs) return;
+  if (yes && s.mine.creature && !s.theirs.creature && (await listOwned()).length === 1) throw new Error("You can't trade away your only creature unless one comes back.");
   const body: ConfirmBody = { yes, mine: s.mine.event, theirs: s.theirs.event };
   const event = await duelsApi().send(me, s.row.id, "confirm", body);
   take({ id: event, duelId: s.row.id, sender: me.id, kind: "confirm", body });
@@ -151,8 +197,8 @@ function take(e: DuelEvent) {
   const latest = (sender: string, kind: string) => events.filter((x) => x.sender === sender && x.kind === kind).sort((a, b) => b.id - a.id)[0];
   const offerOf = (sender: string): Offer | null => {
     const o = latest(sender, "offer");
-    const c = o && checkCreature((o.body as { creature?: unknown }).creature);
-    return o && c ? { event: o.id, creature: c } : null;
+    const body = o && checkOffer(o.body);
+    return o && body ? { event: o.id, ...body } : null;
   };
   const mine = offerOf(me.id);
   const theirs = offerOf(s.foe.id);
@@ -212,14 +258,31 @@ const name = async (c: OwnedCreature) => {
   return species ? speciesName(species) : "it";
 };
 
-/** The trade went through: yours leaves, theirs comes (the games' lines), then maybe it evolves. */
+/** "Kit, 2 Potions and 500 coins" (nothing = "nothing"). */
+async function describe(o: OfferBody): Promise<string> {
+  const parts = [
+    ...(o.creature ? [await name(o.creature)] : []),
+    ...(await Promise.all(o.items.map(async (i) => `${i.count} ${await itemLabel(i, i.count)}`))),
+    ...(o.coins ? [`${o.coins.toLocaleString("en-US")} coins`] : []),
+  ];
+  if (!parts.length) return "nothing";
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
+async function itemLabel(i: OfferedItem, count: number) {
+  const item = await dexFor(useCreatures.getState().api).get("item", i.id).catch(() => null);
+  const label = item ? itemName(item) : i.name.replace(/-/g, " ");
+  return count === 1 ? label : /(s|x|sh|ch)$/i.test(label) ? `${label}es` : /[^aeiou]y$/i.test(label) ? `${label.slice(0, -1)}ies` : `${label}s`;
+}
+
+/** The trade went through: what you gave leaves, what you got comes (the games' lines), then maybe it evolves. */
 async function swap() {
   const s = useTrade.getState().session;
   const { me } = link();
   if (!s || !me) return;
   const agreed = agreement(events, s.row.challenger, s.row.opponent);
-  const given = agreed && checkCreature((agreed[me.id].body as { creature?: unknown }).creature);
-  const got = agreed && checkCreature((agreed[s.foe.id].body as { creature?: unknown }).creature);
+  const given = agreed && checkOffer(agreed[me.id].body);
+  const got = agreed && checkOffer(agreed[s.foe.id].body);
   if (!given || !got) {
     set({ phase: "over", lines: ["Something went wrong: the trade didn't come through here."] });
     return;
@@ -230,18 +293,19 @@ async function swap() {
     await wait(fast() ? 0 : 1200);
   };
   try {
-    const gave = await name(given);
-    await say(`You sent ${gave} to ${s.foe.name}. Goodbye, ${gave}!`);
-    const received = await apply(s.row.id, given.id, got);
-    const gotName = await name(got);
-    await say(`${s.foe.name} sent over ${gotName}.`);
-    await say(`Take good care of ${gotName}!`);
+    const gave = await describe(given);
+    await say(given.creature && offerIsEmpty({ ...given, creature: null }) ? `You sent ${gave} to ${s.foe.name}. Goodbye, ${gave}!` : `You sent ${gave} to ${s.foe.name}.`);
+    const received = await apply(s.row.id, given, got);
+    await say(`${s.foe.name} sent over ${await describe(got)}.`);
+    if (got.creature) await say(`Take good care of ${await name(got.creature)}!`);
     set({ received });
     if (received) {
-      const partner = await dexFor(useCreatures.getState().api)
-        .get("pokemon-species", given.speciesId)
-        .then((x) => x.name)
-        .catch(() => null);
+      const partner = given.creature
+        ? await dexFor(useCreatures.getState().api)
+            .get("pokemon-species", given.creature.speciesId)
+            .then((x) => x.name)
+            .catch(() => null)
+        : null;
       await evolveTraded(received.id, partner, say).catch((e: unknown) => showError(e, "Evolving"));
     }
   } catch (e) {
@@ -251,25 +315,36 @@ async function swap() {
   }
 }
 
-/** Swaps in the save, once per trade (a restart mid-way may try again). Returns the creature that came. */
-async function apply(trade: string, give: string, got: OwnedCreature): Promise<OwnedCreature | null> {
+/**
+ * Does the trade in the save and the bag, once per trade (a restart mid-way may try again): the
+ * creature that came takes the given one's place (or the first free one; a creature given for
+ * nothing leaves), items and coins move. Returns the creature that came.
+ */
+async function apply(trade: string, given: OfferBody, got: OfferBody): Promise<OwnedCreature | null> {
   const applied = await getPluginValue<string[]>(PLUGIN, "trades", []);
   if (applied.includes(trade)) return null;
-  const dex = dexFor(useCreatures.getState().api);
-  const base = await dex
-    .get("pokemon-species", got.speciesId)
-    .then((x) => x.base_happiness ?? 50)
-    .catch(() => 50);
-  const c = arrived(got, base);
-  await tradeOwned(give, c);
   await setPluginValue(PLUGIN, "trades", [trade, ...applied].slice(0, 50));
+  await tradeBag(given, got);
+  let arrival: OwnedCreature | null = null;
+  if (got.creature) {
+    const base = await dexFor(useCreatures.getState().api)
+      .get("pokemon-species", got.creature.speciesId)
+      .then((x) => x.base_happiness ?? 50)
+      .catch(() => 50);
+    arrival = arrived(got.creature, base);
+    if (given.creature) await tradeOwned(given.creature.id, arrival);
+    else await addOwned((await listOwned()).some((x) => x.id === arrival!.id) ? { ...arrival, id: crypto.randomUUID() } : arrival);
+  } else if (given.creature) await releaseOwned(given.creature.id);
   await queryClient.invalidateQueries({ queryKey: SAVE_KEY });
+  if (!arrival) return null;
+  const c = arrival;
   // The arrival may have a new id (when yours already had it).
-  return (await listOwned()).find((x) => x.id === c.id) ?? (await listOwned()).find((x) => x.speciesId === c.speciesId && x.trainer?.id === c.trainer?.id) ?? null;
+  const owned = await listOwned();
+  return owned.find((x) => x.id === c.id) ?? owned.find((x) => x.speciesId === c.speciesId && x.trainer?.id === c.trainer?.id) ?? null;
 }
 
 /**
- * Trades that went through while this game wasn't there to swap (Forgor closed mid-way): swapped
+ * Trades that went through while this game wasn't there to swap (Forgor closed mid-way): done
  * now, quietly, with a notice. Called when the connection starts.
  */
 export async function recoverTrades() {
@@ -281,11 +356,11 @@ export async function recoverTrades() {
     const all = await duelsApi().events(row.id, 0);
     const agreed = agreement(all, row.challenger, row.opponent);
     const foe = row.challenger === me.id ? row.opponent : row.challenger;
-    const given = agreed && checkCreature((agreed[me.id].body as { creature?: unknown }).creature);
-    const got = agreed && checkCreature((agreed[foe].body as { creature?: unknown }).creature);
+    const given = agreed && checkOffer(agreed[me.id].body);
+    const got = agreed && checkOffer(agreed[foe].body);
     if (!given || !got) continue;
-    await apply(row.id, given.id, got);
-    showNotice("Trade", `Your trade with ${await nameOf(foe)} went through: ${await name(given)} for ${await name(got)}.`);
+    await apply(row.id, given, got);
+    showNotice("Trade", `Your trade with ${await nameOf(foe)} went through: ${await describe(given)} for ${await describe(got)}.`);
   }
 }
 

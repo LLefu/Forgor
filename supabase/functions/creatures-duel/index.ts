@@ -7,11 +7,11 @@
 // A duel changes nothing in anyone's save; the winner's duels_won goes up by one.
 //
 // Trades use the same sessions (`kind: "trade"`, from challenge { …, kind }): both players send
-// offers (a creature) and yeses (confirm { yes, mine, theirs }: the two offers' event ids), then
+// offers (a creature or none, up to four item stacks, coins) and yeses (confirm { yes, mine, theirs }: the two offers' event ids), then
 //   trade-end { duel, complete }     → { ok }     (complete: only once both said yes to the latest
 //                                                  two offers; done = each game swaps; else cancelled)
 import { admin, caller, json, limit, Refused, serve } from "../_shared/store.ts";
-import { creatureOk, player, UUID } from "../_shared/creatures.ts";
+import { offerOk, player, UUID } from "../_shared/creatures.ts";
 
 const PENDING_FOR = 2 * 60_000;
 /** An active duel nobody sent anything in for this long is over (someone closed Forgor). */
@@ -121,7 +121,7 @@ serve(async (req) => {
         // Either player sends offers and yeses.
         if (kind !== "offer" && kind !== "confirm") throw new Refused(400, "That can't be sent.");
         const b = body.body as Record<string, unknown> | null;
-        if (kind === "offer" && !creatureOk(b?.creature)) throw new Refused(400, "That creature can't be traded.");
+        if (kind === "offer" && !offerOk(b)) throw new Refused(400, "That offer can't be traded.");
         if (kind === "confirm" && (typeof b?.yes !== "boolean" || !Number.isInteger(b?.mine) || !Number.isInteger(b?.theirs))) throw new Refused(400, "Yes or no?");
       } else if (kind === "turn" ? !host : kind === "team" || kind === "choice" ? host : true) throw new Refused(400, "That can't be sent.");
       if (!body.body || typeof body.body !== "object") throw new Refused(400, "Nothing to send.");
