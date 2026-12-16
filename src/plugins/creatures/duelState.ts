@@ -64,6 +64,8 @@ let lastEvent = 0;
 let lastHeard = 0;
 let sentSteps = 0;
 let finishing = false;
+/** The one challenged sent a choice and hasn't seen the turn it was for yet. */
+let choiceSent = false;
 const notified = new Set<string>();
 /** Events are handled one after another (Realtime and polling may both bring one). */
 let queue: Promise<unknown> = Promise.resolve();
@@ -284,6 +286,7 @@ async function beginDuel(row: DuelRow, role: "host" | "guest") {
   lastHeard = Date.now();
   sentSteps = 0;
   finishing = false;
+  choiceSent = false;
   stopSkipping();
   useDuels.setState({ duel: { row, role, foe } });
   useDuelBattle.setState({ ...emptyBattle(), busy: true });
@@ -347,7 +350,9 @@ async function hostApply(side: "p1" | "p2", input: { choice?: DuelChoice; forfei
   }
   useDuelBattle.setState({ busy: true });
   try {
-    await publish();
+    // Only your choice and the turn hasn't run yet: nothing new for the other player. Sending their
+    // side now said "choose" again while their own choice was on its way, and a second pick was refused.
+    if (side === "p2" || engine.state("p1").steps.length > before) await publish();
     const state = engine.state("p1");
     useDuelBattle.setState({ state });
     stopSkipping();
@@ -365,8 +370,11 @@ async function guestTurn(body: { state: BattleState; error?: string }) {
   if (!s?.me || !Array.isArray(s.steps)) return;
   if (body.error) showError(new Error(body.error), "Duel");
   const before = useDuelBattle.getState().state;
+  // A side sent before your choice arrived (an older challenger's game) still says "choose": keep waiting.
+  const stale = choiceSent && !body.error && !s.steps.length && (s.phase === "choose" || s.phase === "switch");
+  if (body.error || s.steps.length) choiceSent = false;
   const log = [...(before?.log ?? []), ...s.steps.flatMap((x) => ("text" in x ? [x.text] : []))];
-  const state: BattleState = { ...s, log, field: cleanField(s.field) };
+  const state: BattleState = { ...s, log, field: cleanField(s.field), ...(stale ? { phase: "wait" as const } : {}) };
   useDuelBattle.setState({ state, busy: true, ...(before ? {} : { wild: s.wild.look ?? null, shown: { me: s.me, wild: s.wild, log: [], ball: null, field: emptyField() } }) });
   try {
     stopSkipping();
@@ -449,9 +457,11 @@ export function duelChoose(choice: DuelChoice | "forfeit") {
   if (d.role === "host") return void inTurn(() => hostApply("p1", input));
   // Sent to the challenger's game; meanwhile it waits.
   useDuelBattle.setState({ state: { ...st.state, phase: "wait" } });
+  choiceSent = true;
   void duelsApi()
     .send(me, d.row.id, "choice", input)
     .catch((e: unknown) => {
+      choiceSent = false;
       showError(e, "Duel");
       useDuelBattle.setState((x) => ({ state: x.state && st.state && { ...x.state, phase: st.state.phase } }));
     });
