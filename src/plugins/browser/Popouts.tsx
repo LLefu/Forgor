@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/menu";
 import { confirmDialog } from "@/components/ConfirmDialog";
+import { showError } from "@/components/Toasts";
 import { cn } from "@/lib/utils";
 import { isMac } from "@/lib/keys";
 import { listVisits } from "@/data/browserHistory";
@@ -154,7 +155,7 @@ function DownloadRow({ download: d, compact, onDone }: { download: Download; com
         <ContextMenuItem disabled={!canOpen} onSelect={() => act(() => reveal(d))}>
           {REVEAL}
         </ContextMenuItem>
-        <ContextMenuItem onSelect={() => void navigator.clipboard.writeText(d.url).catch(() => {})}>Copy download address</ContextMenuItem>
+        <ContextMenuItem onSelect={() => void navigator.clipboard.writeText(d.url).catch((e: unknown) => showError(e, "Couldn't copy"))}>Copy download address</ContextMenuItem>
         {d.state !== "started" && (
           <>
             <ContextMenuSeparator />

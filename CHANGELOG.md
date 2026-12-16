@@ -52,6 +52,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - Hubspot (1.3.1): pasting a longer text into a script's terminal (or typing a lot into a watch or dev server, which never reads it) froze all of Forgor, and Stop couldn't end the script anymore.
 - Hubspot (1.3.1): on some large pages with accented text, Edit, Preview and Live kept waiting for good. Forgor also no longer downloads a whole large file just to find out whether it's a HubSpot page.
 - Meeting recordings (1.0.4): starting a recording (in Forgor or from the tray) no longer freezes Forgor while the microphone and system audio open, which can take several seconds.
+- Browser (1.0.1): when copying a download's address fails, Forgor says so instead of doing nothing.
 
 ## 2.2.0 (2026-12-10)
 
