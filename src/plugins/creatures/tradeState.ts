@@ -63,6 +63,9 @@ let events: TradeEvent[] = [];
 let lastEvent = 0;
 let missingSince = 0;
 let timer = 0;
+/** Offers being sent, one after another (each builds on the one before). */
+let queue: Promise<unknown> = Promise.resolve();
+let pending = 0;
 
 export const tradeRunning = () => !!useTrade.getState().session;
 /** Mid-trade, while choosing: the team and PC can't be rearranged (an offer is where it is). */
@@ -83,6 +86,8 @@ export async function beginTrade(row: DuelRow) {
   events = [];
   lastEvent = 0;
   missingSince = 0;
+  pending = 0;
+  queue = Promise.resolve();
   useTrade.setState({ session: { row, foe, mine: null, theirs: null, myYes: false, theirYes: false, phase: "choosing", lines: [], received: null }, viewing: false });
   useCreatures.setState({ ...NO_LAYER, peek: null });
   useUI.getState().setView(pluginView(PLUGIN, "game"));
@@ -95,28 +100,49 @@ export async function beginTrade(row: DuelRow) {
 
 // ── Your side ───────────────────────────────────────────────────────────────
 
-/** Changes your offer (what isn't named stays as it was); a new offer asks both again. */
-async function sendOffer(patch: Partial<OfferBody>) {
+/** Drag data for offering: a creature from the team/PC (its id) or an item from the bag ({ name, id }). */
+export const TRADE_CREATURE_DRAG = "application/x-forgor-creature-trade";
+export const TRADE_ITEM_DRAG = "application/x-forgor-creature-trade-item";
+
+/**
+ * Changes your offer (what isn't named stays as it was); a new offer asks both again. It shows at
+ * once (until the server answers, the offer has no event id yet: -1) and goes back if sending fails.
+ */
+function sendOffer(patch: Partial<OfferBody>): Promise<void> {
   const { me } = link();
   const s = useTrade.getState().session;
-  if (!me || !s || s.phase !== "choosing") return;
+  if (!me || !s || s.phase !== "choosing") return Promise.resolve();
   const { event: _event, ...now } = s.mine ?? { event: 0, ...EMPTY_OFFER };
   const body: OfferBody = { ...now, ...patch };
-  const event = await duelsApi().send(me, s.row.id, "offer", body);
-  take({ id: event, duelId: s.row.id, sender: me.id, kind: "offer", body });
+  pending++;
+  set({ mine: { event: -1, ...body }, myYes: false, theirYes: false });
+  const duel = s.row.id;
+  const run = queue.then(async () => {
+    try {
+      const event = await duelsApi().send(me, duel, "offer", body);
+      pending--;
+      take({ id: event, duelId: duel, sender: me.id, kind: "offer", body });
+    } catch (e) {
+      pending--;
+      refresh();
+      throw e;
+    }
+  });
+  queue = run.catch(() => {});
+  return run;
 }
 
-/** Offers one of your creatures (null = none). Your last one only goes if one comes back (`confirmTrade`). */
+/** Offers one of your creatures (null = none); never your only one. */
 export async function offerCreature(id: string | null) {
   if (id === null) return sendOffer({ creature: null });
+  if (useTrade.getState().session?.mine?.creature?.id === id) return;
   const owned = await listOwned();
   const c = owned.find((x) => x.id === id);
   if (!c) throw new Error("That creature isn't in your save any more.");
+  if (owned.length === 1) throw new Error("You can't trade away your only creature.");
   const { at: _at, ...creature } = c;
   return sendOffer({ creature });
 }
-/** The old name: offers a creature. */
-export const offer = (id: string) => offerCreature(id);
 
 /** Adds `n` of an item from the bag to your offer (a stack of its own, up to four stacks). */
 export async function offerItem(item: { name: string; id: number }, n = 1) {
@@ -149,10 +175,11 @@ export async function offerCoins(n: number) {
 
 /** Yes (or no) to trading your offer for theirs, as they are now. */
 export async function confirmTrade(yes: boolean) {
+  // After the offers still being sent: the yes is about those.
+  await queue;
   const { me } = link();
   const s = useTrade.getState().session;
-  if (!me || !s || s.phase !== "choosing" || !s.mine || !s.theirs) return;
-  if (yes && s.mine.creature && !s.theirs.creature && (await listOwned()).length === 1) throw new Error("You can't trade away your only creature unless one comes back.");
+  if (!me || !s || s.phase !== "choosing" || !s.mine || !s.theirs || s.mine.event < 0) return;
   const body: ConfirmBody = { yes, mine: s.mine.event, theirs: s.theirs.event };
   const event = await duelsApi().send(me, s.row.id, "confirm", body);
   take({ id: event, duelId: s.row.id, sender: me.id, kind: "confirm", body });
@@ -193,14 +220,22 @@ function take(e: DuelEvent) {
   events.push({ id: e.id, sender: e.sender, kind: e.kind, body: e.body });
   if (e.sender !== me.id) missingSince = 0;
   lastEvent = Math.max(lastEvent, e.id);
-  if (s.phase !== "choosing") return;
+  refresh();
+}
+
+/** What's offered and who said yes, from the events (your offer as shown while one is still being sent). */
+function refresh() {
+  const { me } = link();
+  const s = useTrade.getState().session;
+  if (!me || !s || s.phase !== "choosing") return;
   const latest = (sender: string, kind: string) => events.filter((x) => x.sender === sender && x.kind === kind).sort((a, b) => b.id - a.id)[0];
   const offerOf = (sender: string): Offer | null => {
     const o = latest(sender, "offer");
     const body = o && checkOffer(o.body);
     return o && body ? { event: o.id, ...body } : null;
   };
-  const mine = offerOf(me.id);
+  const sending = pending > 0 && s.mine?.event === -1;
+  const mine = sending ? s.mine : offerOf(me.id);
   const theirs = offerOf(s.foe.id);
   const yes = (sender: string, own: Offer | null, other: Offer | null) => {
     const c = latest(sender, "confirm")?.body as Partial<ConfirmBody> | undefined;

@@ -17,8 +17,7 @@ import { STARTER_LEVEL, STARTER_SPECIES } from "./game/starters";
 import { genTitle } from "./dexInfo";
 import { DexPanel } from "./DexPanel";
 import { DuelArea } from "./DuelParts";
-import { OfferButton } from "./TradeParts";
-import { inTrade, useTrade } from "./tradeState";
+import { TRADE_CREATURE_DRAG, inTrade, useTrade } from "./tradeState";
 import { useDuels } from "./duelState";
 import { PlayerPanel, PlayersLayer, DevicePlayersButton, usePlayersLayer } from "./PlayerList";
 import { Dex, useDexLayer } from "./Dex";
@@ -394,13 +393,13 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
         <aside className={ASIDE} data-testid="creatures-aside">
           <DeviceCase lights className="flex min-h-0 flex-1 flex-col">
             <div className="mb-3 flex items-center gap-2">
-              <Plate className="min-w-0 flex-1">{dexOpen ? "Dex" : playersOpen ? "Player" : receiver ? "Your creature" : bagOpen ? "Bag" : shopOpen ? "Shop" : viewing ? "Their offer" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
+              <Plate className="min-w-0 flex-1">{dexOpen ? "Dex" : playersOpen ? "Player" : viewing ? "Their offer" : receiver ? "Your creature" : bagOpen ? "Bag" : shopOpen ? "Shop" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
               <DeviceShopButton />
               <DeviceBagButton />
               <DevicePlayersButton />
               <DeviceDexButton />
               {/* The Dex button closes the Dex itself; × is for a Dex entry. */}
-              {!dexOpen && !playersOpen && !bagOpen && !shopOpen && viewing && (
+              {!dexOpen && !playersOpen && viewing && (
                 <SquareButton title="Close" aria-label="Close" onClick={() => useTrade.setState({ viewing: false })} data-testid="creatures-aside-close">
                   <X className="size-3.5" />
                 </SquareButton>
@@ -420,6 +419,11 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
               <PaperScreen>
                 <PlayerPanel />
               </PaperScreen>
+            ) : viewing?.theirs ? (
+              // The other player's offer, its whole summary (the games show it before you say yes), also over the Bag.
+              <PaperScreen>
+                <CreatureDetail key={viewing.theirs.event} creature={{ ...viewing.theirs.creature!, at: { place: "team", slot: 0 } }} foreign />
+              </PaperScreen>
             ) : receiver ? (
               // The bag opened from this creature's held item: it stays here, items drag onto it.
               <PaperScreen>
@@ -435,11 +439,6 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
                   </p>
                 )}
               </PaperScreen>
-            ) : viewing?.theirs ? (
-              // The other player's offer, its whole summary (the games show it before you say yes).
-              <PaperScreen>
-                <CreatureDetail key={viewing.theirs.event} creature={{ ...viewing.theirs.creature!, at: { place: "team", slot: 0 } }} foreign />
-              </PaperScreen>
             ) : peek ? (
               // A wild creature's entry in the device's look, battle facts first (DexPanel).
               <PaperScreen>
@@ -447,7 +446,6 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
               </PaperScreen>
             ) : (
               <PaperScreen>
-                {current && <OfferButton id={current.id} />}
                 {current ? <CreatureDetail key={current.id} creature={current} /> : <NothingPicked />}
               </PaperScreen>
             )}
@@ -536,11 +534,21 @@ function useLocked(): string | null {
   return wild ? LOCKED_WHY : trading ? TRADING_WHY : null;
 }
 
-/** Drag a creature to another slot; not while a wild creature is out. */
+/** Drag a creature to another slot; not while a wild creature is out. Mid-trade it drags onto your offer instead. */
 function useDragProps(c: PlacedCreature) {
   const locked = useLocked();
+  if (locked === TRADING_WHY) return tradeDragProps(c);
   return locked ? { draggable: false, title: locked } : dragProps(c);
 }
+
+const tradeDragProps = (c: PlacedCreature) => ({
+  draggable: true,
+  title: "Drag it onto your offer to trade it",
+  onDragStart: (e: React.DragEvent) => {
+    e.dataTransfer.setData(TRADE_CREATURE_DRAG, c.id);
+    e.dataTransfer.effectAllowed = "move";
+  },
+});
 
 const dragProps = (c: PlacedCreature) => ({
   draggable: true,

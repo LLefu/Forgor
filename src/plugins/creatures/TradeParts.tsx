@@ -8,7 +8,7 @@ import { Sprite } from "./Sprite";
 import { TextBox, YesNo } from "./LearnMove";
 import { shownName, spriteOf, useCreatureSprites, useSpeciesById } from "./shared";
 import { busyLinking, challenge, useDuels } from "./duelState";
-import { closeTrade, confirmTrade, offer, offerCoins, offerCreature, quitTrade, tradeAction, unofferItem, useTrade, whyNotTrade, type Offer } from "./tradeState";
+import { TRADE_CREATURE_DRAG, TRADE_ITEM_DRAG, closeTrade, confirmTrade, offerCoins, offerCreature, offerItem, quitTrade, tradeAction, unofferItem, useTrade, whyNotTrade, type Offer } from "./tradeState";
 import { CoinIcon, ItemIcon, useItemById } from "./BagParts";
 import { useBag } from "./bag";
 import { MAX_OFFER_ITEMS, offerIsEmpty, type OfferedItem } from "./game/trade";
@@ -20,8 +20,8 @@ import { openBag, useCreatures } from "./state";
 /**
  * The trade screen (the games' link trade), where a wild encounter or a duel goes: your offer and
  * theirs side by side, then "Trade X for Y?" with the games' Yes/No in the text box. Your team and
- * PC stay below it to pick from (they can't be rearranged meanwhile); the side panel's Offer button
- * offers the creature shown there.
+ * PC stay below it to pick from (they can't be rearranged meanwhile): drag a creature, or an item from
+ * the Bag, onto your offer.
  */
 export function TradeScreen() {
   const s = useTrade((x) => x.session)!;
@@ -45,7 +45,7 @@ export function TradeScreen() {
     menu = <YesNo testId="trade" onAnswer={(yes) => (setAsking(null), yes && tradeAction(() => confirmTrade(true)))} />;
   } else {
     text = !both
-      ? "Offer a creature (Offer in its panel), items from your Bag, or coins."
+      ? "Drag a creature or items from your Bag onto your offer, or add coins."
       : s.myYes
         ? `Waiting for ${s.foe.name}…`
         : s.theirYes
@@ -54,11 +54,11 @@ export function TradeScreen() {
     menu = (
       <div className="flex shrink-0 flex-col gap-2">
         {s.myYes ? (
-          <CommandButton label="Not yet" color="#808898" onClick={() => tradeAction(() => confirmTrade(false))} className="h-11 w-36" data-testid="trade-undo" />
+          <CommandButton label="Not yet" color="#808898" onClick={() => tradeAction(() => confirmTrade(false))} className="h-11 w-28 @lg/page:w-36" data-testid="trade-undo" />
         ) : (
-          <CommandButton label="Trade" color="#38a848" disabled={!both} onClick={() => setAsking("trade")} className="h-11 w-36" data-testid="trade-go" />
+          <CommandButton label="Trade" color="#38a848" disabled={!both} onClick={() => setAsking("trade")} className="h-11 w-28 @lg/page:w-36" data-testid="trade-go" />
         )}
-        <CommandButton label="Quit" color="#3878e0" onClick={() => setAsking("quit")} className="h-11 w-36" data-testid="trade-quit" />
+        <CommandButton label="Quit" color="#3878e0" onClick={() => setAsking("quit")} className="h-11 w-28 @lg/page:w-36" data-testid="trade-quit" />
       </div>
     );
   }
@@ -72,7 +72,8 @@ export function TradeScreen() {
           </span>
         </Plate>
       </div>
-      <div className="mb-3 grid grid-cols-2 gap-3">
+      {/* Side by side when there's room, else one above the other. */}
+      <div className="mb-3 grid grid-cols-1 gap-3 @2xl/page:grid-cols-2">
         <OfferCard title="Your offer" offer={s.mine} yes={s.myYes} testId="trade-mine" mine={choosing} />
         <OfferCard
           title={`${s.foe.name}'s offer`}
@@ -114,8 +115,38 @@ function OfferCard({ title, offer: o, yes, testId, onInfo, mine }: { title: stri
   const c = o?.creature ?? null;
   const sprites = useCreatureSprites(c ?? undefined);
   const name = useName(c);
+  const [over, setOver] = useState(false);
+  // Yours takes a creature from the team/PC or an item from the Bag, dropped anywhere on it.
+  const drop = mine
+    ? {
+        onDragOver: (e: React.DragEvent) => {
+          if (!e.dataTransfer.types.includes(TRADE_CREATURE_DRAG) && !e.dataTransfer.types.includes(TRADE_ITEM_DRAG)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          setOver(true);
+        },
+        onDragLeave: (e: React.DragEvent) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+        },
+        onDrop: (e: React.DragEvent) => {
+          setOver(false);
+          const id = e.dataTransfer.getData(TRADE_CREATURE_DRAG);
+          const item = e.dataTransfer.getData(TRADE_ITEM_DRAG);
+          if (!id && !item) return;
+          e.preventDefault();
+          if (id) tradeAction(() => offerCreature(id));
+          else tradeAction(() => offerItem(JSON.parse(item) as { name: string; id: number }, 1));
+        },
+      }
+    : {};
   return (
-    <div className={cn(pixelBox, "flex min-h-[120px] flex-col gap-2 px-3 py-2")} data-testid={testId} data-offered={(o && !offerIsEmpty(o)) || undefined} data-yes={yes || undefined}>
+    <div
+      className={cn(pixelBox, "flex min-w-0 flex-col gap-2 px-3 py-2", over && "outline-dashed outline-[3px] -outline-offset-[7px] outline-[#38a848]")}
+      data-testid={testId}
+      data-offered={(o && !offerIsEmpty(o)) || undefined}
+      data-yes={yes || undefined}
+      {...drop}
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="text-[12px] uppercase tracking-wider opacity-60">{title}</div>
         {yes && (
@@ -143,21 +174,24 @@ function OfferCard({ title, offer: o, yes, testId, onInfo, mine }: { title: stri
             )}
           </>
         ) : (
-          <div className="flex-1 text-center text-[15px] opacity-60">{mine ? "No creature (pick one below, Offer in its panel)" : o ? "No creature" : "Choosing…"}</div>
+          <div className="flex-1 text-center text-[15px] opacity-60">{mine ? "Drag a creature here" : o ? "No creature" : "Choosing…"}</div>
         )}
       </div>
-      <div className="flex items-center gap-1.5" data-testid={`${testId}-items`}>
+      <div className="grid grid-cols-4 gap-1.5" data-testid={`${testId}-items`}>
         {Array.from({ length: MAX_OFFER_ITEMS }, (_, i) => {
           const item = o?.items[i];
           return item ? <OfferedItemSlot key={item.name} item={item} mine={mine} /> : <EmptySlot key={`empty-${i}`} mine={mine} />;
         })}
-        <div className="ml-auto">{mine ? <CoinsField coins={o?.coins ?? 0} /> : <CoinsShown coins={o?.coins ?? 0} testId={`${testId}-coins`} />}</div>
+      </div>
+      <div className="flex items-center justify-between gap-2 text-[15px]">
+        <span className="opacity-60">Coins</span>
+        {mine ? <CoinsField coins={o?.coins ?? 0} /> : <CoinsShown coins={o?.coins ?? 0} testId={`${testId}-coins`} />}
       </div>
     </div>
   );
 }
 
-const SLOT = "relative grid size-10 shrink-0 place-items-center border-2 border-[#283040] bg-white/60";
+const SLOT = "relative grid h-11 w-full place-items-center border-2 border-[#283040] bg-white/60";
 
 function OfferedItemSlot({ item, mine }: { item: OfferedItem; mine?: boolean }) {
   const data = useItemById(item.id).data;
@@ -181,7 +215,7 @@ function OfferedItemSlot({ item, mine }: { item: OfferedItem; mine?: boolean }) 
 
 function EmptySlot({ mine }: { mine?: boolean }) {
   return mine ? (
-    <button type="button" title="Add items from your Bag" className={cn(SLOT, "border-dashed bg-transparent opacity-60 hover:opacity-100")} onClick={openBag} data-testid="trade-add-items">
+    <button type="button" title="Add items: drag them here from your Bag (click to open it)" className={cn(SLOT, "border-dashed bg-transparent opacity-60 hover:opacity-100")} onClick={() => (useTrade.setState({ viewing: false }), openBag())} data-testid="trade-add-items">
       <Plus className="size-4" />
     </button>
   ) : (
@@ -222,31 +256,6 @@ function CoinsField({ coins }: { coins: number }) {
         data-testid="trade-coins"
       />
     </label>
-  );
-}
-
-/** In the side panel during a trade, over your creature: offer it. */
-export function OfferButton({ id }: { id: string }) {
-  const s = useTrade((x) => x.session);
-  const [sending, setSending] = useState(false);
-  if (!s || s.phase !== "choosing") return null;
-  const offered = s.mine?.creature?.id === id;
-  return (
-    <div className="border-b-2 border-dashed border-[#283040]/25 p-3">
-      <CommandButton
-        label={offered ? "Offered" : "Offer"}
-        color="#38a848"
-        disabled={offered || sending}
-        onClick={() => {
-          setSending(true);
-          offer(id)
-            .catch((e: unknown) => showError(e, "Trade"))
-            .finally(() => setSending(false));
-        }}
-        className="min-h-11 w-full text-center"
-        data-testid="trade-offer"
-      />
-    </div>
   );
 }
 

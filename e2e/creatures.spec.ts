@@ -1075,12 +1075,19 @@ test("Creatures: trading with another player, the games' way", async ({ page }) 
   // The team stays to pick from, but can't be rearranged.
   await expect(page.getByTestId("team-locked")).toBeVisible();
 
-  // You offer your starter from its panel.
-  // (A click on the creature already shown unselects it.)
-  await page.getByTestId("team-card").first().click();
-  if (!(await page.getByTestId("creature-detail").isVisible())) await page.getByTestId("team-card").first().click();
-  await page.getByTestId("trade-offer").click();
+  // Your only creature can't go.
+  await page.getByTestId("team-card").first().dragTo(page.getByTestId("trade-mine"));
+  await expect(page.getByText("You can't trade away your only creature.")).toBeVisible();
+  await expect(page.getByTestId("trade-mine")).not.toHaveAttribute("data-offered", "true");
+  // With a second one, you drag your starter onto your offer.
+  await addCreatures(page, 1);
+  await page.getByTestId("team-card").first().dragTo(page.getByTestId("trade-mine"));
   await expect(page.getByTestId("trade-mine")).toHaveAttribute("data-offered", "true");
+  // And a Poké Ball from the Bag (its empty slot opens it), dragged onto the offer.
+  await page.getByTestId("trade-add-items").first().click();
+  await page.getByTestId("bag-pockets").getByText("Balls").click();
+  await page.locator('[data-testid="bag-item"][data-item="poke-ball"]').dragTo(page.getByTestId("trade-mine"));
+  await expect(page.getByTestId("trade-mine").locator('[data-testid="trade-item"][data-item="poke-ball"]')).toContainText("×1");
   await expect(page.getByTestId("trade-go")).toBeDisabled();
 
   // Misty offers; you can see its whole summary.
@@ -1113,12 +1120,13 @@ test("Creatures: trading with another player, the games' way", async ({ page }) 
   await expect(page.getByTestId("trade-text")).toContainText("Take good care of");
   await expect.poll(() => page.evaluate((trade) => (window as unknown as Wn).__wn.fakeDuels.duels().find((d: { id: string }) => d.id === trade).status, trade)).toBe("done");
   const after = await page.evaluate(async () => (await import("/src/data/creatures.ts")).listOwned());
-  expect(after).toHaveLength(1);
-  expect(after[0].id).toBe(offers[1].id);
-  expect(after[0].at).toEqual(mine.at);
-  expect(after[0].trainer?.name).toBe("Misty");
+  expect(after).toHaveLength(2);
+  const got = after.find((c: { id: string }) => c.id === offers[1].id)!;
+  expect(got.at).toEqual(mine.at);
+  expect(got.trainer?.name).toBe("Misty");
+  expect(after.some((c: { id: string }) => c.id === mine.id)).toBe(false);
   // Its friendship starts again at its species' base value.
-  expect(after[0].friendship).not.toBe(200);
+  expect(got.friendship).not.toBe(200);
   await page.getByTestId("trade-done").click();
   await expect(screen).toHaveCount(0);
   await expect(page.getByTestId("team-locked")).toHaveCount(0);

@@ -14,7 +14,7 @@ import { Sprite } from "./Sprite";
 import { DEVICE, PixelBar, Plate, SquareButton, pixelBox, HEADING, SMALL_COMMAND, CommandButton } from "./PixelUi";
 import { idOf, refreshSave, shownName, spriteOf, title, useCreatureSprites, useSave, useSpeciesById } from "./shared";
 import { closeBag, openBag, openBagFor, openShop, useCreatures, useDex, useDexKey } from "./state";
-import { offerItem, tradeAction, useTrade } from "./tradeState";
+import { TRADE_ITEM_DRAG, offerItem, tradeAction, useTrade } from "./tradeState";
 
 /**
  * The bag and the shop, in the device's look: both slide up over the team and PC like the Dex, their
@@ -172,13 +172,15 @@ function BagBody() {
   const receiver = giving && !trading ? save.data?.find((c) => c.id === giving) : undefined;
   const receiverSpecies = useSpeciesById(receiver?.speciesId);
   const [over, setOver] = useState(false);
-  const [pocket, setPocket] = useState<Pocket>("items");
+  // Until one is picked: the first pocket with something in it.
+  const [chosen, setPocket] = useState<Pocket | null>(null);
   const picked = useCreatures((s) => s.item);
   useEffect(() => {
     void loadBag().catch((e: unknown) => showError(e, "Couldn't read your bag"));
   }, []);
   const entries = Object.values(bag.items);
   const items = useBagItems(entries.map((e) => e.id).sort((a, b) => a - b));
+  const pocket = chosen ?? POCKETS.find((p) => items.list.some((i) => i.pocket === p.value))?.value ?? "items";
   const shown = items.list.filter((i) => i.pocket === pocket);
   return (
     <>
@@ -195,7 +197,7 @@ function BagBody() {
       </div>
       {trading && (
         <p className="mb-2 text-[13px] font-semibold text-white/90" data-testid="bag-trading">
-          Click an item to add one to your trade offer.
+          Drag an item onto your offer, or click it to add one.
         </p>
       )}
       {receiver && (
@@ -263,10 +265,10 @@ function BagKey({ item, count, active, giveTo, trading }: { item: Item; count: n
   return (
     <button
       type="button"
-      // Holdable items drag onto a creature's held item (in the side panel).
-      draggable={canHold}
+      // Holdable items drag onto a creature's held item (in the side panel); mid-trade, any item onto your offer.
+      draggable={canHold || trading}
       onDragStart={(e) => {
-        e.dataTransfer.setData(ITEM_DRAG, JSON.stringify({ name: item.name, id: item.id }));
+        e.dataTransfer.setData(trading ? TRADE_ITEM_DRAG : ITEM_DRAG, JSON.stringify({ name: item.name, id: item.id }));
         e.dataTransfer.effectAllowed = "move";
       }}
       onClick={() => {
