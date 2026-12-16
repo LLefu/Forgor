@@ -386,6 +386,16 @@ fn server_identity(app: &AppHandle) -> Option<String> {
     Some(format!("{}|{}|{}", json.get("pid")?, json.get("startedAt")?, json.get("port")?))
 }
 
+/// One client for T3's local server (polled every few seconds): a clone shares its connection pool.
+fn client() -> Result<reqwest::Client, String> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let made = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().map_err(|e| e.to_string())?;
+    Ok(CLIENT.get_or_init(|| made).clone())
+}
+
 /// Whether this server accepts the webview's session cookie. T3 names the cookie
 /// per server (`t3_session_<port>_<id>`), so one from another server (T3's app
 /// on another port) doesn't count. None: couldn't ask.
@@ -395,7 +405,7 @@ async fn session_valid(view: &Webview, origin: &Url) -> Option<bool> {
         return Some(false);
     }
     let header = cookies.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; ");
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().ok()?;
+    let client = client().ok()?;
     let res = client.get(origin.join("api/auth/session").ok()?).header("Cookie", header).send().await.ok()?;
     let json: serde_json::Value = res.json().await.ok()?;
     json.get("authenticated").and_then(|a| a.as_bool())
@@ -739,7 +749,7 @@ fn issue_session(app: &AppHandle) -> Result<String, String> {
 /// T3's own sidebar data (every project and thread). This is T3's internal API
 /// (the protocol header is what its app sends): callers must fail soft.
 async fn shell_snapshot(app: &AppHandle, origin: &Url) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().map_err(|e| e.to_string())?;
+    let client = client()?;
     let url = origin.join("api/orchestration/shell").map_err(|e| e.to_string())?;
     let mut token = match crate::secrets::read(SESSION_SECRET.into())? {
         Some(t) => t,

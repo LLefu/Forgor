@@ -33,8 +33,14 @@ fn secret(site: &str, email: &str) -> String {
     format!("jira:{email} @ {site}")
 }
 
+/// One client for every request (a clone shares its connection pool), so calls reuse open connections instead of a new TLS handshake each.
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let made = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+    Ok(CLIENT.get_or_init(|| made).clone())
 }
 
 async fn get(site: &str, email: &str, token: &str, path: &str) -> Result<serde_json::Value, String> {

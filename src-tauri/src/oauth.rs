@@ -156,16 +156,24 @@ fn form(pairs: &[(&str, &str)]) -> String {
     s.finish()
 }
 
+/// One client for every token request (a clone shares its connection pool).
+fn client() -> Result<reqwest::Client, String> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let made = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+    Ok(CLIENT.get_or_init(|| made).clone())
+}
+
 pub(crate) async fn token_request(p: &Provider, mut pairs: Vec<(&str, &str)>) -> Result<TokenResponse, Failure> {
     let url = checked_url(&p.token_url, "token address").map_err(Failure::Other)?;
     pairs.push(("client_id", &p.client_id));
     if let Some(secret) = p.client_secret.as_deref().filter(|s| !s.is_empty()) {
         pairs.push(("client_secret", secret));
     }
-    let res = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| Failure::Other(e.to_string()))?
+    let res = client()
+        .map_err(Failure::Other)?
         .post(url)
         .header("Content-Type", "application/x-www-form-urlencoded")
         // GitHub answers with a form unless asked for JSON.

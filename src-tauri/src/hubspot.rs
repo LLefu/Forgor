@@ -962,7 +962,14 @@ pub async fn hubspot_page_info(webview: Webview, url: String) -> Result<PageInfo
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("Not a web page.".into());
     }
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    let client = match CLIENT.get() {
+        Some(c) => c.clone(),
+        None => {
+            let made = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
+            CLIENT.get_or_init(|| made).clone()
+        }
+    };
     let res = client.get(parsed).header("accept", "text/html").send().await.map_err(|e| e.to_string())?;
     let headers = res.headers().clone();
     Ok(page_info_from(&headers, &read_head(res, PAGE_HEAD).await))

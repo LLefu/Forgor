@@ -185,8 +185,14 @@ pub(crate) enum Got {
     NotFound,
 }
 
+/// One client for every request (a clone shares its connection pool), so calls reuse open connections instead of a new TLS handshake each.
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let made = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+    Ok(CLIENT.get_or_init(|| made).clone())
 }
 
 pub(crate) fn google_error(status: u16, body: &serde_json::Value) -> String {
