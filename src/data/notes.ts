@@ -32,7 +32,13 @@ interface NoteRow {
   updated_at: string;
 }
 
-const toMeta = (r: NoteRow): NoteMeta => ({
+/** What `toMeta` reads: lists never need the note's text (it crossed the IPC and was dropped). */
+const META_COLUMNS = "id, path, title, folder_id, created_at, updated_at";
+const metaColumns = (table: string) => META_COLUMNS.split(", ").map((c) => `${table}.${c}`).join(", ");
+
+type MetaRow = Pick<NoteRow, "id" | "path" | "title" | "folder_id" | "created_at" | "updated_at">;
+
+const toMeta = (r: MetaRow): NoteMeta => ({
   id: r.id,
   path: r.path,
   title: r.title,
@@ -93,12 +99,12 @@ export async function setFolderColor(id: string, color: string | null): Promise<
 }
 
 export async function listNotes(): Promise<NoteMeta[]> {
-  const rows = await ctx().sql.select<NoteRow>(`SELECT * FROM notes ORDER BY path COLLATE NOCASE`);
+  const rows = await ctx().sql.select<MetaRow>(`SELECT ${META_COLUMNS} FROM notes ORDER BY path COLLATE NOCASE`);
   return rows.map(toMeta);
 }
 
 export async function getNoteMeta(id: string): Promise<NoteMeta | null> {
-  const rows = await ctx().sql.select<NoteRow>(`SELECT * FROM notes WHERE id = ?`, [id]);
+  const rows = await ctx().sql.select<MetaRow>(`SELECT ${META_COLUMNS} FROM notes WHERE id = ?`, [id]);
   return rows[0] ? toMeta(rows[0]) : null;
 }
 
@@ -648,7 +654,7 @@ export async function listAttachments(folderPath: string): Promise<string[]> {
 /** Notes that link to an attachment (by its file name). */
 export async function notesUsingFile(path: string): Promise<NoteMeta[]> {
   const name = basename(path);
-  const rows = await ctx().sql.select<NoteRow>(`SELECT * FROM notes WHERE instr(content, ?) > 0 OR instr(content, ?) > 0`, [name, encodeURI(name)]);
+  const rows = await ctx().sql.select<MetaRow>(`SELECT ${META_COLUMNS} FROM notes WHERE instr(content, ?) > 0 OR instr(content, ?) > 0`, [name, encodeURI(name)]);
   return rows.map(toMeta);
 }
 
@@ -670,8 +676,8 @@ export async function trashFile(path: string): Promise<void> {
 // ---------------------------------------------------------------- backlinks
 
 export async function backlinks(noteId: string): Promise<NoteMeta[]> {
-  const rows = await ctx().sql.select<NoteRow>(
-    `SELECT DISTINCT n.* FROM note_links l JOIN notes n ON n.id = l.source_id
+  const rows = await ctx().sql.select<MetaRow>(
+    `SELECT DISTINCT ${metaColumns("n")} FROM note_links l JOIN notes n ON n.id = l.source_id
      WHERE n.id != ? AND l.target = ?
      ORDER BY n.title COLLATE NOCASE`,
     [noteId, `id:${noteId}`],
