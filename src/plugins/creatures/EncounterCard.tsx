@@ -88,7 +88,10 @@ function Wild() {
   const left = useSpot(String(c.id), scene, text, buttons);
   useEffect(() => appear(scene.current, creature.current, text.current), []);
   // Load the battle engine (a big chunk) while you look, so FIGHT goes straight in after its flash.
-  useEffect(() => void import("./battle/engine").catch(() => {}), []);
+  useEffect(() => {
+    void import("./battle/engine").catch(() => {});
+    void import("./battle/anims/play").catch(() => {});
+  }, []);
   return (
     <GrassScene
       sceneRef={scene}

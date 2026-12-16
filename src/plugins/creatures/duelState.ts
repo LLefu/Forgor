@@ -9,6 +9,7 @@ import { duelsApi, type Caller, type DuelEvent, type DuelRow, type Live, type Pr
 import { playersApi } from "@/platform/creaturePlayers";
 import type { BattleState, DuelDefeat } from "./battle/engine";
 import type { DuelBattle, DuelChoice } from "./battle/duel";
+import { cleanField, emptyField } from "./battle/field";
 import { duelReward, emptyBattle, ended, fighterOf, inBattle, play, showFinal, stopSkipping, type BattleUi } from "./battleState";
 import { PLUGIN, dexFor, useCreatures } from "./state";
 import { teamLocked } from "./encounterState";
@@ -316,7 +317,7 @@ async function hostStart(d: RunningDuel, body: unknown) {
     return closeDuel();
   }
   const state = engine.state("p1");
-  useDuelBattle.setState({ state, wild: state.wild.look ?? null, shown: { me: state.me, wild: state.wild, log: [], ball: null } });
+  useDuelBattle.setState({ state, wild: state.wild.look ?? null, shown: { me: state.me, wild: state.wild, log: [], ball: null, field: state.field } });
   await publish();
   await play(state.steps, state, useDuelBattle);
   showFinal(state, useDuelBattle);
@@ -365,8 +366,8 @@ async function guestTurn(body: { state: BattleState; error?: string }) {
   if (body.error) showError(new Error(body.error), "Duel");
   const before = useDuelBattle.getState().state;
   const log = [...(before?.log ?? []), ...s.steps.flatMap((x) => ("text" in x ? [x.text] : []))];
-  const state: BattleState = { ...s, log };
-  useDuelBattle.setState({ state, busy: true, ...(before ? {} : { wild: s.wild.look ?? null, shown: { me: s.me, wild: s.wild, log: [], ball: null } }) });
+  const state: BattleState = { ...s, log, field: cleanField(s.field) };
+  useDuelBattle.setState({ state, busy: true, ...(before ? {} : { wild: s.wild.look ?? null, shown: { me: s.me, wild: s.wild, log: [], ball: null, field: emptyField() } }) });
   try {
     stopSkipping();
     await play(s.steps, state, useDuelBattle);

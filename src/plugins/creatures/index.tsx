@@ -1,7 +1,5 @@
-import { NavItem } from "@/components/NavItem";
 import { BallIcon } from "./Ball";
 import type { Plugin } from "../types";
-import { pluginView } from "../host";
 import { CreaturesSettings } from "./CreaturesSettings";
 import { DexMoved } from "./Dex";
 import { GamePage } from "./GamePage";
@@ -28,7 +26,7 @@ export const creaturesPlugin: Plugin = {
   author: "Forgor",
   icon: BallIcon,
   builtIn: true,
-  sidebar: () => <NavItem icon={BallIcon} label="Creatures" target={pluginView(PLUGIN, "game")} testId="nav-creatures" />,
+  // No sidebar item: the shelf is the way in (the team as one button, or "Play creatures").
   sidebarShelf: SidebarTeam,
   start: () => {
     const stops = [startEncounters(), startCollection(), startPlayers(), startDuels(), startPageHistory()];

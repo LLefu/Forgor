@@ -3,6 +3,7 @@ import { isStatus, type Status } from "../game/battleRules";
 import { cryptoRng, type OwnedCreature, type Rng } from "../game/rules";
 import { fighterName, modFor, restore, setOf, type BattleState, type DuelDefeat, type Fighter, type Look, type MoveChoice, type Phase, type Side } from "./engine";
 import { duelNames, formatSteps, stepTexts, swapSides, type Step } from "./log";
+import { fieldOf, type ShowdownField } from "./field";
 
 /**
  * A duel between two players (multiplayer, step 2), run on the challenger's computer by Showdown's
@@ -44,6 +45,8 @@ export class DuelBattle {
   private readonly fighters: Record<"p1" | "p2", Map<string, Fighter>> = { p1: new Map(), p2: new Map() };
   private readonly names: Record<"p1" | "p2", Map<string, string>> = { p1: new Map(), p2: new Map() };
   private readonly steps: Record<"p1" | "p2", Step[]> = { p1: [], p2: [] };
+  /** The weather as the log last said it (its end line names it): the same for both sides. */
+  private readonly weather: { weather: string | null } = { weather: null };
   private from = 0;
   /** Ended without Showdown: a forfeit (the winner) or someone left (null). */
   private ending: { winner: "p1" | "p2" | null } | null = null;
@@ -83,8 +86,9 @@ export class DuelBattle {
     const fresh = this.battle.log.slice(this.from);
     this.from = this.battle.log.length;
     this.track(fresh);
-    this.steps.p1.push(...this.withLooks("p1", formatSteps(fresh, duelNames, undefined, this.players.p2.name)));
-    this.steps.p2.push(...this.withLooks("p2", formatSteps(swapSides(fresh), duelNames, undefined, this.players.p1.name)));
+    const before = { ...this.weather };
+    this.steps.p1.push(...this.withLooks("p1", formatSteps(fresh, duelNames, undefined, this.players.p2.name, this.weather)));
+    this.steps.p2.push(...this.withLooks("p2", formatSteps(swapSides(fresh), duelNames, undefined, this.players.p1.name, before)));
   }
 
   /**
@@ -186,6 +190,7 @@ export class DuelBattle {
       log: stepTexts(this.steps[side]),
       steps: [...this.steps[side]],
       defeated: [...this.defeats[side]],
+      field: fieldOf(this.battle as unknown as ShowdownField, side === "p1" ? 0 : 1),
     };
   }
 

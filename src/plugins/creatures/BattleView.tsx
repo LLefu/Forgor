@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { cn } from "@/lib/utils";
 import type { BallChoice, BattleState, ItemChoice, MoveChoice, Side } from "./battle/engine";
 import type { FoundItem } from "./battleState";
-import { act, closeBattle, skipAhead, throwBallFromBag, useBattle, itemInBattle, type BallShown, type BattleStore } from "./battleState";
+import { act, closeBattle, dropAnimPlayer, setAnimPlayer, skipAhead, throwBallFromBag, useBattle, itemInBattle, type AnimPlayer, type BallShown, type BattleStore } from "./battleState";
 import { ItemIcon, useBagItems, useItemById } from "./BagParts";
 import { useTimeOfDay } from "./TimeOfDay";
 import { ArenaBackdrop, Platform, useGround } from "./BattleArena";
@@ -20,6 +20,7 @@ import { idOf, useCreatureSprites, usePokemonById, useResource, useSave, useSpec
 import { showDexEntry, showOwned } from "./state";
 import { FALLBACK_SPRITE } from "./dex/sprites";
 import { Sprite, useSpriteBounds } from "./Sprite";
+import { FieldGround, FieldSky, SideAround, SideGround, substituteSprite } from "./FieldEffects";
 
 /* ---------- Small pieces the rest of the game uses too ---------- */
 
@@ -123,6 +124,7 @@ export function useFootRoom(src: string | null | undefined) {
 /** A creature standing on its platform: its feet (the picture's lowest drawn row) on the platform's middle. */
 function Fighter({
   side,
+  mover,
   time,
   ground,
   platform,
@@ -133,9 +135,17 @@ function Fighter({
   className,
   hidden,
   fainted,
+  conditions,
+  near,
 }: {
+  /** This side's screens, hazards, substitute (battle/field.ts). */
+  conditions: Record<string, number>;
+  /** Your side (seen from behind). */
+  near: boolean;
   side: React.RefObject<HTMLDivElement | null>;
   spot: React.RefObject<HTMLDivElement | null>;
+  /** What a move's animation moves (Showdown's lunges, shakes, fades): the picture, not its place. */
+  mover: React.RefObject<HTMLDivElement | null>;
   src: string | null | undefined;
   alt: string;
   size: string;
@@ -151,12 +161,16 @@ function Fighter({
   return (
     <div ref={side} className={cn("absolute", className)}>
       <Platform className="inset-0 size-full" time={time} ground={ground} w={platform.w} h={platform.h} />
+      <SideGround conditions={conditions} />
       <div ref={spot} className={cn("absolute bottom-1/2 left-1/2", size)} style={{ transform: `translate(-50%, ${room * 100}%)` }}>
-        <Sprite
-          src={src}
-          alt={alt}
-          className={cn("size-full origin-bottom transition-[opacity,transform] duration-300 [image-rendering:pixelated]", hidden && "scale-50 opacity-0", fainted && "translate-y-1/4 opacity-0")}
-        />
+        <div ref={mover} className="size-full" data-testid="battle-mover" data-substitute={conditions.substitute ? "" : undefined} data-transformed={conditions.transform ? "" : undefined}>
+          <Sprite
+            src={conditions.substitute ? substituteSprite(near) : src}
+            alt={alt}
+            className={cn("size-full origin-bottom transition-[opacity,transform] duration-300 [image-rendering:pixelated]", hidden && "scale-50 opacity-0", fainted && "translate-y-1/4 opacity-0")}
+          />
+        </div>
+        {!fainted && !hidden && <SideAround conditions={conditions} near={near} />}
       </div>
     </div>
   );
@@ -377,6 +391,33 @@ export function BattleView() {
   const meSpot = useRef<HTMLDivElement>(null);
   const wildSide = useRef<HTMLDivElement>(null);
   const meSide = useRef<HTMLDivElement>(null);
+  const wildMover = useRef<HTMLDivElement>(null);
+  const meMover = useRef<HTMLDivElement>(null);
+  const fxFront = useRef<HTMLDivElement>(null);
+  const fxBack = useRef<HTMLDivElement>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
+  // Showdown's move animations (battle/anims, loaded with the battle): this screen plays them.
+  useEffect(() => {
+    let gone = false;
+    let mine: AnimPlayer | null = null;
+    void import("./battle/anims/play")
+      .then(({ playStep, preloadFx }) => {
+        if (gone) return;
+        preloadFx();
+        mine = (step) => {
+          const [a, front, back] = [arena.current, fxFront.current, fxBack.current];
+          if (!a || !front || !back) return { done: Promise.resolve(), stop: () => {} };
+          const part = (box: HTMLDivElement | null, mover: HTMLDivElement | null) => (box && mover ? { box, mover } : null);
+          return playStep(step, { arena: a, front, back, backdrop: backdrop.current, near: part(meSpot.current, meMover.current), far: part(wildSpot.current, wildMover.current) });
+        };
+        setAnimPlayer(mine);
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+      if (mine) dropAnimPlayer(mine);
+    };
+  }, []);
   const shownLog = shown?.log ?? state?.log ?? [];
   const lines = [...shownLog, ...after];
   useEffect(() => {
@@ -406,8 +447,15 @@ export function BattleView() {
   const ball = shown?.ball ?? null;
   const phase = busy && state.phase === "switch" ? "choose" : state.phase;
   const ended = phase === "won" || phase === "lost" || phase === "ran" || phase === "caught" || phase === "over";
-  const back = mePics && ((mine?.shiny && mePics.back_shiny) || mePics.back_default);
-  const front = wildPics && ((wildPic?.shiny && wildPics.front_shiny) || wildPics.front_default);
+  const field = shown?.field ?? state.field;
+  const sides = field?.sides ?? { p1: {}, p2: {} };
+  // Transformed: it looks like the creature it copied (the one it faces), shiny or not.
+  const back = sides.p1.transform
+    ? wildPics && ((wildPic?.shiny && wildPics.back_shiny) || wildPics.back_default)
+    : mePics && ((mine?.shiny && mePics.back_shiny) || mePics.back_default);
+  const front = sides.p2.transform
+    ? mePics && ((mine?.shiny && mePics.front_shiny) || mePics.front_default)
+    : wildPics && ((wildPic?.shiny && wildPics.front_shiny) || wildPics.front_default);
   const canSwitch = state.team.some((t) => !t.active && !t.fainted);
   const choosing = !busy && !ended && !learning && phase !== "wait";
   const shownMenu: Menu = phase === "switch" ? "team" : menu;
@@ -453,19 +501,27 @@ export function BattleView() {
     >
       {/* Sizes from the field's height (--field-h, set by FitScreen), not container units: WebKit applies FitScreen's zoom to cqh a second time (huge sprites). */}
       <div ref={arena} className="relative h-(--field-h,432px) overflow-hidden">
-        <ArenaBackdrop time={time} />
+        <div ref={backdrop} className="absolute inset-0">
+          <ArenaBackdrop time={time} />
+        </div>
+        <FieldGround field={field} />
+        {/* Move animations: flashes and weather pictures under the creatures, effects over them. */}
+        <div ref={fxBack} className="pointer-events-none absolute inset-0" data-testid="battle-fx-back" />
         <Fighter
           time={time}
           ground={ground}
           platform={{ w: 64, h: 14 }}
           side={wildSide}
           spot={wildSpot}
+          mover={wildMover}
           src={front}
           alt={wild.name}
           className="right-[6%] top-[50%] h-[15%] w-[min(38%,calc(var(--field-h,432px)*0.92))]"
           size="size-[calc(var(--field-h,432px)*0.5)]"
           hidden={ball?.phase === "shake" || ball?.phase === "caught"}
           fainted={wild.fainted}
+          conditions={sides.p2}
+          near={false}
         />
         <Fighter
           time={time}
@@ -473,12 +529,17 @@ export function BattleView() {
           platform={{ w: 64, h: 17 }}
           side={meSide}
           spot={meSpot}
+          mover={meMover}
           src={back}
           alt={me.name}
           className="bottom-[-8%] left-[2%] h-[22%] w-[min(46%,calc(var(--field-h,432px)*1.2))]"
           size="size-[calc(var(--field-h,432px)*0.68)]"
           fainted={me.fainted}
+          conditions={sides.p1}
+          near
         />
+        <FieldSky field={field} />
+        <div ref={fxFront} className="pointer-events-none absolute inset-0 overflow-hidden" data-testid="battle-fx" />
         <div className="absolute left-[4%] top-[7%]">
           <InfoBox
             side={wild}

@@ -55,7 +55,7 @@ interface PageHit extends PageEntry {
   open: () => void;
 }
 
-/** Forgor's own pages, then every enabled plugin with a sidebar entry (by the label it shows, found by its plugin name too). */
+/** Forgor's own pages, then every enabled plugin with a sidebar entry or shelf (by the label it shows, found by its plugin name too). */
 function usePages(): PageHit[] {
   const pluginsOn = useUI((s) => s.settings.plugins);
   const setView = useUI((s) => s.setView);
@@ -69,7 +69,7 @@ function usePages(): PageHit[] {
       open: () => (k === "settings" ? useUI.getState().openSettings() : setView({ kind: k })),
     }));
     const plugins = enabledPlugins()
-      .filter((p) => p.sidebar)
+      .filter((p) => p.sidebar || p.sidebarShelf)
       .flatMap((p): PageHit[] => {
         const drawn = navItemOf(p.id);
         const first = p.pages ? Object.keys(p.pages)[0] : undefined;

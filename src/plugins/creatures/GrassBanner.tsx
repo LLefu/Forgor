@@ -85,19 +85,34 @@ function PixelDisc({ r, color, light, glow, className, style }: { r: number; col
 function PixelMoon({ r, phase, style }: { r: number; phase: number; style?: React.CSSProperties }) {
   const n = r * 2;
   const cos = Math.cos(2 * Math.PI * phase);
-  const px: React.ReactNode[] = [];
-  for (let y = 0; y < n; y++)
+  // One run per row and side: see-through pixels side by side left seams (a grid) where they overlap
+  // at the edges, so the faint unlit part is opaque runs in a group that is see-through as a whole.
+  const lit: React.ReactNode[] = [];
+  const dark: React.ReactNode[] = [];
+  for (let y = 0; y < n; y++) {
+    const row: boolean[] = [];
+    let first = -1;
     for (let x = 0; x < n; x++) {
       const cx = x + 0.5 - r;
       const cy = y + 0.5 - r;
       if (cx * cx + cy * cy > r * r) continue;
+      if (first < 0) first = x;
       const edge = Math.sqrt(r * r - cy * cy) * cos;
-      const lit = phase < 0.5 ? cx > edge : cx < -edge;
-      px.push(<rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={lit ? "#f4f0d8" : "rgba(160,176,216,0.22)"} />);
+      row.push(phase < 0.5 ? cx > edge : cx < -edge);
     }
+    for (let i = 0; i < row.length; ) {
+      let end = i + 1;
+      while (end < row.length && row[end] === row[i]) end++;
+      (row[i] ? lit : dark).push(<rect key={`${y}-${i}`} x={first + i} y={y} width={end - i} height={1} />);
+      i = end;
+    }
+  }
   return (
     <svg viewBox={`0 0 ${n} ${n}`} width={n * PX} height={n * PX} shapeRendering="crispEdges" className="absolute" style={style} aria-hidden>
-      {px}
+      <g fill="rgb(160,176,216)" opacity={0.22}>
+        {dark}
+      </g>
+      <g fill="#f4f0d8">{lit}</g>
     </svg>
   );
 }
@@ -267,7 +282,6 @@ export function everyDrawnTick(ms: number, fn: () => void): () => void {
 }
 
 export function rustle(tuft: HTMLElement, layer: HTMLElement, { px = PX, leaves = 5 }: { px?: number; leaves?: number } = {}) {
-  const k = px / PX;
   // Jumps sideways a whole pixel step and hops, lit up while it shakes.
   // Barely shakes, only left to right (the user's choice: the leaves are the effect; a bigger
   // jump with a hop looked erratic).
@@ -276,8 +290,12 @@ export function rustle(tuft: HTMLElement, layer: HTMLElement, { px = PX, leaves 
   tuft.animate([at(0), at(-d), at(d), at(-d), at(d), at(0)], { duration: 700, easing: "ease-in-out" });
   const box = tuft.getBoundingClientRect();
   const home = layer.getBoundingClientRect();
-  const x = box.left - home.left + box.width / 2;
-  const y = box.top - home.top;
+  throwLeaves(layer, box.left - home.left + box.width / 2, box.top - home.top, { px, leaves });
+}
+
+/** Pixel leaves flying up from (x, y) in `layer` (positioned) and drifting down, fading out. */
+export function throwLeaves(layer: HTMLElement, x: number, y: number, { px = PX, leaves = 5 }: { px?: number; leaves?: number } = {}) {
+  const k = px / PX;
   const size = Math.max(1, Math.round(3 * k));
   for (let i = 0; i < leaves; i++) {
     const leaf = document.createElement("div");

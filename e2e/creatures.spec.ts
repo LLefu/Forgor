@@ -19,6 +19,15 @@ const addCreatures = (page: Page, count: number) =>
     await refreshSave();
   }, count);
 
+/** The sidebar's way into the game: "Play creatures" before a starter, then the team button (no sidebar item). */
+const openCreatures = (page: Page) => page.getByTestId("creatures-play").or(page.getByTestId("sidebar-team")).click();
+
+/** The sidebar's team button opens the Creatures page; its banner's Take a look opens what waits in the grass. */
+const lookInGrass = async (page: Page) => {
+  await page.getByTestId("sidebar-team").click();
+  await page.getByTestId("encounter-open").click();
+};
+
 /** The plugin's settings in the right-hand panel (Spawn encounter lives there). */
 const openSettings = (page: Page) => page.evaluate(async () => (await import("/src/app/store.ts")).useUI.getState().openPluginInfo("creatures"));
 
@@ -27,7 +36,7 @@ test("Dex: lists the starter set and shows a creature's data, with the fallback 
   await enablePlugin(page, "creatures");
   // The Dex has no sidebar item: it opens from the Creatures page.
   await expect(page.getByTestId("nav-dex")).toHaveCount(0);
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("open-dex").click();
   // It slides up over the team and PC, in the Creatures tab (no tab of its own).
   await expect(page.getByTestId("dex-page")).toBeVisible();
@@ -100,7 +109,7 @@ test("Dex: lists the starter set and shows a creature's data, with the fallback 
 test("Dex: collection mode shows only what you've seen and caught, like the games", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
@@ -132,7 +141,7 @@ test("Dex: collection mode shows only what you've seen and caught, like the game
   // A wild creature that shows itself is seen. Its info button shows its whole entry all the same.
   await openSettings(page);
   await page.getByTestId("creatures-spawn").click();
-  await page.getByTestId("creatures-grass").click();
+  await lookInGrass(page);
   await expect(page.getByTestId("encounter-fight")).toBeVisible();
   await page.getByTestId("encounter-info").click();
   await expect(page.getByTestId("dex-stats")).toBeVisible();
@@ -163,7 +172,7 @@ test("Dex: collection mode shows only what you've seen and caught, like the game
 test("Team: choose a starter, then move creatures between the team and the PC", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
 
   // The starter set has three of the starter numbers (1, 4, 7), in two generations.
   const cards = page.getByTestId("starter-card");
@@ -191,13 +200,13 @@ test("Team: choose a starter, then move creatures between the team and the PC", 
   // A second creature joins the team; then goes to the PC.
   await addCreatures(page, 1);
   await expect(team).toHaveCount(2);
-  // The sidebar shows the team's pictures; a click selects that one on the Team page.
+  // The sidebar shows the team's pictures in one button that opens the Creatures page.
   await expect(page.getByTestId("sidebar-team-lead")).toHaveAttribute("aria-label", "Splash");
   await expect(page.getByTestId("sidebar-team-member")).toHaveCount(1);
-  await page.getByTestId("sidebar-team-member").click();
-  await expect(page.getByTestId("creature-detail-name")).not.toContainText("Splash");
-  await page.getByTestId("sidebar-team-lead").click();
-  await expect(page.getByTestId("creature-detail-name")).toContainText("Splash");
+  await page.getByTestId("nav-overview").click();
+  await expect(team).toHaveCount(0);
+  await page.getByTestId("sidebar-team").click();
+  await expect(team).toHaveCount(2);
   await team.nth(1).dragTo(page.getByTestId("pc-slot").first());
   await expect(team).toHaveCount(1);
   const boxed = page.getByTestId("pc-box").getByTestId("box-card");
@@ -260,7 +269,7 @@ test("Creatures: the PC has named boxes of 60 that fill the screen; + adds one",
   await page.setViewportSize({ width: 1900, height: 880 });
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
@@ -342,7 +351,7 @@ test("Creatures: wild creatures arrive in drops of five at 8:45, 12:00 and 16:30
   await page.clock.install({ time: new Date(2026, 11, 14, 8, 0) });
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
@@ -355,8 +364,8 @@ test("Creatures: wild creatures arrive in drops of five at 8:45, 12:00 and 16:30
   const run = async (minutes: number) => {
     for (let i = 0; i < minutes; i++) await page.clock.fastForward(60_000);
   };
-  const grass = page.getByTestId("creatures-grass");
-  const count = page.getByTestId("creatures-grass-count");
+  const grass = page.getByTestId("sidebar-wild");
+  const count = page.getByTestId("sidebar-wild-count");
 
   await run(44);
   await expect(grass).toHaveCount(0);
@@ -373,7 +382,7 @@ test("Creatures: wild creatures arrive in drops of five at 8:45, 12:00 and 16:30
   await expect(count).toHaveText("15");
 
   // Opening one shows a wild creature; the others keep waiting.
-  await grass.click();
+  await lookInGrass(page);
   await expect(page.getByTestId("encounter-name")).toHaveText(/Emberkit|Puddlepup|Sproutle/);
   await page.getByTestId("encounter-leave").click();
   await expect(page.getByTestId("encounter-waiting")).toContainText("14 wild creatures");
@@ -385,13 +394,13 @@ test("Creatures: the lead grows friendlier over running time", async ({ page }) 
   await page.clock.install({ time: new Date(2026, 11, 19, 10, 0) }); // a Saturday: no drops
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
   await expect(page.getByTestId("team-card")).toHaveCount(1);
   for (let i = 0; i < 120; i++) await page.clock.fastForward(60_000);
-  await expect(page.getByTestId("creatures-grass")).toHaveCount(0);
+  await expect(page.getByTestId("sidebar-wild")).toHaveCount(0);
   // A point per 5 minutes on average; two hours from 50.
   const friendship = await page.evaluate(async () => (await (await import("/src/data/creatures.ts")).listOwned())[0].friendship);
   expect(friendship).toBeGreaterThan(55);
@@ -400,19 +409,19 @@ test("Creatures: the lead grows friendlier over running time", async ({ page }) 
 test("Creatures: the plugin's Spawn encounter button puts one in the grass", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
   await expect(page.getByTestId("team-card")).toHaveCount(1);
   await openSettings(page);
   await page.getByTestId("creatures-spawn").click();
-  await expect(page.getByTestId("creatures-grass")).toBeVisible();
+  await expect(page.getByTestId("sidebar-wild")).toBeVisible();
   await page.getByTestId("creatures-spawn").click();
-  await expect(page.getByTestId("creatures-grass-count")).toHaveText("2");
+  await expect(page.getByTestId("sidebar-wild-count")).toHaveText("2");
   // Waiting in the grass doesn't lock anything; out in the open it does (no lining up a counter after a look).
   await expect(page.getByTestId("team-locked")).toHaveCount(0);
-  await page.getByTestId("creatures-grass").click();
+  await lookInGrass(page);
   await expect(page.getByTestId("encounter")).toBeVisible();
   await expect(page.getByTestId("team-locked")).toBeVisible();
   await expect(page.getByTestId("team-card").first()).toHaveAttribute("draggable", "false");
@@ -445,14 +454,14 @@ test("Creatures: the plugin's Spawn encounter button puts one in the grass", asy
 test("Creatures: battling a wild creature with moves until one side faints", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
   await expect(page.getByTestId("team-card")).toHaveCount(1);
   await openSettings(page);
   await page.getByTestId("creatures-spawn").click();
-  await page.getByTestId("creatures-grass").click();
+  await lookInGrass(page);
   await page.getByTestId("encounter-fight").click();
 
   const battle = page.getByTestId("battle");
@@ -492,7 +501,7 @@ test("Creatures: battling a wild creature with moves until one side faints", asy
   await page.getByTestId("battle-done").click();
   await expect(battle).toHaveCount(0);
   await expect(page.getByTestId("encounter")).toHaveCount(0);
-  await expect(page.getByTestId("creatures-grass")).toHaveCount(0);
+  await expect(page.getByTestId("sidebar-wild")).toHaveCount(0);
   // A win starts a streak; a loss leaves it as it was (0 here).
   expect((await page.evaluate(async () => (await import("/src/plugins/creatures/encounterState.ts")).useEncounters.getState().streak))).toBe(won ? 1 : 0);
 });
@@ -502,7 +511,7 @@ test("Creatures: running away ends the battle; a failed try costs the turn", asy
   await page.setViewportSize({ width: 1900, height: 880 });
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
@@ -512,7 +521,7 @@ test("Creatures: running away ends the battle; a failed try costs the turn", asy
   const before = (await sprite.boundingBox())!.width;
   await openSettings(page);
   await page.getByTestId("creatures-spawn").click();
-  await page.getByTestId("creatures-grass").click();
+  await lookInGrass(page);
   await page.getByTestId("encounter-fight").click();
   const battle = page.getByTestId("battle");
   for (let i = 0; i < 30; i++) {
@@ -532,7 +541,7 @@ test("Creatures: running away ends the battle; a failed try costs the turn", asy
 test("Creatures: throwing balls until the wild creature is caught; it joins the team", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
@@ -548,7 +557,7 @@ test("Creatures: throwing balls until the wild creature is caught; it joins the 
       if (bag.countOf("poke-ball") < 50) await bag.addItem("poke-ball", 4, 50);
     });
     await page.getByTestId("creatures-spawn").click();
-    await page.getByTestId("creatures-grass").click();
+    await lookInGrass(page);
     if (!(await page.getByTestId("encounter-fight").isEnabled())) break;
     await page.getByTestId("encounter-fight").click();
     const battle = page.getByTestId("battle");
@@ -582,7 +591,7 @@ test("Creatures: throwing balls until the wild creature is caught; it joins the 
 test("Creatures: buying in the shop, using and giving items from the bag", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
@@ -657,13 +666,13 @@ test("Creatures: buying in the shop, using and giving items from the bag", async
 test("Creatures: a creature with four moves asks which one to replace, like the games", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
   await openSettings(page);
   await page.getByTestId("creatures-spawn").click();
-  await page.getByTestId("creatures-grass").click();
+  await lookInGrass(page);
   await page.getByTestId("encounter-fight").click();
   await expect(page.getByTestId("battle")).not.toHaveAttribute("data-busy", "true");
   // The prompt the battle's end gives (levelling up far enough would take many battles).
@@ -700,7 +709,7 @@ test("Creatures: a creature with four moves asks which one to replace, like the 
 test("Creatures: the side panel says to select a creature until one is picked", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
@@ -725,12 +734,74 @@ test("Creatures: the side panel says to select a creature until one is picked", 
   await expect(page.getByTestId("creature-empty")).toBeVisible();
 });
 
+test("Creatures: a move plays Showdown's animation on the field, then clears it", async ({ page }) => {
+  // The real timing here (fast mode skips animations).
+  await page.addInitScript(() => localStorage.removeItem("forgor.creatures.fast"));
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await openCreatures(page);
+  await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
+  await page.getByTestId("trainer-name").fill("Ash");
+  await page.getByRole("button", { name: "Choose Emberkit" }).click();
+  await openSettings(page);
+  await page.getByTestId("creatures-spawn").click();
+  await lookInGrass(page);
+  await page.getByTestId("encounter-fight").click();
+  const battle = page.getByTestId("battle");
+  await expect(battle).toHaveAttribute("data-phase", "choose", { timeout: 15_000 });
+  await page.getByTestId("battle-fight").click();
+  await page.getByTestId("battle-move").and(page.locator(":enabled")).first().click();
+  // Its effect pictures show over the creatures while it plays…
+  await expect.poll(() => page.getByTestId("battle-fx").locator("img").count(), { timeout: 10_000 }).toBeGreaterThan(0);
+  // …and are gone once it's done.
+  await expect(page.getByTestId("battle-fx").locator("img")).toHaveCount(0, { timeout: 10_000 });
+});
+
+test("Creatures: the weather, screens, hazards and a substitute stay on the field", async ({ page }) => {
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await openCreatures(page);
+  await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
+  await page.getByTestId("trainer-name").fill("Ash");
+  await page.getByRole("button", { name: "Choose Emberkit" }).click();
+  await openSettings(page);
+  await page.getByTestId("creatures-spawn").click();
+  await lookInGrass(page);
+  // Once the wild creature is out (its level follows the team's): strong enough to last four turns, with four moves that leave something on the field.
+  await page.evaluate(async () => {
+    const { listOwned, updateOwned } = await import("/src/data/creatures.ts");
+    const { refreshSave } = await import("/src/plugins/creatures/shared.tsx");
+    const [c] = (await listOwned()).filter((x) => x.at.place === "team");
+    const moves = ["rain-dance", "reflect", "spikes", "substitute"].map((name) => ({ name, pp: 10, maxPp: 10 }));
+    await updateOwned({ ...c, level: 60, hp: 999, moves, knownMoves: moves.map((m) => m.name) });
+    await refreshSave();
+  });
+  await page.getByTestId("encounter-fight").click();
+  const battle = page.getByTestId("battle");
+  const use = async (name: string) => {
+    await expect(battle).toHaveAttribute("data-phase", "choose", { timeout: 15_000 });
+    await expect(battle).not.toHaveAttribute("data-busy", "");
+    await page.getByTestId("battle-fight").click();
+    await page.getByTestId("battle-move").filter({ hasText: name }).click();
+  };
+  await use("Rain Dance");
+  await expect(page.getByTestId("battle-weather")).toHaveAttribute("data-weather", "raindance");
+  await expect(page.getByTestId("battle-log")).toContainText("It started to rain!");
+  await use("Reflect");
+  await expect(page.getByTestId("battle-reflect")).toBeVisible();
+  await use("Spikes");
+  await expect(page.getByTestId("battle-spikes")).toHaveCount(1);
+  await use("Substitute");
+  await expect(page.locator('[data-testid="battle-mover"][data-substitute]')).toHaveCount(1);
+  await expect(page.getByTestId("battle-log")).toContainText("Emberkit put in a substitute!");
+});
+
 test("Creatures: evolving shows the games' screen; Stop keeps it as it is", async ({ page }) => {
   // The real timing here (fast mode skips the screen's flicker).
   await page.addInitScript(() => localStorage.removeItem("forgor.creatures.fast"));
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: "Choose Emberkit" }).click();
@@ -771,7 +842,7 @@ test("Creatures: evolving shows the games' screen; Stop keeps it as it is", asyn
 test("Creatures: a Rare Candy outside battles asks which move to replace; the old one can be swapped back", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: "Choose Emberkit" }).click();
@@ -823,7 +894,7 @@ test("Creatures: a Rare Candy outside battles asks which move to replace; the ol
 test("Creatures: a save from before trainers asks your name once; your creatures keep it as their trainer", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await expect(page.getByTestId("starter-choice")).toBeVisible();
   // Creatures saved without a trainer (as before trainers existed).
   await addCreatures(page, 2);
@@ -843,7 +914,7 @@ test("Creatures: a save from before trainers asks your name once; your creatures
 test("Creatures: the player list shows every trainer with their stats and strongest creature", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
@@ -901,7 +972,7 @@ type Wn = { __wn: Record<string, any> }; // eslint-disable-line @typescript-esli
 async function duelSetup(page: Page) {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
@@ -1178,7 +1249,7 @@ test("Creatures: asking another player to trade; they decline", async ({ page })
 test("Creatures: the daycare lays an egg four hours after two parents go in; it hatches in the team", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").filter({ hasText: "Puddlepup" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: "Choose Puddlepup" }).click();
@@ -1252,7 +1323,7 @@ test("Creatures: the daycare lays an egg four hours after two parents go in; it 
 test("Creatures: two creatures that can't breed get no timer; the shop sells breeding items", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").filter({ hasText: "Puddlepup" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: "Choose Puddlepup" }).click();
@@ -1284,7 +1355,7 @@ test("Creatures: two creatures that can't breed get no timer; the shop sells bre
 test("Creatures: back and forward step through what the page showed, then to the page before", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
@@ -1320,7 +1391,7 @@ test("Creatures: back and forward step through what the page showed, then to the
 test("Creatures: right-clicking a creature opens the games' menu: Dex, rename, PC, letting it go", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
@@ -1379,7 +1450,7 @@ test("Creatures: a PC box sorts by number, level or type; boxes are renamed, reo
   await page.setViewportSize({ width: 1900, height: 880 });
   await page.goto("/");
   await enablePlugin(page, "creatures");
-  await page.getByTestId("nav-creatures").click();
+  await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();

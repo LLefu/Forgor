@@ -5,6 +5,7 @@ import { escapes, isStatus, throwBall, type Status } from "../game/battleRules";
 import { applyUse, ballMultiplier, type ItemUse } from "../game/items";
 import { STAT_NAMES, cryptoRng, type KnownMove, type OwnedCreature, type Rng } from "../game/rules";
 import { formatSteps, stepTexts, type Step } from "./log";
+import { fieldOf, type FieldState, type ShowdownField } from "./field";
 import { countLines, newTallyState, type TallyState } from "./tally";
 import type { BattleTally } from "../game/tally";
 
@@ -99,6 +100,8 @@ export interface BattleState {
   steps: Step[];
   /** Duels: the other player's creatures this side knocked out, and which of this side's were out against each (for experience). */
   defeated?: DuelDefeat[];
+  /** What lasts on the field now (weather, terrain, screens, hazards, a substitute): battle/field.ts. Missing in battles saved before. */
+  field?: FieldState;
 }
 
 /** One of the other player's creatures knocked out in a duel: what it was, and your creatures that faced it (still standing then). */
@@ -280,6 +283,8 @@ export class WildBattle {
 
   private readonly format: string;
   private readonly started: { team: OwnedCreature[]; wild: OwnedCreature };
+  /** The weather as the log last said it (its end line names it). */
+  private readonly weather: { weather: string | null } = { weather: null };
 
   /** Picks a saved battle up again; `setup` has the same creatures (as they were when it started). */
   static resume(saved: SavedBattle, setup: BattleSetup): WildBattle {
@@ -305,6 +310,7 @@ export class WildBattle {
       this.escapeTries = saved.escapeTries;
       this.result = saved.result;
       this.tally = saved.tally ?? newTallyState(this.battle.p1.active[0]?.m.forgorId as string | null, {});
+      this.weather.weather = fieldOf(this.battle as unknown as ShowdownField).weather;
       return;
     }
     const standing = setup.team.filter((f) => f.creature.hp > 0);
@@ -325,6 +331,7 @@ export class WildBattle {
     team.forEach((f, i) => restore(this.battle.p1.pokemon[i], f.creature));
     restore(this.battle.p2.pokemon[0], setup.wild.creature);
     this.from = this.battle.log.length;
+    this.weather.weather = fieldOf(this.battle as unknown as ShowdownField).weather;
     this.noteActive();
     const lead = this.battle.p1.active[0];
     this.tally = newTallyState(lead.m.forgorId as string, Object.fromEntries(this.battle.p1.pokemon.map((p) => [p.m.forgorId as string, p.hp])));
@@ -372,7 +379,7 @@ export class WildBattle {
       move: (id, shown) => this.fighters.get(id)?.creature.moves.find((m) => toID(m.name) === toID(shown))?.name ?? null,
       foe: this.wildFighter.species.name,
     });
-    this.steps.push(...formatSteps(fresh, undefined, new Set(["Stay"])));
+    this.steps.push(...formatSteps(fresh, undefined, new Set(["Stay"]), undefined, this.weather));
   }
 
   private side(p: SimPokemon, f: Fighter): Side {
@@ -407,6 +414,7 @@ export class WildBattle {
       moves,
       log: stepTexts(this.steps),
       steps: [...this.steps],
+      field: fieldOf(this.battle as unknown as ShowdownField),
     };
   }
 

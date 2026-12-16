@@ -6,7 +6,8 @@ import { queryClient } from "@/app/queries";
 import type { Dex } from "./dex/client";
 import type { Nature, Pokemon, Species } from "./dex/format";
 import type { BallChoice, BattleState, DuelDefeat, Fighter, ItemChoice, SavedBattle, Side, WildBattle } from "./battle/engine";
-import type { Step } from "./battle/log";
+import type { AnimStep, Step } from "./battle/log";
+import { applyField, emptyField, type FieldState } from "./battle/field";
 import { addEffort, movesLearnedBetween, movesOnEvolving, xpGained } from "./game/battleRules";
 import { battleEvolution, evolutionAt, itemEvolution, rollOf, shedSpecies, tradeEvolution, type EvolveCheck } from "./game/evolution";
 import { addBattle, type BattleTally } from "./game/tally";
@@ -86,6 +87,8 @@ export interface Shown {
   wild: Side;
   log: string[];
   ball: BallShown | null;
+  /** Weather, terrain, screens, hazards, a substitute, as far as the playback has got (battle/field.ts). */
+  field?: FieldState;
 }
 
 export const emptyBattle = (): BattleUi => ({ battle: null, state: null, busy: false, after: [], finished: false, wild: null, shown: null, learning: null, evolving: null, found: null });
@@ -97,7 +100,7 @@ export type BattleStore = typeof useBattle;
  * How long each moment shows (ms), like the games' text speed. e2e tests set
  * localStorage `forgor.creatures.fast` to play battles without waiting.
  */
-const PACE = { text: 900, hp: 650, switchIn: 400, throw: 800, shake: 950, caught: 700, free: 500 };
+const PACE = { text: 900, beforeAnim: 350, hp: 650, switchIn: 400, throw: 800, shake: 950, caught: 700, free: 500 };
 export const fast = () => {
   try {
     return localStorage.getItem("forgor.creatures.fast") === "1";
@@ -106,9 +109,32 @@ export const fast = () => {
   }
 };
 let skipping = false;
+
+/**
+ * Plays a move's or status's animation on the battle screen that's showing (BattleView registers
+ * itself: battle/anims/play.ts). Resolves when it's over; `stop` ends it at once.
+ */
+export type AnimPlayer = (step: AnimStep) => { done: Promise<void>; stop: () => void };
+let animPlayer: AnimPlayer | null = null;
+let playing: { stop: () => void } | null = null;
+/** The battle screen hands over its player when it mounts (null when it goes). */
+export function setAnimPlayer(player: AnimPlayer | null) {
+  animPlayer = player;
+}
+/** A battle screen that goes takes its player along (only its own: another may have taken over). */
+/** The player the battle screen registered (e2e and checks play steps through it). */
+export const currentAnimPlayer = () => animPlayer;
+export function dropAnimPlayer(player: AnimPlayer) {
+  if (animPlayer === player) animPlayer = null;
+  playing?.stop();
+}
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /** Plays the rest of what's showing at once (a click on the battle). */
 export function skipAhead(store: BattleStore = useBattle) {
-  if (store.getState().busy) skipping = true;
+  if (!store.getState().busy) return;
+  skipping = true;
+  playing?.stop();
 }
 /** A new turn plays at its own pace again. */
 export const stopSkipping = () => {
@@ -124,9 +150,18 @@ export async function play(steps: Step[], final: BattleState, store: BattleStore
     if (!shown) return;
     if ("text" in step) {
       useBattle.setState({ shown: { ...shown, log: [...shown.log, step.text] } });
-      // The ball flies while its line shows.
+      // The ball flies while its line shows; a move's animation plays once its line has shown a moment.
       const next = steps[i + 1];
-      if (!(next && "ball" in next && next.ball === "throw")) await wait(PACE.text);
+      if (next && "anim" in next) await wait(PACE.beforeAnim);
+      else if (!(next && "ball" in next && next.ball === "throw")) await wait(PACE.text);
+    } else if ("field" in step) {
+      useBattle.setState({ shown: { ...shown, field: applyField(shown.field ?? emptyField(), step.field) } });
+    } else if ("anim" in step) {
+      if (fast() || skipping || reducedMotion() || !animPlayer) continue;
+      const run = animPlayer(step.anim);
+      playing = run;
+      await run.done;
+      if (playing === run) playing = null;
     } else if ("hp" in step) {
       const key = step.hp.side === "p1" ? "me" : "wild";
       const side = shown[key];
@@ -158,7 +193,7 @@ export async function play(steps: Step[], final: BattleState, store: BattleStore
 }
 
 export const showFinal = (state: BattleState, store: BattleStore = useBattle) =>
-  store.setState((x) => ({ shown: { me: state.me, wild: state.wild, log: state.log, ball: x.shown?.ball?.phase === "caught" ? x.shown.ball : null } }));
+  store.setState((x) => ({ shown: { me: state.me, wild: state.wild, log: state.log, ball: x.shown?.ball?.phase === "caught" ? x.shown.ball : null, field: state.field } }));
 
 const natures = new WeakMap<Dex, Promise<Nature[]>>();
 function naturesOf(dex: Dex) {
@@ -210,7 +245,7 @@ export function resumeBattle() {
       const battle = WildBattle.resume(saved, { team: await Promise.all(saved.team.map((c) => fighterOf(dex, c))), wild: await fighterOf(dex, saved.wild) });
       const state = battle.state();
       if (useBattle.getState().battle) return;
-      useBattle.setState({ battle, state, after: [], finished: false, wild: { pokemonId: saved.wild.pokemonId, formId: saved.wild.formId ?? null, gender: saved.wild.gender, shiny: saved.wild.shiny }, shown: { me: state.me, wild: state.wild, log: state.log, ball: null } });
+      useBattle.setState({ battle, state, after: [], finished: false, wild: { pokemonId: saved.wild.pokemonId, formId: saved.wild.formId ?? null, gender: saved.wild.gender, shiny: saved.wild.shiny }, shown: { me: state.me, wild: state.wild, log: state.log, ball: null, field: state.field } });
     } catch (e) {
       console.warn("[creatures] couldn't pick the battle up again:", e);
       await setPluginValue(PLUGIN, "battle", null);
@@ -241,7 +276,7 @@ export async function startBattle() {
       caughtSpecies: [...new Set([...owned.map((c) => c.speciesId), ...useCollection.getState().caught])],
     });
     const state = battle.state();
-    useBattle.setState({ battle, state, wild: { pokemonId: wild.creature.pokemonId, formId: wild.creature.formId ?? null, gender: wild.creature.gender, shiny: wild.creature.shiny }, shown: { me: state.me, wild: state.wild, log: [], ball: null } });
+    useBattle.setState({ battle, state, wild: { pokemonId: wild.creature.pokemonId, formId: wild.creature.formId ?? null, gender: wild.creature.gender, shiny: wild.creature.shiny }, shown: { me: state.me, wild: state.wild, log: [], ball: null, field: state.field } });
     skipping = false;
     await keep(battle);
     await play(state.steps, state);
