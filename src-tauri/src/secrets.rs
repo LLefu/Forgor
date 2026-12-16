@@ -14,6 +14,13 @@
 //!
 //! The webview (and so every plugin) only reaches the store's keys through
 //! the commands below: other secrets never leave Rust.
+//!
+//! macOS dev builds (debug) keep the map in a file instead, `dev-secrets.json` in the dev app's
+//! data folder (0600): macOS remembers "Always Allow" per build for apps not signed with an Apple
+//! developer certificate (the item's partition is the build's cdhash), so every Rust rebuild asked
+//! for the keychain password again. The first run copies the keychain item into the file (one
+//! last prompt); after that a dev build never reads or writes the keychain, so it also leaves the
+//! installed Forgor's items alone. Release builds are unchanged.
 use std::{
     collections::{HashMap, HashSet},
     sync::Mutex,
@@ -63,6 +70,17 @@ struct Store {
 
 static STORE: Mutex<Store> = Mutex::new(Store { values: None, looked_up: None });
 
+/// Debug builds: the file that stands in for the keychain (set at startup, lib.rs). Unset (tests,
+/// release builds): the keychain.
+static DEV_FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Called once at startup in debug builds with the dev app's data folder.
+pub fn use_dev_file(data_dir: std::path::PathBuf) {
+    if cfg!(all(debug_assertions, target_os = "macos")) {
+        let _ = DEV_FILE.set(data_dir.join("dev-secrets.json"));
+    }
+}
+
 fn store() -> std::sync::MutexGuard<'static, Store> {
     STORE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -75,11 +93,23 @@ mod backend {
 
     fn values(store: &mut Store) -> Result<&mut HashMap<String, String>, String> {
         if store.values.is_none() {
+            if let Some(path) = DEV_FILE.get() {
+                if let Ok(json) = std::fs::read_to_string(path) {
+                    // Damaged = an error, never "empty" (the next write would wipe it).
+                    let map = serde_json::from_str(&json).map_err(|_| format!("{} is damaged.", path.display()))?;
+                    store.values = Some(map);
+                    return Ok(store.values.as_mut().unwrap());
+                }
+            }
             let map = match read_item(SERVICE, SHARED)? {
                 // A damaged item is an error, never "empty": the next write would wipe it.
                 Some(json) => serde_json::from_str(&json).map_err(|_| "Forgor's keychain item is damaged.".to_string())?,
                 None => HashMap::new(),
             };
+            if DEV_FILE.get().is_some() {
+                // First dev run with the file: copy the keychain's secrets into it.
+                save(&map)?;
+            }
             store.values = Some(map);
         }
         Ok(store.values.as_mut().unwrap())
@@ -87,6 +117,9 @@ mod backend {
 
     fn save(map: &HashMap<String, String>) -> Result<(), String> {
         let json = serde_json::to_string(map).map_err(|e| e.to_string())?;
+        if let Some(path) = DEV_FILE.get() {
+            return save_dev_file(path, &json);
+        }
         item(SERVICE, SHARED)?.set_password(&json).map_err(|e| format!("Couldn't save in the keychain: {e}"))
     }
 
@@ -122,8 +155,25 @@ mod backend {
             save(map)?;
         }
         store.looked_up.get_or_insert_with(HashSet::new).insert(name.to_string());
+        if DEV_FILE.get().is_some() {
+            // A dev build leaves the keychain (the installed Forgor's) alone.
+            return Ok(());
+        }
         let (service, account) = own_item(name);
         remove_item(service, account)
+    }
+
+    /// Written to a temporary file first and renamed, readable only by the user.
+    fn save_dev_file(path: &std::path::Path, json: &str) -> Result<(), String> {
+        use std::{io::Write, os::unix::fs::OpenOptionsExt};
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp).map_err(|e| e.to_string())?;
+        file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, path).map_err(|e| format!("Couldn't save the dev secrets: {e}"))
     }
 }
 

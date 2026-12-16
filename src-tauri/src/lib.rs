@@ -374,6 +374,11 @@ pub fn run() {
         ])
         .setup(|app| {
             windows::main_window(app)?;
+            // Dev builds keep secrets in a file, not the keychain (secrets.rs).
+            #[cfg(debug_assertions)]
+            if let Ok(dir) = app.path().app_data_dir() {
+                secrets::use_dev_file(dir);
+            }
             #[cfg(debug_assertions)]
             gmail_view::dev_scripts(app.handle());
             models::migrate_folders(app.handle());
