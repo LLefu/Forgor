@@ -212,10 +212,13 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     if (el.parentElement) resize.observe(el.parentElement);
     win.addEventListener("resize", update);
     // Dialogs and menus portal into <body>: hide the webview while one covers it.
+    // Our own picture going in or out isn't a reason to look again, nor are attribute changes outside overlays
+    // (React's inline styles). An attribute record has no nodes, so up to Dec 2026 every one was skipped, and an
+    // overlay closed by its data-state/style alone was only noticed at the page's next unrelated change.
+    const matters = (r: MutationRecord) =>
+      r.type === "childList" ? [...r.addedNodes, ...r.removedNodes].some((n) => !(n as HTMLElement).dataset?.webviewSnapshot) : !!(r.target as Element).closest?.(selector);
     const overlays = new MutationObserver((records) => {
-      // Our own picture going in or out isn't a reason to look again.
-      if (records.every((r) => [...r.addedNodes, ...r.removedNodes].every((n) => (n as HTMLElement).dataset?.webviewSnapshot))) return;
-      update();
+      if (records.some(matters)) update();
     });
     overlays.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "style"] });
     return () => {
