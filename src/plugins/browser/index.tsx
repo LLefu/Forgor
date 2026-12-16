@@ -69,6 +69,8 @@ export const browserPlugin: Plugin = {
       component: LibraryPage,
     },
   },
+  // History refreshes itself (historyChanged): a note's autosave mustn't read it again.
+  remoteQueries: ["browser-history"],
   searchResults: { title: "Browser", find: searchBrowser },
   hosts: [FavouritesDialog, FolderDialog, ClearDataDialog],
   settings: BrowserSettings,

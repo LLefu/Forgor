@@ -35,7 +35,8 @@ export const creaturesPlugin: Plugin = {
   },
   notifications: [{ kind: "duel", label: "Duel challenges", hint: "Another player challenges you to a duel." }, { kind: "trade", label: "Trade requests", hint: "Another player wants to trade with you." }],
   settings: CreaturesSettings,
-  remoteQueries: [PLUGIN],
+  // The save refreshes itself (its writes never emitChange): a note's autosave mustn't read it again.
+  remoteQueries: [PLUGIN, "creatures-save"],
   pages: {
     game: { useTab: () => ({ label: Name, icon: BallIcon }), component: () => <GamePage /> },
     // The Dex was its own tab until Dec 2026; it slides up on the Crinkle page now. A saved tab opens it there.
