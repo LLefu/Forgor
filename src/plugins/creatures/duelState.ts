@@ -13,7 +13,7 @@ import { cleanField, emptyField } from "./battle/field";
 import { duelReward, emptyBattle, ended, fighterOf, inBattle, play, showFinal, stopSkipping, type BattleUi } from "./battleState";
 import { PLUGIN, dexFor, useCreatures } from "./state";
 import { teamLocked } from "./encounterState";
-import { playerKey, syncPlayer, usePlayers } from "./players";
+import { SYNC_EVERY, playerKey, syncPlayer, usePlayers } from "./players";
 import { pluginView } from "../host";
 import { beginTrade, onTradeEvent, onTradeRow, pollTrade, recoverTrades, tradeRunning, useTrade } from "./tradeState";
 import { NAME } from "./name";
@@ -97,11 +97,21 @@ export async function nameOf(id: string): Promise<string> {
 export function startDuels(): () => void {
   let stopped = false;
   const timers: number[] = [];
-  const connect = async () => {
+  // An upload that got no player key (the server refused: another computer's id, too many new players) is tried
+  // again later and later, up to SYNC_EVERY: every 15 s it was a full upload, forever. Meanwhile it only looks
+  // whether another upload (after a battle, every SYNC_EVERY) got the key.
+  let wait = 0;
+  let retryAt = 0;
+  const connect = async (now = false) => {
     if (me || stopped || !useCreatures.getState().trainer) return;
-    await syncPlayer().catch(() => {});
+    const attempt = now || Date.now() >= retryAt;
+    if (attempt) await syncPlayer().catch(() => {});
     const key = await playerKey();
     const trainer = useCreatures.getState().trainer;
+    if (!key && attempt) {
+      wait = Math.min(wait * 2 || POLL_LOBBY, SYNC_EVERY);
+      retryAt = Date.now() + wait;
+    }
     if (!key || !trainer || stopped || me) return;
     me = { id: trainer.id, key };
     useDuels.setState({ ready: true });
@@ -115,7 +125,7 @@ export function startDuels(): () => void {
   };
   void connect();
   const offTrainer = useCreatures.subscribe((s, before) => {
-    if (s.trainer && !before.trainer) void connect();
+    if (s.trainer && !before.trainer) void connect(true);
   });
   const offView = useUI.subscribe((s, before) => {
     if (s.view !== before.view) live?.setStatus(myStatus());
