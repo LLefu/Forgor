@@ -139,9 +139,10 @@ pub async fn default_browser_set(app: AppHandle, webview: Webview) -> Result<boo
     Ok(is_default())
 }
 
-/// Opens a web address in the other browser (never "the default", which may be Forgor).
+/// Opens a web address in the other browser (never "the default", which may be Forgor). Async: `open` waits for
+/// LaunchServices (longer when that browser isn't running yet), and a sync command would wait on the main thread.
 #[tauri::command]
-pub fn default_browser_open_elsewhere(app: AppHandle, webview: Webview, url: String) -> Result<(), String> {
+pub async fn default_browser_open_elsewhere(app: AppHandle, webview: Webview, url: String) -> Result<(), String> {
     only_main(&webview)?;
     let url = web_address(&url).ok_or("Not a web address.")?;
     if !is_default() {
@@ -149,7 +150,11 @@ pub fn default_browser_open_elsewhere(app: AppHandle, webview: Webview, url: Str
         return app.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string());
     }
     let target = elsewhere_app(&app).ok_or("No other browser to open it in.")?;
-    let ok = std::process::Command::new("/usr/bin/open").arg("-a").arg(&target).arg("--").arg(&url).status().is_ok_and(|s| s.success());
+    let open = {
+        let target = target.clone();
+        move || std::process::Command::new("/usr/bin/open").arg("-a").arg(&target).arg("--").arg(&url).status().is_ok_and(|s| s.success())
+    };
+    let ok = tauri::async_runtime::spawn_blocking(open).await.unwrap_or(false);
     if ok {
         Ok(())
     } else {
