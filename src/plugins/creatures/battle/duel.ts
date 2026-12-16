@@ -4,6 +4,7 @@ import { cryptoRng, type OwnedCreature, type Rng } from "../game/rules";
 import { fighterName, modFor, restore, setOf, type BattleState, type DuelDefeat, type Fighter, type Look, type MoveChoice, type Phase, type Side } from "./engine";
 import { duelNames, formatSteps, stepTexts, swapSides, type Step } from "./log";
 import { fieldOf, type ShowdownField } from "./field";
+import { A_NAME, NAME } from "../name";
 
 /**
  * A duel between two players (multiplayer, step 2), run on the challenger's computer by Showdown's
@@ -63,7 +64,7 @@ export class DuelBattle {
     this.battle = new Battle({ formatid: toID(format) as never, seed }, dex);
     for (const side of ["p1", "p2"] as const) {
       const team = this.players[side].team;
-      if (!team.length) throw new Error(`${this.players[side].name} has no creatures to battle with.`);
+      if (!team.length) throw new Error(`${this.players[side].name} has no ${NAME} to battle with.`);
       const names = uniqueNames(team);
       team.forEach((f, i) => {
         this.fighters[side].set(f.creature.id, f);
@@ -200,13 +201,13 @@ export class DuelBattle {
     if (phase !== "choose" && phase !== "switch") throw new Error("It isn't your turn to choose.");
     let input: string;
     if ("move" in choice) {
-      if (phase !== "choose") throw new Error("Choose a creature to send out.");
+      if (phase !== "choose") throw new Error(`Choose ${A_NAME} to send out.`);
       input = `move ${choice.move}`;
     } else {
       const pokemon = this.battle[side].pokemon;
       const at = pokemon.findIndex((p) => this.names[side].get(p.name) === choice.switchTo);
       const p = pokemon[at];
-      if (!p || p.fainted || p.hp <= 0) throw new Error("That creature can't battle.");
+      if (!p || p.fainted || p.hp <= 0) throw new Error(`That ${NAME} can't battle.`);
       if (p === this.battle[side].active[0]) throw new Error("It's already battling.");
       input = `switch ${at + 1}`;
     }

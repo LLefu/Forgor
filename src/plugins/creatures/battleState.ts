@@ -23,6 +23,7 @@ import { countBattle, syncPlayer } from "./players";
 import { SAVE_KEY, creatureSprites, spriteOf } from "./shared";
 import { PLUGIN, dexFor, loadCreatures, useCreatures } from "./state";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
+import { NAME } from "./name";
 
 /**
  * The battle going on (one at a time). After every turn your team's HP, PP
@@ -379,7 +380,7 @@ async function settle(battle: WildBattle) {
       await countTally(out.tally);
       if (phase === "ran") await afterBattle(currentDex(), out.tally, say);
     }
-    if (phase === "lost") await say("Your team has fainted. It heals over time, and fully when the next creatures arrive.");
+    if (phase === "lost") await say(`Your team has fainted. It heals over time, and fully when the next ${NAME} arrive.`);
   } finally {
     await endEncounter(phase === "won" || phase === "caught" ? "up" : phase === "ran" ? "reset" : "keep");
     // The player list's counters, then your row in it (players.ts).
@@ -624,7 +625,7 @@ async function learn(dex: Dex, pokemon: Pokemon, c: OwnedCreature, move: string,
 export async function swapMove(id: string, at: number, move: KnownMove) {
   if (inBattle()) throw new Error("Not during a battle.");
   const c = (await listOwned()).find((x) => x.id === id);
-  if (!c || c.egg) throw new Error("That creature isn't in your save any more.");
+  if (!c || c.egg) throw new Error(`That ${NAME} isn't in your save any more.`);
   const dex = currentDex();
   const pokemon = await dex.get("pokemon", c.pokemonId);
   const known = rememberedMoves(c, pokemon);
@@ -744,7 +745,7 @@ export async function applyItemOutside(item: { name: string; id: number }, creat
   await loadBag();
   if (countOf(item.name) < 1) throw new Error("You don't have any left.");
   const c = (await listOwned()).find((x) => x.id === creatureId);
-  if (!c) throw new Error("That creature isn't in your save any more.");
+  if (!c) throw new Error(`That ${NAME} isn't in your save any more.`);
   if (c.egg) throw new Error("It won't have any effect on an Egg.");
   const dex = currentDex();
   const [it, f] = await Promise.all([dex.get("item", item.id), fighterOf(dex, c)]);
@@ -796,7 +797,7 @@ export async function giveItem(item: { name: string; id: number }, creatureId: s
   if (inBattle()) throw new Error("Not during a battle.");
   await loadBag();
   const c = (await listOwned()).find((x) => x.id === creatureId);
-  if (!c) throw new Error("That creature isn't in your save any more.");
+  if (!c) throw new Error(`That ${NAME} isn't in your save any more.`);
   if (c.egg) throw new Error("An Egg can't hold an item.");
   if (c.heldItem === item.name) throw new Error("It's holding one already.");
   await takeItem(item.name);

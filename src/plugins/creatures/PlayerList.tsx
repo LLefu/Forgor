@@ -14,6 +14,7 @@ import { Sprite } from "./Sprite";
 import { BallIcon } from "./Ball";
 import { speciesName, spriteOf, useCreatureSprites, usePokemonById, useSpeciesById, number } from "./shared";
 import { creatureArtwork } from "./game/pictures";
+import { Name } from "./name";
 
 /**
  * Multiplayer, step 1 (the user's design, Dec 2026): every player in one list, no filters (about
@@ -67,7 +68,7 @@ function PlayersBody() {
             <span>Strongest</span>
             <span className="text-right" title="Wild battles won (beaten or caught)">Won</span>
             <span className="text-right" title="Duels won against other players">Duels</span>
-            <span className="text-right" title="Creatures caught">Caught</span>
+            <span className="text-right" title={`${Name} caught`}>Caught</span>
             <span className="text-right" title="Species caught, of the Dex">Dex</span>
           </div>
           {error && (
@@ -216,7 +217,7 @@ export function PlayerPanel() {
         <dd className="text-right">{player.battlesWon}</dd>
         <dt className="text-(--dev-muted)">Duels won</dt>
         <dd className="text-right">{player.duelsWon}</dd>
-        <dt className="text-(--dev-muted)">Creatures caught</dt>
+        <dt className="text-(--dev-muted)">{Name} caught</dt>
         <dd className="text-right">{player.caught}</dd>
         <dt className="text-(--dev-muted)">Dex</dt>
         <dd className="text-right">

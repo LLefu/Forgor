@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { moonName, nextChange, timeOfDay, type TimeOfDay } from "./game/time";
+import { NAME } from "./name";
 
 /** The game's time of day (game/time.ts), checked every 20 s. */
 export function useTimeOfDay(): TimeOfDay {
@@ -15,8 +16,8 @@ export function useTimeOfDay(): TimeOfDay {
 const LABEL: Record<TimeOfDay, string> = { day: "Day", dusk: "Dusk", night: "Night" };
 const ABOUT: Record<TimeOfDay, string> = {
   day: "Day (8:45–15:30)",
-  dusk: "Dusk (15:30–16:30): the Dusk Ball works better, some creatures evolve only now",
-  night: "Night (16:30–8:45): the Dusk Ball works better, some creatures evolve only at night",
+  dusk: `Dusk (15:30–16:30): the Dusk Ball works better, some ${NAME} evolve only now`,
+  night: `Night (16:30–8:45): the Dusk Ball works better, some ${NAME} evolve only at night`,
 };
 
 /** Pixel icons: a sun, a setting sun, a moon (8×8). */

@@ -6,6 +6,7 @@ import { TIERS, canAppearAt, encounterLevel, evolvesAtLevel, rollTier, tierOf, t
 import { cryptoRng, pick, type OwnedCreature, type Rng } from "./rules";
 import { isRegionalFormName, regionOfName, type RegionInfo } from "./regions";
 import { findLink } from "./evolution";
+import { NAME } from "../name";
 
 /** How many creatures are looked at before settling for the nearest tier found. */
 const MAX_TRIES = 80;
@@ -79,7 +80,7 @@ export async function findWild(
   opts: { hiddenChance?: number; pool?: NamedRef[] | null; week?: readonly RegionInfo[]; regions?: readonly RegionInfo[] } = {},
 ): Promise<WildEncounter> {
   const all = opts.pool ?? (await dex.all("pokemon-species")).filter((r): r is NamedRef => !!r.name);
-  if (!all.length) throw new Error("The API has no creatures.");
+  if (!all.length) throw new Error(`The game's data has no ${NAME}.`);
   const level = encounterLevel(teamLevels, rng);
   const wanted = TIERS.indexOf(rollTier(rng));
   const seen = new Set<string>();
@@ -107,7 +108,7 @@ export async function findWild(
     }
     if (!nearest || Math.abs(t - wanted) < Math.abs(nearest.tier - wanted)) nearest = { species, tier: t };
   }
-  if (!nearest) throw new Error("No creature in the API can appear in the wild (all legendary, or none at this level).");
+  if (!nearest) throw new Error(`No ${NAME} in the game's data can appear in the wild (all legendary, or none at this level).`);
   const hidden = rng() < (opts.hiddenChance ?? 0);
   const variety = await regionalVariety(dex, nearest.species, opts.week ?? [], rng);
   const creature = await makeCreature(dex, nearest.species.id, level, "wild", rng, { hidden, variety });

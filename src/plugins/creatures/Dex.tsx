@@ -13,6 +13,7 @@ import { Sprite } from "./Sprite";
 import { BallIcon } from "./Ball";
 import { UNKNOWN_NAME, loadCollection, setDexMode, useCollection, useKnown } from "./collection";
 import { fast } from "./battleState";
+import { Name } from "./name";
 
 /**
  * The Dex, slid up over the team and PC (the user's design): the device's look, the lists on a
@@ -31,7 +32,7 @@ interface Group {
 }
 
 const SECTIONS: { value: DexSection; label: string }[] = [
-  { value: "creatures", label: "Creatures" },
+  { value: "creatures", label: Name },
   { value: "moves", label: "Moves" },
   { value: "abilities", label: "Abilities" },
   { value: "natures", label: "Natures" },

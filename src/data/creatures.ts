@@ -402,7 +402,7 @@ async function compactTeam() {
 export async function moveOwned(id: string, to: Placement): Promise<void> {
   const owned = await listOwned();
   const me = owned.find((c) => c.id === id);
-  if (!me) throw new Error("That creature isn't in your save any more.");
+  if (!me) throw new Error("It isn't in your save any more.");
   const team = owned.filter((c) => c.at.place === "team");
   if (to.place === "box" && (!Number.isInteger(to.box) || to.box < 0 || !Number.isInteger(to.slot) || to.slot < 0 || to.slot >= BOX_SIZE))
     throw new Error("That PC slot doesn't exist.");
@@ -425,8 +425,8 @@ export async function moveOwned(id: string, to: Placement): Promise<void> {
   // Who's in the team afterwards: it must keep a creature that has hatched.
   const inTeamAfter = (c: PlacedCreature) => (c.id === id ? to.place === "team" : other && c.id === other.id ? me.at.place === "team" : c.at.place === "team");
   const after = owned.filter(inTeamAfter);
-  if (!after.length) throw new Error("Your team needs at least one creature.");
-  if (!after.some((c) => !c.egg)) throw new Error("Your team needs at least one creature that has hatched.");
+  if (!after.length) throw new Error("Your team needs at least one member.");
+  if (!after.some((c) => !c.egg)) throw new Error("Your team needs at least one member that has hatched.");
   if (me.at.place === "team" && to.place === "team" && other) {
     // Within the team: take it out and put it in at the new place.
     const order = team.filter((c) => c.id !== id);

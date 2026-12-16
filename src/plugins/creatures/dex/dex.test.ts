@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildDex } from "./build";
 import { checkDex } from "./check";
-import { createDex, DexError, kindOf, memorySource } from "./client";
+import { createDex, DexError, kindOf, memorySource, type DexSource } from "./client";
 import { STARTER, STARTER_BASE, STARTER_SPRITES } from "./starter";
 
 const files = () => buildDex(STARTER, { base: STARTER_BASE, spriteBase: "https://example.com/sprites-repo/" });
@@ -125,6 +125,35 @@ describe("static files", () => {
     await dex.get("move", 2);
     expect((await dex.all("move")).length).toBe(14);
     expect(asked).toEqual([`${STARTER_BASE}move/2/index.json`, `${STARTER_BASE}move/index.json`]);
+  });
+});
+
+describe("auto", () => {
+  it("finds static files when the pokeapi-style address isn't there", async () => {
+    const asked: string[] = [];
+    const mem = memorySource(files());
+    const statics: DexSource = (a) => (asked.push(a), a.split("?")[0].endsWith("/") ? Promise.reject(new DexError("not-found", a, a)) : mem(a));
+    const dex = createDex({ base: STARTER_BASE, staticFiles: "auto", source: statics });
+    await dex.get("move", 2);
+    expect((await dex.all("move")).length).toBe(14);
+    expect(asked).toEqual([`${STARTER_BASE}pokemon-species/1/`, `${STARTER_BASE}move/2/index.json`, `${STARTER_BASE}move/index.json`]);
+  });
+
+  it("keeps pokeapi-style addresses when they answer", async () => {
+    const asked: string[] = [];
+    const mem = memorySource(files());
+    const dex = createDex({ base: STARTER_BASE, staticFiles: "auto", source: (a) => (asked.push(a), mem(a)) });
+    await dex.get("move", 2);
+    expect(asked).toEqual([`${STARTER_BASE}pokemon-species/1/`, `${STARTER_BASE}move/2/`]);
+  });
+
+  it("asks again after a network failure", async () => {
+    const mem = memorySource(files());
+    let down = true;
+    const dex = createDex({ base: STARTER_BASE, staticFiles: "auto", source: (a) => (down ? Promise.reject(new DexError("network", a, "down")) : mem(a)) });
+    await expect(dex.get("move", 2)).rejects.toThrow("down");
+    down = false;
+    expect((await dex.get("move", 2)).id).toBe(2);
   });
 });
 

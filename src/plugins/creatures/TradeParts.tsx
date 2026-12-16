@@ -18,6 +18,7 @@ import { itemName } from "./game/items";
 import { useBattle } from "./battleState";
 import { useTeamLocked } from "./encounterState";
 import { openBag, useCreatures } from "./state";
+import { A_NAME, NAME } from "./name";
 
 /**
  * The trade screen (the games' link trade), where a wild encounter or a duel goes: your offer and
@@ -47,7 +48,7 @@ export function TradeScreen() {
     menu = <YesNo testId="trade" onAnswer={(yes) => (setAsking(null), yes && tradeAction(() => confirmTrade(true)))} />;
   } else {
     text = !both
-      ? "Drag a creature or items from your Bag onto your offer, or add coins."
+      ? `Drag ${A_NAME} or items from your Bag onto your offer, or add coins.`
       : s.myYes
         ? `Waiting for ${s.foe.name}…`
         : s.theirYes
@@ -170,13 +171,13 @@ function OfferCard({ title, offer: o, yes, testId, onInfo, mine }: { title: stri
               <div className="text-[15px]">{c.egg ? eggWords(c.egg).split(".")[0] : `Lv. ${c.level}`}</div>
             </div>
             {mine && (
-              <button type="button" title="Take it back" aria-label="Take the creature back" className="opacity-60 hover:opacity-100" onClick={() => tradeAction(() => offerCreature(null))} data-testid="trade-unoffer-creature">
+              <button type="button" title="Take it back" aria-label={`Take the ${NAME} back`} className="opacity-60 hover:opacity-100" onClick={() => tradeAction(() => offerCreature(null))} data-testid="trade-unoffer-creature">
                 <X className="size-4" />
               </button>
             )}
           </>
         ) : (
-          <div className="flex-1 text-center text-[15px] opacity-60">{mine ? "Drag a creature here" : o ? "No creature" : "Choosing…"}</div>
+          <div className="flex-1 text-center text-[15px] opacity-60">{mine ? `Drag ${A_NAME} here` : o ? `No ${NAME}` : "Choosing…"}</div>
         )}
       </div>
       <div className="grid grid-cols-4 gap-1.5" data-testid={`${testId}-items`}>

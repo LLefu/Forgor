@@ -5,6 +5,7 @@
 // - like pokeapi.co: `{base}pokemon/1/`, lists with `?limit=&offset=`;
 // - as static files (`staticFiles`): `{base}pokemon/1/index.json`, and each
 //   list whole in `{base}pokemon/index.json` (how PokeAPI's own api-data is laid out).
+// `staticFiles: "auto"` finds out which on the first request (the game's address is set at build time).
 
 import { DexFormatError, isKind, parseList, parseResource, type Kind, type NamedList, type ResourceOf, type UnnamedList } from "./format.ts";
 
@@ -100,8 +101,8 @@ export function kindOf(address: string): string | null {
 export interface DexOptions {
   /** Where the API lives, e.g. `https://pokeapi.co/api/v2/`. */
   base: string;
-  /** Served as static files: add `index.json` to every address. */
-  staticFiles?: boolean;
+  /** Served as static files: add `index.json` to every address. "auto": ask `pokemon-species/1/` like pokeapi.co first, else static. */
+  staticFiles?: boolean | "auto";
   source?: DexSource;
 }
 
@@ -121,12 +122,29 @@ export function createDex(options: DexOptions): Dex {
   const base = normalizeBase(options.base);
   const source = options.source ?? httpSource();
   const cache = new Map<string, Promise<unknown>>();
-  const file = (address: string) => (options.staticFiles && address.split("?")[0].endsWith("/") ? address.replace(/\/(\?|$)/, "/index.json$1") : address);
+  const toFile = (address: string) => (address.split("?")[0].endsWith("/") ? address.replace(/\/(\?|$)/, "/index.json$1") : address);
+
+  // Whether the files are static: known, or found out once (a network failure asks again next time).
+  let mode: Promise<boolean> | null = options.staticFiles === "auto" ? null : Promise.resolve(options.staticFiles === true);
+  const isStatic = (): Promise<boolean> => {
+    if (mode) return mode;
+    const probe = `${base}pokemon-species/1/`;
+    const found = source(probe).then(
+      (raw) => raw === null || typeof raw !== "object",
+      (e: unknown) => {
+        if (e instanceof DexError && e.kind !== "network") return true;
+        mode = null;
+        throw e;
+      },
+    );
+    mode = found;
+    return found;
+  };
 
   const load = <T>(address: string, parse: (raw: unknown) => T): Promise<T> => {
     const hit = cache.get(address);
     if (hit) return hit as Promise<T>;
-    const p = source(file(address)).then((raw) => {
+    const p = isStatic().then((plain) => source(plain ? toFile(address) : address)).then((raw) => {
       try {
         return parse(raw);
       } catch (e) {
@@ -147,8 +165,8 @@ export function createDex(options: DexOptions): Dex {
     return load(link.url, (raw) => parseResource(kind, raw, link.url));
   };
 
-  const list = (kind: Kind, page: { limit?: number; offset?: number } = {}) => {
-    const address = options.staticFiles ? `${base}${kind}/` : `${base}${kind}/?offset=${page.offset ?? 0}&limit=${page.limit ?? 20}`;
+  const list = async (kind: Kind, page: { limit?: number; offset?: number } = {}) => {
+    const address = (await isStatic()) ? `${base}${kind}/` : `${base}${kind}/?offset=${page.offset ?? 0}&limit=${page.limit ?? 20}`;
     return load(address, (raw) => parseList(kind, raw, address));
   };
 

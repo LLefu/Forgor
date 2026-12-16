@@ -7,6 +7,7 @@
 import { formBefore } from "./evolution";
 import type { ChainLink, NamedRef, Pokemon, Species } from "../dex/format";
 import { type OwnedCreature, type Rng, MAX_IV, MAX_MOVES, SHINY_ODDS, STAT_NAMES, type StatName, cryptoRng, genderFor, levelUpMoves, movesAtLevel, pick, randomInt } from "./rules";
+import { A_NAME_START } from "../name";
 
 /** PokeAPI's egg groups: Ditto's (breeds with nearly anything) and "Undiscovered" (never breeds). */
 export const DITTO_GROUP = "ditto";
@@ -55,7 +56,7 @@ export function breedingRefusal(a: BreedParent, b: BreedParent): string | null {
   if (groups(a).includes(UNDISCOVERED_GROUP) || groups(b).includes(UNDISCOVERED_GROUP)) return "One of them can't have eggs at all.";
   if (isDitto(a) && isDitto(b)) return "Two of that kind can't have an egg together.";
   if (isDitto(a) || isDitto(b)) return null;
-  if (!a.creature.gender || !b.creature.gender) return "A creature without a gender only has eggs with a Ditto-like partner.";
+  if (!a.creature.gender || !b.creature.gender) return `${A_NAME_START} without a gender only has eggs with a Ditto-like partner.`;
   if (a.creature.gender === b.creature.gender) return "They need to be a female and a male.";
   if (!groups(a).some((g) => groups(b).includes(g))) return "They're not in the same egg group.";
   return null;

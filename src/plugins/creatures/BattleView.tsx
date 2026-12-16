@@ -21,6 +21,7 @@ import { showDexEntry, showOwned } from "./state";
 import { FALLBACK_SPRITE } from "./dex/sprites";
 import { Sprite, useSpriteBounds } from "./Sprite";
 import { FieldGround, FieldSky, SideAround, SideGround, substituteSprite } from "./FieldEffects";
+import { A_NAME, NAME } from "./name";
 
 /* ---------- Small pieces the rest of the game uses too ---------- */
 
@@ -322,7 +323,7 @@ function BattleBag({ team, busy, onBack }: { team: BattleState["team"]; busy: bo
           ))}
         </div>
         <div className="flex flex-col gap-2">
-          <div className={cn(pixelBox, "flex-1 px-3 py-1.5 text-[15px] leading-snug")}>Use the {itemName(using.item)} on which creature?</div>
+          <div className={cn(pixelBox, "flex-1 px-3 py-1.5 text-[15px] leading-snug")}>Use the {itemName(using.item)} on which {NAME}?</div>
           <BackButton onClick={() => setUsing(null)} />
         </div>
       </div>
@@ -461,7 +462,7 @@ export function BattleView() {
   const shownMenu: Menu = phase === "switch" ? "team" : menu;
   const prompt = choosing
     ? phase === "switch"
-      ? "Choose a creature to send out."
+      ? `Choose ${A_NAME} to send out.`
       : shownMenu === "main"
         ? `What will ${me.name} do?`
         : null
@@ -594,7 +595,7 @@ export function BattleView() {
               ))}
             </div>
             <div className="flex flex-col gap-2">
-              <div className={cn(pixelBox, "flex-1 px-3 py-1.5 text-[15px] leading-snug")}>{phase === "switch" ? "Choose a creature to send out." : "Switch to which creature?"}</div>
+              <div className={cn(pixelBox, "flex-1 px-3 py-1.5 text-[15px] leading-snug")}>{phase === "switch" ? `Choose ${A_NAME} to send out.` : `Switch to which ${NAME}?`}</div>
               {phase !== "switch" && <BackButton onClick={() => setMenu("main")} />}
             </div>
           </div>

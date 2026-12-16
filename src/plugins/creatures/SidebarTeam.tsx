@@ -14,6 +14,7 @@ import { DEVICE, PIXEL_FONT } from "./PixelUi";
 import { BallIcon } from "./Ball";
 import { everyDrawnTick, reduced, throwLeaves } from "./GrassBanner";
 import { loadEncounters, useEncounters } from "./encounterState";
+import { NAME, Name } from "./name";
 
 /** Pixel size of the leaves (the banner's are 4). */
 const LEAF_PX = 2;
@@ -60,7 +61,7 @@ export function SidebarTeam() {
   }, [shown, wild, arrived]);
   if (!save.data) return null;
   if (!shown) return <PlayButton compact={compact} />;
-  const label = !waiting ? (hatching ? "Creatures · an egg is hatching!" : "Creatures") : waiting === 1 ? "Something is moving in the grass" : `${waiting} wild creatures are waiting in the grass`;
+  const label = !waiting ? (hatching ? `${Name} · an egg is hatching!` : Name) : waiting === 1 ? "Something is moving in the grass" : `${waiting} wild ${NAME} are waiting in the grass`;
   return (
     <Tooltip content={label} side="right">
       <button
@@ -98,7 +99,7 @@ function PlayButton({ compact }: { compact?: boolean }) {
   const button = (
     <button
       onClick={openGame}
-      aria-label="Play creatures"
+      aria-label={`Play ${NAME}`}
       className={cn(
         "pixel-device flex shrink-0 items-center border-2 border-[#283040] text-white hover:brightness-110 active:translate-y-px",
         compact ? "size-9 justify-center" : "mb-1 w-full gap-2.5 px-2 py-1.5 text-[15px] font-semibold [text-shadow:1px_1px_0_rgba(0,0,0,0.35)]",
@@ -107,11 +108,11 @@ function PlayButton({ compact }: { compact?: boolean }) {
       data-testid="creatures-play"
     >
       {ball}
-      {!compact && "Play creatures"}
+      {!compact && `Play ${NAME}`}
     </button>
   );
   return compact ? (
-    <Tooltip content="Play creatures" side="right">
+    <Tooltip content={`Play ${NAME}`} side="right">
       {button}
     </Tooltip>
   ) : (

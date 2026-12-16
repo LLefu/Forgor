@@ -7,6 +7,7 @@
  */
 
 import type { FieldChange } from "./field";
+import { NAME } from "../name";
 
 const STATS: Record<string, string> = {
   atk: "Attack",
@@ -40,7 +41,7 @@ const WEATHER_TEXT: Record<string, [string, string, string]> = {
   sandstorm: ["A sandstorm kicked up!", "The sandstorm is raging.", "The sandstorm subsided."],
   hail: ["It started to hail!", "Hail continues to fall.", "The hail stopped."],
   snow: ["It started to snow!", "Snow continues to fall.", "The snow stopped."],
-  deltastream: ["Mysterious strong winds are protecting Flying-type creatures!", "The mysterious strong winds blow on regardless.", "The mysterious strong winds have dissipated!"],
+  deltastream: [`Mysterious strong winds are protecting Flying-type ${NAME}!`, "The mysterious strong winds blow on regardless.", "The mysterious strong winds have dissipated!"],
 };
 
 /** Terrains and "rooms": starting and ending (`$` = the creature that started it). */
@@ -51,7 +52,7 @@ const FIELD_TEXT: Record<string, [string, string]> = {
   psychicterrain: ["The battlefield got weird!", "The weirdness disappeared from the battlefield!"],
   trickroom: ["$ twisted the dimensions!", "The twisted dimensions returned to normal!"],
   gravity: ["Gravity intensified!", "Gravity returned to normal!"],
-  magicroom: ["It created a bizarre area in which creatures' held items lose their effects!", "Magic Room wore off, and held items' effects returned to normal!"],
+  magicroom: [`It created a bizarre area in which ${NAME}'s held items lose their effects!`, "Magic Room wore off, and held items' effects returned to normal!"],
   wonderroom: ["It created a bizarre area in which Defense and Sp. Def stats are swapped!", "Wonder Room wore off, and Defense and Sp. Def stats returned to normal!"],
   mudsport: ["Electricity's power was weakened!", "The effects of Mud Sport have faded."],
   watersport: ["Fire's power was weakened!", "The effects of Water Sport have faded."],

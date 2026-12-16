@@ -16,5 +16,7 @@ export default defineConfig({
     command: "node node_modules/vite/bin/vite.js --port 1430 --strictPort",
     url: "http://localhost:1430",
     reuseExistingServer: true,
+    // The Creatures game's name and data address: the defaults (never ~/.tauri/forgor-game.json).
+    env: { FORGOR_GAME_NAME: "", FORGOR_GAME_API: "" },
   },
 });

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { enablePlugin } from "./plugins";
+import { A_NAME, NAME } from "../src/plugins/creatures/name";
 
 // Battles play back with pauses like the games; the tests don't wait for them.
 test.beforeEach(async ({ page }) => {
@@ -385,7 +386,7 @@ test("Creatures: wild creatures arrive in drops of five at 8:45, 12:00 and 16:30
   await lookInGrass(page);
   await expect(page.getByTestId("encounter-name")).toHaveText(/Emberkit|Puddlepup|Sproutle/);
   await page.getByTestId("encounter-leave").click();
-  await expect(page.getByTestId("encounter-waiting")).toContainText("14 wild creatures");
+  await expect(page.getByTestId("encounter-waiting")).toContainText(`14 wild ${NAME}`);
   // Letting it go started the streak over (it isn't shown anywhere: the user's call).
   expect((await page.evaluate(async () => (await import("/src/plugins/creatures/encounterState.ts")).useEncounters.getState().streak))).toBe(0);
 });
@@ -716,7 +717,7 @@ test("Creatures: the side panel says to select a creature until one is picked", 
   // The starter just chosen is picked. Nothing is after a restart (the pick isn't saved; the browser build starts fresh on a reload, so clear it).
   await expect(page.getByTestId("creature-detail")).toBeVisible();
   await page.evaluate(async () => (await import("/src/plugins/creatures/state.ts")).useCreatures.setState({ mine: null }));
-  await expect(page.getByTestId("creature-empty")).toContainText("Select a creature");
+  await expect(page.getByTestId("creature-empty")).toContainText(`Select ${A_NAME}`);
   await page.getByTestId("team-card").first().click();
   await expect(page.getByTestId("creature-detail")).toBeVisible();
   await expect(page.getByTestId("creature-empty")).toHaveCount(0);
@@ -1176,7 +1177,7 @@ test("Creatures: trading with another player, the games' way", async ({ page }) 
 
   // Your only creature can't go.
   await page.getByTestId("team-card").first().dragTo(page.getByTestId("trade-mine"));
-  await expect(page.getByText("You can't trade away your only creature.")).toBeVisible();
+  await expect(page.getByText(`You can't trade away your only ${NAME}.`)).toBeVisible();
   await expect(page.getByTestId("trade-mine")).not.toHaveAttribute("data-offered", "true");
   // With a second one, you drag your starter onto your offer.
   await addCreatures(page, 1);

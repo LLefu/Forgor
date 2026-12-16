@@ -6,17 +6,20 @@ import { flattenPc, splitPc } from "@/data/creatures";
 import { buildDex } from "./dex/build";
 import { createDex, httpSource, limitSource, memorySource, normalizeBase, type Dex } from "./dex/client";
 import { STARTER, STARTER_BASE, STARTER_SPRITES } from "./dex/starter";
+import { GAME_API } from "./name";
 
 export const PLUGIN = "creatures";
 
-/** Where the game reads its creatures. An empty base = the built-in starter set. */
+/**
+ * Where the game reads its creatures: set when Forgor is built (FORGOR_GAME_API, name.ts), the same
+ * for everyone, so duels and trades always match. An empty base = the built-in starter set. Up to
+ * Dec 2026 it was a setting (plugin storage `api`, with a "plain files" switch, now found out by itself).
+ */
 export interface ApiSettings {
   base: string;
-  /** Served as plain files: ask for `…/index.json`. */
-  staticFiles: boolean;
 }
 
-const DEFAULT: ApiSettings = { base: "", staticFiles: false };
+const DEFAULT: ApiSettings = { base: GAME_API ? normalizeBase(GAME_API) : "" };
 
 /** The Dex's lists: creatures (species), or moves, abilities and natures. */
 export type DexSection = "creatures" | "moves" | "abilities" | "natures";
@@ -108,11 +111,10 @@ export const closeAside = () => useCreatures.setState({ peek: null, asideOpen: f
 let loading: Promise<void> | null = null;
 export function loadCreatures() {
   loading ??= Promise.all([
-    getPluginValue<Partial<ApiSettings>>(PLUGIN, "api", DEFAULT),
     getPluginValue<number | null>(PLUGIN, "boxSize", null),
     getPluginValue<boolean>(PLUGIN, "pcFlat", false),
     getPluginValue<boolean>(PLUGIN, "pcBoxes", false),
-  ]).then(async ([saved, size, flat, boxed]) => {
+  ]).then(async ([size, flat, boxed]) => {
     if (!flat) {
       // The PC first had boxes: of the size the player set, else 30 (before that setting). Made one list…
       await flattenPc(typeof size === "number" && size > 0 ? size : 30);
@@ -125,20 +127,9 @@ export function loadCreatures() {
     }
     if (!flat || !boxed) await queryClient.invalidateQueries({ queryKey: ["creatures-save"] });
     await import("./trainer").then((m) => m.loadTrainer());
-    useCreatures.setState({
-      loaded: true,
-      api: { base: typeof saved.base === "string" ? saved.base : "", staticFiles: saved.staticFiles === true },
-    });
+    useCreatures.setState({ loaded: true });
   });
   return loading;
-}
-
-export async function setApi(change: Partial<ApiSettings>) {
-  const api = { ...useCreatures.getState().api, ...change };
-  if (api.base.trim()) api.base = normalizeBase(api.base);
-  useCreatures.setState({ api, selected: null, generation: null, entry: null });
-  await setPluginValue(PLUGIN, "api", api);
-  await queryClient.invalidateQueries({ queryKey: [PLUGIN] });
 }
 
 const dexes = new Map<string, Dex>();
@@ -150,9 +141,8 @@ export function dexFor(api: ApiSettings): Dex {
     starter ??= createDex({ base: STARTER_BASE, source: memorySource(buildDex(STARTER, { base: STARTER_BASE, spriteBase: STARTER_SPRITES })) });
     return starter;
   }
-  const key = `${api.base} ${api.staticFiles}`;
-  let dex = dexes.get(key);
-  if (!dex) dexes.set(key, (dex = createDex({ base: api.base, staticFiles: api.staticFiles, source: limitSource(httpSource(), 8) })));
+  let dex = dexes.get(api.base);
+  if (!dex) dexes.set(api.base, (dex = createDex({ base: api.base, staticFiles: "auto", source: limitSource(httpSource(), 8) })));
   return dex;
 }
 
@@ -160,5 +150,5 @@ export const useDex = () => dexFor(useCreatures((s) => s.api));
 /** Query keys start with this, so changing the address starts afresh. */
 export const useDexKey = () => {
   const api = useCreatures((s) => s.api);
-  return [PLUGIN, api.base || "starter", api.staticFiles] as const;
+  return [PLUGIN, api.base || "starter"] as const;
 };

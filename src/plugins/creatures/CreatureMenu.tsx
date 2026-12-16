@@ -14,8 +14,9 @@ import { openDex, refreshSave, shownName, useSave, useSpeciesById } from "./shar
 import { openBagFor, showOwned, useCreatures } from "./state";
 import { PIXEL_CARD } from "./DexEntries";
 import { CommandButton, DeviceCase, PIXEL_FONT, Plate, SMALL_COMMAND } from "./PixelUi";
+import { A_NAME, NAME } from "./name";
 
-export const LOCKED_WHY = "A wild creature is here: your team stays as it is until you fight it or let it go";
+export const LOCKED_WHY = `A wild ${NAME} is here: your team stays as it is until you fight it or let it go`;
 export const TRADING_WHY = "You're trading: your team and PC stay as they are until the trade is over";
 
 /** Why the team and PC can't be rearranged now (a wild creature is out, or a trade), else null. */
@@ -122,10 +123,10 @@ function MenuItems({ creature: c, onRelease }: { creature: PlacedCreature; onRel
   const lastInTeam = where === "team" && !team.some((x) => x.id !== c.id && !x.egg) && !c.egg;
 
   const toTeam: string | null = stuck ?? (team.length >= TEAM_SIZE ? `Your team is full (${TEAM_SIZE})` : null);
-  const outOfTeam = stuck ?? (lastInTeam ? "Your team needs a creature that has hatched" : null);
+  const outOfTeam = stuck ?? (lastInTeam ? `Your team needs ${A_NAME} that has hatched` : null);
   const freeRug = Array.from({ length: DAYCARE_SIZE }, (_, slot) => slot).find((slot) => !inDaycare.some((x) => x.at.slot === slot));
-  const toDaycare = stuck ?? (freeRug === undefined ? "The daycare is full" : lastInTeam ? "Your team needs a creature that has hatched" : null);
-  const releaseWhy = stuck ?? (hatched.length <= 1 ? "It's your only creature" : null);
+  const toDaycare = stuck ?? (freeRug === undefined ? "The daycare is full" : lastInTeam ? `Your team needs ${A_NAME} that has hatched` : null);
+  const releaseWhy = stuck ?? (hatched.length <= 1 ? `It's your only ${NAME}` : null);
 
   return (
     <>

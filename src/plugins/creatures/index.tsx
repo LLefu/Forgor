@@ -10,6 +10,7 @@ import { startPlayers } from "./players";
 import { startDuels } from "./duelState";
 import { startPageHistory } from "./history";
 import { PLUGIN } from "./state";
+import { NAME, Name } from "./name";
 
 /**
  * Creatures (plugin id `creatures`, working name): a creature-collecting game
@@ -20,8 +21,8 @@ import { PLUGIN } from "./state";
  */
 export const creaturesPlugin: Plugin = {
   id: PLUGIN,
-  name: "Creatures",
-  description: "A creature-collecting game next to your work: wild creatures arrive at 8:45, 12:00 and 16:30 on workdays. Choose a starter, battle and catch them, keep a team and a PC, and browse the Dex of the game's API (any API in PokeAPI's format, or the built-in starter set).",
+  name: Name,
+  description: `A collecting game next to your work: wild ${NAME} arrive at 8:45, 12:00 and 16:30 on workdays. Choose a starter, battle and catch them, keep a team and a PC, trade and duel with other players, and browse the Dex.`,
   version: "0.1.0",
   author: "Forgor",
   icon: BallIcon,
@@ -36,7 +37,7 @@ export const creaturesPlugin: Plugin = {
   settings: CreaturesSettings,
   remoteQueries: [PLUGIN],
   pages: {
-    game: { useTab: () => ({ label: "Creatures", icon: BallIcon }), component: () => <GamePage /> },
+    game: { useTab: () => ({ label: Name, icon: BallIcon }), component: () => <GamePage /> },
     // The Dex was its own tab until Dec 2026; it slides up on the Creatures page now. A saved tab opens it there.
     dex: { useTab: () => ({ label: "Dex", icon: BallIcon }), component: () => <DexMoved /> },
   },

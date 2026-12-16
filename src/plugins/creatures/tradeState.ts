@@ -14,6 +14,7 @@ import { teamLocked } from "./encounterState";
 import { SAVE_KEY, speciesName } from "./shared";
 import { NO_LAYER, PLUGIN, dexFor, useCreatures } from "./state";
 import { pluginView } from "../host";
+import { NAME } from "./name";
 
 /**
  * Trading between players (multiplayer, after duels; the user's ask: "the exact same systems as in
@@ -138,8 +139,8 @@ export async function offerCreature(id: string | null) {
   if (useTrade.getState().session?.mine?.creature?.id === id) return;
   const owned = await listOwned();
   const c = owned.find((x) => x.id === id);
-  if (!c) throw new Error("That creature isn't in your save any more.");
-  if (!c.egg && !owned.some((x) => x.id !== id && !x.egg)) throw new Error("You can't trade away your only creature.");
+  if (!c) throw new Error(`That ${NAME} isn't in your save any more.`);
+  if (!c.egg && !owned.some((x) => x.id !== id && !x.egg)) throw new Error(`You can't trade away your only ${NAME}.`);
   if (c.at.place === "daycare") throw new Error("Take it out of the daycare first.");
   const { at: _at, ...creature } = c;
   return sendOffer({ creature });
@@ -408,7 +409,7 @@ const fast = () => localStorage.getItem("forgor.creatures.fast") === "1";
 /** Why you can't trade now (null = you can): for the Trade button. */
 export function whyNotTrade(): string | null {
   if (inBattle()) return "Finish your battle first";
-  if (teamLocked()) return "A wild creature is out";
+  if (teamLocked()) return `A wild ${NAME} is out`;
   return null;
 }
 

@@ -19,6 +19,7 @@ import { reduced } from "./GrassBanner";
 import { useDuels } from "./duelState";
 import { useTrade } from "./tradeState";
 import { CreatureMenu } from "./CreatureMenu";
+import { A_NAME, NAME, Name } from "./name";
 
 /** The daycare's button at the top of the side panel (a dot while an egg waits). */
 export function DeviceDaycareButton() {
@@ -109,7 +110,7 @@ export function DaycarePanel({ owned, locked, onMove }: { owned: PlacedCreature[
             <CommandButton label="Take the Egg" color="#e86838" className={SMALL_COMMAND} disabled={busy} onClick={take} data-testid="daycare-take-egg" />
           </>
         ) : parents.length < 2 ? (
-          <p className="text-[14px] text-(--dev-muted)">Drag two creatures into the house from your team or the PC.</p>
+          <p className="text-[14px] text-(--dev-muted)">Drag two {NAME} into the house from your team or the PC.</p>
         ) : refusal ? (
           <p className="text-[14px]" data-testid="daycare-refusal">
             {refusal}
@@ -316,9 +317,9 @@ export function EggDetail({ creature: c, owned, foreign }: { creature: OwnedCrea
       {!foreign && (
         <p className="text-[13px] leading-snug text-(--dev-muted)" data-testid="egg-time">
           {egg.left <= 0
-            ? "Open the Creatures page to see it hatch."
+            ? `Open the ${Name} page to see it hatch.`
             : inTeam
-              ? `About ${duration(egg.left / pace)} more in your team while Forgor runs${pace > 1 ? " (a creature with Flame Body is warming it)" : ""}.`
+              ? `About ${duration(egg.left / pace)} more in your team while Forgor runs${pace > 1 ? ` (${A_NAME} with Flame Body is warming it)` : ""}.`
               : `It only warms up in your team. About ${duration(egg.left)} there to go.`}
         </p>
       )}

@@ -11,6 +11,7 @@ import { STAT_LABEL } from "./dexInfo";
 import { useSeenOnly } from "./collection";
 import { english, idOf, showInDex, title, useResource } from "./shared";
 import { useCreatures, useDex, useDexKey, type DexSection } from "./state";
+import { Name } from "./name";
 
 /**
  * The Dex's other lists: moves, abilities and natures (PokeAPI's `move`,
@@ -226,7 +227,7 @@ export function EntryPanel({ section, name }: { section: EntrySection; name: str
           <PanelSection title="Facts">
             <Facts rows={[["Generation", <Generation key="g" link={d.generation} />]]} />
           </PanelSection>
-          <CreatureList title="Creatures with it" links={seenOnly(d.pokemon.map((p) => ({ pokemon: p.pokemon, note: p.is_hidden ? "hidden" : undefined })))} />
+          <CreatureList title={`${Name} with it`} links={seenOnly(d.pokemon.map((p) => ({ pokemon: p.pokemon, note: p.is_hidden ? "hidden" : undefined })))} />
           <RawData address={`ability/${d.id}`} data={d} />
         </>
       ) : (

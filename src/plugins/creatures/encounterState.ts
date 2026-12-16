@@ -16,6 +16,7 @@ import { currentWeek, regionsOf, weekPool } from "./regionState";
 import { PLUGIN, dexFor, loadCreatures, useCreatures } from "./state";
 import { SAVE_KEY } from "./shared";
 import { checkDaycare, incubate } from "./daycare";
+import { NAME } from "./name";
 
 /**
  * The drops and the encounters waiting (plugin storage `encounters`). Checked in the main window
@@ -194,7 +195,7 @@ export async function openEncounter() {
     useEncounters.setState((x) => ({ current: found, waiting: Math.max(0, x.waiting - 1) }));
     await save();
   } catch (e) {
-    showError(e, "Couldn't find a wild creature");
+    showError(e, `Couldn't find a wild ${NAME}`);
   } finally {
     useEncounters.setState({ opening: false });
   }

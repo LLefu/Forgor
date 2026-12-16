@@ -40,6 +40,7 @@ import { crackStage } from "./game/breeding";
 import { DaycarePanel, DeviceDaycareButton, EggDetail, HatchLayer } from "./DaycareParts";
 import { MovesSection } from "./MovesSection";
 import { CreatureMenu, ReleaseHost, TRADING_WHY, moveCreature, useLocked } from "./CreatureMenu";
+import { A_NAME, NAME } from "./name";
 
 /**
  * The Team page: your team (6) and the PC (boxes of 60). With nothing saved yet
@@ -130,7 +131,7 @@ function StarterChoice() {
           {layer.mounted && <Dex cover leaving={!layer.open} onGone={layer.gone} />}
           <DeviceCase lights className="flex min-h-0 flex-1 flex-col" data-testid="starter-choice">
             <div className="mb-3 flex h-[26px] items-center gap-2">
-              <Plate className="shrink-0 whitespace-nowrap">Choose your first creature</Plate>
+              <Plate className="shrink-0 whitespace-nowrap">Choose your first {NAME}</Plate>
               <span className="min-w-0 truncate text-[13px] text-white/85">It joins your team at level {STARTER_LEVEL}</span>
             </div>
             <div
@@ -237,7 +238,7 @@ function TrainerPrompt() {
         <Plate className="mb-3">Trainer</Plate>
         <div className={cn(devicePaper, "flex flex-col items-center gap-3 p-5 text-center text-(--dev-text)")}>
           <BallIcon className="size-10" />
-          <p className="text-[15px] leading-snug">What&apos;s your name? Your creatures keep it as their original trainer, also when you trade them.</p>
+          <p className="text-[15px] leading-snug">What&apos;s your name? Your {NAME} keep it as their original trainer, also when you trade them.</p>
           <TrainerNameField value={name} onChange={setName} onEnter={go} />
           <CommandButton label="OK" color="#e86838" className="px-6 py-1.5 text-[16px]" disabled={busy || !cleanTrainerName(name)} onClick={go} data-testid="trainer-ok" />
         </div>
@@ -400,7 +401,7 @@ function TeamAndPc({ owned }: { owned: PlacedCreature[] }) {
         <aside className={ASIDE} data-testid="creatures-aside">
           <DeviceCase lights className="flex min-h-0 flex-1 flex-col">
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <Plate className="min-w-[7.5rem] flex-1 whitespace-nowrap">{dexOpen ? "Dex" : playersOpen ? "Player" : viewing ? "Their offer" : receiver ? "Your creature" : bagOpen ? "Bag" : shopOpen ? "Shop" : daycareOpen && !fighting ? "Daycare" : peek ? "Dex entry" : fighting ? "In battle" : "Your creature"}</Plate>
+              <Plate className="min-w-[7.5rem] flex-1 whitespace-nowrap">{dexOpen ? "Dex" : playersOpen ? "Player" : viewing ? "Their offer" : receiver ? `Your ${NAME}` : bagOpen ? "Bag" : shopOpen ? "Shop" : daycareOpen && !fighting ? "Daycare" : peek ? "Dex entry" : fighting ? "In battle" : `Your ${NAME}`}</Plate>
               <DeviceDaycareButton />
               <DeviceShopButton />
               <DeviceBagButton />
@@ -1090,7 +1091,7 @@ function NothingPicked() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-(--dev-text)" data-testid="creature-empty">
       <BallIcon className="size-12 opacity-50 grayscale" />
-      <div className="text-[20px] font-semibold">Select a creature</div>
+      <div className="text-[20px] font-semibold">Select {A_NAME}</div>
       <p className="text-[13px] text-(--dev-muted)">Pick one from your team or the PC to see it here.</p>
     </div>
   );

@@ -4,6 +4,7 @@ import { moonName, moonPhase, skyBody, type TimeOfDay } from "./game/time";
 import { CommandButton, PIXEL_FONT, pixelBox } from "./PixelUi";
 import { RegionLandmarks, hazed, sceneryOf } from "./RegionScenery";
 import { useWeek } from "./regionState";
+import { NAME } from "./name";
 
 /**
  * The "something is in the grass" banner, in the battle screen's pixel look:
@@ -396,7 +397,7 @@ export const BANNER_HEIGHT = 132;
 /** The region label's tooltip: what the week means for the grass. */
 function weekTitle(week: NonNullable<ReturnType<typeof useWeek>>) {
   const where = week.regions.map((r) => r.title).join(" & ");
-  return `${week.generation.title}${where ? ` (${where})` : ""} until Monday: only its creatures${where ? " and its regional forms" : ""} are in the grass. A new generation every week.`;
+  return `${week.generation.title}${where ? ` (${where})` : ""} until Monday: only its ${NAME}${where ? " and its regional forms" : ""} are in the grass. A new generation every week.`;
 }
 
 /**
@@ -420,7 +421,7 @@ export function GrassBanner({ waiting, searching, onOpen }: { waiting: number; s
     });
   }, [waiting, searching, calm]);
 
-  const text = searching ? "Looking in the grass…" : waiting === 1 ? "Something is moving in the grass!" : `${waiting} wild creatures wait in the grass!`;
+  const text = searching ? "Looking in the grass…" : waiting === 1 ? "Something is moving in the grass!" : `${waiting} wild ${NAME} wait in the grass!`;
   return (
     <GrassScene sceneRef={layer} height={BANNER_HEIGHT} data-testid={searching ? "encounter-searching" : calm ? "encounter-calm" : "encounter-waiting"}>
       <div className="relative z-10 flex items-start gap-3 p-3">

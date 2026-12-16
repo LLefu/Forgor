@@ -11,6 +11,7 @@ import { useCreatures } from "./state";
 import type { Presence, SessionKind } from "@/platform/creatureDuels";
 import { TradeScreen } from "./TradeParts";
 import { useTrade } from "./tradeState";
+import { Name } from "./name";
 
 /**
  * Duels on the Creatures page: a challenge to you (Accept / Decline), yours waiting for an answer
@@ -139,7 +140,7 @@ export function PresenceDot({ status, className }: { status: Presence | undefine
     <span
       className={cn("inline-block size-2.5 shrink-0 border-2 border-[#283040]", className)}
       style={{ background: status === "online" ? "#48c858" : "#f0a030" }}
-      title={status === "online" ? "Online: on the Creatures page" : "Away: in Forgor, not on the Creatures page"}
+      title={status === "online" ? `Online: on the ${Name} page` : `Away: in Forgor, not on the ${Name} page`}
       data-testid="player-presence"
       data-status={status}
     />

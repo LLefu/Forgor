@@ -8,6 +8,7 @@ import { formatSteps, stepTexts, type Step } from "./log";
 import { fieldOf, type FieldState, type ShowdownField } from "./field";
 import { countLines, newTallyState, type TallyState } from "./tally";
 import type { BattleTally } from "../game/tally";
+import { NAME } from "../name";
 
 /**
  * A battle against a wild creature, run by Pokémon Showdown's engine
@@ -448,7 +449,7 @@ export class WildBattle {
     if (phase !== "choose" && phase !== "switch") throw new Error("You can't switch now.");
     const at = this.battle.p1.pokemon.findIndex((p) => p.m.forgorId === id);
     const p = this.battle.p1.pokemon[at];
-    if (!p || p.fainted || p.hp <= 0) throw new Error("That creature can't battle.");
+    if (!p || p.fainted || p.hp <= 0) throw new Error(`That ${NAME} can't battle.`);
     if (p === this.battle.p1.active[0]) throw new Error("It's already battling.");
     if (phase === "switch") {
       this.battle.choose("p1", `switch ${at + 1}`);
@@ -538,7 +539,7 @@ export class WildBattle {
     if (this.phase !== "choose") throw new Error("You can't use that now.");
     const p = this.battle.p1.pokemon.find((x) => x.m.forgorId === id);
     const f = p && this.fighters.get(id);
-    if (!p || !f) throw new Error("That creature isn't in this battle.");
+    if (!p || !f) throw new Error(`That ${NAME} isn't in this battle.`);
     const fainted = p.fainted || p.hp <= 0;
     const status = !fainted && p.status && isStatus(p.status) ? p.status : null;
     const moves = f.creature.moves.map((m) => {

@@ -16,6 +16,7 @@ import { teamLocked } from "./encounterState";
 import { playerKey, syncPlayer, usePlayers } from "./players";
 import { pluginView } from "../host";
 import { beginTrade, onTradeEvent, onTradeRow, pollTrade, recoverTrades, tradeRunning, useTrade } from "./tradeState";
+import { NAME } from "./name";
 
 /**
  * Duels between players (multiplayer, step 2; the user's design, Dec 2026). You challenge someone
@@ -182,7 +183,7 @@ async function pollDuel() {
 export async function challenge(opponent: string, kind: "duel" | "trade" = "duel") {
   if (!me) throw new Error("Duels aren't connected yet.");
   if (inBattle()) throw new Error("Finish your battle first.");
-  if (kind === "trade" && teamLocked()) throw new Error("A wild creature is out: fight it or let it go first.");
+  if (kind === "trade" && teamLocked()) throw new Error(`A wild ${NAME} is out: fight it or let it go first.`);
   if (busyLinking()) throw new Error("You're already in a duel or a trade, or have a request waiting.");
   if (!(await listOwned()).some((c) => c.at.place === "team" && !c.egg)) throw new Error("You need a team first.");
   const row = await duelsApi().challenge(me, opponent, apiId(), kind);
@@ -202,11 +203,11 @@ export async function answerChallenge(accept: boolean) {
   dismissNotice(`duel:${row.id}`);
   if (accept) {
     if (inBattle()) throw new Error("Finish your battle first.");
-    if (row.kind === "trade" && teamLocked()) throw new Error("A wild creature is out: fight it or let it go first.");
+    if (row.kind === "trade" && teamLocked()) throw new Error(`A wild ${NAME} is out: fight it or let it go first.`);
     if (row.api !== apiId()) {
       await duelsApi().answer(me, row.id, false).catch(() => {});
       useDuels.setState({ incoming: null });
-      throw new Error(`You play with different creature data (Creatures settings → API), so you can't ${row.kind === "trade" ? "trade" : "duel"}.`);
+      throw new Error(`You and they play with different ${NAME} data (different Forgor builds), so you can't ${row.kind === "trade" ? "trade" : "duel"}.`);
     }
   }
   useDuels.setState({ incoming: null });
