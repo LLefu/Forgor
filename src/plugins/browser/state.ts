@@ -388,9 +388,15 @@ export const go = (id: string, to: "back" | "forward" | "reload" | "stop") => {
   void browserViewGo(id, to).catch((e) => showError(e, "Browser"));
 };
 
-/** The tab's page was placed for the first time (it exists now). */
+/**
+ * The tab's page was placed for the first time (it exists now). A tab closed while that first place was still
+ * making its webview was passed by `followTabs` (not started yet): its webview is closed now, or it stayed parked
+ * with its page's process until the plugin next started.
+ */
 export function markStarted(id: string) {
-  if (get().tabs[id] && !get().tabs[id].started) patch(id, { started: true });
+  const tab = get().tabs[id];
+  if (!tab || tab.closedAt) return void closeBrowserView(id).catch(() => {});
+  if (!tab.started) patch(id, { started: true });
 }
 
 export function focusAddress(id: string) {
