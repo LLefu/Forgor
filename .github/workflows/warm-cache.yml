@@ -9,7 +9,9 @@ name: Warm release cache
 #
 # Runs when Rust dependencies or build settings change, and daily: a new stable
 # Rust changes the key, and GitHub drops caches unused for 7 days (a daily
-# restore counts as use; with an exact hit the build is skipped).
+# restore counts as use; with an exact hit the build is skipped). Release commits
+# ("Release v…") are skipped: their version bump touches Cargo.toml/Cargo.lock, but
+# the release has already restored the cache and the daily run refreshes it.
 
 on:
   push:
@@ -31,6 +33,7 @@ concurrency:
 
 jobs:
   warm:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Release v') }}
     strategy:
       fail-fast: false
       matrix:

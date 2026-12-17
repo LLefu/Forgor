@@ -1,8 +1,8 @@
 name: CI
 
+# Pull requests only: pushes to develop (and every other branch) run the same tests
+# in Build check, and main only ever gets develop's commits plus the release bump.
 on:
-  push:
-    branches: [main]
   pull_request:
 
 jobs:
