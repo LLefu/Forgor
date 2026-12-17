@@ -14,7 +14,7 @@ export const keeperPlugin: Plugin = {
   id: "keeper",
   name: "Keeper",
   description: "Adds Keeper's web vault to the browser's toolbar, with several accounts side by side (your own and clients'), each staying signed in.",
-  version: "1.0.0",
+  version: "1.0.1",
   author: "Forgor",
   icon: Vault,
   favicon: keeperFavicon,

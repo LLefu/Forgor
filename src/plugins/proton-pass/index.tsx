@@ -14,7 +14,7 @@ export const protonPassPlugin: Plugin = {
   id: "proton-pass",
   name: "Proton Pass",
   description: "Fills sign-in fields in the Browser's tabs from your Proton Pass logins, like its extension: pick a login in the popup under the field. One-time codes too. Adds Proton Pass to the browser's toolbar. Needs Proton Pass's command line (pass-cli).",
-  version: "1.0.0",
+  version: "1.0.1",
   author: "Forgor",
   icon: KeyRound,
   favicon: protonFavicon,
