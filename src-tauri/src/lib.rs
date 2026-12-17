@@ -176,6 +176,8 @@ pub fn run() {
             snapshot::webview_snapshot,
             snapshot::webview_snapshot_forget,
             snapshot::webview_shown,
+            snapshot::webview_has_focus,
+            snapshot::webview_focus_back,
             plugin_model::model_complete,
             plugin_model::model_cancel,
             presence::work_presence,

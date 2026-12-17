@@ -75,6 +75,65 @@ pub async fn webview_shown(app: AppHandle, webview: Webview, label: String, show
     set_alpha(&view, if shown { 1.0 } else { 0.0 })
 }
 
+/// Whether that child webview has the keyboard (first responder in its window). Asked when a menu,
+/// tooltip or notice starts covering it: hiding it gives the keyboard to Forgor's page, and up to
+/// Dec 2026 it never came back (typing in Gmail after a notice went nowhere).
+#[tauri::command]
+pub async fn webview_has_focus(app: AppHandle, webview: Webview, label: String) -> Result<bool, String> {
+    crate::access::only_main(&webview)?;
+    if !known(&label) {
+        return Err("Unknown view.".into());
+    }
+    let Some(view) = app.get_webview(&label) else { return Ok(false) };
+    Ok(has_focus(&view))
+}
+
+/// Gives the keyboard back to that child webview once the cover is gone (the page checks that it had
+/// it, and that the person didn't click into Forgor's page meanwhile). Never makes the window key.
+#[tauri::command]
+pub async fn webview_focus_back(app: AppHandle, webview: Webview, label: String) -> Result<(), String> {
+    crate::access::only_main(&webview)?;
+    if !known(&label) {
+        return Err("Unknown view.".into());
+    }
+    let Some(view) = app.get_webview(&label) else { return Ok(()) };
+    // wry's focus: the webview becomes its window's first responder (macOS).
+    view.set_focus().map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn has_focus(view: &Webview) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = view.with_webview(move |wv| {
+        use objc2::runtime::{AnyObject, Bool};
+        use objc2::{msg_send, sel};
+        // SAFETY: on macOS `inner()` is the WKWebView (an NSView); NSWindow's firstResponder and
+        // NSView's isDescendantOf:, on the main thread. The responder may not be a view (the window).
+        let focused = unsafe {
+            let web = &*(wv.inner() as *const AnyObject);
+            let window: *mut AnyObject = msg_send![web, window];
+            !window.is_null() && {
+                let responder: *mut AnyObject = msg_send![&*window, firstResponder];
+                !responder.is_null() && {
+                    let is_view: Bool = msg_send![&*responder, respondsToSelector: sel!(isDescendantOf:)];
+                    is_view.as_bool() && {
+                        let inside: Bool = msg_send![&*responder, isDescendantOf: web];
+                        inside.as_bool()
+                    }
+                }
+            }
+        };
+        let _ = tx.send(focused);
+    });
+    asked.is_ok() && rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap_or(false)
+}
+
+/// Elsewhere a covered webview isn't pictured, and its focus isn't known: left as it was.
+#[cfg(not(target_os = "macos"))]
+fn has_focus(_view: &Webview) -> bool {
+    false
+}
+
 #[cfg(target_os = "macos")]
 fn set_alpha(view: &Webview, alpha: f64) -> Result<(), String> {
     view.with_webview(move |wv| {

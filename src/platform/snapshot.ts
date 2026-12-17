@@ -19,3 +19,9 @@ export const forgetWebviewSnapshot = (label: WebviewLabel): Promise<void> => (is
 
 /** Shows or hides a child webview where it is (macOS: its alpha), so it can come back invisible and appear once drawn. */
 export const setWebviewShown = (label: WebviewLabel, shown: boolean): Promise<void> => (isTauri() ? invoke("webview_shown", { label, shown }) : Promise.resolve());
+
+/** Whether a child webview has the keyboard (macOS; false elsewhere). */
+export const webviewHasFocus = (label: WebviewLabel): Promise<boolean> => (isTauri() ? invoke<boolean>("webview_has_focus", { label }) : Promise.resolve(false));
+
+/** Gives the keyboard back to a child webview (after a menu or notice covered it). */
+export const focusWebviewBack = (label: WebviewLabel): Promise<void> => (isTauri() ? invoke("webview_focus_back", { label }) : Promise.resolve());

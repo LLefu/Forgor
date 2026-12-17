@@ -1,7 +1,7 @@
 import { useEffect, useMemo, type RefObject } from "react";
 import { MAIN_WINDOW, useUI } from "@/app/store";
 import { showError } from "@/components/Toasts";
-import { forgetWebviewSnapshot, setWebviewShown, snapshotWebview, type WebviewLabel } from "@/platform/snapshot";
+import { focusWebviewBack, forgetWebviewSnapshot, setWebviewShown, snapshotWebview, webviewHasFocus, type WebviewLabel } from "@/platform/snapshot";
 import { isTauri } from "@/platform/env";
 import { isMac } from "@/lib/keys";
 
@@ -118,6 +118,24 @@ export function useWebviewPlacement(
     let alphaOff = false;
     let shot: HTMLImageElement | null = null;
     let alive = true;
+    // The keyboard: hiding the webview gives it to Forgor's page (Rust `focus_page`). It goes back when the
+    // cover ends if the webview had it, unless the person clicked into the page (not the menu) meanwhile or
+    // something there took it (a field). Up to Dec 2026 it never came back.
+    let refocus = false;
+    let clickedSince = false;
+    let activeAtCover: Element | null = null;
+    const giveFocusBack = () => {
+      const wanted = refocus && !clickedSince;
+      refocus = false;
+      const active = doc.activeElement;
+      const field = active instanceof HTMLElement && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
+      if (wanted && alive && !field && (active === activeAtCover || active === doc.body || !active)) void focusWebviewBack(label).catch(() => {});
+    };
+    const clickedPage = (e: PointerEvent) => {
+      const target = e.target instanceof Element ? e.target : null;
+      // The menu itself, or the picture standing in for the webview, isn't the page.
+      if (!target?.closest(selector) && !el.contains(target)) clickedSince = true;
+    };
     // What the last place sent (or is sending): the same again is skipped. The page's body changes about
     // 27 times a minute (a sidebar's animation, toasts), and every change sent a whole place before Dec 2026.
     // Null = the next one goes whatever it is: after a hide, a failed place, a window focus or resize.
@@ -169,10 +187,15 @@ export function useWebviewPlacement(
       if (hidden || shooting || revealing) return;
       shooting = true;
       try {
+        const hadFocus = webviewHasFocus(label).catch(() => false);
+        activeAtCover = doc.activeElement;
+        clickedSince = false;
         const src = await Promise.race([snapshotWebview(label).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), SNAPSHOT_WAIT))]);
         if (!alive || !covered()) return;
         if (src) await showShot(src);
         if (!alive || !covered()) return dropShot();
+        // Asked before the hide moves the keyboard to the page.
+        refocus = await hadFocus;
         lastPlaced = null;
         await hide();
         hidden = true;
@@ -229,6 +252,7 @@ export function useWebviewPlacement(
         await setShown(true);
         alphaOff = false;
         hidden = false;
+        if (!covered()) giveFocusBack();
       } catch (e) {
         await setShown(true).catch(() => {});
         alphaOff = false;
@@ -253,6 +277,7 @@ export function useWebviewPlacement(
     if (el.parentElement) resize.observe(el.parentElement);
     win.addEventListener("resize", placeAgain);
     win.addEventListener("focus", placeAgain);
+    doc.addEventListener("pointerdown", clickedPage, true);
     const refresh = refreshEvery ? win.setInterval(placeAgain, refreshEvery) : 0;
     // Dialogs and menus portal into <body>: hide the webview while one covers it.
     // Our own picture going in or out isn't a reason to look again, nor are attribute changes outside overlays
@@ -273,6 +298,7 @@ export function useWebviewPlacement(
       overlays.disconnect();
       win.removeEventListener("resize", placeAgain);
       win.removeEventListener("focus", placeAgain);
+      doc.removeEventListener("pointerdown", clickedPage, true);
       dropShot();
       // Left mid-reveal it would stay invisible: hidden (parked) and shown again for next time, in its turn.
       void hide(() => alphaOff).catch(showError);
