@@ -4,7 +4,7 @@ import type { Todo } from "@/data/types";
  * Finding what a question is about, before the language model sees anything:
  * the model only reads what this hands it (a small model is good at reading,
  * not at searching). Measured on a test workspace with 150 distractor notes
- * (see the plugin's README section in CLAUDE.md): word search alone found
+ * (see context/ai.md, "AI chat"): word search alone found
  * 25/31 expected sources, with search by meaning 31/31.
  *
  * - Notes are split into sections ("## …"); a meeting's decisions come along
