@@ -313,6 +313,11 @@ pub(crate) async fn sign_in(p: &Provider) -> Result<TokenResponse, String> {
     })
 }
 
+/// The cached access token for this key, while it isn't about to run out.
+fn cached(key: &str) -> Option<AccessToken> {
+    tokens().lock().unwrap_or_else(|e| e.into_inner()).get(key).filter(|t| t.expires_at > now_ms() + MARGIN_MS).cloned()
+}
+
 pub(crate) fn sign_ins() -> &'static tauri::async_runtime::Mutex<()> {
     static LOCK: OnceLock<tauri::async_runtime::Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(Default::default)
@@ -325,12 +330,15 @@ pub(crate) fn sign_ins() -> &'static tauri::async_runtime::Mutex<()> {
 pub async fn oauth_token(plugin: String, provider: Provider, interactive: bool) -> Result<Option<AccessToken>, String> {
     let key = key(&plugin, &provider)?;
     checked_url(&provider.token_url, "token address")?;
+    // A cached token doesn't wait for someone else's sign-in in the browser.
+    if let Some(t) = cached(&key) {
+        return Ok(Some(t));
+    }
     // One at a time: two calls at once would both refresh, or open the browser twice.
     let _one = sign_ins().lock().await;
-    if let Some(t) = tokens().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
-        if t.expires_at > now_ms() + MARGIN_MS {
-            return Ok(Some(t.clone()));
-        }
+    // Another call may have refreshed it while this one waited.
+    if let Some(t) = cached(&key) {
+        return Ok(Some(t));
     }
     if let Some(refresh) = secrets::read(key.clone())? {
         match token_request(&provider, vec![("grant_type", "refresh_token"), ("refresh_token", &refresh)]).await {
