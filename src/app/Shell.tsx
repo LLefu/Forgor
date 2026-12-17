@@ -4,6 +4,7 @@ import { AppWindows, useHostWindow } from "./windows";
 import { onAllWindows } from "./allWindows";
 import { useMiddleClickLinks } from "./middleClick";
 import { useIncomingLinks } from "./incomingLinks";
+import { useAppLinks } from "./appLinks";
 import { useCleanCopy } from "./cleanCopy";
 import { Sidebar, SidebarRail } from "./Sidebar";
 import { installPluginErrorListeners } from "@/plugins/listeners";
@@ -51,6 +52,7 @@ export function Shell({ platform }: { platform: Platform }) {
   // Middle click on a web link: a new tab (Forgor's pages and the sites' tabs).
   useMiddleClickLinks();
   useIncomingLinks();
+  useAppLinks();
   // Copying in dark mode: no light text colors in what other apps paste.
   useCleanCopy();
 

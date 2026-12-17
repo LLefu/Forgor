@@ -17,7 +17,6 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
 use crate::access::only_main;
 
-use crate::slack_view::open_outside;
 
 const PREFIX: &str = "keeper-";
 
@@ -54,12 +53,12 @@ fn keeper_site(url: &Url) -> bool {
             .any(|d| host == *d || host.ends_with(&format!(".{d}")))
 }
 
-fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
+fn navigation_allowed(app: &AppHandle, label: &str, url: &Url) -> bool {
     match url.scheme() {
         // Keeper, and a company's sign-in pages on the way (Microsoft, Google, Okta…).
         "https" | "about" | "blob" | "data" => true,
         _ => {
-            open_outside(app, url);
+            crate::app_links::elsewhere(app, label, None, url);
             false
         }
     }
@@ -117,11 +116,12 @@ fn ensure(app: &AppHandle, account: &str, region: &str) -> Result<Webview, Strin
     let nav_app = app.clone();
     let popup_app = app.clone();
     let popup_label = name.clone();
+    let nav_label = name.clone();
     let load_account = account.to_string();
     let mut builder = WebviewBuilder::new(&name, WebviewUrl::External(home))
         .devtools(cfg!(debug_assertions))
         .disable_drag_drop_handler()
-        .on_navigation(move |url| navigation_allowed(&nav_app, url))
+        .on_navigation(move |url| navigation_allowed(&nav_app, &nav_label, url))
         .on_page_load(move |view, payload| {
             if let tauri::webview::PageLoadEvent::Finished = payload.event() {
                 let text = lock(&SEARCH).as_ref().and_then(|m| m.get(&load_account).cloned()).unwrap_or_default();
@@ -139,7 +139,7 @@ fn ensure(app: &AppHandle, account: &str, region: &str) -> Result<Webview, Strin
                     let _ = view.navigate(url);
                 }
             } else {
-                open_outside(&popup_app, &url);
+                crate::app_links::elsewhere(&popup_app, &popup_label, None, &url);
             }
             tauri::webview::NewWindowResponse::Deny
         })

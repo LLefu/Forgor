@@ -721,8 +721,9 @@ fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Valu
 }
 
 /// Slack and whatever it signs in through (Google, Okta, Microsoft…) stay in
-/// the webview; the page's signals go to the app; other schemes (mailto…)
-/// open outside, except `slack://` (it would start Slack's own app).
+/// the webview; the page's signals go to the app; other schemes (mailto, another
+/// app's link, asked first: app_links.rs) open outside, except `slack://` (it
+/// would start Slack's own app).
 fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
     if crate::middle_click::handle(app, LABEL, url) {
         return false;
@@ -738,9 +739,10 @@ fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
     }
     match url.scheme() {
         "https" | "about" | "blob" | "data" => true,
+        // Slack's own app (its stopover page tries it by itself): never.
         "slack" => false,
         _ => {
-            open_outside(app, url);
+            crate::app_links::elsewhere(app, LABEL, None, url);
             false
         }
     }
@@ -837,7 +839,7 @@ fn pop_out(app: &AppHandle, features: tauri::webview::NewWindowFeatures) -> Resu
                 load_in_tab(&link_app, url);
                 return tauri::webview::NewWindowResponse::Deny;
             }
-            open_outside(&link_app, &url);
+            crate::app_links::elsewhere(&link_app, LABEL, None, &url);
             tauri::webview::NewWindowResponse::Deny
         })
         .on_document_title_changed(|window, title| {
@@ -907,7 +909,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
                 }
                 NewWindow::Outside => {}
             }
-            open_outside(&popup_app, &url);
+            crate::app_links::elsewhere(&popup_app, LABEL, None, &url);
             tauri::webview::NewWindowResponse::Deny
         });
     if let Some(ua) = user_agent() {

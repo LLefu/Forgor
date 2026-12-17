@@ -225,7 +225,7 @@ fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
     match url.scheme() {
         "https" | "about" | "blob" | "data" => true,
         _ => {
-            open_outside(app, url);
+            crate::app_links::elsewhere(app, LABEL, None, url);
             false
         }
     }
@@ -266,7 +266,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)
         // Links in mail, Gmail's pop-outs, printing: the browser.
         .on_new_window(move |url, _| {
-            open_outside(&popup_app, &url);
+            crate::app_links::elsewhere(&popup_app, LABEL, None, &url);
             tauri::webview::NewWindowResponse::Deny
         });
     // Chrome's on macOS: Google's sign-in refuses browsers it doesn't know

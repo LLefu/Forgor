@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS: Settings = {
   listColumns: true,
   previewTabs: true,
   linksInForgor: true,
+  appLinksAllowed: {},
   /** Days a completed todo stays before it goes to the Trash (the name is from when it went to the Archive). */
   archiveAfterDays: 7,
   vaultPath: null,

@@ -1,5 +1,6 @@
 import { isTauri } from "./env";
 import { onTauriEvent } from "./events";
+import { fakeAppLinks } from "./appLinks";
 import type { WebviewLabel } from "./snapshot";
 
 /**
@@ -112,6 +113,10 @@ export const fakeBrowser = {
   /** As if a key of the browser's was pressed in the page. */
   press(tab: string, id: BrowserCommand) {
     emit({ kind: "command", tab, id });
+  },
+  /** As if the page in `tab` asked to open another app's link (`zoommtg://…`): the tab's bar asks (platform/appLinks.ts). */
+  appLink(tab: string, url: string): number | null {
+    return fakeAppLinks.ask(`browser-${tab}`, url, { tab, site: siteOf(fakeBrowser.pages[tab]?.url ?? "") });
   },
   /** As if a link in `tab` asked for a new tab (`background`: middle-clicked). */
   link(tab: string, url: string, background = false) {

@@ -12,7 +12,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
 use crate::access::only_main;
 
-use crate::slack_view::{open_outside, user_agent};
+use crate::slack_view::user_agent;
 
 const LABEL: &str = "hubspot";
 const HOME: &str = "https://app.hubspot.com/";
@@ -192,7 +192,7 @@ fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Valu
     }
 }
 
-/// Web pages load here; other schemes (mailto…) open outside.
+/// Web pages load here; other schemes (mailto, an app's link…) open outside (app links ask first: app_links.rs).
 fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
     if crate::middle_click::handle(app, LABEL, url) {
         return false;
@@ -212,7 +212,7 @@ fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
             false
         }
         _ => {
-            open_outside(app, url);
+            crate::app_links::elsewhere(app, LABEL, None, url);
             false
         }
     }
@@ -257,7 +257,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
                         let _ = view.navigate(url);
                     });
                 }
-                _ => open_outside(&popup_app, &url),
+                _ => crate::app_links::elsewhere(&popup_app, LABEL, None, &url),
             }
             tauri::webview::NewWindowResponse::Deny
         });

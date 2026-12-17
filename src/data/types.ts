@@ -138,6 +138,12 @@ export interface Settings {
   previewTabs: boolean;
   /** Slack and Gmail links open in Forgor's own tabs while that plugin is on (app/links.ts); off: in the browser. */
   linksInForgor: boolean;
+  /**
+   * Sites in Forgor's own webviews (Slack, Gmail, Calendar, Meet, T3 Code, Hubspot, Proton Pass, Keeper)
+   * that may open another app's links without asking (site → schemes, app/appLinks.ts). Browser tabs keep
+   * theirs in the Browser plugin's `permissions`.
+   */
+  appLinksAllowed: Record<string, string[]>;
   archiveAfterDays: number;
   vaultPath: string | null;
   upcomingDays: number;

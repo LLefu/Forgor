@@ -395,7 +395,7 @@ fn navigation_allowed(app: &AppHandle, from: &str, url: &Url) -> bool {
     match url.scheme() {
         "https" | "about" | "blob" | "data" => true,
         _ => {
-            open_outside(app, url);
+            crate::app_links::elsewhere(app, from, None, url);
             false
         }
     }
@@ -448,7 +448,7 @@ fn ensure_calendar(app: &AppHandle) -> Result<Webview, String> {
             match meet_in(url.as_str()) {
                 Some(meet) => to_meet_tab(&popup_app, meet),
                 None if url.scheme() == "about" => {}
-                None => open_outside(&popup_app, &url),
+                None => crate::app_links::elsewhere(&popup_app, CALENDAR, None, &url),
             }
             tauri::webview::NewWindowResponse::Deny
         });
@@ -501,7 +501,7 @@ fn ensure_meet(app: &AppHandle, url: &str) -> Result<(Webview, bool), String> {
         // The page's own alert/confirm/prompt (Tauri's dialog plugin answered confirm with yes).
         .initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)
         .on_new_window(move |url, _| {
-            open_outside(&popup_app, &url);
+            crate::app_links::elsewhere(&popup_app, MEET, None, &url);
             tauri::webview::NewWindowResponse::Deny
         });
     if let Some(ua) = meet_user_agent() {

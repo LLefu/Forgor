@@ -26,6 +26,7 @@ import { fakeSlack, fakeSlackLinks } from "@/platform/slackView";
 import { fakeOpenedWindows } from "@/platform/os";
 import { fakeHubspot } from "@/platform/hubspot";
 import { fakeBrowser } from "@/platform/browser";
+import { fakeAppLinks } from "@/platform/appLinks";
 import { fakeMiddleClick } from "@/platform/middleClick";
 import { fakeDefaultBrowser } from "@/platform/defaultBrowser";
 import { fakeDownloads } from "@/platform/downloads";
@@ -71,6 +72,7 @@ export default function App() {
             fakeOpenedWindows,
             fakeHubspot,
             fakeBrowser,
+            fakeAppLinks,
             fakeMiddleClick,
             fakeDefaultBrowser,
             fakeDownloads,

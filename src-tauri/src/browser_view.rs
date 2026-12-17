@@ -23,7 +23,6 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
 use crate::access::only_main;
 
-use crate::slack_view::open_outside;
 
 const PREFIX: &str = "browser-";
 const EVENT: &str = "browser://event";
@@ -577,6 +576,14 @@ impl From {
             From::Tab(tab) | From::PopUp { tab, .. } => tab,
         }
     }
+
+    /// The webview's label.
+    fn label(&self) -> String {
+        match self {
+            From::Tab(tab) => format!("{PREFIX}{tab}"),
+            From::PopUp { label, .. } => label.clone(),
+        }
+    }
 }
 
 /// How many links may ask for a new tab within `OPEN_WINDOW` (a page could otherwise open tabs without end).
@@ -654,7 +661,8 @@ fn focus_main(app: &AppHandle) {
     }
 }
 
-/// Web pages load; `forgor-browser:` is the page asking Forgor something; mail links open outside.
+/// Web pages load; `forgor-browser:` is the page asking Forgor something; mail links open outside;
+/// another app's link (Zoom, Teams…) is asked about in the tab's bar first (app_links.rs).
 fn navigation_allowed(app: &AppHandle, from: &From, url: &Url) -> bool {
     match url.scheme() {
         "https" | "http" | "about" | "blob" | "data" => true,
@@ -665,7 +673,7 @@ fn navigation_allowed(app: &AppHandle, from: &From, url: &Url) -> bool {
             false
         }
         _ => {
-            open_outside(app, url);
+            crate::app_links::elsewhere(app, &from.label(), Some(from.tab()), url);
             false
         }
     }
@@ -674,7 +682,8 @@ fn navigation_allowed(app: &AppHandle, from: &From, url: &Url) -> bool {
 /// A new window a page asked for. With a size it's a pop-up (a sign-in
 /// window): a real window made with the settings WebKit hands us, so the page
 /// that opened it keeps its handle on it. Anything else is a link for a new tab.
-fn new_window(app: &AppHandle, tab: &str, url: Url, features: tauri::webview::NewWindowFeatures) -> tauri::webview::NewWindowResponse<tauri::Wry> {
+fn new_window(app: &AppHandle, from: &From, url: Url, features: tauri::webview::NewWindowFeatures) -> tauri::webview::NewWindowResponse<tauri::Wry> {
+    let tab = from.tab();
     if features.size().is_some() {
         match pop_up(app, tab, features) {
             Ok(window) => return tauri::webview::NewWindowResponse::Create { window },
@@ -686,7 +695,7 @@ fn new_window(app: &AppHandle, tab: &str, url: Url, features: tauri::webview::Ne
             emit(app, BrowserEvent::NewTab { tab: tab.into(), url: url.to_string(), background: false });
         }
     } else {
-        open_outside(app, &url);
+        crate::app_links::elsewhere(app, &from.label(), Some(tab), &url);
     }
     tauri::webview::NewWindowResponse::Deny
 }
@@ -696,9 +705,9 @@ fn pop_up(app: &AppHandle, tab: &str, features: tauri::webview::NewWindowFeature
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
     let label = format!("browser-pop-up-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let from = From::PopUp { label: label.clone(), tab: tab.to_string() };
+    let link_from = From::PopUp { label: label.clone(), tab: tab.to_string() };
     let nav_app = app.clone();
     let link_app = app.clone();
-    let link_tab = tab.to_string();
     let mut builder = tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::External("about:blank".parse().map_err(|e: url::ParseError| e.to_string())?))
         .window_features(features)
         .title("Browser")
@@ -707,7 +716,7 @@ fn pop_up(app: &AppHandle, tab: &str, features: tauri::webview::NewWindowFeature
         .disable_drag_drop_handler()
         .on_navigation(move |url| navigation_allowed(&nav_app, &from, url))
         .on_download(crate::downloads::handler(app.clone(), "Browser"))
-        .on_new_window(move |url, features| new_window(&link_app, &link_tab, url, features))
+        .on_new_window(move |url, features| new_window(&link_app, &link_from, url, features))
         .on_document_title_changed(|window, title| {
             let _ = window.set_title(if title.trim().is_empty() { "Browser" } else { &title });
         });
@@ -762,7 +771,7 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>, private: bool) -> Result
         })
         .on_navigation(move |url| navigation_allowed(&nav_app, &from, url))
         .on_download(crate::downloads::handler(app.clone(), "Browser"))
-        .on_new_window(move |url, features| new_window(&popup_app, &popup_id, url, features));
+        .on_new_window(move |url, features| new_window(&popup_app, &From::Tab(popup_id.clone()), url, features));
     if let Some(ua) = user_agent() {
         builder = builder.user_agent(&ua);
     }
@@ -845,6 +854,7 @@ fn close(app: &AppHandle, id: &str) {
     tabs().remove(id);
     crate::browser_page::forget_tab(app, id);
     crate::adblock::forget_tab(id);
+    crate::app_links::forget_tab(id);
     let Ok(label) = label_of(id) else { return };
     crate::snapshot::forget(&label);
     if let Some(view) = app.get_webview(&label) {

@@ -1,6 +1,7 @@
 mod access;
 mod code_view;
 mod disclaim;
+mod app_links;
 mod default_browser;
 mod downloads;
 mod exact;
@@ -304,6 +305,8 @@ pub fn run() {
             downloads::downloads_list,
             downloads::downloads_forget,
             links::open_links_window,
+            app_links::app_link_answer,
+            app_links::app_link_pending,
             default_browser::default_browser_status,
             default_browser::default_browser_set,
             default_browser::default_browser_take,

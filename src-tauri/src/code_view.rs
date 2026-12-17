@@ -540,13 +540,12 @@ fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
         "http" | "https" if matches!(url.host_str(), Some("127.0.0.1" | "localhost")) => true,
         "about" | "blob" | "data" => true,
         _ => {
-            open_outside(app, url);
+            crate::app_links::elsewhere(app, LABEL, None, url);
             false
         }
     }
 }
 
-use crate::outside::open_outside;
 
 /// Shows the Code webview at this rectangle (logical pixels of the page;
 /// `viewport` is the page's height in the same pixels),
@@ -602,7 +601,7 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
         })
         // Links that open a new window (target=_blank): the system browser.
         .on_new_window(move |url, _| {
-            open_outside(&popup_app, &url);
+            crate::app_links::elsewhere(&popup_app, LABEL, None, &url);
             tauri::webview::NewWindowResponse::Deny
         });
     let view = window.add_child(builder, position, size).map_err(|e| e.to_string())?;

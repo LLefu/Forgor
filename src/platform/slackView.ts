@@ -1,4 +1,5 @@
 import { onTauriEvent } from "./events";
+import { fakeAppLinks } from "./appLinks";
 import { isTauri } from "./env";
 import { viewLife } from "./viewLife";
 
@@ -114,6 +115,10 @@ export const fakeSlack = {
   marks: [] as { channel: string; ts: string; done: boolean }[],
   reactions: [] as { channel: string; ts: string; emoji: string }[],
   handlers: new Set<(e: SlackEvent) => void>(),
+  /** As if Slack's page asked to open another app's link (a Zoom call's "Join"): Forgor's page asks (platform/appLinks.ts). */
+  appLink(url: string, site = "app.slack.com"): number | null {
+    return fakeAppLinks.ask("slack", url, { site });
+  },
   check() {
     if (!this.on) return;
     for (const h of this.handlers) h({ kind: "saved", ok: true, items: this.items.map((i) => ({ ...i })) });

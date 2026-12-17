@@ -13,7 +13,6 @@
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
 use crate::access::only_main;
 
-use crate::slack_view::open_outside;
 
 pub const LABEL: &str = "proton";
 const HOME: &str = "https://pass.proton.me/";
@@ -29,7 +28,7 @@ fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
         "about" | "blob" | "data" => true,
         _ if proton_site(url) => true,
         _ => {
-            open_outside(app, url);
+            crate::app_links::elsewhere(app, LABEL, None, url);
             false
         }
     }
@@ -126,7 +125,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
                     let _ = view.navigate(url);
                 }
             } else {
-                open_outside(&popup_app, &url);
+                crate::app_links::elsewhere(&popup_app, LABEL, None, &url);
             }
             tauri::webview::NewWindowResponse::Deny
         });

@@ -32,6 +32,7 @@ import {
   type PageError,
 } from "@/platform/browser";
 import { placeTabAfter, tabOpenedBy } from "@/app/tabPlace";
+import { APP_LINK_EXPIRE_MS, answerAppLink, onAppLinkEvent, pendingAppLinks, type AppLinkAsk, type AppLinkEvent } from "@/platform/appLinks";
 import { addVisit, clearVisits, importVisits, pruneVisits, setVisitTitle, visitedPages } from "@/data/browserHistory";
 import { queryClient } from "@/app/queries";
 import { browserImport, type ImportSource } from "@/platform/browser";
@@ -89,6 +90,10 @@ export interface BlockedPopups {
 }
 const BLOCKED_KEEP = 10;
 export type PermissionChoice = "allow" | "block";
+/** A site's choices: the permissions, and the apps it may open without asking (scheme → the app's name, "Always allow"). */
+export type SitePermissions = Partial<Record<Permission, PermissionChoice>> & { apps?: Record<string, string> };
+/** A private tab's own choices over the kept ones ("ask" / an app "" = ask again there). */
+export type PrivateSitePermissions = Partial<Record<Permission, PermissionChoice | "ask">> & { apps?: Record<string, string> };
 
 export interface BrowserSettings {
   engine: EngineId;
@@ -138,10 +143,12 @@ interface State {
   recentFolders: string[];
   /** Questions pages are waiting on (dialogs, sign-ins, camera…), oldest first. */
   asks: BrowserAsk[];
-  /** Camera / microphone / notification choices per site (its host, with the port when it has one). */
-  permissions: Record<string, Partial<Record<Permission, PermissionChoice>>>;
+  /** Camera / microphone / notification / app choices per site (its host, with the port when it has one). */
+  permissions: Record<string, SitePermissions>;
   /** Choices made in private tabs: never saved, gone when Forgor quits ("ask" there goes over a kept choice). */
-  privatePermissions: Record<string, Partial<Record<Permission, PermissionChoice | "ask">>>;
+  privatePermissions: Record<string, PrivateSitePermissions>;
+  /** A page asks to open another app's link (Zoom, Teams…; app_links.rs): one per tab, the bar under the toolbar. */
+  appAsks: AppLinkAsk[];
   /** Sites removed from the new tab page's tiles. */
   hiddenTiles: string[];
   /** The Clear browsing data dialog. */
@@ -189,6 +196,7 @@ export const useBrowser = create<State>(() => ({
   folderDialog: null,
   recentFolders: [],
   asks: [],
+  appAsks: [],
   permissions: {},
   privatePermissions: {},
   popups: {},
@@ -302,6 +310,16 @@ async function load() {
   sendPopupChoices();
 }
 
+/** The apps a site may open (scheme → app name); undefined when none. */
+function readApps(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Record<string, string> = {};
+  for (const [scheme, app] of Object.entries(raw as Record<string, unknown>)) {
+    if (/^[a-z][a-z0-9+.-]{0,63}$/.test(scheme) && typeof app === "string" && app) out[scheme] = app.slice(0, 100);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Private tabs open when Forgor quit: their pages are gone, so their Forgor tabs close. */
 const privateLeft: string[] = [];
 
@@ -310,11 +328,13 @@ function readPermissions(raw: unknown): State["permissions"] {
   if (!raw || typeof raw !== "object") return out;
   for (const [host, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!v || typeof v !== "object") continue;
-    const entry: Partial<Record<Permission, PermissionChoice>> = {};
+    const entry: SitePermissions = {};
     for (const p of PERMISSIONS) {
       const c = (v as Record<string, unknown>)[p];
       if (c === "allow" || c === "block") entry[p] = c;
     }
+    const apps = readApps((v as Record<string, unknown>).apps);
+    if (apps) entry.apps = apps;
     if (Object.keys(entry).length) out[host] = entry;
   }
   return out;
@@ -570,7 +590,10 @@ function onEvent(e: BrowserEvent) {
   // The person's mute holds (a page made again after a restart starts unmuted).
   if (e.muted !== undefined && e.muted !== !!tab.muted) void muteBrowserView(e.tab, !!tab.muted).catch(() => {});
   if (url !== tab.url || e.title !== tab.title) saveTabsSoon();
-  if (url !== tab.url) dropNotifyAsks(e.tab, url);
+  if (url !== tab.url) {
+    dropNotifyAsks(e.tab, url);
+    dropAppAsks(e.tab, url);
+  }
   // Another site: the pop-ups blocked on the one before go.
   const popups = get().popups[e.tab];
   if (popups && popups.host !== hostOf(url)) dismissPopups(e.tab);
@@ -614,6 +637,8 @@ function followTabs() {
   }
   const asks = get().asks.filter((a) => open.has(a.tab));
   if (asks.length !== get().asks.length) set({ asks });
+  const appAsks = get().appAsks.filter((a) => a.tab && open.has(a.tab));
+  if (appAsks.length !== get().appAsks.length) set({ appAsks });
   const closed = Object.entries(tabs)
     .filter(([, t]) => t.closedAt)
     .sort((a, b) => (b[1].closedAt ?? 0) - (a[1].closedAt ?? 0));
@@ -630,7 +655,7 @@ function followTabs() {
 export function startBrowser(): () => void {
   let stopped = false;
   void pruneVisits(Date.now() - KEEP_HISTORY_DAYS * 86_400_000).catch(() => {});
-  const stops: (() => void)[] = [onBrowserEvent(onEvent), addCloseGuard(guardClose), startAdblock()];
+  const stops: (() => void)[] = [onBrowserEvent(onEvent), onAppLinkEvent(onAppLink), addCloseGuard(guardClose), startAdblock()];
   const noteView = (v: View | null) => isBrowserView(v) && get().lastTab !== v.param && set({ lastTab: v.param });
   noteView(useUI.getState().view);
   void load()
@@ -646,6 +671,9 @@ export function startBrowser(): () => void {
       // Questions pages asked before Forgor's page loaded again.
       void browserAsks()
         .then((asks) => asks.forEach(onAsk))
+        .catch(() => {});
+      void pendingAppLinks()
+        .then((asks) => asks.forEach((ask) => onAppLink({ kind: "ask", ask })))
         .catch(() => {});
       // Pages left from before (the main page loaded again) of tabs that are gone.
       void closeOtherBrowserViews(openTabIds()).catch(() => {});
@@ -964,6 +992,82 @@ export function setSitePermission(host: string, which: Permission[], choice: Per
   sendPopupChoices();
 }
 
+// ------------------------------------------------------------------ other apps' links
+
+/** Whether `host` may open `scheme` links in `tab` without asking ("Always allow"; a private tab's own choice first). */
+function appAllowed(tab: string, host: string, scheme: string): boolean {
+  if (!host) return false;
+  const kept = !!get().permissions[host]?.apps?.[scheme];
+  if (!get().tabs[tab]?.private) return kept;
+  const here = get().privatePermissions[host]?.apps?.[scheme];
+  return here === undefined ? kept : !!here;
+}
+
+const appAskTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+/** A page in a browser tab asks to open another app's link (app_links.rs): its bar, unless the site is allowed. */
+function onAppLink(e: AppLinkEvent) {
+  if (e.kind !== "ask" || !e.ask.tab) return;
+  const ask = e.ask;
+  if (get().appAsks.some((a) => a.id === ask.id)) return;
+  if (!get().tabs[ask.tab!]) return void answerAppLink(ask.id, false).catch(() => {});
+  if (appAllowed(ask.tab!, ask.site, ask.scheme)) return void answerAppLink(ask.id, true).catch((err) => showError(err, "Couldn't open the app"));
+  // One per tab: a newer one replaces it (Rust dropped the older too).
+  set({ appAsks: [...get().appAsks.filter((a) => a.tab !== ask.tab), ask] });
+  appAskTimers.set(
+    ask.id,
+    setTimeout(() => {
+      appAskTimers.delete(ask.id);
+      set({ appAsks: get().appAsks.filter((a) => a.id !== ask.id) });
+    }, APP_LINK_EXPIRE_MS),
+  );
+}
+
+/** The bar's answer: Open (and "Always allow <site> to open <app> links") or Cancel. */
+export function answerAppAsk(ask: AppLinkAsk, open: boolean, always = false) {
+  set({ appAsks: get().appAsks.filter((a) => a.id !== ask.id) });
+  clearTimeout(appAskTimers.get(ask.id));
+  appAskTimers.delete(ask.id);
+  if (open && always && ask.tab) setTabAppLink(ask.tab, ask.site, ask.scheme, ask.app);
+  void answerAppLink(ask.id, open).catch((e) => showError(e, "Couldn't open the app"));
+}
+
+/** The tab went to another site: the question the site before it asked goes, unanswered. */
+function dropAppAsks(tabId: string, url: string) {
+  const site = hostOf(url);
+  const gone = get().appAsks.filter((a) => a.tab === tabId && a.site !== site);
+  if (!gone.length) return;
+  set({ appAsks: get().appAsks.filter((a) => !gone.includes(a)) });
+  for (const a of gone) void answerAppLink(a.id, false).catch(() => {});
+}
+
+/** "Always allow" (`app`: the app's name) or ask again (null), made in `tab`: a private tab's only until Forgor quits. */
+export function setTabAppLink(tab: string, host: string, scheme: string, app: string | null) {
+  if (!host) return;
+  if (get().tabs[tab]?.private) {
+    const entry = { ...get().privatePermissions[host] };
+    entry.apps = { ...entry.apps, [scheme]: app ?? "" };
+    set({ privatePermissions: { ...get().privatePermissions, [host]: entry } });
+    return;
+  }
+  setSiteAppLink(host, scheme, app);
+}
+
+/** Whether a site may open an app's links without asking (null: ask again). */
+export function setSiteAppLink(host: string, scheme: string, app: string | null) {
+  const permissions = { ...get().permissions };
+  const entry: SitePermissions = { ...permissions[host] };
+  const apps = { ...entry.apps };
+  if (app) apps[scheme] = app;
+  else delete apps[scheme];
+  if (Object.keys(apps).length) entry.apps = apps;
+  else delete entry.apps;
+  if (Object.keys(entry).length) permissions[host] = entry;
+  else delete permissions[host];
+  set({ permissions });
+  save("permissions", permissions);
+}
+
 // ------------------------------------------------------------------ pop-ups
 
 let sentPopups = "";
@@ -1100,6 +1204,7 @@ function reloadWhere(match: (t: BrowserTab) => boolean) {
 export async function clearSite(host: string) {
   await clearBrowserSite(host);
   setSitePermission(host, PERMISSIONS, null);
+  for (const scheme of Object.keys(get().permissions[host]?.apps ?? {})) setSiteAppLink(host, scheme, null);
   reloadWhere((t) => hostOf(t.url) === host);
   if (get().privatePermissions[host]) set({ privatePermissions: Object.fromEntries(Object.entries(get().privatePermissions).filter(([h]) => h !== host)) });
 }

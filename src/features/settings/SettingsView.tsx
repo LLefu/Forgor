@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { Row } from "./Row";
 import { ModelsSettings } from "@/features/models/ModelsSettings";
 import { StorageRow } from "./StorageRow";
+import { AppLinksRow } from "./AppLinksRow";
 import { presetSetsPrimary, useActivePreset } from "@/plugins/themes";
 import { ThemeSettings } from "@/features/themes/ThemeGallery";
 import { useTrash } from "@/app/queries";
@@ -107,6 +108,7 @@ export function SettingsView({ platform }: { platform: Platform }) {
             </Row>
             <TrashRow />
             <StorageRow desktop={desktop} />
+            <AppLinksRow />
           </>
         )}
         {tab === "appearance" && (

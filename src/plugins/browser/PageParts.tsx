@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AppWindow, ArrowLeft, ArrowRight, Bell, Camera, Globe, History, Lock, MapPin, Mic, RotateCw, ShieldAlert, TriangleAlert, VenetianMask, WifiOff, X } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowRight, Bell, Camera, Globe, History, Lock, MapPin, Mic, RotateCw, ShieldAlert, SquareArrowOutUpRight, TriangleAlert, VenetianMask, WifiOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import { browserViewGoTo, browserViewHistory, focusBrowserView, type BrowserAsk,
 import { fallbackTitle, hostOf, shownAddress } from "./address";
 import { TILES, topSites } from "./tiles";
 import {
+  answerAppAsk,
   answerAsk,
   changeZoom,
   clearSite,
@@ -27,6 +28,7 @@ import {
   permissionsOf,
   proceedAnyway,
   restoreTiles,
+  setTabAppLink,
   setTabPermission,
   toNewTabPage,
   useBrowser,
@@ -135,6 +137,41 @@ export function PermissionBar({ id }: { id: string }) {
   );
 }
 
+/**
+ * A page asks to open another app's link (Zoom's "Launch meeting", Teams…): a bar
+ * like the permission bar, with "Always allow" (kept per site and app; a private
+ * tab's only until Forgor quits). The address itself stays in Rust (app_links.rs).
+ */
+export function AppLinkBar({ id }: { id: string }) {
+  const ask = useBrowser((s) => s.appAsks.find((a) => a.tab === id));
+  const [always, setAlways] = useState(false);
+  useEffect(() => setAlways(false), [ask?.id]);
+  if (!ask) return null;
+  const site = ask.site || "This page";
+  return (
+    <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/50 px-3 py-1.5 text-[13px]" data-testid="browser-app-link" data-scheme={ask.scheme}>
+      <SquareArrowOutUpRight className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0">
+        <span className="font-medium">{site}</span> wants to open <span className="font-medium">{ask.app}</span>.
+      </span>
+      {ask.site && (
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+          <input type="checkbox" className="accent-primary" checked={always} onChange={(e) => setAlways(e.target.checked)} data-testid="browser-app-link-always" />
+          Always allow {ask.site} to open {ask.app} links
+        </label>
+      )}
+      <span className="ml-auto flex items-center gap-2">
+        <Button size="sm" variant="ghost" onClick={() => answerAppAsk(ask, false)} data-testid="browser-app-link-cancel">
+          Cancel
+        </Button>
+        <Button size="sm" onClick={() => answerAppAsk(ask, true, always)} data-testid="browser-app-link-open">
+          Open {ask.app}
+        </Button>
+      </span>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ the error page
 
 /** Codes macOS gives when there's no connection at all. */
@@ -218,6 +255,12 @@ const POPUP_CHOICES: { value: "ask" | PermissionChoice; label: string }[] = [
   { value: "allow", label: "Allow" },
 ];
 
+/** Another app's links: only "Always allow" is kept, so a row shows while allowed; Ask takes it away. */
+const APP_CHOICES: { value: "ask" | "allow"; label: string }[] = [
+  { value: "ask", label: "Ask" },
+  { value: "allow", label: "Allow" },
+];
+
 /** The icon at the start of the address bar: secure or not, and the site's camera, microphone, location, notifications and pop-ups, zoom and data. */
 export function SiteInfo({ id, tab }: { id: string; tab: BrowserTab }) {
   const url = tab.error?.url || tab.url;
@@ -227,6 +270,8 @@ export function SiteInfo({ id, tab }: { id: string; tab: BrowserTab }) {
   const here = useBrowser((s) => s.privatePermissions[host]);
   // A private tab shows (and changes) its own choices over the kept ones: nothing about its sites is saved.
   const permissions = tab.private ? { ...kept, ...here } : kept;
+  // Apps it may open: kept ones, a private tab's own choices over them ("" = ask again there).
+  const apps = Object.entries(tab.private ? { ...kept?.apps, ...here?.apps } : (kept?.apps ?? {})).filter(([, app]) => app);
   const zoom = useZoomOf(url);
   const [open, setOpen] = useState(false);
   if (!url || !host) return tab.private ? <VenetianMask className="size-3.5 shrink-0 text-muted-foreground" /> : <Globe className="size-3.5 shrink-0 text-muted-foreground" />;
@@ -274,6 +319,22 @@ export function SiteInfo({ id, tab }: { id: string; tab: BrowserTab }) {
               )}
             </label>
           ))}
+          {apps.map(([scheme, app]) => (
+            <label key={scheme} className="flex items-center justify-between gap-2" data-testid="browser-site-app">
+              <span className="flex min-w-0 items-center gap-2">
+                <SquareArrowOutUpRight className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">Open {app}</span>
+              </span>
+              <Select
+                value="allow"
+                onChange={(v) => v === "ask" && setTabAppLink(id, host, scheme, null)}
+                options={APP_CHOICES}
+                className="h-7"
+                aria-label={`Open ${app}`}
+                data-testid={`browser-site-app-${scheme}`}
+              />
+            </label>
+          ))}
           {zoom !== 1 && (
             <div className="flex items-center justify-between gap-2">
               <span>Zoom {Math.round(zoom * 100)}%</span>
@@ -291,7 +352,7 @@ export function SiteInfo({ id, tab }: { id: string; tab: BrowserTab }) {
             onClick={() => {
               setOpen(false);
               void clearSite(host).then(
-                () => showNotice("Site data cleared", `${host}: cookies, storage, and its camera, microphone, location, notification and pop-up choices. Its tabs were reloaded.`),
+                () => showNotice("Site data cleared", `${host}: cookies, storage, and its camera, microphone, location, notification, pop-up and app choices. Its tabs were reloaded.`),
                 (e) => showError(e, "Couldn't clear the site's data"),
               );
             }}

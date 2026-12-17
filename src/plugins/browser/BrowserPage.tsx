@@ -44,7 +44,7 @@ import { PopupBlockedButton } from "./PopupBlocked";
 import { ProtonButton } from "./ProtonPanel";
 import { KeeperButton } from "./KeeperPanel";
 import { SuggestingInput } from "./SuggestingInput";
-import { AskDialog, ErrorPage, HistoryButton, PermissionBar, PrivateNote, SiteInfo, Tiles } from "./PageParts";
+import { AppLinkBar, AskDialog, ErrorPage, HistoryButton, PermissionBar, PrivateNote, SiteInfo, Tiles } from "./PageParts";
 
 /** One browser tab: the bar (back, forward, reload, address), the find bar, and the page in a webview of its own. */
 export function BrowserPage({ param: id }: { param: string | undefined }) {
@@ -62,6 +62,7 @@ export function BrowserPage({ param: id }: { param: string | undefined }) {
       <FavouritesBar id={id} />
       <LoadingBar tab={tab} />
       <PermissionBar id={id} />
+      <AppLinkBar id={id} />
       <FindBar id={id} />
       {tab.error ? <ErrorPage id={id} tab={tab} /> : tab.url ? <Page id={id} /> : <NewTabPage id={id} priv={!!tab.private} />}
       <AskDialog id={id} />

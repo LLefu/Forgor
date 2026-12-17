@@ -103,6 +103,12 @@ pub fn default_browser_status(app: AppHandle, webview: Webview) -> Result<Status
     Ok(Status { supported: mac::supported(), is_default: is_default(), previous: elsewhere_app(&app).map(|p| app_name(&p)) })
 }
 
+/// `app` is Forgor itself (this bundle, or another copy with its bundle id).
+#[cfg(target_os = "macos")]
+pub(crate) fn is_self_app(app: &std::path::Path) -> bool {
+    mac::is_self(app)
+}
+
 /// Forgor opens https links on this system.
 pub(crate) fn is_default() -> bool {
     mac::is_default()
