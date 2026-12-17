@@ -41,7 +41,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - **T3 Code (1.5.0): freeing the memory T3's page builds up** (macOS). After a few days T3 Code's page can use well over a gigabyte (1.6 GB was seen after three days). Over 1.5 GB an amber "Using 1.6 GB" chip shows in the T3 Code bar; click it to reload the page, which frees it. While the T3 Code tab hasn't been in front for ten minutes and no agent is working or waiting for you, Forgor reloads it by itself. Reloading stays on the thread you had open, and half-typed messages are kept (T3 Code saves them itself).
 
 ### Changed
-- **New app icon**: an F made of the window's own panels (sidebar, top bar, a card), frosted glass with a soft light behind each one and the sidebar's three dots, in Forgor's new look.
+- **New app icon**: an F made of the window's own panels (sidebar, top bar, a card), frosted glass with a soft light behind each one and the sidebar's three dots, in Forgor's new look. The menu bar icon fills its whole space (it kept the app icon's margin and looked small).
 - macOS builds are for Apple Silicon Macs only: Intel Macs are no longer supported.
 - Forgor starts a little faster: Crinkle's game screen (team, PC, Dex, battles) loads the first time you open it instead of at every start. The sidebar team, wild crinkle arriving and duel or trade requests work as before without it.
 - Jira (1.10.0): links to a Jira ticket on a site you've connected open the ticket's page in Forgor (from notes, todos and the Overview, and from Slack and Gmail when Forgor is your default browser) instead of a web page.

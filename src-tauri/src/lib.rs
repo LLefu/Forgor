@@ -129,6 +129,42 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     }
 }
 
+/// The app icon cut to its visible square for the tray: an app icon keeps a margin around its
+/// rounded square (macOS's icon grid, about 10% a side), which made the menu bar icon small (Dec 2026).
+pub(crate) fn tray_icon(base: &tauri::image::Image<'_>) -> tauri::image::Image<'static> {
+    let (w, h) = (base.width() as usize, base.height() as usize);
+    let rgba = base.rgba();
+    let opaque = |x: usize, y: usize| rgba[(y * w + x) * 4 + 3] > 20;
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            if opaque(x, y) {
+                left = left.min(x);
+                right = right.max(x + 1);
+                top = top.min(y);
+                bottom = bottom.max(y + 1);
+            }
+        }
+    }
+    if left >= right || top >= bottom {
+        return tauri::image::Image::new_owned(rgba.to_vec(), w as u32, h as u32);
+    }
+    // A square around the visible part, so the icon isn't stretched.
+    let side = (right - left).max(bottom - top);
+    let (x0, y0) = ((left + right).saturating_sub(side) / 2, (top + bottom).saturating_sub(side) / 2);
+    let mut out = vec![0u8; side * side * 4];
+    for y in 0..side {
+        for x in 0..side {
+            let (sx, sy) = (x0 + x, y0 + y);
+            if sx < w && sy < h {
+                let (from, to) = ((sy * w + sx) * 4, (y * side + x) * 4);
+                out[to..to + 4].copy_from_slice(&rgba[from..from + 4]);
+            }
+        }
+    }
+    tauri::image::Image::new_owned(out, side as u32, side as u32)
+}
+
 /// Update the tray to the recording state: menu, red icon and tooltip.
 pub(crate) fn refresh_tray(app: &AppHandle) {
     let Some(tray) = app.tray_by_id("main-tray") else { return };
@@ -136,8 +172,8 @@ pub(crate) fn refresh_tray(app: &AppHandle) {
     if let Ok(menu) = tray_menu(app) {
         let _ = tray.set_menu(Some(menu));
     }
-    if let Some(icon) = app.default_window_icon() {
-        let _ = tray.set_icon(Some(if recording { meetings::recording_icon(icon) } else { icon.clone() }));
+    if let Some(icon) = app.default_window_icon().map(tray_icon) {
+        let _ = tray.set_icon(Some(if recording { meetings::recording_icon(&icon) } else { icon }));
     }
     let _ = tray.set_tooltip(Some(if recording { "Forgor: recording" } else { "Forgor" }));
 }
@@ -397,7 +433,7 @@ pub fn run() {
             gmail_view::dev_scripts(app.handle());
             models::migrate_folders(app.handle());
             TrayIconBuilder::with_id("main-tray")
-                .icon(app.default_window_icon().unwrap().clone())
+                .icon(tray_icon(app.default_window_icon().unwrap()))
                 .tooltip("Forgor")
                 .menu(&tray_menu(app.handle())?)
                 .show_menu_on_left_click(false)
