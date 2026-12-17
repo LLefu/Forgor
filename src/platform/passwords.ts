@@ -25,8 +25,17 @@ async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise
 
 const NONE: ProtonStatus = { installed: false, signedIn: false, account: null, logins: 0, loading: false, error: null };
 
-/** The Proton Pass plugin switched on/off: pages' popups offer its logins (or nothing). */
-export const setProtonPasswords = (on: boolean): Promise<void> => (isTauri() ? call("passwords_proton_set", { on }) : Promise.resolve());
+let setting: Promise<void> = Promise.resolve();
+
+/** The Proton Pass plugin switched on/off: pages' popups offer its logins (or nothing). Sent one
+ * after another: Tauri runs each async command on its own thread, so a stop's "off" could land
+ * after the next start's "on" (StrictMode runs every start twice in dev, an App remount does it in
+ * any build) and left every page without a popup (Dec 2026). */
+export function setProtonPasswords(on: boolean): Promise<void> {
+  if (!isTauri()) return Promise.resolve();
+  setting = setting.catch(() => {}).then(() => call("passwords_proton_set", { on }));
+  return setting;
+}
 export const protonStatus = (): Promise<ProtonStatus> => (isTauri() ? call("passwords_proton_status") : Promise.resolve(NONE));
 /** Starts `pass-cli login` with its sign-in page in the Proton panel; `onPasswordsChanged` fires once signed in. */
 export const protonSignIn = (): Promise<void> => (isTauri() ? call("passwords_proton_sign_in") : Promise.resolve());
