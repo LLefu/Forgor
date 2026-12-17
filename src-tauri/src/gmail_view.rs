@@ -127,8 +127,54 @@ fn signal(app: AppHandle, webview: Webview, what: String, data: serde_json::Valu
             eprintln!("Gmail Forgor: theme probe written to {}", path.display());
             Ok(())
         }
+        "theme-timing" if cfg!(debug_assertions) => {
+            log_theme_timing(&webview, &data);
+            Ok(())
+        }
         _ => Ok(()),
     }
+}
+
+/// Debug builds only: turns on THEME_SCRIPT's timing of its rebuilds (`theme-timing`).
+const TIMING_SCRIPT: &str = "window.__forgorThemeTiming = true;";
+
+/// One line per theme rebuild in `$TMPDIR/forgor-gmail-theme.log` (debug builds): when, why,
+/// what it cost, and the page's path (never its query or hash: no mail ids or content).
+fn log_theme_timing(webview: &Webview, data: &serde_json::Value) {
+    let Some(line) = theme_timing_line(data) else { return };
+    let path = webview.url().map(|u| u.path().chars().take(80).collect::<String>()).unwrap_or_default();
+    let line = format!("{} {line} path={path}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"));
+    eprintln!("Gmail theme: {line}");
+    use std::io::Write;
+    let file = std::env::temp_dir().join("forgor-gmail-theme.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+/// The report as one line, numbers only (the page's word is never written as it is).
+fn theme_timing_line(data: &serde_json::Value) -> Option<String> {
+    const REASONS: &[&str] = &["first", "palette", "theme", "head", "check-3s", "load", "dom-ready"];
+    let reason = data.get("reason")?.as_str().filter(|r| REASONS.contains(r))?;
+    let ms = |key: &str| data.get(key).and_then(|v| v.as_f64()).filter(|v| v.is_finite() && *v >= 0.0);
+    let sheets: Vec<String> = data
+        .get("sheets")?
+        .as_array()?
+        .iter()
+        .take(200)
+        .filter_map(|s| Some(format!("{}r/{:.1}ms", s.get("rules")?.as_u64()?, s.get("ms")?.as_f64()?)))
+        .collect();
+    let frame = ms("frame").map_or("none".to_string(), |f| format!("{f:.1}ms"));
+    Some(format!(
+        "reason={reason} rebuilt={} [{}] sheets={} rules={} total={:.1}ms longest={:.1}ms frame={frame} visible={}",
+        sheets.len(),
+        sheets.join(" "),
+        data.get("totalSheets").and_then(|v| v.as_u64()).unwrap_or(0),
+        data.get("totalRules").and_then(|v| v.as_u64()).unwrap_or(0),
+        ms("total")?,
+        ms("longest")?,
+        data.get("visible").and_then(|v| v.as_bool()).unwrap_or(false),
+    ))
 }
 
 /// Whether the page shown is Google's sign-in (then a company sign-in page elsewhere may follow).
@@ -208,6 +254,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .initialization_script_for_all_frames(crate::reload_key::SCRIPT)
         // Trackpad swipes: Gmail's own pages (an open mail → the inbox; swipe.rs).
         .initialization_script(&crate::swipe::page_history())
+        .initialization_script(if cfg!(debug_assertions) { TIMING_SCRIPT } else { "" })
         .initialization_script(&format!("{}(undefined)", THEME_SCRIPT.trim()))
         .on_page_load(move |view, payload| match payload.event() {
             tauri::webview::PageLoadEvent::Started => keep_to_gmail(&page_app, &view, payload.url()),
@@ -559,6 +606,8 @@ const THEME_SCRIPT: &str = r##"
     else localStorage.removeItem(KEY);
   } catch {}
   const st = window.__forgorTheme || (window.__forgorTheme = { observer: null, timer: 0, sheets: -1, key: "" });
+  // Debug builds only (`TIMING_SCRIPT`, put in by Rust): every rebuild is timed and reported.
+  const timing = window.__forgorThemeTiming === true;
   if (!st.ownVars) st.ownVars = new Map();
   st.theme = theme;
 
@@ -753,7 +802,7 @@ const THEME_SCRIPT: &str = r##"
   // after all of Gmail's did, but a new Gmail sheet only adds one small sheet. Writing one big
   // sheet again made WebKit parse megabytes after every click that loaded styles.
   const removeCopies = () => { for (const el of document.querySelectorAll('style[id^="' + COPY + '"]')) el.remove(); st.copies = []; st.built = new WeakMap(); };
-  const build = (F, material, palette, filters) => {
+  const build = (F, material, palette, filters, report) => {
     if (!st.built) st.built = new WeakMap();
     if (!st.copies) st.copies = [];
     // First every sheet's copies, then the page: inserting sheets while walking the live
@@ -766,13 +815,20 @@ const THEME_SCRIPT: &str = r##"
       try { count = sheet.cssRules.length; } catch (_) { continue; }
       let done = st.built.get(sheet);
       if (!done || done.palette !== palette || done.count !== count) {
+        const t = report ? performance.now() : 0;
         done = { palette, count, el: done && done.el, written: done && done.written, ...buildSheet(sheet, F, material) };
         st.built.set(sheet, done);
+        if (report) {
+          const ms = performance.now() - t;
+          report.sheets.push({ rules: count, ms });
+          report.longest = Math.max(report.longest, ms);
+        }
       }
       for (const f of done.filters) filters.add(f);
       todo.push([node, done]);
     }
     const live = new Set();
+    const written = report ? performance.now() : 0;
     for (const [node, done] of todo) {
       if (!done.text) { if (done.el) { done.el.remove(); done.el = null; done.written = null; } continue; }
       if (!done.el) {
@@ -790,6 +846,35 @@ const THEME_SCRIPT: &str = r##"
       live.add(done.el);
     }
     st.copies = st.copies.filter((el) => live.has(el) || (el.remove(), false));
+    if (report) report.longest = Math.max(report.longest, performance.now() - written);
+  };
+
+  // Debug builds: what one rebuild cost. `total` = the synchronous work here; `frame` = until
+  // the page drew its next frame after it (WebKit applies the new sheets then), when it draws
+  // at all (a parked webview may not: then null after a second).
+  const sendTiming = (report, t0) => {
+    report.total = performance.now() - t0;
+    let sent = false;
+    const send = (frame) => {
+      if (sent) return;
+      sent = true;
+      const data = {
+        reason: report.reason,
+        sheets: report.sheets.map((s) => ({ rules: s.rules, ms: Math.round(s.ms * 10) / 10 })),
+        totalSheets: document.styleSheets.length,
+        totalRules: report.totalRules,
+        total: Math.round(report.total * 10) / 10,
+        longest: Math.round(report.longest * 10) / 10,
+        frame: frame === null ? null : Math.round(frame * 10) / 10,
+        visible: document.visibilityState === "visible",
+      };
+      try {
+        const ipc = window.__TAURI_INTERNALS__;
+        if (ipc && ipc.invoke) ipc.invoke("plugin:gmail-page|signal", { what: "theme-timing", data }).catch(() => {});
+      } catch (_) {}
+    };
+    requestAnimationFrame(() => setTimeout(() => send(performance.now() - t0), 0));
+    setTimeout(() => send(null), 1000);
   };
 
   // Mail itself (`.a3s`, the sender's HTML) isn't Gmail's styling: in dark mode its dark text
@@ -932,7 +1017,7 @@ const THEME_SCRIPT: &str = r##"
     if (el.parentNode !== parent || (el.nextSibling && !(el.nextSibling.id || "").startsWith("forgor-"))) parent.append(el);
     return el;
   };
-  const place = () => {
+  const place = (trigger) => {
     const t = st.theme;
     if (!t) {
       for (const id of [VARS, RULES, COMPOSE, ICONS]) { const el = document.getElementById(id); if (el) el.remove(); }
@@ -957,34 +1042,37 @@ const THEME_SCRIPT: &str = r##"
     }
     const key = JSON.stringify(t.colors) + "|" + document.styleSheets.length + "|" + rulesNow;
     if (key !== st.key) {
+      const t0 = timing ? performance.now() : 0;
+      const report = timing ? { reason: !st.key ? "first" : st.key.split("|")[0] !== key.split("|")[0] ? "palette" : trigger || "theme", sheets: [], longest: 0, totalRules: rulesNow } : null;
       // Other colors or mode: mail is looked at again.
       if (st.key.split("|")[0] !== key.split("|")[0]) unfixMail();
       st.key = key;
       // Gmail's logo is a picture with grey text: its own dark-theme version in dark mode.
       const logo = t.mode === "dark" ? '\nimg[src*="/logo_gmail_lockup_default_"]{content:url("https://ssl.gstatic.com/ui/v1/icons/mail/rfr/logo_gmail_lockup_dark_2x_r7.png")}' : "";
       const filters = new Set();
-      build(F, t.vars || {}, F.key, filters);
+      build(F, t.vars || {}, F.key, filters, report);
       // RULES now only holds the logo; the recolored rules sit next to Gmail's sheets (`build`).
       if (rules.textContent !== logo) rules.textContent = logo;
       icons(filters);
       mails();
       compose();
+      if (report) sendTiming(report, t0);
     }
   };
-  place();
-  if (!document.head) document.addEventListener("DOMContentLoaded", place, { once: true });
+  place("theme");
+  if (!document.head) document.addEventListener("DOMContentLoaded", () => place("dom-ready"), { once: true });
   // Gmail adds its own styles as it goes: recolor those too and stay last.
   if (!st.observer) {
     st.observer = new MutationObserver(() => {
       clearTimeout(st.timer);
-      st.timer = setTimeout(place, 150);
+      st.timer = setTimeout(() => place("head"), 150);
     });
     const watch = () => document.head && st.observer.observe(document.head, { childList: true });
     if (document.head) watch(); else document.addEventListener("DOMContentLoaded", watch, { once: true });
-    addEventListener("load", () => setTimeout(place, 0));
+    addEventListener("load", () => setTimeout(() => place("load"), 0));
     // Gmail also adds stylesheets later and outside <head> (the Out of Office bar's): look again
     // whenever the number of stylesheets changed (cheap; `place` does nothing otherwise).
-    setInterval(() => { if (st.theme) place(); }, 3000);
+    setInterval(() => { if (st.theme) place("check-3s"); }, 3000);
     // An opened mail: soon, not at the next 3 s look.
     const MAILISH = '.a3s, [g_editable="true"]';
     const touchesMail = (list) => list.some((m) => {
@@ -1074,6 +1162,17 @@ pub async fn gmail_view_theme(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn theme_timing_lines_hold_numbers_only() {
+        let data = serde_json::json!({ "reason": "head", "sheets": [{ "rules": 29512, "ms": 118.04 }], "totalSheets": 41, "totalRules": 61000, "total": 125.3, "longest": 118.0, "frame": null, "visible": true });
+        assert_eq!(
+            theme_timing_line(&data).unwrap(),
+            "reason=head rebuilt=1 [29512r/118.0ms] sheets=41 rules=61000 total=125.3ms longest=118.0ms frame=none visible=true"
+        );
+        assert!(theme_timing_line(&serde_json::json!({ "reason": "<script>", "sheets": [], "total": 1, "longest": 1 })).is_none());
+        assert!(theme_timing_line(&serde_json::json!({ "reason": "head", "sheets": [], "total": -1, "longest": 1 })).is_none());
+    }
+
     #[test]
     fn gmail_links() {
         let ok = |u: &str| super::is_gmail_link(&url::Url::parse(u).unwrap());
