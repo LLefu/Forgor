@@ -302,7 +302,10 @@ export function startSlackTodos(): () => void {
       const { mode, links } = useSlackTodos.getState();
       if (mode === "off") return;
       const todos = slackTodos(await listTodos()).map((t) => ({ id: t.id, sourceId: t.source!.id, done: !!t.completedAt }));
-      const plan = planSync({ mode, items: e.items, state: await loadState(), todos });
+      const loaded = await loadState();
+      // Read before planning: the plan may build on the loaded object.
+      const loadedJson = JSON.stringify(loaded);
+      const plan = planSync({ mode, items: e.items, state: loaded, todos });
       const { emoji } = useSlackTodos.getState();
       for (const i of plan.create) {
         await newTodo(i, links);
@@ -311,7 +314,8 @@ export function startSlackTodos(): () => void {
       }
       for (const id of plan.complete) await setDone(id, true, { by: PLUGIN });
       for (const id of plan.reopen) await setDone(id, false, { by: PLUGIN });
-      await setPluginValue(PLUGIN, KEY.state, plan.state);
+      // Every minute: written only when something changed.
+      if (JSON.stringify(plan.state) !== loadedJson) await setPluginValue(PLUGIN, KEY.state, plan.state);
       useSlackTodos.setState({ before: plan.before, error: false, meta: plan.state.meta });
     });
   }).then((un) => (stopped ? un() : stops.push(un)));

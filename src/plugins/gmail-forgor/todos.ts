@@ -332,14 +332,18 @@ export async function gmailTodoPass(accounts: string[]) {
     }
   }
   const todos = gmailTodos(await listTodos()).map((t) => ({ id: t.id, sourceId: t.source!.id, done: !!t.completedAt }));
-  const plan = planSync({ items, checked, state: await loadState(), todos });
+  const loaded = await loadState();
+  // Read before planning: the plan may build on the loaded object.
+  const loadedJson = JSON.stringify(loaded);
+  const plan = planSync({ items, checked, state: loaded, todos });
   for (const w of plan.create) {
     const meta = await newTodo(w, links);
     if (meta) plan.state.meta[sourceId(w)] = meta;
   }
   for (const id of plan.complete) await setDone(id, true, { by: PLUGIN });
   for (const id of plan.reopen) await setDone(id, false, { by: PLUGIN });
-  await setPluginValue(PLUGIN, KEY.state, plan.state);
+  // Every 30 s: written only when something changed.
+  if (JSON.stringify(plan.state) !== loadedJson) await setPluginValue(PLUGIN, KEY.state, plan.state);
   useGmailTodos.setState({ before: plan.before, meta: plan.state.meta, error: failed });
 }
 
