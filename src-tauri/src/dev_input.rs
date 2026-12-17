@@ -22,7 +22,13 @@ pub async fn dev_window_shot(app: AppHandle, webview: Webview, window: Option<St
     host.run_on_main_thread({
         let host = host.clone();
         move || {
+            #[cfg(target_os = "macos")]
             let ok = host.ns_window().ok().map(|ns| unsafe { mac::shot(ns as *mut objc2::runtime::AnyObject, &out) }).unwrap_or(false);
+            #[cfg(not(target_os = "macos"))]
+            let ok = {
+                let _ = (&host, &out);
+                false
+            };
             let _ = tx.send(ok);
         }
     })
@@ -47,7 +53,13 @@ pub async fn dev_input(app: AppHandle, webview: Webview, window: Option<String>,
     host.run_on_main_thread({
         let host = host.clone();
         move || {
+            #[cfg(target_os = "macos")]
             let out = host.ns_window().ok().and_then(|ns| unsafe { mac::send(ns as *mut objc2::runtime::AnyObject, &kind, x, y, dy.unwrap_or(0.0), text.as_deref().unwrap_or(""), key_code.unwrap_or(0)) });
+            #[cfg(not(target_os = "macos"))]
+            let out: Option<String> = {
+                let _ = (&host, &kind, x, y, dy, &text, key_code);
+                None
+            };
             let _ = tx.send(out);
         }
     })
@@ -92,16 +104,6 @@ pub async fn dev_keep_drawing(app: AppHandle, webview: Webview) -> Result<usize,
         }
     }
     Ok(n)
-}
-
-#[cfg(not(target_os = "macos"))]
-mod mac {
-    pub unsafe fn shot(_w: *mut objc2::runtime::AnyObject, _p: &std::path::Path) -> bool {
-        false
-    }
-    pub unsafe fn send(_w: *mut objc2::runtime::AnyObject, _k: &str, _x: f64, _y: f64, _dy: f64, _t: &str, _c: u16) -> Option<String> {
-        None
-    }
 }
 
 #[cfg(target_os = "macos")]

@@ -2,6 +2,7 @@
 //! browser (the user's choice over tabs in whatever window is in front).
 //! Slack and Gmail links never get here: the page opens those in Forgor's tabs.
 
+#[cfg(target_os = "macos")]
 use std::process::Command;
 
 use tauri::{AppHandle, Url, Webview};
