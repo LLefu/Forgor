@@ -6,6 +6,7 @@
 
 import { formBefore } from "./evolution";
 import type { ChainLink, NamedRef, Pokemon, Species } from "../dex/format";
+import { learnRows } from "../dex/learnset";
 import { type OwnedCreature, type Rng, MAX_IV, MAX_MOVES, SHINY_ODDS, STAT_NAMES, type StatName, cryptoRng, genderFor, levelUpMoves, movesAtLevel, pick, randomInt } from "./rules";
 import { A_NAME_START } from "../name";
 
@@ -181,9 +182,8 @@ export function inheritAbility(rng: Rng, mother: BreedParent, child: Pokemon["ab
   return { ability: normal[slot], hidden: false };
 }
 
-/** Moves the egg can learn only by breeding (PokeAPI's `egg` learn method, any game). */
-export const eggMovesOf = (child: Pokemon) =>
-  child.moves.filter((m) => m.version_group_details.some((d) => d.move_learn_method.name === "egg")).map((m) => m.move.name);
+/** Moves the egg can learn only by breeding (PokeAPI's `egg` learn method), from one main-series game: the newest that has any (dex/learnset.ts). */
+export const eggMovesOf = (child: Pokemon) => [...new Set(learnRows(child, "egg").map((r) => r.move.name))];
 
 /**
  * The egg's moves: what it knows at level 1, then its level-up moves both parents know, then its

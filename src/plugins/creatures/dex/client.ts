@@ -7,7 +7,8 @@
 //   list whole in `{base}pokemon/index.json` (how PokeAPI's own api-data is laid out).
 // `staticFiles: "auto"` finds out which on the first request (the game's address is set at build time).
 
-import { DexFormatError, isKind, parseList, parseResource, type Kind, type NamedList, type ResourceOf, type UnnamedList } from "./format.ts";
+import { DexFormatError, isKind, parseList, parseResource, type Kind, type NamedList, type Pokemon, type ResourceOf, type UnnamedList } from "./format.ts";
+import { borrowMoves, needsBorrowing } from "./learnset.ts";
 
 export type DexErrorKind = "not-found" | "network" | "format";
 
@@ -141,10 +142,10 @@ export function createDex(options: DexOptions): Dex {
     return found;
   };
 
-  const load = <T>(address: string, parse: (raw: unknown) => T): Promise<T> => {
+  const load = <T>(address: string, parse: (raw: unknown) => T, finish?: (value: T) => Promise<T>): Promise<T> => {
     const hit = cache.get(address);
     if (hit) return hit as Promise<T>;
-    const p = isStatic().then((plain) => source(plain ? toFile(address) : address)).then((raw) => {
+    const parsed = isStatic().then((plain) => source(plain ? toFile(address) : address)).then((raw) => {
       try {
         return parse(raw);
       } catch (e) {
@@ -152,6 +153,7 @@ export function createDex(options: DexOptions): Dex {
         throw e;
       }
     });
+    const p = finish ? parsed.then(finish) : parsed;
     cache.set(address, p);
     p.catch(() => cache.delete(address)); // try again next time
     return p;
@@ -162,7 +164,26 @@ export function createDex(options: DexOptions): Dex {
     if (found !== kind) {
       return Promise.reject(new DexError("format", link.url, `${link.url} should be a ${kind} address${found && isKind(found) ? `, but it's a ${found}` : ""}`));
     }
-    return load(link.url, (raw) => parseResource(kind, raw, link.url));
+    const finish = kind === "pokemon" ? (p: ResourceOf<K>) => withMainGameMoves(p as Pokemon) as Promise<ResourceOf<K>> : undefined;
+    return load(link.url, (raw) => parseResource(kind, raw, link.url), finish);
+  };
+
+  /**
+   * A form whose moves are only in spin-offs (or that lists none) gets its species' default variety's
+   * main-series moves (dex/learnset.ts). A broken link to those keeps it as it is; a network failure
+   * fails the load (so it's tried again).
+   */
+  const withMainGameMoves = async (pokemon: Pokemon): Promise<Pokemon> => {
+    if (!needsBorrowing(pokemon)) return pokemon;
+    try {
+      const species = await follow("pokemon-species", pokemon.species);
+      const variety = species.varieties.find((v) => v.is_default) ?? species.varieties[0];
+      if (!variety || variety.pokemon.name === pokemon.name) return pokemon;
+      return borrowMoves(pokemon, await follow("pokemon", variety.pokemon));
+    } catch (e) {
+      if (e instanceof DexError && e.kind !== "network") return pokemon;
+      throw e;
+    }
   };
 
   const list = async (kind: Kind, page: { limit?: number; offset?: number } = {}) => {

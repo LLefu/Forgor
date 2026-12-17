@@ -1,4 +1,5 @@
 import type { EvolutionDetail, Generation, NamedRef, Pokemon } from "./dex/format";
+import { learnRows, levelUpGroupCount } from "./dex/learnset";
 import { english, title, useResource } from "./shared";
 
 /** Reading a species' data for the Dex (shared by its panels and hover cards). */
@@ -40,13 +41,14 @@ export function useDamageTaken(mon: Pokemon) {
 /** "0.5×" rather than "½×": easier to read (the user's ask). */
 export const multiplierLabel = (m: number) => `${m}×`;
 
-/** Moves learned by levelling up, in the newest version group the API lists. */
+/** Moves learned by levelling up, from the game levelUpMoves uses (dex/learnset.ts); `other` = the moves it learns other ways. */
 export function levelMoves(mon: Pokemon) {
-  const groups = [...new Set(mon.moves.flatMap((m) => m.version_group_details.filter((d) => d.move_learn_method.name === "level-up").map((d) => d.version_group.name)))];
-  const group = groups.at(-1);
-  const rows = mon.moves
-    .flatMap((m) => m.version_group_details.filter((d) => d.move_learn_method.name === "level-up" && d.version_group.name === group).map((d) => ({ move: m.move, level: d.level_learned_at })))
+  const rows = learnRows(mon, "level-up")
+    .map((r) => ({ move: r.move, level: r.level, group: r.group }))
     .sort((a, b) => a.level - b.level || a.move.name.localeCompare(b.move.name));
-  const other = mon.moves.length - new Set(rows.map((r) => r.move.name)).size;
-  return { rows, other, group: group && groups.length > 1 ? group : null };
+  const shown = new Set(rows.map((r) => r.move.name));
+  const other = mon.moves.filter((m) => !shown.has(m.move.name)).length;
+  // Named only when it learns moves in more than one game (a choice was made).
+  const group = rows[0]?.group.name ?? null;
+  return { rows: rows.map(({ move, level }) => ({ move, level })), other, group: group && levelUpGroupCount(mon) > 1 ? group : null };
 }

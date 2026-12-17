@@ -32,6 +32,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
   - Eggs keep a parent's regional form (from the parent holding an Everstone, else the mother).
   - The Dex opens with only the first generation unfolded.
   - Back and forward (the arrows, the shortcuts, mouse buttons, swipes) now step through what you looked at on the Crinkle page before going to the page before.
+  - The moves a crinkle learns by levelling up and its egg moves now come from one main-series game, the newest it appears in, never from a spin-off (with the API's full move lists, the last game listed was often one). A form that only appears in spin-offs learns its species' usual moves. Moves your crinkle already know stay as they are.
   - A crinkle's summary takes less room: moves come first and the stats fold away. A player's page shows their strongest crinkle's artwork, whether they're online, and Challenge and Trade side by side.
 - Google Calendar (1.3.0): meeting reminders. Pick when in the plugin's settings (Remind me: when it starts, or 1, 2, 5, 10 or 15 minutes before; default 1 minute, or off). Only for meetings you're going to, never declined ones, and not for a call you're already in. With Forgor in front, the reminder also shows inside Forgor with a Join button. Switch "Meeting reminders" off on the plugin's card like any other notification.
 

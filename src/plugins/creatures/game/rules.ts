@@ -3,6 +3,7 @@
 
 import { DEFAULT_BALL, MAX_FRIENDSHIP, type OwnedCreature } from "@/data/creatures";
 import type { GrowthRate, Nature, Pokemon, Species } from "../dex/format";
+import { learnRows } from "../dex/learnset";
 
 export const STAT_NAMES = ["hp", "attack", "defense", "special-attack", "special-defense", "speed"] as const;
 export type StatName = (typeof STAT_NAMES)[number];
@@ -84,14 +85,12 @@ export function levelProgress(growth: GrowthRate, xp: number): number {
 }
 
 /**
- * Its level-up moves, in learning order, from the newest version group the API
- * lists (PokeAPI has one per game; your API probably one).
+ * Its level-up moves, in learning order, from one main-series game: the newest that has any
+ * (dex/learnset.ts; an API with other version groups: the last it lists).
  */
 export function levelUpMoves(pokemon: Pokemon): { name: string; level: number }[] {
-  const groups = [...new Set(pokemon.moves.flatMap((m) => m.version_group_details.filter((d) => d.move_learn_method.name === "level-up").map((d) => d.version_group.name)))];
-  const group = groups.at(-1);
-  return pokemon.moves
-    .flatMap((m) => m.version_group_details.filter((d) => d.move_learn_method.name === "level-up" && d.version_group.name === group).map((d) => ({ name: m.move.name, level: d.level_learned_at })))
+  return learnRows(pokemon, "level-up")
+    .map((r) => ({ name: r.move.name, level: r.level }))
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
 }
 
