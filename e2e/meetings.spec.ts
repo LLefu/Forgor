@@ -154,6 +154,35 @@ test("a named voice is recognized in the next meeting, and can be forgotten", as
   await expect(page.getByTestId("known-voices")).toHaveCount(0);
 });
 
+test("deleting a recording forgets the voices named in it", async ({ page }) => {
+  await page.goto("/?empty");
+  await enablePlugin(page, "meetings");
+  await page.getByTestId("plugin-models-download").click();
+  await expect(needs(page, "language").getByLabel("Downloaded")).toBeVisible();
+  await page.getByTestId("nav-meetings").click();
+  await page.getByTestId("start-recording").click();
+  await page.getByTestId("stop-recording").click();
+  await page.getByTestId("save-recording").click();
+  await expect(page.getByTestId("meeting-processing")).toHaveCount(0);
+  await page.getByTestId("name-speakers").first().click();
+  await page.getByLabel("Name for Spreker 2").fill("Jeroen");
+  await page.getByTestId("save-speakers").click();
+  await expect(page.getByTestId("speakers-dialog")).toHaveCount(0);
+
+  await page.getByTestId("nav-plugins").click();
+  await page.getByTestId("plugin-card-meetings").click();
+  await expect(page.getByTestId("known-voices")).toContainText("Jeroen");
+
+  await page.getByTestId("nav-meetings").click();
+  await page.getByTestId("meeting-row").first().getByRole("button", { name: "Delete recording" }).click();
+  await page.getByRole("button", { name: "Delete" }).last().click();
+  await expect(page.getByTestId("meeting-row")).toHaveCount(0);
+  await page.getByTestId("nav-plugins").click();
+  await page.getByTestId("plugin-card-meetings").click();
+  await expect(page.getByTestId("plugin-panel")).toContainText("Meeting recordings");
+  await expect(page.getByTestId("known-voices")).toHaveCount(0);
+});
+
 test("while recording: level meters, and warnings for a silent mic, no computer sound and 10 minutes of silence", async ({ page }) => {
   await page.goto("/?empty");
   await enablePlugin(page, "meetings");

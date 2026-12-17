@@ -3,6 +3,7 @@ import type { NoteVersion, TrashItem } from "./types";
 import { saveNote, snapshotNow } from "./noteSave";
 import { purgeTodos, restoreTodos } from "./todos";
 import { syncVault } from "./notes";
+import { forgetMeetingsOfNote } from "./meetings";
 import { dirname, basename, uniqueName } from "@/lib/paths";
 import { parseNote } from "@/lib/frontmatter";
 
@@ -87,6 +88,7 @@ export async function purgeTrashItem(id: string): Promise<void> {
       if (typeof noteId === "string") {
         await sql.execute(`DELETE FROM todo_note_links WHERE note_id = ?`, [noteId]);
         await sql.execute(`DELETE FROM note_versions WHERE note_id = ?`, [noteId]);
+        await forgetMeetingsOfNote(noteId); // a meeting note's recording and the voices named in it
       }
     }
     await vault.remove(container).catch(() => {});

@@ -4,6 +4,8 @@ import { setCtx } from "./context";
 import { migrate } from "./schema";
 import * as notes from "./notes";
 import * as meetings from "./meetings";
+import * as voices from "./voices";
+import * as history from "./history";
 import { search } from "./search";
 import { PROCESSING_PLACEHOLDER } from "@/lib/meetingNote";
 import type { RecordingInfo } from "@/platform/meetings";
@@ -108,5 +110,42 @@ describe("meeting recordings", () => {
     // Transcribing again numbers the voices anew: the old names are dropped
     await meetings.completeMeeting(info.id, { ...m.result!, summary: null });
     expect((await meetings.getMeeting(info.id))!.speakers).toEqual({});
+  });
+
+  it("deleting a recording forgets the voices named in it, not other recordings' voices", async () => {
+    const other: RecordingInfo = { ...info, id: "1790000099999", startedAt: info.startedAt + 86_400_000 };
+    await meetings.createMeeting(info);
+    await meetings.createMeeting(other);
+    await voices.learnVoices(info.id, { 1: "Germen", 2: "Sanne" }, { 1: [1, 0], 2: [0, 1] });
+    await voices.learnVoices(other.id, { 1: "Germen" }, { 1: [0.9, 0.1] });
+    expect((await voices.listVoices()).map((v) => [v.name, v.meetings])).toEqual([
+      ["Germen", 2],
+      ["Sanne", 1],
+    ]);
+
+    await meetings.deleteMeeting(info.id);
+    expect((await voices.listVoices()).map((v) => [v.name, v.meetings])).toEqual([["Germen", 1]]);
+    // Restoring the note brings the text back, not the recording.
+    await history.restoreTrashItem((await history.listTrash())[0].id);
+    expect((await meetings.listMeetings()).map((m) => m.id)).toEqual([other.id]);
+  });
+
+  it("a meeting note trashed elsewhere keeps its voices until the Trash deletes it for good", async () => {
+    const m = await meetings.createMeeting(info);
+    await voices.learnVoices(info.id, { 1: "Germen" }, { 1: [1, 0] });
+    await notes.trashNote(m.noteId!);
+    expect(await meetings.listMeetings()).toEqual([]);
+    expect(await voices.listVoices()).toHaveLength(1);
+
+    // Restored: the recording is back, voices and all.
+    await history.restoreTrashItem((await history.listTrash())[0].id);
+    expect((await meetings.listMeetings()).map((x) => x.id)).toEqual([info.id]);
+    expect(await voices.listVoices()).toHaveLength(1);
+
+    // Trashed again and deleted for good: the recording and its voices go.
+    await notes.trashNote(m.noteId!);
+    await history.emptyTrash();
+    expect(await voices.listVoices()).toEqual([]);
+    expect(await meetings.getMeeting(info.id)).toBeNull();
   });
 });

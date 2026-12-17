@@ -75,6 +75,7 @@ export async function forgetVoice(name: string): Promise<void> {
   emitChange("meetings");
 }
 
+/** A recording deleted for good (data/meetings.ts): the voices named in it are forgotten too. */
 export async function forgetMeetingVoices(meetingId: string): Promise<void> {
   await ctx().sql.execute(`DELETE FROM voice_samples WHERE meeting_id = ?`, [meetingId]);
 }

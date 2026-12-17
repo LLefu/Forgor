@@ -144,7 +144,7 @@ function MeetingRow({ meeting: m }: { meeting: Meeting }) {
           onClick={async () => {
             const ok = await confirmDialog({
               title: `Delete "${m.note?.title}"?`,
-              message: "The note moves to the Trash, so you can restore it from there.",
+              message: "The note moves to the Trash, so you can restore it from there. The voices you named in this recording are forgotten.",
               confirmLabel: "Delete",
               destructive: true,
             });

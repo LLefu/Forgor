@@ -1,7 +1,7 @@
 import { ctx, emitChange } from "./context";
 import { createNote, folderPathForId, getNoteMeta, moveNote, readNote, renameNote, trashNote, writeNoteBody } from "./notes";
 import type { NoteMeta } from "./types";
-import { learnVoices } from "./voices";
+import { forgetMeetingVoices, learnVoices } from "./voices";
 import { RECOGNIZE } from "@/lib/voices";
 import { MEETINGS_DIR, isMeetingsPath } from "@/lib/paths";
 import { PROCESSING_PLACEHOLDER, composeMeetingBody, defaultMeetingTitle, fillMeetingNote, type SpeakerNames } from "@/lib/meetingNote";
@@ -167,10 +167,28 @@ export async function getMeetingByNote(noteId: string): Promise<Meeting | null> 
   return (await listMeetings()).find((m) => m.noteId === noteId) ?? null;
 }
 
-/** Remove a recording: its note goes to the trash (restorable). */
+/**
+ * Remove a recording: its note goes to the trash (restorable as a note), the recording itself and the voices
+ * named in it are gone for good (restoring the note doesn't bring the recording back).
+ */
 export async function deleteMeeting(id: string): Promise<void> {
   const m = await getMeeting(id);
   if (m?.noteId) await trashNote(m.noteId);
+  await forgetMeetingVoices(id);
   await ctx().sql.execute(`DELETE FROM meetings WHERE id = ?`, [id]);
   emitChange("meetings");
+}
+
+/**
+ * A note deleted for good (purged from the Trash): the recording it belonged to goes too, with the voices named in
+ * it. Only trashing the note (explorer, folder) keeps both: restoring it brings the recording back.
+ */
+export async function forgetMeetingsOfNote(noteId: string): Promise<void> {
+  const { sql } = ctx();
+  const rows = await sql.select<{ id: string }>(`SELECT id FROM meetings WHERE note_id = ?`, [noteId]);
+  for (const r of rows) {
+    await forgetMeetingVoices(r.id);
+    await sql.execute(`DELETE FROM meetings WHERE id = ?`, [r.id]);
+  }
+  if (rows.length) emitChange("meetings");
 }
