@@ -1,7 +1,7 @@
 import { useEffect, useMemo, type RefObject } from "react";
 import { MAIN_WINDOW, useUI } from "@/app/store";
 import { showError } from "@/components/Toasts";
-import { focusWebviewBack, forgetWebviewSnapshot, setWebviewShown, snapshotWebview, webviewHasFocus, type WebviewLabel } from "@/platform/snapshot";
+import { focusWebviewBack, focusWebviewPage, forgetWebviewSnapshot, setWebviewHoles, setWebviewShown, snapshotWebview, webviewHasFocus, type WebviewHole, type WebviewLabel } from "@/platform/snapshot";
 import { isTauri } from "@/platform/env";
 import { isMac } from "@/lib/keys";
 
@@ -20,6 +20,32 @@ const TOOLTIPS = '[data-radix-popper-content-wrapper]:has([role="tooltip"])';
 /** Toasts and notices (bottom right) too, on macOS only for the same reason: under a webview they were never seen (a download's notice). */
 const TOASTS = "[data-toasts]";
 const coveringSelector = () => (isTauri() && isMac ? `${OVERLAYS}, ${TOOLTIPS}, ${TOASTS}` : OVERLAYS);
+
+/**
+ * Holes (spike, macOS): menus, popovers, suggestion lists, tooltips and notices over a child webview
+ * are cut out of it (src-tauri/src/holes.rs) instead of parking it behind a picture: it stays live and
+ * the page's popup, drawn beneath it, shows through. Dialogs, the search popup and tab drop zones
+ * (`FULL_COVERS`) keep the picture. False = the picture for everything, as before.
+ */
+const HOLES = true;
+/** Dev only: `window.__forgorHoles = false` compares with the picture path; `__forgorCoverLog` collects timings. */
+type CoverDebug = { __forgorHoles?: boolean; __forgorHoleMargin?: number; __forgorHoleShadow?: boolean; __forgorCoverLog?: { label: string; path: string; ms: number }[] };
+const debug = () => window as unknown as CoverDebug;
+const holesOn = () => HOLES && isTauri() && isMac && debug().__forgorHoles !== false;
+/** Dev timing: since the first cover appeared, how long until it showed (holes cut, or the picture in and the webview parked). */
+let coverSince = 0;
+let uncoverSince = 0;
+const logCover = (label: string, path: string) => {
+  const log = debug().__forgorCoverLog;
+  const since = path.startsWith("un") || path === "reveal" ? uncoverSince : coverSince;
+  if (log && since) log.push({ label, path, ms: Math.round(performance.now() - since) });
+};
+/** Covers that keep the picture: dialogs (not a popover's role="dialog", which sits in a popper wrapper) and drop zones. */
+const isFullCover = (o: Element) => !!o.closest("[data-drop-overlay]") || (o.matches('[role="dialog"], [role="alertdialog"]') && !o.closest("[data-radix-popper-content-wrapper]"));
+/** Covers someone types into or moves through with keys: the keyboard goes to Forgor's page while they're up. */
+const KEYED = '[role="menu"], [role="listbox"], [role="dialog"], input, textarea, [contenteditable="true"]';
+/** Points around a popup that are cut out too: its 1px ring (`--float-shadow`), which lies outside its box. */
+const HOLE_MARGIN = 1;
 
 /** How long a picture may take to arrive and draw before the webview is hidden anyway. */
 const SNAPSHOT_WAIT = 400;
@@ -123,6 +149,10 @@ export function useWebviewPlacement(
     // something there took it (a field). Up to Dec 2026 it never came back.
     let refocus = false;
     let clickedSince = false;
+    // Holes: what was last sent, and whether the keyboard was moved to the page for a keyed popup.
+    let lastHoles = "[]";
+    let keyedOpen = false;
+    const watched = new Set<Element>();
     let activeAtCover: Element | null = null;
     const giveFocusBack = () => {
       const wanted = refocus && !clickedSince;
@@ -156,10 +186,77 @@ export function useWebviewPlacement(
         throw e;
       }
     };
-    const covered = () => {
+    // Everything over the webview's area. A popover holding the webview's own area (Proton Pass under the
+    // browser's toolbar) doesn't cover it; nor does one already closing (Radix keeps it for its exit).
+    const covers = () => {
       const r = el.getBoundingClientRect();
-      // A popover holding the webview's own area (Proton Pass under the browser's toolbar) doesn't cover it.
-      return [...doc.querySelectorAll(selector)].some((o) => !o.contains(el) && overlaps(o.getBoundingClientRect(), r));
+      return [...doc.querySelectorAll(selector)].filter((o) => !o.contains(el) && o.getAttribute("data-state") !== "closed" && overlaps(o.getBoundingClientRect(), r));
+    };
+    // With holes only full covers (dialogs, drop zones) park it behind a picture.
+    const covered = () => (holesOn() ? covers().some(isFullCover) : covers().length > 0);
+    /** The popups to cut out (outermost only: a menu inside its popper wrapper is one hole), in window points. */
+    const holesNow = (): { holes: WebviewHole[]; keyed: boolean } => {
+      const all = covers();
+      if (!holesOn() || hidden || all.some(isFullCover)) return { holes: [], keyed: false };
+      const outer = all.filter((o) => !all.some((p) => p !== o && p.contains(o)));
+      const boxes = outer.flatMap((o) => (o.matches(TOASTS) ? [...o.children] : [o]));
+      const holes = boxes
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          // The rounded box itself: the popper wrapper is square, its content (`popup`) has the radius.
+          const shaped = [b, b.firstElementChild].find((x) => x instanceof HTMLElement && parseFloat(win.getComputedStyle(x).borderTopLeftRadius) > 0) as HTMLElement | undefined;
+          const radius = shaped ? parseFloat(win.getComputedStyle(shaped).borderTopLeftRadius) : 0;
+          const m = debug().__forgorHoleMargin ?? HOLE_MARGIN;
+          return { x: (r.left - m) * zoom, y: (r.top - m) * zoom, width: (r.width + 2 * m) * zoom, height: (r.height + 2 * m) * zoom, radius: (radius + m) * zoom };
+        })
+        .filter((h) => h.width > 0 && h.height > 0);
+      for (const b of outer) {
+        if (!watched.has(b)) {
+          watched.add(b);
+          holeResize.observe(b);
+          for (const kid of b.children) holeResize.observe(kid);
+        }
+      }
+      return { holes, keyed: outer.some((o) => o.matches(KEYED) || !!o.querySelector(KEYED)) };
+    };
+    const syncHoles = () => {
+      if (!holesOn()) return;
+      const { holes, keyed } = holesNow();
+      const key = JSON.stringify(holes);
+      if (key !== lastHoles) {
+        lastHoles = key;
+        const dark = debug().__forgorHoleShadow === false ? null : doc.documentElement.classList.contains("dark");
+        void inTurn(label, () => setWebviewHoles(label, holes, win.innerHeight * zoom, dark))
+          .then(() => logCover(label, holes.length ? `holes(${holes.length})` : "unholed"))
+          .catch(showError);
+      }
+      // The keyboard: a menu or a popover with a field needs it; tooltips and notices never take it.
+      if (keyed && !keyedOpen) {
+        keyedOpen = true;
+        activeAtCover = doc.activeElement;
+        clickedSince = false;
+        void webviewHasFocus(label)
+          .then((had) => {
+            refocus = had;
+            if (had && keyedOpen) return focusWebviewPage(label);
+          })
+          .catch(() => {});
+      } else if (!keyed && keyedOpen) {
+        keyedOpen = false;
+        if (!hidden) giveFocusBack();
+      }
+      if (!holes.length) {
+        for (const b of watched) if (!b.isConnected) watched.delete(b);
+      }
+    };
+    // A popup that changes size without a style change (a list filtering) moves its hole.
+    const holeResize = new ResizeObserver(() => update());
+    // A click on the live webview outside the popup never reaches this page, so Radix doesn't see it as
+    // outside: the page losing the keyboard to the webview stands for it.
+    const blurred = () => {
+      if (!holesOn() || lastHoles === "[]" || !keyedOpen) return;
+      doc.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      doc.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
     };
     const dropShot = () => {
       shot?.remove();
@@ -197,8 +294,13 @@ export function useWebviewPlacement(
         // Asked before the hide moves the keyboard to the page.
         refocus = await hadFocus;
         lastPlaced = null;
+        if (lastHoles !== "[]") {
+          lastHoles = "[]";
+          await inTurn(label, () => setWebviewHoles(label, [], 0, false)).catch(() => {});
+        }
         await hide();
         hidden = true;
+        logCover(label, "snapshot");
       } finally {
         shooting = false;
       }
@@ -206,6 +308,13 @@ export function useWebviewPlacement(
     const update = () => {
       win.cancelAnimationFrame(frame);
       frame = win.requestAnimationFrame(() => {
+        const any = covers().length > 0;
+        if (any && !coverSince) coverSince = performance.now();
+        else if (!any && coverSince) {
+          coverSince = 0;
+          uncoverSince = performance.now();
+        }
+        syncHoles();
         if (covered()) {
           win.clearTimeout(uncover);
           uncover = 0;
@@ -252,6 +361,7 @@ export function useWebviewPlacement(
         await setShown(true);
         alphaOff = false;
         hidden = false;
+        logCover(label, "reveal");
         if (!covered()) giveFocusBack();
       } catch (e) {
         await setShown(true).catch(() => {});
@@ -277,6 +387,7 @@ export function useWebviewPlacement(
     if (el.parentElement) resize.observe(el.parentElement);
     win.addEventListener("resize", placeAgain);
     win.addEventListener("focus", placeAgain);
+    win.addEventListener("blur", blurred);
     doc.addEventListener("pointerdown", clickedPage, true);
     const refresh = refreshEvery ? win.setInterval(placeAgain, refreshEvery) : 0;
     // Dialogs and menus portal into <body>: hide the webview while one covers it.
@@ -298,6 +409,9 @@ export function useWebviewPlacement(
       overlays.disconnect();
       win.removeEventListener("resize", placeAgain);
       win.removeEventListener("focus", placeAgain);
+      win.removeEventListener("blur", blurred);
+      holeResize.disconnect();
+      if (lastHoles !== "[]") void inTurn(label, () => setWebviewHoles(label, [], 0, false)).catch(() => {});
       doc.removeEventListener("pointerdown", clickedPage, true);
       dropShot();
       // Left mid-reveal it would stay invisible: hidden (parked) and shown again for next time, in its turn.

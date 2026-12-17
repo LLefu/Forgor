@@ -28,6 +28,8 @@ mod presence;
 mod secrets;
 mod slack_view;
 mod snapshot;
+mod holes;
+mod dev_input;
 mod gmail;
 mod gmail_view;
 #[cfg(target_os = "macos")]
@@ -180,6 +182,11 @@ pub fn run() {
             snapshot::webview_shown,
             snapshot::webview_has_focus,
             snapshot::webview_focus_back,
+            holes::webview_holes,
+            holes::webview_focus_page,
+            dev_input::dev_window_shot,
+            dev_input::dev_input,
+            dev_input::dev_keep_drawing,
             plugin_model::model_complete,
             plugin_model::model_cancel,
             presence::work_presence,
