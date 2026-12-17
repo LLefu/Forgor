@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AppWindow, ArrowLeft, ArrowRight, Bell, Camera, Globe, History, Lock, MapPin, Mic, RotateCw, ShieldAlert, SquareArrowOutUpRight, TriangleAlert, VenetianMask, WifiOff, X } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowRight, Bell, Camera, Globe, History, Lock, MapPin, Mic, RotateCw, ShieldAlert, SquareArrowOutUpRight, VenetianMask, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
+import { PageLoadFailed } from "@/components/PageLoadFailed";
 import { showError, showNotice } from "@/components/Toasts";
 import { cn } from "@/lib/utils";
 import { pagesSince } from "@/data/browserHistory";
@@ -174,62 +175,48 @@ export function AppLinkBar({ id }: { id: string }) {
 
 // ------------------------------------------------------------------ the error page
 
-/** Codes macOS gives when there's no connection at all. */
-const OFFLINE = new Set([-1009, -1020, -1018]);
-
 /** Shown instead of the page when it didn't load: what went wrong, Try again, and for a bad certificate "Proceed anyway". */
 export function ErrorPage({ id, tab }: { id: string; tab: BrowserTab }) {
   const [details, setDetails] = useState(false);
   const error = tab.error!;
   const cert = error.certificate;
-  const offline = OFFLINE.has(error.code);
-  const Icon = cert ? ShieldAlert : offline ? WifiOff : TriangleAlert;
-  const title = cert ? "Your connection isn't private" : offline ? "You're not connected to the internet" : "This page couldn't be opened";
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pt-[14vh]" data-testid="browser-error" data-certificate={cert || undefined}>
-      <div className="flex w-full max-w-lg flex-col gap-3">
-        <Icon className={cn("size-9", cert ? "text-destructive" : "text-muted-foreground")} />
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <p className="text-[13px] text-muted-foreground">
-          {cert ? (
-            <>
-              Someone might be pretending to be <span className="font-medium text-foreground">{error.host}</span> to read what you send it (passwords, messages, cards). Or the site's certificate is set up wrongly.
-            </>
-          ) : (
-            error.message
-          )}
-        </p>
-        <p className="break-all font-mono text-xs text-muted-foreground" data-testid="browser-error-code">
-          {shownAddress(error.url)} · {error.domain === "NSURLErrorDomain" ? "" : `${error.domain} `}
-          {error.code}
-        </p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {cert ? (
-            <Button onClick={() => (tab.canBack ? go(id, "back") : toNewTabPage(id))} data-testid="browser-error-back">
-              <ArrowLeft /> Back to safety
-            </Button>
-          ) : (
-            <Button onClick={() => openUrl(id, error.url)} data-testid="browser-error-retry">
-              <RotateCw /> Try again
-            </Button>
-          )}
-          {cert && (
-            <Button variant="ghost" onClick={() => setDetails((d) => !d)} data-testid="browser-error-details">
-              {details ? "Hide details" : "Details"}
-            </Button>
-          )}
-        </div>
-        {cert && details && (
-          <div className="mt-1 flex flex-col gap-2 rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">
-            <p>{error.message}</p>
-            <p>Only go on if you know why this happens (a local test server with its own certificate, a company network that inspects traffic). Forgor trusts it until it quits.</p>
-            <button className="self-start text-destructive underline underline-offset-2" onClick={() => proceedAnyway(id)} data-testid="browser-error-proceed">
-              Proceed to {error.host} (unsafe)
-            </button>
-          </div>
+    <PageLoadFailed
+      error={error}
+      address={shownAddress(error.url)}
+      testId="browser-error"
+      certificate={
+        <>
+          Someone might be pretending to be <span className="font-medium text-foreground">{error.host}</span> to read what you send it (passwords, messages, cards). Or the site's certificate is set up wrongly.
+        </>
+      }
+    >
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {cert ? (
+          <Button onClick={() => (tab.canBack ? go(id, "back") : toNewTabPage(id))} data-testid="browser-error-back">
+            <ArrowLeft /> Back to safety
+          </Button>
+        ) : (
+          <Button onClick={() => openUrl(id, error.url)} data-testid="browser-error-retry">
+            <RotateCw /> Try again
+          </Button>
+        )}
+        {cert && (
+          <Button variant="ghost" onClick={() => setDetails((d) => !d)} data-testid="browser-error-details">
+            {details ? "Hide details" : "Details"}
+          </Button>
         )}
       </div>
-    </div>
+      {cert && details && (
+        <div className="mt-1 flex flex-col gap-2 rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">
+          <p>{error.message}</p>
+          <p>Only go on if you know why this happens (a local test server with its own certificate, a company network that inspects traffic). Forgor trusts it until it quits.</p>
+          <button className="self-start text-destructive underline underline-offset-2" onClick={() => proceedAnyway(id)} data-testid="browser-error-proceed">
+            Proceed to {error.host} (unsafe)
+          </button>
+        </div>
+      )}
+    </PageLoadFailed>
   );
 }
 

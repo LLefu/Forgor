@@ -288,6 +288,84 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await expect(page.getByTestId("hubspot-address")).toHaveValue("https://www.globex.com/");
 });
 
+test("Hubspot: leaving unsaved changes asks, protected sites sign in, and pages that don't load show why", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!(window as unknown as { __wn?: { fakeHubspot?: unknown } }).__wn?.fakeHubspot);
+  await enablePlugin(page, "hubspot");
+  await page.getByTestId("nav-hubspot").click();
+  const address = page.getByTestId("hubspot-address");
+  const go = async (url: string) => {
+    await address.fill(url);
+    await address.press("Enter");
+  };
+  // The desktop app's sheets are native: the fake records them and the test answers.
+  const sheet = () => fake<{ kind: string; host: string; realm?: string; failed?: boolean } | null>(page, "(h) => h.sheet");
+  const answer = (ok: boolean, user = "", password = "") => fake(page, `(h) => h.answer(${ok}, ${JSON.stringify(user)}, ${JSON.stringify(password)})`);
+  const shown = () => fake<string>(page, "(h) => h.url");
+
+  // A page with unsaved changes (HubSpot's editor): Forgor's own loads ask "Leave this page?" first.
+  await go("https://app-eu1.hubspot.com/pages/145818607/editor/1/content");
+  await expect.poll(shown).toBe("https://app-eu1.hubspot.com/pages/145818607/editor/1/content");
+  await fake(page, "(h) => { h.unsaved = true; }");
+  await go("https://www.acme.com/");
+  await expect.poll(sheet).toEqual({ kind: "leave", host: "app-eu1.hubspot.com" });
+  await answer(false); // Stay
+  expect(await shown()).toBe("https://app-eu1.hubspot.com/pages/145818607/editor/1/content");
+  // Reload asks too.
+  await page.getByTestId("hubspot-reload").click();
+  await expect.poll(sheet).toMatchObject({ kind: "leave" });
+  await answer(true); // Leave
+  await expect.poll(shown).toBe("https://app-eu1.hubspot.com/pages/145818607/editor/1/content");
+  await go("https://www.acme.com/");
+  await expect.poll(shown).toBe("https://www.acme.com/");
+  expect(await sheet()).toBeNull();
+
+  // A password-protected staging site: a wrong password asks again, saying so; the right one opens it.
+  await fake(page, `(h) => h.protectedSites.set("staging.acme.com", { user: "acme", password: "s3cret", realm: "Staging" })`);
+  await go("https://staging.acme.com/");
+  await expect.poll(sheet).toEqual({ kind: "sign-in", host: "staging.acme.com", realm: "Staging", failed: false });
+  await answer(true, "acme", "wrong");
+  await expect.poll(sheet).toEqual({ kind: "sign-in", host: "staging.acme.com", realm: "Staging", failed: true });
+  await answer(true, "acme", "s3cret");
+  await expect.poll(shown).toBe("https://staging.acme.com/");
+  await expect(address).toHaveValue("https://staging.acme.com/");
+  // The password never reaches Forgor's page: nothing of it in its storage.
+  expect(await page.evaluate(() => JSON.stringify(localStorage).includes("s3cret"))).toBe(false);
+
+  // A site that doesn't resolve: the error page, the failed address in the bar.
+  await fake(page, `(h) => h.failing.set("https://nowhere.acme.test", { code: -1003, domain: "NSURLErrorDomain", message: "A server with the specified hostname could not be found." })`);
+  await go("https://nowhere.acme.test/");
+  const error = page.getByTestId("hubspot-error");
+  await expect(error).toContainText("This page couldn't be opened");
+  await expect(error).toContainText("A server with the specified hostname could not be found.");
+  await expect(page.getByTestId("hubspot-error-code")).toHaveText("https://nowhere.acme.test/ · -1003");
+  await expect(address).toHaveValue("https://nowhere.acme.test/");
+  // The webview still reports the page before it: the bar keeps the failed address.
+  await page.waitForTimeout(1700);
+  await expect(address).toHaveValue("https://nowhere.acme.test/");
+  // Reload (and Try again) retries the failed address, not the page before it.
+  await fake(page, "(h) => { h.opened.length = 0; }");
+  await page.getByTestId("hubspot-reload").click();
+  expect(await fake<string[]>(page, "(h) => h.opened")).toEqual(["https://nowhere.acme.test/"]);
+  await expect(error).toBeVisible();
+  await fake(page, "(h) => h.failing.clear()");
+  await page.getByTestId("hubspot-error-retry").click();
+  await expect(error).toHaveCount(0);
+  await expect.poll(shown).toBe("https://nowhere.acme.test/");
+
+  // A certificate that isn't trusted: only the error, never "open anyway".
+  await fake(page, `(h) => h.failing.set("https://expired.acme.test", { code: -1202, domain: "NSURLErrorDomain", message: "The certificate for this server is invalid." })`);
+  await go("https://expired.acme.test/");
+  await expect(error).toHaveAttribute("data-certificate", "true");
+  await expect(error).toContainText("Your connection isn't private");
+  await expect(error).toContainText("doesn't open such sites anyway");
+  await expect(error.getByRole("button")).toHaveText(["Try again"]);
+  // Back: the page before the error (a page that didn't load isn't in the history).
+  await page.getByTestId("hubspot-toolbar").getByRole("button", { name: "Back" }).click();
+  await expect(error).toHaveCount(0);
+  await expect(address).toHaveValue("https://nowhere.acme.test/");
+});
+
 /** A page tool: its button on a wide bar, else the item in the bar's "More tools" menu. */
 async function pageTool(page: Page, testId: string) {
   const button = page.getByTestId(testId);

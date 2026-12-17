@@ -2,6 +2,7 @@ import { withReadableErrors } from "@/lib/serviceError";
 import { onTauriEvent } from "./events";
 import { viewLife } from "./viewLife";
 import { isTauri } from "./env";
+import type { PageLoadError } from "@/components/PageLoadFailed";
 
 /**
  * Hubspot plugin: HubSpot projects on this computer and their npm scripts in a
@@ -52,7 +53,22 @@ export type ViewEvent =
   /** ⌘F / ⌘G / ⇧⌘G pressed in the page. */
   | { kind: "find"; to: "open" | "next" | "previous" }
   /** The find bar's result: `index` of `count`. */
-  | { kind: "found"; count: number; index: number };
+  | { kind: "found"; count: number; index: number }
+  /** A page didn't load (macOS): the tab shows an error page until a page loads. */
+  | { kind: "error"; error: PageLoadError };
+
+/**
+ * A native sheet the desktop app shows over the HubSpot tab ("Leave this page?", a password-protected
+ * site's sign-in): the browser build only records it, and e2e answers it (`fakeHubspot.answer`).
+ */
+export interface FakeSheet {
+  kind: "leave" | "sign-in";
+  host: string;
+  /** sign-in: what the site calls itself. */
+  realm?: string;
+  /** sign-in: the last user name or password was wrong. */
+  failed?: boolean;
+}
 
 export interface HubDomain {
   domain: string;
@@ -193,6 +209,23 @@ export const fakeHubspot = {
   url: "https://app.hubspot.com/",
   opened: [] as string[],
   pages: new Map<string, PageInfo>(),
+  /** The page in the tab has unsaved changes (it set `beforeunload`): leaving it asks first. */
+  unsaved: false,
+  /** Password-protected sites (HTTP Basic): host → the right user name and password, and the realm. */
+  protectedSites: new Map<string, { user: string; password: string; realm: string }>(),
+  /** Sites signed in to (WebKit keeps the sign-in until Forgor quits). */
+  signedIn: new Set<string>(),
+  /** Addresses that don't load: address prefix → the error WebKit gives. */
+  failing: new Map<string, { code: number; domain: string; message: string }>(),
+  /** The native sheet over the tab, if any. */
+  sheet: null as FakeSheet | null,
+  /** Answers the sheet: Leave / Sign in (`ok`, with the user name and password) or Stay / Cancel. */
+  answer(ok: boolean, user = "", password = "") {
+    const answer = sheetAnswer;
+    this.sheet = null;
+    sheetAnswer = null;
+    answer?.(ok, user, password);
+  },
   /** Page id → what HubSpot says about it. */
   pageDetails: new Map<number, PageDetails>(),
   nextId: 1,
@@ -215,6 +248,68 @@ export const fakeHubspot = {
     this.emit({ kind: "exit", id, code });
   },
 };
+
+let sheetAnswer: ((ok: boolean, user: string, password: string) => void) | null = null;
+
+/** Like the desktop app's sheets: one at a time, a second question while one shows gets its default answer. */
+function askSheet(sheet: FakeSheet, answer: (ok: boolean, user: string, password: string) => void, fallback: () => void) {
+  if (fakeHubspot.sheet) return fallback();
+  fakeHubspot.sheet = sheet;
+  sheetAnswer = answer;
+}
+
+const fakeHost = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+};
+
+/** The fake tab loads `url` the way WebKit would: "Leave this page?" first, then the load fails, asks for a sign-in, or arrives. */
+function fakeLoad(url: string) {
+  if (!fakeHubspot.unsaved) return fakeArrive(url, false);
+  askSheet(
+    { kind: "leave", host: fakeHost(fakeHubspot.url) },
+    (leave) => {
+      if (!leave) return;
+      fakeHubspot.unsaved = false;
+      fakeArrive(url, false);
+    },
+    () => {},
+  );
+}
+
+function fakeArrive(url: string, failed: boolean) {
+  const failing = [...fakeHubspot.failing].find(([prefix]) => url.startsWith(prefix))?.[1];
+  if (failing) {
+    const certificate = failing.domain === "NSURLErrorDomain" && failing.code <= -1201 && failing.code >= -1204;
+    const error = { url, host: fakeHost(url).replace(/:\d+$/, ""), certificate, ...failing };
+    for (const fn of viewListeners) fn({ kind: "error", error });
+    return;
+  }
+  const host = fakeHost(url);
+  const site = fakeHubspot.protectedSites.get(host);
+  if (site && !fakeHubspot.signedIn.has(host)) {
+    // Cancel (or a second question): the site's own "401" page.
+    return askSheet(
+      { kind: "sign-in", host, realm: site.realm, failed },
+      (ok, user, password) => {
+        if (!ok) return fakeShow(url);
+        if (user !== site.user || password !== site.password) return fakeArrive(url, true);
+        fakeHubspot.signedIn.add(host);
+        fakeShow(url);
+      },
+      () => fakeShow(url),
+    );
+  }
+  fakeShow(url);
+}
+
+function fakeShow(url: string) {
+  fakeHubspot.url = url;
+  for (const fn of viewListeners) fn({ kind: "page", url, loading: false });
+}
 
 const fakeInfo = ({ output: _output, ...s }: TermSession & { output: string }): TermSession => s;
 
@@ -361,9 +456,8 @@ export const hideHubspotView = () => (isTauri() ? call("hubspot_view_hide") : Pr
 
 export async function openInHubspotView(url: string): Promise<void> {
   if (isTauri()) return call("hubspot_view_open", { url });
-  fakeHubspot.url = url;
   fakeHubspot.opened.push(url);
-  for (const fn of viewListeners) fn({ kind: "page", url, loading: false });
+  fakeLoad(url);
 }
 
 export async function hubspotViewUrl(): Promise<string | null> {
@@ -395,7 +489,10 @@ export async function hubspotViewFind(text: string, backwards: boolean, fresh: b
 /** Gives the HubSpot tab the keys again. */
 export const focusHubspotView = () => (isTauri() ? call("hubspot_view_focus") : Promise.resolve());
 
-export const hubspotViewGo = (to: "back" | "forward" | "reload") => (isTauri() ? call("hubspot_view_go", { to }) : Promise.resolve());
+export async function hubspotViewGo(to: "back" | "forward" | "reload"): Promise<void> {
+  if (isTauri()) return call("hubspot_view_go", { to });
+  if (to === "reload") fakeLoad(fakeHubspot.url);
+}
 
 export async function onHubspotViewEvent(fn: (e: ViewEvent) => void): Promise<() => void> {
   if (isTauri()) return listen<ViewEvent>("hubspot://event", fn);

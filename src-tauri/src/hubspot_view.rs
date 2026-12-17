@@ -8,6 +8,12 @@
 //! HubSpot's app (app.hubspot.com, app-eu1…) may call one command,
 //! `plugin:hubspot-page|signal`, for Forgor's shortcuts pressed there
 //! (capabilities/hubspot.json); other sites get nothing.
+//!
+//! On macOS the tab also asks "Leave this page?" when a page with unsaved
+//! changes is left (HubSpot's editors), asks for a user name and password on
+//! password-protected sites (clients' staging sites), both as native sheets,
+//! and reports pages that didn't load (the page shows an error page):
+//! page_dialogs.rs's `attach_extras`.
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
 use crate::access::only_main;
@@ -158,6 +164,13 @@ enum HubspotEvent {
     Find { to: String },
     /// What the find bar found: `index` of `count` (0: none).
     Found { count: u32, index: u32 },
+    /// A page didn't load: the tab shows an error page until a page loads.
+    Error { error: crate::page_dialogs::LoadError },
+}
+
+/// page_dialogs.rs tells this when a page in the tab didn't load.
+fn load_failed(app: &AppHandle, error: crate::page_dialogs::LoadError) {
+    let _ = app.emit_to("main", "hubspot://event", HubspotEvent::Error { error });
 }
 
 /// A `forgor-hubspot://…` address from FIND_SCRIPT → the event it means.
@@ -273,6 +286,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .unwrap_or(LogicalSize::new(1200.0, 800.0));
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
     crate::page_dialogs::attach(&view, "Hubspot");
+    // "Leave this page?", sign-in for password-protected sites, and load errors (macOS).
+    crate::page_dialogs::attach_extras(&view, crate::page_dialogs::Extras { leave: true, sign_in: true, load_failed: Some(load_failed) });
     crate::browser_fill::attach_view(&view);
     crate::inspector::prepare_soon(&view);
     crate::code_view::park(&view)?;

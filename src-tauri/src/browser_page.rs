@@ -142,16 +142,16 @@ fn page_started(tab: &str) {
 /// Which load errors are worth a page: not a load that was stopped or replaced
 /// (-999), turned into a download or refused by Forgor's own rules (WebKit 102), or
 /// handled by a plug-in (204).
-fn shows_error(domain: &str, code: i64) -> bool {
+pub(crate) fn shows_error(domain: &str, code: i64) -> bool {
     !matches!((domain, code), ("NSURLErrorDomain", -999) | ("WebKitErrorDomain", 102) | ("WebKitErrorDomain", 204))
 }
 
 /// NSURLErrorServerCertificateHasBadDate … NotYetValid: a certificate the person may accept.
-fn is_certificate(domain: &str, code: i64) -> bool {
+pub(crate) fn is_certificate(domain: &str, code: i64) -> bool {
     domain == "NSURLErrorDomain" && (-1204..=-1201).contains(&code)
 }
 
-fn host_of(url: &str) -> String {
+pub(crate) fn host_of(url: &str) -> String {
     url::Url::parse(url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()
 }
 
@@ -498,6 +498,10 @@ fn site_notifies(tab: &str, host: &str, title: &str, body: &str) -> Option<(Stri
     }
     Some((title, body))
 }
+
+/// The address a load error names (the HubSpot tab's error page uses it too).
+#[cfg(target_os = "macos")]
+pub(crate) use mac::failing_url;
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -1170,7 +1174,7 @@ mod mac {
     }
 
     /// The address that failed: `NSErrorFailingURLKey` (an NSURL), else the older string key.
-    fn failing_url(error: &NSError) -> String {
+    pub fn failing_url(error: &NSError) -> String {
         let info = error.userInfo();
         for key in ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey"] {
             let key = NSString::from_str(key);

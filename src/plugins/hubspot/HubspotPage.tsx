@@ -64,6 +64,7 @@ import { openExternal } from "@/platform/os";
 import { hideHubspotView, hubspotScrollbarWidth, hubspotViewDevtools, hubspotViewGo, placeHubspotView, type HubProject, type TermSession } from "@/platform/hubspot";
 import { cn } from "@/lib/utils";
 import { ResponsiveFrame } from "@/components/ResponsiveFrame";
+import { PageLoadFailed, type PageLoadError } from "@/components/PageLoadFailed";
 import { showError } from "@/components/Toasts";
 import { isMac } from "@/lib/keys";
 import { APP_PLACES, DEFAULT_PLACES, appPortal, previewOf, appUrl, bustCache, hasParam, modeOf, normalizeAddress, projectUrl, withParam, type Mode } from "./links";
@@ -80,8 +81,10 @@ import {
   envTitle,
   findAgain,
   followAddress,
+  goBack,
   goLocal,
   goPageView,
+  reloadTab,
   goSite,
   pageViewOf,
   refreshPage,
@@ -288,13 +291,13 @@ function Toolbar({ project }: { project: HubProject | null }) {
   return (
     // Never wider than the page: what doesn't fit scrolls within the bar (a wider page scrolled sideways without the webview).
     <div className="flex h-10 min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b px-2 [scrollbar-width:none]" data-testid="hubspot-toolbar">
-      <IconButton label="Back" onClick={() => void hubspotViewGo("back")}>
+      <IconButton label="Back" onClick={goBack}>
         <ArrowLeft />
       </IconButton>
       <IconButton label="Forward" onClick={() => void hubspotViewGo("forward")}>
         <ArrowRight />
       </IconButton>
-      <IconButton label="Reload" onClick={() => void hubspotViewGo("reload")}>
+      <IconButton label="Reload" onClick={reloadTab} testId="hubspot-reload">
         {loading ? <Loader2 className="animate-spin" /> : <RotateCw />}
       </IconButton>
       {project && <EnvSwitch project={project} />}
@@ -767,10 +770,35 @@ function useScrollbarWidth(): number {
   return width;
 }
 
+/** Shown instead of the tab when its page didn't load (macOS; the webview is parked meanwhile). */
+function LoadFailed({ error }: { error: PageLoadError }) {
+  return (
+    <PageLoadFailed
+      error={error}
+      address={error.url}
+      testId="hubspot-error"
+      certificate={
+        <>
+          The certificate of <span className="font-medium text-foreground">{error.host}</span> isn't trusted: it expired, is self-signed or is made for another name. Someone might be pretending to be the site, or it's set up wrongly. The HubSpot tab
+          doesn't open such sites anyway.
+        </>
+      }
+    >
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button onClick={() => openUrl(error.url)} data-testid="hubspot-error-retry">
+          <RotateCw /> Try again
+        </Button>
+      </div>
+    </PageLoadFailed>
+  );
+}
+
 function Browser() {
   const device = useDevice((s) => s.device);
   const zoom = useUI((s) => s.settings.zoom);
   const scrollbar = useScrollbarWidth();
+  const error = useHubspot((s) => s.error);
+  if (error) return <LoadFailed error={error} />;
   if (device === "responsive") return <ResponsiveBrowser zoom={zoom} />;
   // The webview isn't zoomed with Forgor's page: a phone's 390 px there is 390 / zoom px here.
   // The scrollbar comes on top, so the page itself gets the device's width.

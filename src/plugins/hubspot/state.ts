@@ -3,6 +3,7 @@ import { readResponsiveSize, type ResponsiveSize } from "@/components/Responsive
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { showError, showNotice } from "@/components/Toasts";
+import type { PageLoadError } from "@/components/PageLoadFailed";
 import {
   accountInfo,
   globalAccounts,
@@ -12,6 +13,7 @@ import {
   hubspotRoots,
   focusHubspotView,
   hubspotViewFind,
+  hubspotViewGo,
   hubspotViewUrl,
   localServerUp,
   onHubspotViewEvent,
@@ -74,6 +76,8 @@ interface HubspotState {
   /** The tab's address, and whether a page is loading. */
   url: string | null;
   loading: boolean;
+  /** The last page didn't load (macOS): the tab shows an error page until a page loads. */
+  error: PageLoadError | null;
   /** The HubSpot page the tab shows, once worked out. */
   page: ShownPage | null;
   /** A project picked while the CLI is on another project's account: asks before switching. */
@@ -107,6 +111,7 @@ export const useHubspot = create<HubspotState>(() => ({
   devReady: {},
   url: null,
   loading: false,
+  error: null,
   page: null,
   askSwitch: null,
   switching: null,
@@ -554,6 +559,19 @@ export function openUrl(url: string) {
   void openInHubspotView(url).catch((e) => showError(e, "Couldn't open it"));
 }
 
+/** Reload (the bar's button, ⌘R in Forgor's page, the tab's menu): after an error, the address that failed. */
+export function reloadTab() {
+  const failed = get().error;
+  if (failed) return openUrl(failed.url);
+  void hubspotViewGo("reload").catch((e) => showError(e, "Couldn't reload"));
+}
+
+/** Back: after an error, the page before it (still in the webview: a page that didn't load isn't in its history). */
+export function goBack() {
+  if (get().error) return set({ error: null });
+  void hubspotViewGo("back").catch(() => {});
+}
+
 /** The environment's site, its home page (the domain picked from HubSpot's list). */
 export async function goSite(p: HubProject) {
   const env = projectEnv(p);
@@ -813,8 +831,10 @@ export function startHubspot(): () => void {
     onHubspotViewEvent((e) => {
       if (e.kind === "find") return e.to === "open" ? openFind() : findAgain(e.to === "previous");
       if (e.kind === "found") return set({ find: { ...get().find, count: e.count, index: e.index } });
+      // The address bar shows the address that failed (the webview still has the page before it).
+      if (e.kind === "error") return set({ error: e.error, url: e.error.url, loading: false });
       if (e.kind === "page") {
-        set({ url: e.url, loading: e.loading });
+        set({ url: e.url, loading: e.loading, error: null });
         if (!e.loading) void watchPage(e.url);
       }
     }),
@@ -885,6 +905,8 @@ export function followAddress(): () => void {
   const tick = () =>
     void hubspotViewUrl()
       .then((url) => {
+        // After an error the webview still reports the page before it: the bar keeps the failed address.
+        if (get().error) return;
         if (url && url !== get().url) set({ url });
         if (url && !get().loading) void watchPage(url);
       })
