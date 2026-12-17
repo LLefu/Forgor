@@ -105,8 +105,12 @@ export function startDuels(): () => void {
   const connect = async (now = false) => {
     if (me || stopped || !useCreatures.getState().trainer) return;
     const attempt = now || Date.now() >= retryAt;
-    if (attempt) await syncPlayer().catch(() => {});
-    const key = await playerKey();
+    // With a key already, startPlayers' own upload is enough (both ran when the trainer loaded: two uploads).
+    let key = await playerKey();
+    if (!key && attempt) {
+      await syncPlayer().catch(() => {});
+      key = await playerKey();
+    }
     const trainer = useCreatures.getState().trainer;
     if (!key && attempt) {
       wait = Math.min(wait * 2 || POLL_LOBBY, SYNC_EVERY);
