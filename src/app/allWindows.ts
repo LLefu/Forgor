@@ -47,3 +47,28 @@ export function allDocuments(): Document[] {
     }
   });
 }
+
+/**
+ * `x instanceof Node` (Element, HTMLElement…) for nodes of the extra windows too. Each extra window is a
+ * JS realm of its own (a `window.open` document the main page draws into), so its nodes aren't instances
+ * of the main window's DOM classes, and libraries that check (Radix's outside-click: `target instanceof
+ * Node`) ignored them: a menu in a window of its own never closed on a click outside it (Dec 2026). The
+ * check falls back to the same-named class of the node's own window, only for Forgor's open windows.
+ */
+export function shareDomClasses(): void {
+  if (typeof Node === "undefined") return;
+  const native = Function.prototype[Symbol.hasInstance];
+  Object.defineProperty(Node, Symbol.hasInstance, {
+    configurable: true,
+    value(this: { name: string }, v: unknown): boolean {
+      if (native.call(this, v)) return true;
+      if (windows.size < 2 || !v || typeof v !== "object") return false;
+      const node = v as Partial<Node> & { defaultView?: unknown };
+      const doc = node.nodeType === 9 ? (v as Document) : node.ownerDocument;
+      const w = doc?.defaultView;
+      if (!w || w === window || !windows.has(w)) return false;
+      const theirs = (w as unknown as Record<string, unknown>)[this.name];
+      return typeof theirs === "function" && native.call(theirs, v);
+    },
+  });
+}
