@@ -1,7 +1,6 @@
 import { lazy, Suspense } from "react";
 import { BallIcon } from "./Ball";
 import type { Plugin } from "../types";
-import { CreaturesSettings } from "./CreaturesSettings";
 import { DexMoved } from "./DexMoved";
 import { SidebarTeam } from "./SidebarTeam";
 import { startEncounters } from "./encounterState";
@@ -39,7 +38,6 @@ export const creaturesPlugin: Plugin = {
     return () => stops.forEach((stop) => stop());
   },
   notifications: [{ kind: "duel", label: "Duel challenges", hint: "Another player challenges you to a duel." }, { kind: "trade", label: "Trade requests", hint: "Another player wants to trade with you." }],
-  settings: CreaturesSettings,
   // The save refreshes itself (its writes never emitChange): a note's autosave mustn't read it again.
   remoteQueries: [PLUGIN, "creatures-save"],
   pages: {

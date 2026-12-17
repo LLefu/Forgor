@@ -208,15 +208,6 @@ export async function openEncounter() {
   }
 }
 
-/** For testing: an encounter waits right away (the grass shakes). */
-export async function spawnEncounter() {
-  await loadEncounters();
-  const s = useEncounters.getState();
-  if (s.waiting >= MAX_WAITING) throw new Error(`${MAX_WAITING} encounters are already waiting.`);
-  useEncounters.setState({ waiting: s.waiting + 1, arrived: s.arrived + 1 });
-  await save();
-}
-
 /** Keeps the wild crinkle's HP and status from a battle's last turn (a restart picks up from there). */
 export async function saveCurrentWild(state: { hp: number; status: string | null }) {
   const current = useEncounters.getState().current;

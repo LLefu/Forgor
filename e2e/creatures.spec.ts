@@ -29,8 +29,16 @@ const lookInGrass = async (page: Page) => {
   await page.getByTestId("encounter-open").click();
 };
 
-/** The plugin's settings in the right-hand panel (Spawn encounter lives there). */
-const openSettings = (page: Page) => page.evaluate(async () => (await import("/src/app/store.ts")).useUI.getState().openPluginInfo("creatures"));
+/** An encounter waits in the grass right away, as if a drop had arrived (the game has no button for it). */
+const spawnEncounter = (page: Page) =>
+  page.evaluate(async () => {
+    const { loadEncounters, useEncounters } = await import("/src/plugins/creatures/encounterState.ts");
+    const { setPluginValue } = await import("/src/data/pluginStorage.ts");
+    await loadEncounters();
+    useEncounters.setState((s) => ({ waiting: s.waiting + 1, arrived: s.arrived + 1 }));
+    const { checkedTo, waiting, current, streak, healDue } = useEncounters.getState();
+    await setPluginValue("creatures", "encounters", { checkedTo, waiting, current, streak, healDue });
+  });
 
 test("Dex: lists the starter set and shows a crinkle's data, with the fallback picture", async ({ page }) => {
   await page.goto("/");
@@ -140,8 +148,7 @@ test("Dex: collection mode shows only what you've seen and caught, like the game
   await page.getByTestId("dex-search").fill("");
 
   // A wild crinkle that shows itself is seen. Its info button shows its whole entry all the same.
-  await openSettings(page);
-  await page.getByTestId("creatures-spawn").click();
+  await spawnEncounter(page);
   await lookInGrass(page);
   await expect(page.getByTestId("encounter-fight")).toBeVisible();
   await page.getByTestId("encounter-info").click();
@@ -407,7 +414,7 @@ test("Crinkle: the lead grows friendlier over running time", async ({ page }) =>
   expect(friendship).toBeGreaterThan(55);
 });
 
-test("Crinkle: the plugin's Spawn encounter button puts one in the grass", async ({ page }) => {
+test("Crinkle: an encounter that arrives waits in the grass", async ({ page }) => {
   await page.goto("/");
   await enablePlugin(page, "creatures");
   await openCreatures(page);
@@ -415,10 +422,9 @@ test("Crinkle: the plugin's Spawn encounter button puts one in the grass", async
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
   await expect(page.getByTestId("team-card")).toHaveCount(1);
-  await openSettings(page);
-  await page.getByTestId("creatures-spawn").click();
+  await spawnEncounter(page);
   await expect(page.getByTestId("sidebar-wild")).toBeVisible();
-  await page.getByTestId("creatures-spawn").click();
+  await spawnEncounter(page);
   await expect(page.getByTestId("sidebar-wild-count")).toHaveText("2");
   // Waiting in the grass doesn't lock anything; out in the open it does (no lining up a counter after a look).
   await expect(page.getByTestId("team-locked")).toHaveCount(0);
@@ -460,8 +466,7 @@ test("Crinkle: battling a wild crinkle with moves until one side faints", async 
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
   await expect(page.getByTestId("team-card")).toHaveCount(1);
-  await openSettings(page);
-  await page.getByTestId("creatures-spawn").click();
+  await spawnEncounter(page);
   await lookInGrass(page);
   await page.getByTestId("encounter-fight").click();
 
@@ -520,8 +525,7 @@ test("Crinkle: running away ends the battle; a failed try costs the turn", async
   const sprite = page.getByTestId("team-sprite").first();
   await expect.poll(async () => (await sprite.boundingBox())?.width ?? 0).toBeGreaterThan(30);
   const before = (await sprite.boundingBox())!.width;
-  await openSettings(page);
-  await page.getByTestId("creatures-spawn").click();
+  await spawnEncounter(page);
   await lookInGrass(page);
   await page.getByTestId("encounter-fight").click();
   const battle = page.getByTestId("battle");
@@ -546,7 +550,6 @@ test("Crinkle: throwing balls until the wild crinkle is caught; it joins the tea
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
-  await openSettings(page);
   // Several tries: a full-HP crinkle escapes the ball most of the time, and the team may faint first
   // (healed before every try, like a drop does).
   for (let round = 0; round < 10; round++) {
@@ -557,7 +560,7 @@ test("Crinkle: throwing balls until the wild crinkle is caught; it joins the tea
       await bag.loadBag();
       if (bag.countOf("poke-ball") < 50) await bag.addItem("poke-ball", 4, 50);
     });
-    await page.getByTestId("creatures-spawn").click();
+    await spawnEncounter(page);
     await lookInGrass(page);
     if (!(await page.getByTestId("encounter-fight").isEnabled())) break;
     await page.getByTestId("encounter-fight").click();
@@ -584,7 +587,6 @@ test("Crinkle: throwing balls until the wild crinkle is caught; it joins the tea
         .toEqual({ won: true, caught: true });
       return;
     }
-    await openSettings(page);
   }
   throw new Error("Never caught one in ten encounters");
 });
@@ -671,8 +673,7 @@ test("Crinkle: a crinkle with four moves asks which one to replace, like the gam
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: /^Choose / }).click();
-  await openSettings(page);
-  await page.getByTestId("creatures-spawn").click();
+  await spawnEncounter(page);
   await lookInGrass(page);
   await page.getByTestId("encounter-fight").click();
   await expect(page.getByTestId("battle")).not.toHaveAttribute("data-busy", "true");
@@ -744,8 +745,7 @@ test("Crinkle: a move plays Showdown's animation on the field, then clears it", 
   await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: "Choose Emberkit" }).click();
-  await openSettings(page);
-  await page.getByTestId("creatures-spawn").click();
+  await spawnEncounter(page);
   await lookInGrass(page);
   await page.getByTestId("encounter-fight").click();
   const battle = page.getByTestId("battle");
@@ -765,8 +765,7 @@ test("Crinkle: the weather, screens, hazards and a substitute stay on the field"
   await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
   await page.getByRole("button", { name: "Choose Emberkit" }).click();
-  await openSettings(page);
-  await page.getByTestId("creatures-spawn").click();
+  await spawnEncounter(page);
   await lookInGrass(page);
   // Once the wild crinkle is out (its level follows the team's): strong enough to last four turns, with four moves that leave something on the field.
   await page.evaluate(async () => {
