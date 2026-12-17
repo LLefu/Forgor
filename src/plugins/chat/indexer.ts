@@ -111,7 +111,13 @@ export function startChatIndex(): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const later = (ms: number) => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void buildDocs().then(({ docs }) => vectorsFor(docs)).catch((e) => console.warn("AI chat index", e)), ms);
+    timer = setTimeout(() => {
+      // Without the search model there's nothing to embed (a question builds its own docs); its arrival calls this again.
+      if (!modelReady("search")) return;
+      void buildDocs()
+        .then(({ docs }) => vectorsFor(docs))
+        .catch((e) => console.warn("AI chat index", e));
+    }, ms);
   };
   later(3000);
   const offData = onDataChange((topics) => {
