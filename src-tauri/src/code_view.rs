@@ -359,10 +359,18 @@ pub fn stop(app: &AppHandle) {
     }
 }
 
+/// How long `t3 pair` may take (it once never came back).
+const PAIR_LIMIT: Duration = Duration::from_secs(30);
+
 /// A one-time pairing URL from `t3 pair` (the token never leaves Rust).
 fn pairing_url(app: &AppHandle, origin: &Url) -> Result<Url, String> {
-    let out = disclaim::output(server_t3_command(app)?.args(["pair", "--label", "Forgor", "--ttl", "2m"]))
-        .map_err(|e| format!("Couldn't pair with T3 Code: {e}"))?;
+    let out = disclaim::output_within(server_t3_command(app)?.args(["pair", "--label", "Forgor", "--ttl", "2m"]), PAIR_LIMIT).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::TimedOut {
+            format!("T3 Code didn't answer the pairing request within {} seconds.", PAIR_LIMIT.as_secs())
+        } else {
+            format!("Couldn't pair with T3 Code: {e}")
+        }
+    })?;
     let text = String::from_utf8_lossy(&out.stdout);
     let token = text
         .lines()
@@ -411,9 +419,14 @@ async fn session_valid(view: &Webview, origin: &Url) -> Option<bool> {
     json.get("authenticated").and_then(|a| a.as_bool())
 }
 
+/// Held while the page loads (and pairs): opening a thread waits for it, or the load's
+/// navigation replaced the thread's.
+static LOADING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Loads T3's page from the running server, pairing first when the server
 /// doesn't accept the webview's session (the token never leaves Rust).
 async fn load(app: &AppHandle, view: &Webview) -> Result<(), String> {
+    let _loading = LOADING.lock().await;
     let origin = running_origin(app).ok_or("T3 Code isn't running.")?;
     let url = if session_valid(view, &origin).await == Some(false) {
         let (app, origin) = (app.clone(), origin.clone());
@@ -423,6 +436,20 @@ async fn load(app: &AppHandle, view: &Webview) -> Result<(), String> {
     };
     *LOADED_FROM.lock().unwrap() = server_identity(app);
     view.navigate(url).map_err(|e| e.to_string())
+}
+
+/// `load` without holding up the caller: a place waited for the session check (up to 5 s) and
+/// `t3 pair`, and every later place or hide of the page waited behind it in its queue, so T3 stayed
+/// drawn over the next tab (Dec 2026). A failure goes to the page (`code://load-failed`, its
+/// "didn't start" notice) and is forgotten, so the page's next place loads it again.
+fn load_soon(app: &AppHandle, view: &Webview) {
+    let (app, view) = (app.clone(), view.clone());
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = load(&app, &view).await {
+            *LOADED_FROM.lock().unwrap() = None;
+            let _ = app.emit_to("main", "code://load-failed", e);
+        }
+    });
 }
 
 /// Forgor shortcuts T3 doesn't use itself (checked against its keybindings.json):
@@ -545,7 +572,7 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
             changed
         };
         if changed {
-            load(&app, &view).await?;
+            load_soon(&app, &view);
         }
         return Ok(());
     }
@@ -579,7 +606,8 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
     let view = window.add_child(builder, position, size).map_err(|e| e.to_string())?;
     crate::windows::round_bottom_corners(&view);
     *LOADED_FROM.lock().unwrap() = server_identity(&app);
-    load(&app, &view).await
+    load_soon(&app, &view);
+    Ok(())
 }
 
 /// Hides a child webview (T3 Code, Slack) and moves it out of the window: on
@@ -865,6 +893,8 @@ pub async fn code_view_open_thread(app: AppHandle, webview: Webview, thread: Str
         return Err("Not a thread id.".into());
     }
     let view = app.get_webview(LABEL).ok_or("The Code page isn't open.")?;
+    // A load still going (the webview was just made) would navigate over the thread.
+    drop(LOADING.lock().await);
     let origin = running_origin(&app).ok_or("T3 Code isn't running.")?;
     let env = environment_id(&app).ok_or("Couldn't find T3 Code's environment.")?;
     let mut url = origin.clone();

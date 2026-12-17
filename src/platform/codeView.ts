@@ -119,6 +119,12 @@ export async function onCodeShortcut(handler: (id: string) => void): Promise<() 
   return onTauriEvent<string>("code://shortcut", handler);
 }
 
+/** Loading T3's page (and pairing with its server) failed; placing the webview doesn't wait for it (code_view.rs `load_soon`). */
+export function onCodeLoadFailed(handler: (message: string) => void): () => void {
+  if (!isTauri()) return () => {};
+  return onTauriEvent<string>("code://load-failed", handler);
+}
+
 /** Forgor's theme for T3's page (T3's color slots as `#rrggbb`), or null to give T3 its own theme back. */
 export async function setCodeTheme(theme: { appearance: "light" | "dark"; colors: Record<string, string> } | null) {
   if (isTauri()) await call("code_view_theme", theme ? { appearance: theme.appearance, colors: theme.colors } : {});

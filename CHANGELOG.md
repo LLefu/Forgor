@@ -53,6 +53,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - Hubspot (1.3.1): on some large pages with accented text, Edit, Preview and Live kept waiting for good. Forgor also no longer downloads a whole large file just to find out whether it's a HubSpot page.
 - Meeting recordings (1.0.4): starting a recording (in Forgor or from the tray) no longer freezes Forgor while the microphone and system audio open, which can take several seconds.
 - Browser (1.0.1): when copying a download's address fails, Forgor says so instead of doing nothing.
+- T3 Code (1.4.2): while T3 Code was still pairing with its server, switching to another tab could leave T3 drawn over that tab for several seconds. Pairing now happens in the background, gives up after 30 seconds, and a failure shows on the T3 Code page with Try again.
 
 ## 2.2.0 (2026-12-10)
 

@@ -8,7 +8,7 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import { newerVersion } from "@/plugins/compat";
 import { isTauri } from "@/platform/env";
 import { openExternal } from "@/platform/os";
-import { codeStatus, codeVersion, hideCodeView, latestCodeVersion, openCodeThread, pairCodeView, placeCodeView, reloadCodeView, startCode, takeOverCode, updateCode } from "@/platform/codeView";
+import { codeStatus, codeVersion, hideCodeView, latestCodeVersion, onCodeLoadFailed, openCodeThread, pairCodeView, placeCodeView, reloadCodeView, startCode, takeOverCode, updateCode } from "@/platform/codeView";
 import { useCodeNav } from "./agents";
 import { placedRect, useWebviewPlacement } from "@/components/useWebviewPlacement";
 
@@ -43,6 +43,18 @@ export function CodePage({ thread }: { thread?: string }) {
   useEffect(() => {
     if (isTauri()) void connect();
   }, [connect]);
+
+  // The page loads (and pairs) after the webview is placed: a failure shows here, with Try again.
+  useEffect(() => {
+    let gone = false;
+    const stop = onCodeLoadFailed((message) => {
+      void codeStatus().then((s) => s.external, () => false).then((external) => !gone && setState({ kind: "failed", message, external }));
+    });
+    return () => {
+      gone = true;
+      stop();
+    };
+  }, []);
 
   if (!isTauri()) return <Notice title="T3 Code works in the desktop app">This page shows T3 Code, which runs on your computer.</Notice>;
   if (state.kind === "checking") return <Notice spinner title="Looking for T3 Code…" />;

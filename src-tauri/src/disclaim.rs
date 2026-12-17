@@ -47,6 +47,46 @@ pub fn spawn_reading(cmd: &mut Command, err: Option<std::fs::File>) -> std::io::
 #[cfg(target_os = "macos")]
 pub use mac::{output, spawn, spawn_reading, Process};
 
+/// Starts it with stdout and stderr piped to us (stdin from /dev/null).
+#[cfg(not(target_os = "macos"))]
+fn spawn_piped(cmd: &mut Command) -> std::io::Result<(Process, Box<dyn std::io::Read + Send>, Box<dyn std::io::Read + Send>)> {
+    use std::process::Stdio;
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+    let out = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
+    let err = child.stderr.take().ok_or_else(|| std::io::Error::other("no stderr"))?;
+    Ok((child, Box::new(out), Box::new(err)))
+}
+
+#[cfg(target_os = "macos")]
+use mac::spawn_piped;
+
+/// `output`, but it gives up after `limit`: the program is killed and the error is `TimedOut`
+/// (`t3 pair` once never came back, and T3's page waited for it).
+pub fn output_within(cmd: &mut Command, limit: std::time::Duration) -> std::io::Result<Output> {
+    let (mut process, out, err) = spawn_piped(cmd)?;
+    let read = |mut from: Box<dyn std::io::Read + Send>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = from.read_to_end(&mut buf);
+            buf
+        })
+    };
+    let (stdout, stderr) = (read(out), read(err));
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        if let Some(status) = process.try_wait()? {
+            return Ok(Output { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() });
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = process.kill();
+            let _ = process.wait();
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "it didn't finish in time"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
@@ -222,6 +262,14 @@ mod mac {
         Ok((process, Box::new(out_r)))
     }
 
+    /// Starts `cmd` (responsibility disclaimed) with stdout and stderr to read.
+    pub(super) fn spawn_piped(cmd: &mut Command) -> Result<(Process, Box<dyn Read + Send>, Box<dyn Read + Send>)> {
+        let (out_r, out_w) = pipe()?;
+        let (err_r, err_w) = pipe()?;
+        let process = spawn(cmd, Some(out_w), Some(err_w))?; // the write ends close here: only the child holds them
+        Ok((process, Box::new(out_r), Box::new(err_r)))
+    }
+
     /// Runs `cmd` to the end (responsibility disclaimed) and collects its output.
     pub fn output(cmd: &mut Command) -> Result<Output> {
         let (mut out_r, out_w) = pipe()?;
@@ -273,6 +321,17 @@ mod tests {
         q.kill().unwrap();
         q.wait().unwrap();
         assert_ne!(responsible, q.id() as libc::pid_t);
+    }
+
+    #[test]
+    fn output_within_gives_up_and_kills() {
+        let out = output_within(Command::new("/bin/sh").args(["-c", "echo hi; echo oops >&2"]), std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "hi");
+        assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), "oops");
+        let started = std::time::Instant::now();
+        let err = output_within(Command::new("/bin/sleep").arg("30"), std::time::Duration::from_millis(300)).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]
