@@ -645,9 +645,9 @@ pub async fn code_view_hide(app: AppHandle, webview: Webview) -> Result<(), Stri
     Ok(())
 }
 
-/// Loads T3's page again, pairing when the server doesn't accept the session. It stays on the
-/// thread it showed (also after a reload to free memory, `code_view_memory`): T3 keeps half-typed
-/// messages itself (localStorage `t3code:composer-drafts:v1`, saved on `beforeunload` too).
+/// Loads T3's page again in a new page process, pairing when the server doesn't accept the
+/// session. It stays on the thread it showed: T3 keeps half-typed messages itself (localStorage
+/// `t3code:composer-drafts:v1`, saved 300 ms after a change and on `beforeunload`).
 #[tauri::command]
 pub async fn code_view_reload(app: AppHandle, webview: Webview) -> Result<(), String> {
     only_main(&webview)?;
@@ -656,10 +656,46 @@ pub async fn code_view_reload(app: AppHandle, webview: Webview) -> Result<(), St
             let view = view.clone();
             tauri::async_runtime::spawn_blocking(move || crate::windows::url_of(&view)).await.map_err(|e| e.to_string())?
         };
+        end_page_process(&view).await;
         load_at(&app, &view, place).await?;
     }
     Ok(())
 }
+
+/// Ends the webview's page process, so the next load starts a new one. A plain reload of the same
+/// address keeps WebKit's process, and with it the memory the page grew to: T3's page stayed at
+/// 1.6 GB after a reload (Dec 2026). T3 is first asked to save its drafts (its own `beforeunload`
+/// listener), since an ended process never fires that event. Tauri's default reload after a page
+/// process ends may load the page once more; harmless. Private WKWebView selectors, each checked
+/// with `respondsToSelector:` first (an unknown one throws, which ends the app).
+#[cfg(target_os = "macos")]
+async fn end_page_process(view: &Webview) {
+    let _ = view.eval("window.dispatchEvent(new Event('beforeunload'))");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let _ = view.with_webview(|wv| {
+        use objc2::runtime::{AnyObject, Bool};
+        use objc2::{msg_send, sel};
+        // SAFETY: on macOS `inner()` is the WKWebView; this runs on the main thread, and each
+        // selector is only sent once the view says it has it.
+        unsafe {
+            let web = &*(wv.inner() as *const AnyObject);
+            let reset: Bool = msg_send![web, respondsToSelector: sel!(_killWebContentProcessAndResetState)];
+            if reset.as_bool() {
+                let _: () = msg_send![web, _killWebContentProcessAndResetState];
+                return;
+            }
+            let kill: Bool = msg_send![web, respondsToSelector: sel!(_killWebContentProcess)];
+            if kill.as_bool() {
+                let _: () = msg_send![web, _killWebContentProcess];
+            }
+        }
+    });
+    // The process ends asynchronously; let WebKit notice before the next load.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn end_page_process(_view: &Webview) {}
 
 /// Whether `place` is a page of T3's server at `origin` worth going back to (not its pairing page).
 fn same_place(place: &Url, origin: &Url) -> bool {
@@ -669,7 +705,7 @@ fn same_place(place: &Url, origin: &Url) -> bool {
 // ------------------------------------------------------------------ memory
 
 /// How much memory T3's page uses: its WebKit page process's footprint (Activity Monitor's
-/// "Memory"), in bytes. After days T3's page grew to ~1.6 GB (Dec 2026) and a reload frees it,
+/// "Memory"), in bytes. After days T3's page grew to ~1.6 GB (Dec 2026) and a reload in a new process frees it,
 /// so the page offers one (and does it by itself while nobody looks; plugins/code/memory.ts).
 /// None: no T3 webview yet, or not macOS (the feature is then off).
 #[tauri::command]
