@@ -9,6 +9,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - macOS: Forgor's windows and the pages in them are freed again. Every check on a web page (the browser and Slack tabs look several times a second) kept a hold on the page and its window, so a closed window stayed in memory, hidden, for as long as Forgor ran.
 
 ### Fixed
+- macOS: menus and popups over a web page (the HubSpot, Browser, Slack, Gmail and T3 Code tabs) can be clicked again. Since 2.3.0 the click went to the web page underneath.
 - Opening a tab that lives in another window (the sidebar's Browser, a notification, a link) brings that window to the front again. Once the window held a browser tab, Slack, Gmail or T3 Code it stayed hidden behind the others.
 - macOS: clicking the Dock icon or the menu bar icon's Open brings back a closed or minimised main window again, and the REC badge shows on the Dock icon while recording a meeting.
 

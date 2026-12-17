@@ -7,12 +7,13 @@
 //! - Drawing: a `CAShapeLayer` mask on the WKWebView's layer, the view's bounds minus the holes
 //!   (rounded rects, unioned, even-odd), plus a shadow layer above the webview's content that draws
 //!   the popup's drop shadow onto the live page (the shadow the main page draws falls under the webview).
-//! - Clicks and wheel: points inside a hole must reach the main webview, so the child's `hitTest:`
-//!   answers nil there and AppKit asks the next sibling. `hitTest:` is added to wry's WebView class
-//!   once (or swapped, if it has one), reading a per-view hole list; other views and points call the
-//!   original.
+//! - Clicks and wheel: points inside a hole must reach the main webview. The child's `hitTest:` answers
+//!   nil there (added to wry's WebView class once, or swapped if it has one, reading a per-view hole
+//!   list), but AppKit doesn't ask it when it routes a mouse event (macOS 26: popups over a webview
+//!   couldn't be clicked, Dec 2026), so the event monitor below hands every mouse event inside a hole
+//!   to the view a `hitTest:` from the window's frame view finds: the page beneath.
 //! - Clicks outside the popup: a click on the live webview never reaches Forgor's page, so Radix doesn't
-//!   see it as outside. An AppKit event monitor (macOS) notices mouse-downs on a holed webview outside
+//!   see it as outside. The same AppKit event monitor notices mouse-downs on a holed webview outside
 //!   its holes and tells the page (`webview://outside-click`, the view's label), which closes its popups.
 //!   Before Dec 2026 the page losing the keyboard stood for it; that missed windows of their own.
 
@@ -87,6 +88,7 @@ fn set(view: &Webview, label: String, holes: Vec<Hole>, viewport: f64, dark: Opt
 mod mac {
     use super::Hole;
     use objc2::encode::{Encoding, RefEncode};
+    use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
     use objc2::{class, msg_send, sel};
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
@@ -145,7 +147,7 @@ mod mac {
             found.push(view);
             return;
         }
-        if depth >= 4 {
+        if depth >= 6 {
             return;
         }
         let subs: *mut AnyObject = msg_send![&*view, subviews];
@@ -159,20 +161,83 @@ mod mac {
         }
     }
 
-    /// Left, right and other mouse-downs in any of Forgor's windows: one on a holed webview, outside its
-    /// holes, is a click outside the page's popup. The event goes on unchanged.
+    /// NSEvent types the monitor looks at.
+    const LEFT_DOWN: usize = 1;
+    const LEFT_UP: usize = 2;
+    const RIGHT_DOWN: usize = 3;
+    const RIGHT_UP: usize = 4;
+    const MOVED: usize = 5;
+    const LEFT_DRAGGED: usize = 6;
+    const RIGHT_DRAGGED: usize = 7;
+    const SCROLL: usize = 22;
+    const OTHER_DOWN: usize = 25;
+    const OTHER_UP: usize = 26;
+    const OTHER_DRAGGED: usize = 27;
+
+    thread_local! {
+        /// The page view a press inside a hole went to: its drags and release follow it there. Main thread only.
+        static PRESSED: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    }
+
+    /// The view a mouse event at `at` (window coordinates) is for, by hit testing from the window's frame
+    /// view: our `hitTest:` answers nil inside a hole, so it's the page beneath the webview.
+    unsafe fn view_at(window: *mut AnyObject, content: *mut AnyObject, at: NSPoint) -> *mut AnyObject {
+        let frame: *mut AnyObject = msg_send![&*content, superview];
+        let top = if frame.is_null() { content } else { frame };
+        let parent: *mut AnyObject = msg_send![&*top, superview];
+        let p: NSPoint = if parent.is_null() { at } else { msg_send![&*parent, convertPoint: at, fromView: std::ptr::null_mut::<AnyObject>()] };
+        let _ = window;
+        msg_send![&*top, hitTest: p]
+    }
+
+    /// Hands `event` to `target` the way NSWindow would have.
+    unsafe fn deliver(target: &AnyObject, ty: usize, event: &AnyObject) {
+        match ty {
+            LEFT_DOWN => { let () = msg_send![target, mouseDown: event]; }
+            LEFT_UP => { let () = msg_send![target, mouseUp: event]; }
+            RIGHT_DOWN => { let () = msg_send![target, rightMouseDown: event]; }
+            RIGHT_UP => { let () = msg_send![target, rightMouseUp: event]; }
+            MOVED => { let () = msg_send![target, mouseMoved: event]; }
+            LEFT_DRAGGED => { let () = msg_send![target, mouseDragged: event]; }
+            RIGHT_DRAGGED => { let () = msg_send![target, rightMouseDragged: event]; }
+            SCROLL => { let () = msg_send![target, scrollWheel: event]; }
+            OTHER_DOWN => { let () = msg_send![target, otherMouseDown: event]; }
+            OTHER_UP => { let () = msg_send![target, otherMouseUp: event]; }
+            OTHER_DRAGGED => { let () = msg_send![target, otherMouseDragged: event]; }
+            _ => {}
+        }
+    }
+
+    /// Mouse events in any of Forgor's windows (an AppKit local monitor, before the window routes them):
+    ///
+    /// - Inside a hole, the event goes to the page beneath (press, its drags and release, moves for hover,
+    ///   the wheel) and not on: AppKit doesn't ask the webview's `hitTest:` when it routes a click (macOS 26
+    ///   sent it to the webview under the pointer anyway, so popups over a webview couldn't be clicked:
+    ///   the user's report, 17 Dec 2026). Only a direct `hitTest:` call (as here) goes through ours.
+    /// - A press on a holed webview outside its holes is a click outside the page's popup: the page hears
+    ///   of it (`webview://outside-click`) and the event goes on unchanged.
     unsafe fn watch_clicks() {
         if MONITOR.get() {
             return;
         }
         MONITOR.set(true);
-        const DOWNS: u64 = (1 << 1) | (1 << 3) | (1 << 25);
+        let mask: u64 = [LEFT_DOWN, LEFT_UP, RIGHT_DOWN, RIGHT_UP, MOVED, LEFT_DRAGGED, RIGHT_DRAGGED, SCROLL, OTHER_DOWN, OTHER_UP, OTHER_DRAGGED].iter().fold(0, |m, t| m | (1u64 << t));
         let block = block2::RcBlock::new(|event: *mut AnyObject| -> *mut AnyObject {
             if event.is_null() {
                 return event;
             }
+            let ty: usize = msg_send![&*event, type];
+            let up = matches!(ty, LEFT_UP | RIGHT_UP | OTHER_UP);
+            // A press that went to the page: the rest of it goes there too, wherever the pointer is now.
+            if matches!(ty, LEFT_DRAGGED | RIGHT_DRAGGED | OTHER_DRAGGED) || up {
+                if let Some(target) = PRESSED.with(|p| if up { p.borrow_mut().take() } else { p.borrow().clone() }) {
+                    deliver(&target, ty, &*event);
+                    return std::ptr::null_mut();
+                }
+                return event;
+            }
             let window: *mut AnyObject = msg_send![&*event, window];
-            if window.is_null() {
+            if window.is_null() || HOLES.with(|h| h.borrow().is_empty()) {
                 return event;
             }
             let at: NSPoint = msg_send![&*event, locationInWindow];
@@ -181,8 +246,10 @@ mod mac {
             if content.is_null() {
                 return event;
             }
+            let down = matches!(ty, LEFT_DOWN | RIGHT_DOWN | OTHER_DOWN);
             let mut found = Vec::new();
             holed_views(content, 0, &mut found);
+            let mut in_hole = false;
             for view in found {
                 let hidden: Bool = msg_send![&*view, isHiddenOrHasHiddenAncestor];
                 if hidden.as_bool() {
@@ -191,16 +258,40 @@ mod mac {
                 let p: NSPoint = msg_send![&*view, convertPoint: at, fromView: std::ptr::null_mut::<AnyObject>()];
                 let bounds: NSRect = msg_send![&*view, bounds];
                 let on_view = p.x >= bounds.origin.x && p.x < bounds.origin.x + bounds.size.width && p.y >= bounds.origin.y && p.y < bounds.origin.y + bounds.size.height;
-                let hit = HOLES.with(|h| h.borrow().get(&(view as usize)).is_some_and(|rects| inside(rects, p)));
-                if on_view && !hit {
+                if !on_view {
+                    continue;
+                }
+                if HOLES.with(|h| h.borrow().get(&(view as usize)).is_some_and(|rects| inside(rects, p))) {
+                    in_hole = true;
+                } else if down {
                     if let Some(label) = LABELS.with(|l| l.borrow().get(&(view as usize)).cloned()) {
                         super::clicked_outside(&label);
                     }
                 }
             }
-            event
+            if !in_hole {
+                return event;
+            }
+            let target = view_at(window, content, at);
+            if target.is_null() {
+                return event;
+            }
+            if down {
+                // What NSWindow would have done with the press: become key, focus the view.
+                let key: Bool = msg_send![&*window, isKeyWindow];
+                if !key.as_bool() {
+                    let () = msg_send![&*window, makeKeyWindow];
+                }
+                let accepts: Bool = msg_send![&*target, acceptsFirstResponder];
+                if accepts.as_bool() {
+                    let _: Bool = msg_send![&*window, makeFirstResponder: &*target];
+                }
+                PRESSED.with(|p| *p.borrow_mut() = Retained::retain(target));
+            }
+            deliver(&*target, ty, &*event);
+            std::ptr::null_mut()
         });
-        let monitor: *mut AnyObject = msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: DOWNS, handler: &*block];
+        let monitor: *mut AnyObject = msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: mask, handler: &*block];
         if monitor.is_null() {
             MONITOR.set(false);
         } else {

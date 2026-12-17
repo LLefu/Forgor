@@ -173,6 +173,11 @@ mod mac {
             Some(k) => (true, k),
             None => (false, kind),
         };
+        // "app-": posted to the app's event queue, so it goes through NSApplication (event monitors) like a real one.
+        let (queued, kind) = match kind.strip_prefix("app-") {
+            Some(k) => (true, k),
+            None => (false, kind),
+        };
         let frame: NSRect = msg_send![&*content, frame];
         let at = NSPoint::new(x, frame.size.height - y);
         let number: isize = msg_send![w, windowNumber];
@@ -231,6 +236,9 @@ mod mac {
                 "wheel" => { let () = msg_send![target, scrollWheel: &*event]; }
                 _ => {}
             }
+        } else if queued {
+            let ns_app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let () = msg_send![&*ns_app, postEvent: &*event, atStart: objc2::runtime::Bool::NO];
         } else {
             let () = msg_send![w, sendEvent: &*event];
         }
