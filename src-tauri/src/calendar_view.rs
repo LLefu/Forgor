@@ -458,6 +458,7 @@ fn ensure_calendar(app: &AppHandle) -> Result<Webview, String> {
     }
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
     crate::page_dialogs::attach(&view, "Google Calendar");
+    crate::browser_fill::attach_view(&view);
     crate::code_view::park(&view)?;
     Ok(view)
 }
@@ -508,6 +509,7 @@ fn ensure_meet(app: &AppHandle, url: &str) -> Result<(Webview, bool), String> {
     }
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
     crate::page_dialogs::attach(&view, "Google Meet");
+    crate::browser_fill::attach_view(&view);
     crate::code_view::park(&view)?;
     Ok((view, true))
 }

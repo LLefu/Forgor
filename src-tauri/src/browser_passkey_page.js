@@ -1,14 +1,18 @@
-// Passkeys from Forgor's password managers (browser_fill.rs). Runs in the page's own world, in the
-// top frame, before the page's scripts: stands in for navigator.credentials.get and hands a
+// Passkeys from Forgor's password managers (browser_fill.rs), in browser tabs and the other child
+// webviews with sign-ins (Gmail, Slack…). Runs in the page's own world, in the top frame, before
+// the page's scripts: stands in for navigator.credentials.get and hands a
 // passkey request to Forgor's fill script (its own world) through a DOM event. The person picks a
 // passkey there (a real click) and Rust signs for the site WebKit says this is, so a page that
 // fakes the event gets nothing it couldn't ask navigator.credentials for itself. Without a
-// matching passkey the browser's own get runs as before.
+// matching passkey the browser's own get runs as before, and while no password manager is on the
+// page gets WebKit's own get and isConditionalMediationAvailable straight away (asked of the fill
+// script synchronously, so the click that asked still counts).
 (() => {
   const creds = window.navigator && navigator.credentials;
   if (!creds || !window.PublicKeyCredential || window.__forgorPasskeys) return;
   Object.defineProperty(window, "__forgorPasskeys", { value: true });
   const own = CredentialsContainer.prototype.get;
+  const ownAvailable = PublicKeyCredential.isConditionalMediationAvailable;
   const b64 = (data) => {
     const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     let s = "";
@@ -72,10 +76,29 @@
     done(m);
   });
   const send = (m) => document.dispatchEvent(new CustomEvent("forgor-passkey", { detail: JSON.stringify(m) }));
+  // Whether Forgor's password managers are off: the fill script answers within the dispatch.
+  const off = () => {
+    let state = null;
+    const hear = (e) => {
+      try {
+        const m = JSON.parse(e.detail);
+        if (m && m.id === "state") state = m.state;
+      } catch {
+        // not ours
+      }
+    };
+    document.addEventListener("forgor-passkey-reply", hear);
+    try {
+      send({ id: "state", op: "state" });
+    } finally {
+      document.removeEventListener("forgor-passkey-reply", hear);
+    }
+    return state === "off";
+  };
 
   function get(options) {
     const pk = options && options.publicKey;
-    if (!pk || !pk.challenge) return own.call(this, options);
+    if (!pk || !pk.challenge || off()) return own.call(this, options);
     const signal = options.signal;
     if (signal && signal.aborted) return Promise.reject(signal.reason || new DOMException("The operation was aborted.", "AbortError"));
     const id = `${Date.now()}-${++next}`;
@@ -116,5 +139,6 @@
   }
   Object.defineProperty(CredentialsContainer.prototype, "get", { value: get, configurable: true, writable: true });
   // Sites offer passkeys in their sign-in field's autofill only when this says so.
-  Object.defineProperty(PublicKeyCredential, "isConditionalMediationAvailable", { value: () => Promise.resolve(true), configurable: true, writable: true });
+  const available = () => (!off() ? Promise.resolve(true) : typeof ownAvailable === "function" ? ownAvailable.call(PublicKeyCredential) : Promise.resolve(false));
+  Object.defineProperty(PublicKeyCredential, "isConditionalMediationAvailable", { value: available, configurable: true, writable: true });
 })();

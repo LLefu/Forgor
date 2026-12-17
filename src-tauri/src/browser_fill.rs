@@ -1,9 +1,16 @@
-//! The fill popup's channel into browser tabs (macOS): `browser_fill_page.js` runs in every frame
+//! The fill popup's channel into browser tabs and the other child webviews with sign-ins (Slack,
+//! Gmail, Calendar, Meet, HubSpot, Keeper: `attach_view`; not T3 Code or the Proton panel)
+//! (macOS): `browser_fill_page.js` runs in every frame
 //! in a content world of its own ("ForgorFill", like an extension's content script), and talks to
 //! Rust through a script message handler with replies that exists only in that world, so the
 //! page's own scripts can't call it. Each message is answered by `passwords::answer` off the main
 //! thread, for the frame WebKit says sent it (its security origin, never the page's word).
 //! Browser pages still get no Tauri command.
+//!
+//! The scripts are always there; whether Proton Pass is on is Rust's to say per message
+//! (`passwords::answer`), so switching the plugin on or off works at once in pages already open.
+//! The fill script also keeps that state for the passkey stand-in (`tell_state` pushes it on a
+//! switch), which then leaves the page to WebKit's own `navigator.credentials` while it's off.
 //!
 //! Passkeys: `browser_passkey_page.js` (the page's own world, top frame, before the page's
 //! scripts) stands in for `navigator.credentials.get` and hands the request to the fill script by
@@ -12,11 +19,41 @@
 #[cfg(target_os = "macos")]
 pub use mac::attach;
 
+/// Puts the fill popup into a child webview that isn't a browser tab, named
+/// `passwords::page_id(label)` (macOS; call right after `add_child`).
+pub(crate) fn attach_view(view: &tauri::Webview) {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        crate::browser_page::set_app(view.app_handle());
+        let id = crate::passwords::page_id(view.label());
+        let _ = view.with_webview(move |wv| {
+            // SAFETY: on macOS `inner()` is the WKWebView, and this runs on the main thread.
+            let web = unsafe { &*(wv.inner() as *const objc2::runtime::AnyObject) };
+            mac::attach(web, &id);
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = view;
+}
+
+/// Tells every page with the fill script whether Proton Pass is on now (for the passkey
+/// stand-in; the popup asks Rust each time anyway).
+pub(crate) fn tell_state(on: bool) {
+    #[cfg(target_os = "macos")]
+    if let Some(app) = crate::browser_page::app() {
+        let _ = app.run_on_main_thread(move || mac::tell_state(on));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = on;
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use block2::{Block, RcBlock};
-    use objc2::rc::Retained;
+    use objc2::rc::{Retained, Weak};
     use objc2::runtime::{AnyObject, NSObject};
+    use std::cell::RefCell;
     use objc2::{class, define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
     use objc2_foundation::NSString;
 
@@ -92,6 +129,39 @@ mod mac {
         tab: String,
     }
 
+    thread_local! {
+        /// Every webview the fill script went into (main thread), for `tell_state`.
+        static VIEWS: RefCell<Vec<Weak<AnyObject>>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn world() -> Retained<AnyObject> {
+        // SAFETY: WKContentWorld's public worldWithName: (macOS 11+).
+        unsafe { msg_send![class!(WKContentWorld), worldWithName: &*NSString::from_str(WORLD)] }
+    }
+
+    /// Sets the fill script's state in every page's top frame (main thread).
+    pub fn tell_state(on: bool) {
+        let source = NSString::from_str(&format!("window.__forgorFillState && window.__forgorFillState({on})"));
+        let world = world();
+        let views: Vec<Retained<AnyObject>> = VIEWS.with(|v| {
+            let mut v = v.borrow_mut();
+            v.retain(|w| w.load().is_some());
+            v.iter().filter_map(Weak::load).collect()
+        });
+        for web in views {
+            // SAFETY: WKWebView's public evaluateJavaScript:inFrame:inContentWorld:completionHandler:
+            // (macOS 11+, checked first); a nil frame is the top frame, a nil handler is allowed.
+            unsafe {
+                let sel = objc2::sel!(evaluateJavaScript:inFrame:inContentWorld:completionHandler:);
+                let can: bool = msg_send![&*web, respondsToSelector: sel];
+                if can {
+                    let none: *const AnyObject = std::ptr::null();
+                    let () = msg_send![&*web, evaluateJavaScript: &*source, inFrame: none, inContentWorld: &*world, completionHandler: none];
+                }
+            }
+        }
+    }
+
     define_class!(
         /// Hears the fill script (WKScriptMessageHandlerWithReply).
         #[unsafe(super(NSObject))]
@@ -116,7 +186,8 @@ mod mac {
         }
     }
 
-    /// Puts the fill script and its channel into a browser tab's webview (main thread).
+    /// Puts the fill script and its channel into a webview (main thread); `tab` is a browser tab's
+    /// id or `passwords::page_id`.
     pub fn attach(web: &AnyObject, tab: &str) {
         let Some(mtm) = MainThreadMarker::new() else { return };
         // SAFETY: WKWebView's configuration / userContentController, WKContentWorld's
@@ -129,7 +200,7 @@ mod mac {
             let Some(config) = config else { return };
             let controller: Option<Retained<AnyObject>> = msg_send![&*config, userContentController];
             let Some(controller) = controller else { return };
-            let world: Retained<AnyObject> = msg_send![class!(WKContentWorld), worldWithName: &*NSString::from_str(WORLD)];
+            let world = world();
             let name = NSString::from_str(CHANNEL);
             let can: bool = msg_send![&*controller, respondsToSelector: objc2::sel!(addScriptMessageHandlerWithReply:contentWorld:name:)];
             if !can {
@@ -138,6 +209,11 @@ mod mac {
             let () = msg_send![&*controller, removeScriptMessageHandlerForName: &*name, contentWorld: &*world];
             let handler = Messages::new(mtm, tab);
             let () = msg_send![&*controller, addScriptMessageHandlerWithReply: &*handler, contentWorld: &*world, name: &*name];
+            VIEWS.with(|v| {
+                let mut v = v.borrow_mut();
+                v.retain(|w| w.load().is_some_and(|w| !std::ptr::eq(&*w, web)));
+                v.push(Weak::from(web));
+            });
 
             let marker = NSString::from_str(MARKER);
             let scripts: Retained<objc2_foundation::NSArray<AnyObject>> = msg_send![&*controller, userScripts];

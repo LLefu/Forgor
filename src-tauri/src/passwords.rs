@@ -1,4 +1,4 @@
-//! Passwords for browser tabs: the fill popup's side in Rust, a hub over password managers
+//! Passwords for browser tabs and the other child webviews with sign-ins: the fill popup's side in Rust, a hub over password managers
 //! ("providers"; Proton Pass now, Keeper later), each switched on by its own built-in plugin.
 //!
 //! Proton Pass is read through its own command line, `pass-cli` (signed in by the person, its
@@ -437,18 +437,36 @@ fn forget_secrets() {
 
 // ------------------------------------------------------------------ the pages' popup
 
+/// The fill popup's name for a child webview that isn't a browser tab (Slack, Gmail, Calendar,
+/// Meet, HubSpot, Keeper): its label behind "page:". A browser tab's id is `[a-z0-9]{1,32}`, so
+/// the two never meet.
+pub fn page_id(label: &str) -> String {
+    format!("page:{label}")
+}
+
+/// Whether a fill popup's id is a browser tab's (the toolbar's Proton panel belongs to one).
+pub fn is_browser_tab(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
 /// What a page's fill script asked (browser_fill.rs), answered as JSON for that frame only.
-/// `frame` is WebKit's word (the frame's security origin). Runs off the main thread.
+/// `tab`: a browser tab's id or `page_id`. `frame` is WebKit's word (the frame's security
+/// origin). Runs off the main thread.
 pub fn answer(tab: &str, message: &str, frame: &Frame) -> String {
+    answer_while(PROTON_ON.load(Ordering::Relaxed), tab, message, frame)
+}
+
+/// `answer` with Proton Pass on or off: off, every page gets `{"on":false}` and nothing else.
+fn answer_while(on: bool, tab: &str, message: &str, frame: &Frame) -> String {
     let Ok(message) = serde_json::from_str::<Value>(message) else { return "{}".into() };
     let kind = message.get("kind").and_then(Value::as_str).unwrap_or("");
     let text = |key: &str| message.get(key).and_then(Value::as_str).unwrap_or("").to_string();
-    let on = PROTON_ON.load(Ordering::Relaxed);
     let (scheme, host) = (frame.scheme.as_str(), frame.host.as_str());
     if !on || !matches!(scheme, "http" | "https") || host.is_empty() {
         return json!({ "on": false }).to_string();
     }
     match kind {
+        "state" => json!({ "on": true }),
         "list" => {
             let codes = message.get("codes").and_then(Value::as_bool).unwrap_or(false);
             match logins() {
@@ -457,9 +475,10 @@ pub fn answer(tab: &str, message: &str, frame: &Frame) -> String {
                     // Picking one fills at once: their secrets are read now.
                     shown.iter().take(READ_AHEAD).for_each(|l| read_ahead(l));
                     let logins: Vec<Value> = shown.iter().map(|l| json!({ "key": l.key(), "title": l.title, "user": l.user, "provider": "Proton Pass", "totp": l.totp })).collect();
-                    json!({ "on": true, "site": main_domain(host), "logins": logins })
+                    // "Open Proton Pass" opens the browser toolbar's panel: only browser tabs have one.
+                    json!({ "on": true, "site": main_domain(host), "logins": logins, "panel": is_browser_tab(tab) })
                 }
-                Err(e) => json!({ "on": true, "site": main_domain(host), "error": e }),
+                Err(e) => json!({ "on": true, "site": main_domain(host), "error": e, "panel": is_browser_tab(tab) }),
             }
         }
         "fill" | "code" => {
@@ -514,6 +533,9 @@ pub fn answer(tab: &str, message: &str, frame: &Frame) -> String {
             }
         }
         "open" => {
+            if !is_browser_tab(tab) {
+                return json!({}).to_string();
+            }
             if let Some(app) = APP.get() {
                 let _ = app.emit_to("main", "passwords://open", json!({ "tab": tab }));
             }
@@ -828,7 +850,10 @@ pub struct ProtonStatus {
 #[tauri::command]
 pub async fn passwords_proton_set(webview: Webview, on: bool) -> Result<(), String> {
     only_main(&webview)?;
+    use tauri::Manager;
+    set_app(webview.app_handle());
     PROTON_ON.store(on, Ordering::Relaxed);
+    crate::browser_fill::tell_state(on);
     if on {
         std::thread::spawn(refresh);
     } else {
@@ -1010,6 +1035,35 @@ mod tests {
         PROTON_ON.store(false, Ordering::Relaxed);
         let frame = Frame { scheme: "https".into(), host: "example.com".into(), port: 0, main: true };
         assert_eq!(answer("t", r#"{"kind":"list"}"#, &frame), r#"{"on":false}"#);
+        // Browser tabs and the other child webviews alike, whatever they ask.
+        for tab in ["t", "page:gmail", "page:keeper-abc"] {
+            for kind in ["state", "list", "fill", "code", "passkeys", "passkey", "open"] {
+                assert_eq!(answer_while(false, tab, &format!(r#"{{"kind":"{kind}"}}"#), &frame), r#"{"on":false}"#);
+            }
+            assert_eq!(answer_while(true, tab, r#"{"kind":"state"}"#, &frame), r#"{"on":true}"#);
+        }
+        // Not a web page: off for it.
+        assert_eq!(answer_while(true, "page:gmail", r#"{"kind":"state"}"#, &frame_of("file", "")), r#"{"on":false}"#);
+        // "Open Proton Pass" only reaches a browser tab's panel.
+        assert_eq!(answer_while(true, "page:slack", r#"{"kind":"open"}"#, &frame), "{}");
+    }
+
+    fn frame_of(scheme: &str, host: &str) -> Frame {
+        Frame { scheme: scheme.into(), host: host.into(), port: 0, main: true }
+    }
+
+    #[test]
+    fn other_webviews_never_pass_for_browser_tabs() {
+        for label in ["slack", "gmail", "calendar", "meet", "hubspot", "keeper-abc123"] {
+            let id = page_id(label);
+            assert_eq!(id, format!("page:{label}"));
+            assert!(!is_browser_tab(&id));
+        }
+        assert!(is_browser_tab("k3x9q"));
+        assert!(!is_browser_tab(""));
+        assert!(!is_browser_tab(&"a".repeat(33)));
+        assert!(!is_browser_tab("Tab1"));
+        assert!(!is_browser_tab("a-b"));
     }
 
     fn frame(scheme: &str, host: &str, port: u16) -> Frame {

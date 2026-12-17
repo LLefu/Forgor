@@ -36,7 +36,7 @@ export function ProtonSettings() {
       <div>
         <div className="text-[13px] font-medium">Signed in{status.account ? ` as ${status.account}` : ""}</div>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {status.error ? status.error : status.loading ? "Reading your logins…" : `${status.logins} logins. Sign-in fields in browser tabs offer the ones for their site; passwords are only read when you pick one.`}
+          {status.error ? status.error : status.loading ? "Reading your logins…" : `${status.logins} logins. Sign-in fields in browser tabs (and the Slack, Gmail, Calendar, Meet, HubSpot and Keeper tabs) offer the ones for their site.`}
         </p>
       </div>
       <div className="flex shrink-0 gap-2">

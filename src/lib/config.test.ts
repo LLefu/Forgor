@@ -152,6 +152,15 @@ describe("capabilities/hubspot.json (HubSpot's own app)", () => {
     expect(browserRs).toContain(".initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)");
   });
 
+  it("puts the password fill popup in every child webview with sign-ins, but not T3 Code or the Proton panel", () => {
+    // browser_fill.rs, right after each `add_child`; browser tabs get it through browser_page.rs.
+    for (const rs of [slackRs, gmailRs, calendarRs, hubspotRs, keeperRs]) {
+      const made = rs.split(".add_child(").length - 1;
+      expect(rs.split("crate::browser_fill::attach_view(&view);").length - 1).toBe(made);
+    }
+    for (const rs of [codeRs, protonRs]) expect(rs).not.toContain("browser_fill");
+  });
+
   it("gives pages in browser tabs no command at all (any site loads there)", () => {
     expect(browserRs).not.toContain("generate_handler!");
     expect(browserRs).not.toContain("__TAURI_INTERNALS__");

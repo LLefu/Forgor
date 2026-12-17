@@ -1,18 +1,31 @@
-// Forgor's fill popup in a browser tab (browser_fill.rs). Runs in its own content world, like an
-// extension's content script: the page's scripts share the DOM but not this script's variables,
-// can't reach its channel (webkit.messageHandlers.forgorFill exists only here) and can't look into
-// its closed shadow roots. Filling needs a real click or key press (isTrusted), so a page can't
-// make it fill by itself; which logins a frame gets is decided in Rust from WebKit's origin.
+// Forgor's fill popup in a browser tab or another child webview with sign-ins (browser_fill.rs).
+// Runs in its own content world, like an extension's content script: the page's scripts share the
+// DOM but not this script's variables, can't reach its channel (webkit.messageHandlers.forgorFill
+// exists only here) and can't look into its closed shadow roots. Filling needs a real click or key
+// press (isTrusted), so a page can't make it fill by itself; which logins a frame gets is decided
+// in Rust from WebKit's origin.
 (() => {
   if (window.__forgorFill) return;
   window.__forgorFill = true;
   const channel = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.forgorFill;
   if (!channel) return;
+  // Whether a password manager is on (Rust says so with every answer; null until the first).
+  // The passkey stand-in asks it synchronously: while off, the page keeps WebKit's own.
+  let on = null;
   const ask = (m) =>
     channel
       .postMessage(JSON.stringify(m))
-      .then((r) => JSON.parse(r || "{}"))
+      .then((r) => {
+        const answer = JSON.parse(r || "{}");
+        if (typeof answer.on === "boolean") on = answer.on;
+        return answer;
+      })
       .catch(() => ({}));
+  // Rust pushes the state when the plugin is switched (top frame).
+  window.__forgorFillState = (value) => {
+    on = !!value;
+  };
+  if (window.top === window) void ask({ kind: "state" });
 
   const USER = /user|e-?mail|login|account|identifier|benutzer|gebruiker|nutzer|correo|usuario/i;
   const CODE = /otp|totp|2fa|mfa|one.?time|verification|verify|security.?code|auth.?code|passcode|token|\bcode\b/i;
@@ -140,6 +153,7 @@
   let busy = false;
   let dismissed = null; // closed with Esc / after filling: not again until clicked or refocused
   let asked = 0;
+  let panel = false; // "Open Proton Pass": only a browser tab has the toolbar's panel
 
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -196,17 +210,19 @@
       });
       box.append(b);
     });
-    const foot = el("div", "foot");
-    const open = el("button", "row", field ? "Open Proton Pass" : "Cancel");
-    open.type = "button";
-    open.addEventListener("click", (e) => {
-      if (!e.isTrusted) return;
-      if (!field) return cancelPasskey();
-      close();
-      ask({ kind: "open" });
-    });
-    foot.append(open);
-    box.append(foot);
+    if (!field || panel) {
+      const foot = el("div", "foot");
+      const open = el("button", "row", field ? "Open Proton Pass" : "Cancel");
+      open.type = "button";
+      open.addEventListener("click", (e) => {
+        if (!e.isTrusted) return;
+        if (!field) return cancelPasskey();
+        close();
+        ask({ kind: "open" });
+      });
+      foot.append(open);
+      box.append(foot);
+    }
     box.classList.add("open");
     if (!host.isConnected) document.documentElement.append(host);
     place();
@@ -229,6 +245,7 @@
     const r = await ask({ kind: "list", codes: k === "code" });
     if (mine !== asked || field !== input || document.activeElement !== input && input.getRootNode().activeElement !== input) return;
     if (!r.on) return close();
+    panel = r.panel === true;
     rows = (r.logins || []).map((l) => ({ type: "login", key: l.key, title: l.title, user: l.user, provider: l.provider }));
     // A sign-in page waiting for a passkey from the field's autofill: its passkeys first.
     if (req && req.conditional && k !== "code") rows = passkeyRows().concat(rows);
@@ -303,6 +320,8 @@
       return;
     }
     if (!m || typeof m.id !== "string") return;
+    // Answered within the page's dispatchEvent (synchronously), before anything is awaited.
+    if (m.op === "state") return reply({ id: m.id, state: on === true ? "on" : on === false ? "off" : "unknown" });
     if (m.op === "abort") {
       if (req && req.id === m.id) {
         req = null;

@@ -282,6 +282,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .unwrap_or(LogicalSize::new(1200.0, 800.0));
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
     crate::page_dialogs::attach(&view, "Gmail");
+    crate::browser_fill::attach_view(&view);
     crate::code_view::park(&view)?;
     if cfg!(debug_assertions) {
         dev_scripts(app);

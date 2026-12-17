@@ -149,6 +149,7 @@ fn ensure(app: &AppHandle, account: &str, region: &str) -> Result<Webview, Strin
     }
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(720.0, 480.0)).map_err(|e| e.to_string())?;
     crate::page_dialogs::attach(&view, "Keeper");
+    crate::browser_fill::attach_view(&view);
     crate::code_view::park(&view)?;
     lock(&REGIONS).get_or_insert_with(HashMap::new).insert(account.to_string(), region.to_string());
     Ok(view)
