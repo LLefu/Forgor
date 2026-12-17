@@ -21,6 +21,7 @@ mod reload_key;
 mod models;
 mod oauth;
 mod outside;
+mod page_dialogs;
 mod plugin_model;
 mod presence;
 mod secrets;

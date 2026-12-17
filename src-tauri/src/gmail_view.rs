@@ -215,6 +215,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         })
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
         .on_download(crate::downloads::handler(app.clone(), "Gmail"))
+        // The page's own alert/confirm/prompt (Tauri's dialog plugin answered confirm with yes).
+        .initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)
         // Links in mail, Gmail's pop-outs, printing: the browser.
         .on_new_window(move |url, _| {
             open_outside(&popup_app, &url);
@@ -232,6 +234,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .map(|(s, f)| LogicalSize::new(s.width as f64 / f, s.height as f64 / f))
         .unwrap_or(LogicalSize::new(1200.0, 800.0));
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
+    crate::page_dialogs::attach(&view, "Gmail");
     crate::code_view::park(&view)?;
     if cfg!(debug_assertions) {
         dev_scripts(app);

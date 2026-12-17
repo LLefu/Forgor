@@ -55,6 +55,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - Browser (1.0.1): when copying a download's address fails, Forgor says so instead of doing nothing.
 - Leaving a video's fullscreen in Slack, Gmail, Calendar, Meet, Hubspot or T3 Code could leave that tab blank until Forgor restarted (browser tabs were already put back). Every tab is now put back, and quick clicks on a fullscreen video's controls work in all of them, not only in browser tabs.
 - After a tooltip, menu or notice showed over Slack, Gmail, Calendar, T3 Code, Hubspot or a browser tab, what you typed no longer reached that page until you clicked it again. The keyboard goes back to the page when the tooltip or notice is gone (unless you clicked somewhere else in Forgor meanwhile).
+- In Slack, Gmail, Calendar, Meet, Hubspot, T3 Code, Proton Pass and Keeper, a page asking "Are you sure?" (a JavaScript confirm) was answered yes without showing anything, and page alerts and prompts never appeared. They show as a dialog on the window now. The download button of a PDF opened in those tabs works too.
 - T3 Code (1.4.2): while T3 Code was still pairing with its server, switching to another tab could leave T3 drawn over that tab for several seconds. Pairing now happens in the background, gives up after 30 seconds, and a failure shows on the T3 Code page with Try again.
 
 ## 2.2.0 (2026-12-10)

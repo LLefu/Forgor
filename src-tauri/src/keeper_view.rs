@@ -131,6 +131,8 @@ fn ensure(app: &AppHandle, account: &str, region: &str) -> Result<Webview, Strin
             }
         })
         .on_download(crate::downloads::handler(app.clone(), "Keeper"))
+        // The page's own alert/confirm/prompt (Tauri's dialog plugin answered confirm with yes).
+        .initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)
         .on_new_window(move |url, _| {
             if keeper_site(&url) {
                 if let Some(view) = popup_app.get_webview(&popup_label) {
@@ -146,6 +148,7 @@ fn ensure(app: &AppHandle, account: &str, region: &str) -> Result<Webview, Strin
         builder = builder.user_agent(&ua);
     }
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(720.0, 480.0)).map_err(|e| e.to_string())?;
+    crate::page_dialogs::attach(&view, "Keeper");
     crate::code_view::park(&view)?;
     lock(&REGIONS).get_or_insert_with(HashMap::new).insert(account.to_string(), region.to_string());
     Ok(view)

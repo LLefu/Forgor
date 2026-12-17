@@ -16,6 +16,8 @@ import calendarRs from "../../src-tauri/src/calendar_view.rs?raw";
 import codeRs from "../../src-tauri/src/code_view.rs?raw";
 import hubspotRs from "../../src-tauri/src/hubspot_view.rs?raw";
 import browserRs from "../../src-tauri/src/browser_view.rs?raw";
+import protonRs from "../../src-tauri/src/proton_view.rs?raw";
+import keeperRs from "../../src-tauri/src/keeper_view.rs?raw";
 import { MEETINGS_DIR, TRASH_DIR } from "./paths";
 
 /** Settings that only matter on one OS, so they're easy to break without noticing. */
@@ -136,6 +138,18 @@ describe("capabilities/hubspot.json (HubSpot's own app)", () => {
     // Browser tabs have it; the pop-up windows their pages open don't.
     expect(browserRs.split(".devtools(true)").length - 1).toBe(1);
     expect(off(browserRs)).toBe(builders(browserRs) - 1);
+  });
+
+  it("gives every child webview's page its own alert/confirm/prompt (Tauri's dialog plugin answered confirm with yes)", () => {
+    // Each `add_child` (one child webview each): the script that puts the page's own functions back, and the
+    // delegate that shows them (page_dialogs.rs; browser tabs: browser_page.rs).
+    for (const rs of [slackRs, gmailRs, calendarRs, codeRs, hubspotRs, protonRs, keeperRs]) {
+      const made = rs.split(".add_child(").length - 1;
+      expect(made).toBeGreaterThan(0);
+      expect(rs.split(".initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)").length - 1).toBe(made);
+      expect(rs.split("crate::page_dialogs::attach(&view,").length - 1).toBe(made);
+    }
+    expect(browserRs).toContain(".initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)");
   });
 
   it("gives pages in browser tabs no command at all (any site loads there)", () => {

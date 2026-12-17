@@ -247,6 +247,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         })
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
         .on_download(crate::downloads::handler(app.clone(), "Hubspot"))
+        // The page's own alert/confirm/prompt (Tauri's dialog plugin answered confirm with yes).
+        .initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)
         // HubSpot opens previews and live pages in a new tab: here they open in this one.
         .on_new_window(move |url, _| {
             match popup_app.get_webview(LABEL) {
@@ -270,6 +272,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .map(|(s, f)| LogicalSize::new(s.width as f64 / f, s.height as f64 / f))
         .unwrap_or(LogicalSize::new(1200.0, 800.0));
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
+    crate::page_dialogs::attach(&view, "Hubspot");
     crate::inspector::prepare_soon(&view);
     crate::code_view::park(&view)?;
     Ok(view)

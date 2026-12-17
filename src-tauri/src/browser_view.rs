@@ -249,32 +249,6 @@ const PAGE_SCRIPT: &str = r#"
 })();
 "#;
 
-/// Tauri's dialog plugin replaces `alert` and `confirm` in every webview's main frame
-/// (with calls to its own commands, which browser tabs may not use: `confirm` then
-/// returned a Promise and `alert` did nothing). They're own properties of `window`, so
-/// the page's own come from a moment's same-origin iframe; WebKit then asks Forgor
-/// (browser_page.rs). Main frame only: the plugin leaves frames alone.
-const NATIVE_DIALOGS_SCRIPT: &str = r#"
-(() => {
-  if (window.top !== window) return;
-  const native = (f) => typeof f === "function" && /\[native code\]/.test(Function.prototype.toString.call(f));
-  if (native(window.alert) && native(window.confirm)) return;
-  try {
-    const root = document.documentElement || document.appendChild(document.createElement("html"));
-    const frame = document.createElement("iframe");
-    frame.style.display = "none";
-    root.appendChild(frame);
-    const own = { alert: frame.contentWindow.alert, confirm: frame.contentWindow.confirm };
-    frame.remove();
-    for (const name of ["alert", "confirm"]) {
-      if (native(window[name]) || !native(own[name])) continue;
-      const f = own[name];
-      Object.defineProperty(window, name, { value: { [name](message) { return arguments.length ? f.call(window, message) : f.call(window); } }[name], writable: true, configurable: true, enumerable: true });
-    }
-  } catch (_) {}
-})();
-"#;
-
 /// Outside macOS the webview hands every page the camera, microphone and screen
 /// without asking (wry grants all capture requests), and Forgor doesn't ask there
 /// yet (browser_page.rs is macOS only), so pages get none of them.
@@ -771,7 +745,7 @@ fn ensure(app: &AppHandle, id: &str, url: Option<&str>, private: bool) -> Result
         .devtools(true)
         .disable_drag_drop_handler()
         .initialization_script_for_all_frames(PAGE_SCRIPT)
-        .initialization_script(NATIVE_DIALOGS_SCRIPT)
+        .initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)
         // Trackpad swipes: the page's own history (swipe.rs).
         .initialization_script(&crate::swipe::page_history())
         // `Notification` for sites (browser_page.rs swaps it when the person's choices change).

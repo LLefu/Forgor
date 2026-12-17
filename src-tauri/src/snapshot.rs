@@ -212,7 +212,7 @@ async fn take(view: &Webview) -> Result<Option<Vec<u8>>, String> {
 
 /// Whether that browser tab's page waits on a question of its own (browser_page.rs).
 fn asking(label: &str) -> bool {
-    crate::browser_view::is_label(label) && crate::browser_page::waiting().iter().any(|a| crate::browser_view::is_label_of(label, &a.tab))
+    crate::page_dialogs::asking(label) || crate::browser_view::is_label(label) && crate::browser_page::waiting().iter().any(|a| crate::browser_view::is_label_of(label, &a.tab))
 }
 
 /// The webview's part of its window as the screen shows it (CGWindowListCreateImage on Forgor's own

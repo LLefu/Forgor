@@ -591,6 +591,8 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
         .initialization_script(&crate::swipe::to_forgor(r#"location.href = "forgor-shortcut://" + id;"#))
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
         .on_download(crate::downloads::handler(app.clone(), "T3 Code"))
+        // The page's own alert/confirm/prompt (Tauri's dialog plugin answered confirm with yes).
+        .initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)
         // Forgor's theme: T3 keeps it in its page's storage, so after the first
         // load it starts in it; this catches changes made while it wasn't loaded.
         .on_page_load(|view, payload| {
@@ -604,6 +606,7 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
             tauri::webview::NewWindowResponse::Deny
         });
     let view = window.add_child(builder, position, size).map_err(|e| e.to_string())?;
+    crate::page_dialogs::attach(&view, "T3 Code");
     crate::windows::round_bottom_corners(&view);
     *LOADED_FROM.lock().unwrap() = server_identity(&app);
     load_soon(&app, &view);

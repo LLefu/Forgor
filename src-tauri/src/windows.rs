@@ -315,6 +315,8 @@ pub fn app_window_close(app: AppHandle, webview: Webview, id: String) -> Result<
 /// stop/start, StrictMode, page reloads) left a WebContent process behind.
 /// Always close webviews through this (or `close_webview_window`), never `.close()`.
 pub fn close_webview(view: &Webview) -> tauri::Result<()> {
+    // Its last picture (a menu covered it once) would otherwise stay in memory (browser tabs forgot theirs already).
+    crate::snapshot::forget(view.label());
     #[cfg(target_os = "macos")]
     let _ = view.with_webview(|w| end_page(w.inner()));
     view.close()

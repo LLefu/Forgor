@@ -893,6 +893,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .on_navigation(move |url| navigation_allowed(&nav_app, url))
         // Files: downloads.rs (without a handler WebKit cancels every download).
         .on_download(crate::downloads::handler(app.clone(), "Slack"))
+        // The page's own alert/confirm/prompt (Tauri's dialog plugin answered confirm with yes).
+        .initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)
         .on_new_window(move |url, features| {
             match new_window_kind(&url) {
                 NewWindow::PopOut => match pop_out(&popup_app, features) {
@@ -920,6 +922,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         .map(|(s, f)| LogicalSize::new(s.width as f64 / f, s.height as f64 / f))
         .unwrap_or(LogicalSize::new(1200.0, 800.0));
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
+    crate::page_dialogs::attach(&view, "Slack");
     crate::code_view::park(&view)?;
     Ok(view)
 }

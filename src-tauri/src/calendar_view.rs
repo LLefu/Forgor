@@ -439,6 +439,8 @@ fn ensure_calendar(app: &AppHandle) -> Result<Webview, String> {
         })
         .on_navigation(move |url| navigation_allowed(&nav_app, CALENDAR, url))
         .on_download(crate::downloads::handler(app.clone(), "Google Calendar"))
+        // The page's own alert/confirm/prompt (Tauri's dialog plugin answered confirm with yes).
+        .initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)
         // "Join with Google Meet" opens a new window: the Meet tab instead (also through Google's
         // redirect or account chooser). An empty one (about:blank) is refused: the page script hands
         // its address to a second window.open. Anything else: the browser.
@@ -455,6 +457,7 @@ fn ensure_calendar(app: &AppHandle) -> Result<Webview, String> {
         builder = builder.user_agent(&ua);
     }
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
+    crate::page_dialogs::attach(&view, "Google Calendar");
     crate::code_view::park(&view)?;
     Ok(view)
 }
@@ -494,6 +497,8 @@ fn ensure_meet(app: &AppHandle, url: &str) -> Result<(Webview, bool), String> {
         })
         .on_navigation(move |url| navigation_allowed(&nav_app, MEET, url))
         .on_download(crate::downloads::handler(app.clone(), "Google Meet"))
+        // The page's own alert/confirm/prompt (Tauri's dialog plugin answered confirm with yes).
+        .initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)
         .on_new_window(move |url, _| {
             open_outside(&popup_app, &url);
             tauri::webview::NewWindowResponse::Deny
@@ -502,6 +507,7 @@ fn ensure_meet(app: &AppHandle, url: &str) -> Result<(Webview, bool), String> {
         builder = builder.user_agent(&ua);
     }
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size).map_err(|e| e.to_string())?;
+    crate::page_dialogs::attach(&view, "Google Meet");
     crate::code_view::park(&view)?;
     Ok((view, true))
 }

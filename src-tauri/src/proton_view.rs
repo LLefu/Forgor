@@ -117,6 +117,8 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
             }
         })
         .on_download(crate::downloads::handler(app.clone(), "Proton Pass"))
+        // The page's own alert/confirm/prompt (Tauri's dialog plugin answered confirm with yes).
+        .initialization_script(crate::page_dialogs::NATIVE_DIALOGS_SCRIPT)
         // A login's website ("open in a new tab"): the browser. Proton's own windows (sign-in) stay here.
         .on_new_window(move |url, _| {
             if proton_site(&url) {
@@ -132,6 +134,7 @@ fn ensure(app: &AppHandle) -> Result<Webview, String> {
         builder = builder.user_agent(&ua);
     }
     let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(720.0, 480.0)).map_err(|e| e.to_string())?;
+    crate::page_dialogs::attach(&view, "Proton Pass");
     crate::code_view::park(&view)?;
     Ok(view)
 }
