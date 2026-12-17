@@ -52,11 +52,20 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - Forgor starts a little faster: Crinkle's game screen (team, PC, Dex, battles) loads the first time you open it instead of at every start. The sidebar team, wild crinkle arriving and duel or trade requests work as before without it.
 <!-- /hidden -->
 - Jira (1.10.0): links to a Jira ticket on a site you've connected open the ticket's page in Forgor (from notes, todos and the Overview, and from Slack and Gmail when Forgor is your default browser) instead of a web page.
-- Jira and Bitbucket lists (the sidebar counts, the Overview, their pages) no longer ask Jira and Bitbucket every minute, also while Forgor sits in the background (Bitbucket started refusing requests): they refresh every 5 minutes while a Forgor window is in front, pause while none is, and refresh when you come back. The Overview's refresh button still gets the latest at once, and notifications keep checking every 5 minutes in the background. A plugin's own timed refreshes (`api.app.useQuery`'s `refetchInterval`) pause the same way.
 - Bitbucket (1.9.0): pipelines show each run's state with Stop or Rerun and a link to the run in Bitbucket, no longer its steps and logs (those are in Bitbucket). A running pipeline is checked every 15 seconds instead of 5.
 
-### Fixed
+### Performance fixes
+- Closing a tab (Browser, Hubspot and the other web tabs) now ends its page in WebKit too: some kept running in the background and held on to their memory.
+- Notes: a save no longer redraws the tab bar, the explorer tree or the links in the editor, and the editor works out its links, todo markers and list columns only when something changed, so typing in a long note stays smooth. Note lists load only what they show, and a folder's attachments are found without going through the whole vault.
+- Jira and Bitbucket lists (the sidebar counts, the Overview, their pages) no longer ask Jira and Bitbucket every minute, also while Forgor sits in the background (Bitbucket started refusing requests): they refresh every 5 minutes while a Forgor window is in front, pause while none is, and refresh when you come back. The Overview's refresh button still gets the latest at once, and notifications keep checking every 5 minutes in the background. A plugin's own timed refreshes (`api.app.useQuery`'s `refetchInterval`) pause the same way.
+- Browser (1.1.0): the check on the tab in front (5 times a second) only runs while that tab is on screen or loading.
+- T3 Code (1.5.0): the connection check every 5 seconds no longer starts a separate process, and agent updates no longer redraw lists that didn't change.
 - AI chat (1.0.3): without its search model, the chat no longer rebuilt its index after every change in your notes and todos.
+- Gmail and Slack todos: the sync only writes its state when something changed; Bitbucket asks for your workspaces once per refresh instead of once per list.
+- Meeting recordings (1.0.4): starting a recording (in Forgor or from the tray) no longer freezes Forgor while the microphone and system audio open, which can take several seconds.
+- Opening a link in your default browser no longer holds up Forgor while that browser starts.
+
+### Fixed
 - Gmail Forgor (1.2.2): with a dark theme, text in the reply and compose box was nearly unreadable (dark on dark). It's light again, and what you write still goes out as dark text. An opened mail also shows in the theme's colours at once, instead of a moment later.
 - Browser (1.1.0) and Hubspot (1.4.0): the Web Inspector opened from a page's own menu (Inspect Element) covered the whole window, sidebar included; it stays inside the tab like the toolbar's Inspector button.
 - Proton Pass and Keeper: in a window of its own, the toolbar panel showed in the main window, behind its page.
@@ -68,7 +77,6 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - Hubspot (1.4.0): pasting a longer text into a script's terminal (or typing a lot into a watch or dev server, which never reads it) froze all of Forgor, and Stop couldn't end the script anymore.
 - Hubspot (1.4.0): on some large pages with accented text, Edit, Preview and Live kept waiting for good. Forgor also no longer downloads a whole large file just to find out whether it's a HubSpot page.
 - Meeting recordings (1.0.4): deleting a recording also forgets the voices you named in it; they stayed and were still recognized in later meetings. A meeting note you trash elsewhere keeps them until you delete it from the Trash for good, since restoring it brings the recording back.
-- Meeting recordings (1.0.4): starting a recording (in Forgor or from the tray) no longer freezes Forgor while the microphone and system audio open, which can take several seconds.
 - Browser (1.1.0): when copying a download's address fails, Forgor says so instead of doing nothing.
 - Leaving a video's fullscreen in Slack, Gmail, Calendar, Meet, Hubspot or T3 Code could leave that tab blank until Forgor restarted (browser tabs were already put back). Every tab is now put back, and quick clicks on a fullscreen video's controls work in all of them, not only in browser tabs.
 - After a tooltip, menu or notice showed over Slack, Gmail, Calendar, T3 Code, Hubspot or a browser tab, what you typed no longer reached that page until you clicked it again. The keyboard goes back to the page when the tooltip or notice is gone (unless you clicked somewhere else in Forgor meanwhile).
