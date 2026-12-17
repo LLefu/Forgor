@@ -62,9 +62,16 @@ export function loadEncounters() {
   return loading;
 }
 
-function save() {
+/** What was last written, so the minute tick doesn't write the same thing again. */
+let lastSaved: string | null = null;
+
+async function save({ onlyChanged = false } = {}) {
   const { checkedTo, waiting, current, streak, healDue } = useEncounters.getState();
-  return setPluginValue(PLUGIN, "encounters", { checkedTo, waiting, current, streak, healDue });
+  const value = { checkedTo, waiting, current, streak, healDue };
+  const json = JSON.stringify(value);
+  if (onlyChanged && json === lastSaved) return;
+  await setPluginValue(PLUGIN, "encounters", value);
+  lastSaved = json;
 }
 
 /** Hands out drops, heals and builds friendship: the plugin's `start` (main window). */
@@ -96,7 +103,7 @@ export function startEncounters(): () => void {
     }
     // The daycare runs on the clock, locked or not.
     await checkDaycare().catch((e: unknown) => console.warn("[crinkle] daycare:", e));
-    await save();
+    await save({ onlyChanged: true });
   };
   const run = (elapsed: number) => {
     queue = queue.then(() => count(elapsed)).catch((e: unknown) => console.warn("[crinkle] encounters:", e));
