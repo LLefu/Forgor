@@ -17,7 +17,7 @@ import { isOutsider } from "./game/trade";
 import { AMULET_COIN, EXP_SHARE, FRIEND_BALL_FRIENDSHIP, LUCKY_EGG, applyUse, coinsForWin, holdable, isEvolutionItem, itemName, itemUseOf, priceOf, valuableCoins } from "./game/items";
 import { addCoins, addItem, countOf, idOf, loadBag, spendCoins, takeItem, useBag } from "./bag";
 import { useCollection } from "./collection";
-import { MAX_LEVEL, MAX_MOVES, levelForXp, rememberedMoves, startingFriendship, statsOf, xpForLevel, type KnownMove, type OwnedCreature } from "./game/rules";
+import { MAX_LEVEL, MAX_MOVES, baseStats, levelForXp, rememberedMoves, startingFriendship, statValue, statsOf, xpForLevel, type KnownMove, type OwnedCreature } from "./game/rules";
 import { endEncounter, saveCurrentWild, useEncounters } from "./encounterState";
 import { countBattle, syncPlayer } from "./players";
 import { SAVE_KEY, creatureSprites, spriteOf } from "./shared";
@@ -214,9 +214,29 @@ export async function fighterOf(dex: Dex, creature: OwnedCreature): Promise<Figh
   return { creature, species, pokemon, nature: all.find((n) => n.name === creature.nature) ?? null };
 }
 
+/**
+ * Base HP by species + variety, per Dex: the minute tick asks for every crinkle you own, and HP only
+ * needs the base stat (no nature changes HP: `natureMultiplier`), so it doesn't keep the whole
+ * crinkle and every nature loaded. The first ask reads the species and the variety like `fighterOf`
+ * (so it fails the same way); a failure isn't kept.
+ */
+const baseHps = new WeakMap<Dex, Map<string, Promise<number>>>();
+function baseHpOf(dex: Dex, c: Pick<OwnedCreature, "speciesId" | "pokemonId">): Promise<number> {
+  let known = baseHps.get(dex);
+  if (!known) baseHps.set(dex, (known = new Map()));
+  const key = `${c.speciesId}:${c.pokemonId}`;
+  let found = known.get(key);
+  if (!found) {
+    found = Promise.all([dex.get("pokemon-species", c.speciesId), dex.get("pokemon", c.pokemonId)]).then(([, pokemon]) => baseStats(pokemon).hp);
+    known.set(key, found);
+    found.catch(() => known.delete(key));
+  }
+  return found;
+}
+
+/** Its full HP: the same as `statsOf(pokemon, c, nature).hp`. */
 export async function maxHpOf(dex: Dex, c: OwnedCreature): Promise<number> {
-  const f = await fighterOf(dex, c);
-  return statsOf(f.pokemon, c, f.nature).hp;
+  return statValue("hp", await baseHpOf(dex, c), c.ivs.hp, c.evs.hp, c.level);
 }
 
 const currentDex = () => dexFor(useCreatures.getState().api);

@@ -119,10 +119,29 @@ export interface Dex {
   all(kind: Kind): Promise<{ name?: string; url: string }[]>;
 }
 
-export function createDex(options: DexOptions): Dex {
+/** The big kinds (a crinkle is up to half a megabyte on PokeAPI): at most this many finished ones stay cached each. */
+export const CACHE_CAP = 200;
+const CAPPED: ReadonlySet<Kind> = new Set<Kind>(["pokemon", "pokemon-species"]);
+
+export function createDex(options: DexOptions & { cap?: number }): Dex {
   const base = normalizeBase(options.base);
   const source = options.source ?? httpSource();
   const cache = new Map<string, Promise<unknown>>();
+  // Finished entries of the capped kinds, least recently used first (a read moves one to the end).
+  // Ones still loading aren't in it, so a request on its way is never dropped and asked twice.
+  const cap = options.cap ?? CACHE_CAP;
+  const finished = new Map<Kind, Set<string>>();
+  const touch = (kind: Kind, address: string) => {
+    let used = finished.get(kind);
+    if (!used) finished.set(kind, (used = new Set()));
+    used.delete(address);
+    used.add(address);
+    for (const oldest of used) {
+      if (used.size <= cap) break;
+      used.delete(oldest);
+      cache.delete(oldest);
+    }
+  };
   const toFile = (address: string) => (address.split("?")[0].endsWith("/") ? address.replace(/\/(\?|$)/, "/index.json$1") : address);
 
   // Whether the files are static: known, or found out once (a network failure asks again next time).
@@ -142,9 +161,12 @@ export function createDex(options: DexOptions): Dex {
     return found;
   };
 
-  const load = <T>(address: string, parse: (raw: unknown) => T, finish?: (value: T) => Promise<T>): Promise<T> => {
+  const load = <T>(address: string, parse: (raw: unknown) => T, finish?: (value: T) => Promise<T>, capped?: Kind): Promise<T> => {
     const hit = cache.get(address);
-    if (hit) return hit as Promise<T>;
+    if (hit) {
+      if (capped && finished.get(capped)?.has(address)) touch(capped, address);
+      return hit as Promise<T>;
+    }
     const parsed = isStatic().then((plain) => source(plain ? toFile(address) : address)).then((raw) => {
       try {
         return parse(raw);
@@ -155,7 +177,12 @@ export function createDex(options: DexOptions): Dex {
     });
     const p = finish ? parsed.then(finish) : parsed;
     cache.set(address, p);
-    p.catch(() => cache.delete(address)); // try again next time
+    p.then(
+      () => {
+        if (capped && cache.get(address) === p) touch(capped, address);
+      },
+      () => cache.delete(address), // try again next time
+    );
     return p;
   };
 
@@ -165,7 +192,7 @@ export function createDex(options: DexOptions): Dex {
       return Promise.reject(new DexError("format", link.url, `${link.url} should be a ${kind} address${found && isKind(found) ? `, but it's a ${found}` : ""}`));
     }
     const finish = kind === "pokemon" ? (p: ResourceOf<K>) => withMainGameMoves(p as Pokemon) as Promise<ResourceOf<K>> : undefined;
-    return load(link.url, (raw) => parseResource(kind, raw, link.url), finish);
+    return load(link.url, (raw) => parseResource(kind, raw, link.url), finish, CAPPED.has(kind) ? kind : undefined);
   };
 
   /**

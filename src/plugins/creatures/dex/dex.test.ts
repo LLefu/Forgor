@@ -157,6 +157,36 @@ describe("auto", () => {
   });
 });
 
+describe("the cache", () => {
+  it("keeps the most recently read crinkle and species, and the small kinds all", async () => {
+    const asked: string[] = [];
+    const mem = memorySource(files());
+    const dex = createDex({ base: STARTER_BASE, source: (a) => (asked.push(a), mem(a)), cap: 2 });
+    const count = (path: string) => asked.filter((a) => a.endsWith(path)).length;
+    const read = (id: number) => dex.get("pokemon-species", id);
+    await read(1);
+    await read(4);
+    await read(1); // read again: the most recent now
+    await read(7); // drops 4, the least recently read
+    await read(1);
+    expect([count("pokemon-species/1/"), count("pokemon-species/4/"), count("pokemon-species/7/")]).toEqual([1, 1, 1]);
+    expect((await read(4)).id).toBe(4);
+    expect(count("pokemon-species/4/")).toBe(2);
+    for (const id of [1, 2, 3, 4]) await dex.get("move", id);
+    await dex.get("move", 1);
+    expect(count("move/1/")).toBe(1);
+  });
+
+  it("asks once for one that is on its way, however many want it", async () => {
+    const asked: string[] = [];
+    const mem = memorySource(files());
+    const dex = createDex({ base: STARTER_BASE, source: (a) => (asked.push(a), mem(a)), cap: 1 });
+    const all = await Promise.all([1, 4, 1, 4].map((id) => dex.get("pokemon-species", id)));
+    expect(all.map((p) => p.id)).toEqual([1, 4, 1, 4]);
+    expect(asked.filter((a) => a.includes("/pokemon-species/"))).toHaveLength(2);
+  });
+});
+
 describe("kindOf", () => {
   it("reads the kind from an address", () => {
     expect(kindOf("https://pokeapi.co/api/v2/pokemon-species/25/")).toBe("pokemon-species");
