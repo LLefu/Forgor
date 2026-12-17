@@ -53,6 +53,8 @@ export function generationOfWeek<G extends { generation: { id: number } }>(gener
   if (!generations.length) return null;
   const sorted = [...generations].sort((a, b) => a.generation.id - b.generation.id);
   const n = sorted.length;
+  // TODO(after 27 Dec 2026): the `Math.max` only keeps the week before the start on the first region; it can go
+  // then (the user's ask). FIRST_WEEK stays.
   return sorted[Math.max(0, weekOf(at) - FIRST_WEEK) % n];
 }
 

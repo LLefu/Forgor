@@ -31,6 +31,10 @@ export const creaturesPlugin: Plugin = {
   author: "Forgor",
   icon: BallIcon,
   builtIn: true,
+  // Out of the plugin list until Monday 21 December 2026, 8:30 local time, just before the first drop of the
+  // week the region order starts (the user's choice, 17 Dec 2026).
+  // TODO(after 21 Dec 2026): remove `listedFrom` here, in types.ts and PluginsPage.tsx (the user's ask).
+  listedFrom: new Date(2026, 11, 21, 8, 30).getTime(),
   // No sidebar item: the shelf is the way in (the team as one button, or "Play crinkle").
   sidebarShelf: SidebarTeam,
   start: () => {

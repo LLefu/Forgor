@@ -41,6 +41,13 @@ describe("changelog", () => {
     expect(changelogSection(sample, "9.9.9")).toBe("");
   });
 
+  it("leaves out hidden parts, in the app and the release notes alike", () => {
+    const md = ["## Unreleased", "### Added", "<!-- hidden -->", "- A secret game", "  - with a detail", "<!-- /hidden -->", "- Visible", "### Changed", "<!-- hidden -->", "- Secret change", "<!-- /hidden -->", "## 1.0.0 (2026-01-01)", "- Old"].join("\n");
+    const [unreleased] = parseChangelog(md);
+    expect(unreleased.groups).toEqual([{ title: "Added", items: ["Visible"] }]);
+    expect(changelogSection(md, "Unreleased")).toBe("### Added\n- Visible\n### Changed");
+  });
+
   it("the real CHANGELOG.md parses and documents every released version", () => {
     const versions = parseChangelog(changelogMd).map((v) => v.version);
     expect(versions).toContain(pkg.version);

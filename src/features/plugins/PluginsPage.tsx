@@ -115,7 +115,7 @@ function InstallButtons() {
 
 function Installed() {
   const enabled = useEnabledPlugins();
-  const disabled = PLUGINS.filter((p) => !enabled.includes(p));
+  const disabled = PLUGINS.filter((p) => !enabled.includes(p) && !(p.listedFrom && Date.now() < p.listedFrom));
   return (
     <div className="space-y-8 px-8">
       <PluginGrid title="Enabled" plugins={enabled} empty="No plugins enabled yet. Click one below to see what it does." testId="plugins-enabled" />

@@ -5,6 +5,9 @@
  *   ## 0.2.0 (2026-10-01)      or   ## Unreleased
  *   ### New                          (optional group heading)
  *   - an entry
+ *
+ * Lines between `<!-- hidden -->` and `<!-- /hidden -->` are left out (a feature not announced yet:
+ * Crinkle until its launch, the user's call, 17 Dec 2026); the release notes skip them too.
  */
 export interface ChangelogGroup {
   title: string | null;
@@ -19,10 +22,13 @@ export interface ChangelogVersion {
 
 const VERSION_RE = /^##\s+(\S+)(?:\s+\((\d{4}-\d{2}-\d{2})\))?\s*$/;
 
+/** The changelog without its hidden parts (see above). */
+export const withoutHidden = (md: string) => md.replace(/^[ \t]*<!--\s*hidden\s*-->[\s\S]*?^[ \t]*<!--\s*\/hidden\s*-->[ \t]*\r?\n?/gm, "");
+
 export function parseChangelog(md: string): ChangelogVersion[] {
   const out: ChangelogVersion[] = [];
   let current: ChangelogVersion | null = null;
-  for (const raw of md.split(/\r?\n/)) {
+  for (const raw of withoutHidden(md).split(/\r?\n/)) {
     const line = raw.trimEnd();
     const v = VERSION_RE.exec(line);
     if (v) {

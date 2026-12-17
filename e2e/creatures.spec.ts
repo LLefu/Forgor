@@ -1,5 +1,4 @@
 import { test, expect, type Page } from "@playwright/test";
-import { enablePlugin } from "./plugins";
 import { A_NAME, NAME } from "../src/plugins/creatures/name";
 
 // Battles play back with pauses like the games; the tests don't wait for them.
@@ -21,6 +20,17 @@ const addCreatures = (page: Page, count: number) =>
   }, count);
 
 /** The sidebar's way into the game: "Play crinkle" before a starter, then the team button (no sidebar item). */
+/** Switches the game on through the settings (the plugins page leaves it out until its start, `listedFrom`). */
+const enableCrinkle = async (page: Page) => {
+  // The app is up (its storage too) once the sidebar is there.
+  await page.getByTestId("nav-plugins").waitFor();
+  await page.evaluate(async () => {
+    const { useUI } = await import("/src/app/store.ts");
+    const { settings, updateSetting } = useUI.getState();
+    await updateSetting("plugins", { ...settings.plugins, creatures: true });
+  });
+};
+
 const openCreatures = (page: Page) => page.getByTestId("creatures-play").or(page.getByTestId("sidebar-team")).click();
 
 /** The sidebar's team button opens the Crinkle page; its banner's Take a look opens what waits in the grass. */
@@ -40,9 +50,21 @@ const spawnEncounter = (page: Page) =>
     await setPluginValue("creatures", "encounters", { checkedTo, waiting, current, streak, healDue });
   });
 
+test("Crinkle: the plugins page lists the game only from Monday 21 December 2026, 8:30", async ({ page }) => {
+  await page.clock.setSystemTime(new Date(2026, 11, 21, 8, 29));
+  await page.goto("/");
+  await page.getByTestId("nav-plugins").click();
+  await expect(page.getByTestId("plugins-disabled").getByTestId("plugin-card-writing")).toBeVisible();
+  await expect(page.getByTestId("plugin-card-creatures")).toHaveCount(0);
+  await page.clock.setSystemTime(new Date(2026, 11, 21, 8, 31));
+  await page.reload();
+  await page.getByTestId("nav-plugins").click();
+  await expect(page.getByTestId("plugins-disabled").getByTestId("plugin-card-creatures")).toBeVisible();
+});
+
 test("Dex: lists the starter set and shows a crinkle's data, with the fallback picture", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   // The Dex has no sidebar item: it opens from the Crinkle page.
   await expect(page.getByTestId("nav-dex")).toHaveCount(0);
   await openCreatures(page);
@@ -117,7 +139,7 @@ test("Dex: lists the starter set and shows a crinkle's data, with the fallback p
 
 test("Dex: collection mode shows only what you've seen and caught, like the games", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -179,7 +201,7 @@ test("Dex: collection mode shows only what you've seen and caught, like the game
 
 test("Team: choose a starter, then move crinkle between the team and the PC", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
 
   // The starter set has three of the starter numbers (1, 4, 7), in two generations.
@@ -276,7 +298,7 @@ test("Crinkle: the PC has named boxes of 60 that fill the screen; + adds one", a
   // Wide enough for the team column next to the PC, with the plugin panel open.
   await page.setViewportSize({ width: 1900, height: 880 });
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -358,7 +380,7 @@ test("Crinkle: wild crinkle arrive in drops of five at 8:45, 12:00 and 16:30 on 
   // Monday 14 Dec 2026, 8:00 local time.
   await page.clock.install({ time: new Date(2026, 11, 14, 8, 0) });
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -401,7 +423,7 @@ test("Crinkle: wild crinkle arrive in drops of five at 8:45, 12:00 and 16:30 on 
 test("Crinkle: the lead grows friendlier over running time", async ({ page }) => {
   await page.clock.install({ time: new Date(2026, 11, 19, 10, 0) }); // a Saturday: no drops
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -416,7 +438,7 @@ test("Crinkle: the lead grows friendlier over running time", async ({ page }) =>
 
 test("Crinkle: an encounter that arrives waits in the grass", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -460,7 +482,7 @@ test("Crinkle: an encounter that arrives waits in the grass", async ({ page }) =
 
 test("Crinkle: battling a wild crinkle with moves until one side faints", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -516,7 +538,7 @@ test("Crinkle: running away ends the battle; a failed try costs the turn", async
   // Wide enough for the team as a column (its sprites sized to the rows).
   await page.setViewportSize({ width: 1900, height: 880 });
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -545,7 +567,7 @@ test("Crinkle: running away ends the battle; a failed try costs the turn", async
 
 test("Crinkle: throwing balls until the wild crinkle is caught; it joins the team", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -593,7 +615,7 @@ test("Crinkle: throwing balls until the wild crinkle is caught; it joins the tea
 
 test("Crinkle: buying in the shop, using and giving items from the bag", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -668,7 +690,7 @@ test("Crinkle: buying in the shop, using and giving items from the bag", async (
 
 test("Crinkle: a crinkle with four moves asks which one to replace, like the games", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -710,7 +732,7 @@ test("Crinkle: a crinkle with four moves asks which one to replace, like the gam
 
 test("Crinkle: the side panel says to select a crinkle until one is picked", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -740,7 +762,7 @@ test("Crinkle: a move plays Showdown's animation on the field, then clears it", 
   // The real timing here (fast mode skips animations).
   await page.addInitScript(() => localStorage.removeItem("forgor.creatures.fast"));
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -760,7 +782,7 @@ test("Crinkle: a move plays Showdown's animation on the field, then clears it", 
 
 test("Crinkle: the weather, screens, hazards and a substitute stay on the field", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -800,7 +822,7 @@ test("Crinkle: evolving shows the games' screen; Stop keeps it as it is", async 
   // The real timing here (fast mode skips the screen's flicker).
   await page.addInitScript(() => localStorage.removeItem("forgor.creatures.fast"));
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -841,7 +863,7 @@ test("Crinkle: evolving shows the games' screen; Stop keeps it as it is", async 
 
 test("Crinkle: a Rare Candy outside battles asks which move to replace; the old one can be swapped back", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").filter({ hasText: "Emberkit" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -893,7 +915,7 @@ test("Crinkle: a Rare Candy outside battles asks which move to replace; the old 
 
 test("Crinkle: a save from before trainers asks your name once; your crinkle keep it as their trainer", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await expect(page.getByTestId("starter-choice")).toBeVisible();
   // Crinkle saved without a trainer (as before trainers existed).
@@ -913,7 +935,7 @@ test("Crinkle: a save from before trainers asks your name once; your crinkle kee
 
 test("Crinkle: the player list shows every trainer with their stats and strongest crinkle", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -971,7 +993,7 @@ type Wn = { __wn: Record<string, any> }; // eslint-disable-line @typescript-esli
 /** Starts as Ash with a starter, with Misty in the list and online. */
 async function duelSetup(page: Page) {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -1248,7 +1270,7 @@ test("Crinkle: asking another player to trade; they decline", async ({ page }) =
 
 test("Crinkle: the daycare lays an egg four hours after two parents go in; it hatches in the team", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").filter({ hasText: "Puddlepup" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -1322,7 +1344,7 @@ test("Crinkle: the daycare lays an egg four hours after two parents go in; it ha
 
 test("Crinkle: two crinkle that can't breed get no timer; the shop sells breeding items", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").filter({ hasText: "Puddlepup" }).click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -1357,7 +1379,7 @@ test("Crinkle: two crinkle that can't breed get no timer; the shop sells breedin
 
 test("Crinkle: back and forward step through what the page showed, then to the page before", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -1393,7 +1415,7 @@ test("Crinkle: back and forward step through what the page showed, then to the p
 
 test("Crinkle: right-clicking a crinkle opens the games' menu: Dex, rename, PC, letting it go", async ({ page }) => {
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");
@@ -1452,7 +1474,7 @@ test("Crinkle: right-clicking a crinkle opens the games' menu: Dex, rename, PC, 
 test("Crinkle: a PC box sorts by number, level or type; boxes are renamed, reordered and removed", async ({ page }) => {
   await page.setViewportSize({ width: 1900, height: 880 });
   await page.goto("/");
-  await enablePlugin(page, "creatures");
+  await enableCrinkle(page);
   await openCreatures(page);
   await page.getByTestId("starter-card").first().click();
   await page.getByTestId("trainer-name").fill("Ash");

@@ -33,7 +33,7 @@ This file is the **router**: it is always loaded. It holds the commands, the rul
 - **Child webviews** (`context/webviews.md`): never call a webview's `url()` (`windows::url_of`); close with `windows::close_webview`, never `.close()`; anything a page opens outside goes through `app_links::elsewhere` / `outside::open_outside`, never `opener().open_url`; every builder adds the page-dialog script and `page_dialogs::attach`; only the HubSpot and Browser tabs get `.devtools(true)`.
 - **Security** (`context/security.md`): never add `fs:default`, `sql:allow-load` or `opener:allow-open-path` back; never use SQLite `ATTACH` / `VACUUM INTO`; plugins share the main page, so commands that reach secrets, files or other sites are narrow and Rust-only. Release builds never set `panic = "abort"` (`context/desktop.md`).
 - **Secrets never go in the repo** (it's public): the Gmail OAuth client, Exact's company IDs, the game's name and API address are compiled in from `~/.tauri/*` or GitHub secrets. Never read or print `~/.tauri/forgor-game.json`, tokens, cookies or `dev-secrets.json`.
-- **Crinkle** (`context/plugins/crinkle.md`): never put the original game's names, data, art or region names in the repo; visible text uses `name.ts`, never the name.
+- **Crinkle** (`context/plugins/crinkle.md`): never put the original game's names, data, art or region names in the repo; visible text uses `name.ts`, never the name. It's self-contained: never exposed through the plugin API.
 - **Don't launch a bundled build** (its own WebKit store is signed out everywhere) without the user's OK, and never quit the installed Forgor or the running T3 server.
 
 ## Context map (when to pull what)
