@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, Lock, Pencil, Sparkles, X } from "lucide-react";
 import { LoadError } from "@/components/LoadError";
@@ -17,7 +17,7 @@ import { STAT_NAMES, ballLabel, friendshipLabel, levelProgress, measure, natureM
 import { STARTER_LEVEL, STARTER_SPECIES } from "./game/starters";
 import { genTitle } from "./dexInfo";
 import { DexPanel, Fold } from "./DexPanel";
-import { DuelArea } from "./DuelParts";
+import { DuelArea as DuelAreaParts } from "./DuelParts";
 import { TRADE_CREATURE_DRAG, useTrade } from "./tradeState";
 import { useDuels } from "./duelState";
 import { PlayerPanel, PlayersLayer, DevicePlayersButton, usePlayersLayer } from "./PlayerList";
@@ -30,17 +30,25 @@ import { english, number, refreshSave, openDex, closeDex, shownName, speciesName
 import { closeAside, loadCreatures, useCreatures, useDex, useDexKey } from "./state";
 import { Sprite } from "./Sprite";
 import { useBattle } from "./battleState";
-import { EvolutionLayer } from "./Evolution";
-import { LearnLayer } from "./LearnMove";
-import { EncounterCard } from "./EncounterCard";
+import { EvolutionLayer as EvolutionParts } from "./Evolution";
+import { LearnLayer as LearnParts } from "./LearnMove";
+import { EncounterCard as EncounterParts } from "./EncounterCard";
 import { CommandButton, DEVICE, DeviceCase, GenderMark, PixelBar, PixelStatus, PixelTag, Plate, SquareButton, devicePaper, typeColor, HEADING } from "./PixelUi";
 import { BallIcon } from "./Ball";
 import { EggSprite } from "./Egg";
 import { crackStage } from "./game/breeding";
-import { DaycarePanel, DeviceDaycareButton, EggDetail, HatchLayer } from "./DaycareParts";
+import { DaycarePanel, DeviceDaycareButton, EggDetail, HatchLayer as HatchParts } from "./DaycareParts";
 import { MovesSection } from "./MovesSection";
-import { CreatureMenu, ReleaseHost, TRADING_WHY, moveCreature, useLocked } from "./CreatureMenu";
+import { CreatureMenu, ReleaseHost as ReleaseParts, TRADING_WHY, moveCreature, useLocked } from "./CreatureMenu";
 import { A_NAME, NAME } from "./name";
+
+// Parts without props re-render from their own stores only, not with every click on the page (the grass banner alone is 128 tufts).
+const EncounterCard = memo(EncounterParts);
+const DuelArea = memo(DuelAreaParts);
+const EvolutionLayer = memo(EvolutionParts);
+const LearnLayer = memo(LearnParts);
+const HatchLayer = memo(HatchParts);
+const ReleaseHost = memo(ReleaseParts);
 
 /**
  * The Team page: your team (6) and the PC (boxes of 60). With nothing saved yet
