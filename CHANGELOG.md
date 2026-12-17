@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 2.3.0 (2026-12-17)
+
 ### Added
 <!-- hidden -->
 - **Crinkle** (new built-in plugin, off by default; Crinkle 0.1.0): a crinkle-collecting game that runs next to your work. Its crinkle come from an API in PokeAPI's v2 format that's built into Forgor, the same for every player (without one, a small built-in starter set).
