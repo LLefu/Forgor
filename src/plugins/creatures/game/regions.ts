@@ -1,7 +1,7 @@
 /**
  * The generation of the week (the user's design, Dec 2026): one of the API's generations at a time,
  * the same for every player, in a fixed order (by id, one a week, then from the first again; Monday
- * 14 December 2026 was the first's). Weeks start on Monday 00:00 UTC, so everyone switches at the
+ * 21 December 2026 is the first's, and the week before it was the first's too). Weeks start on Monday 00:00 UTC, so everyone switches at the
  * same moment (before the first drop in Europe).
  *
  * Only the species the generation introduced (its `pokemon_species`) are met in the wild that week,
@@ -38,8 +38,12 @@ export const weekOf = (at: Date) => Math.floor((at.getTime() - FIRST_MONDAY) / W
 /** When the current week ends (the next generation starts). */
 export const weekEnds = (at: Date) => new Date(FIRST_MONDAY + (weekOf(at) + 1) * WEEK);
 
-/** The week of the first generation: Monday 14 December 2026. */
-const FIRST_WEEK = weekOf(new Date(Date.UTC(2026, 11, 14)));
+/**
+ * The week the order starts: Monday 21 December 2026 (the user's choice, 17 Dec 2026: the first
+ * generation that week, then the next one each week). Weeks before it stay on the first: the game
+ * started on 14 December with it, and counting back would have shown the last generation.
+ */
+const FIRST_WEEK = weekOf(new Date(Date.UTC(2026, 11, 21)));
 
 /**
  * The generation of the week among `generations` (sorted by id first, so every player's list is the
@@ -49,7 +53,7 @@ export function generationOfWeek<G extends { generation: { id: number } }>(gener
   if (!generations.length) return null;
   const sorted = [...generations].sort((a, b) => a.generation.id - b.generation.id);
   const n = sorted.length;
-  return sorted[(((weekOf(at) - FIRST_WEEK) % n) + n) % n];
+  return sorted[Math.max(0, weekOf(at) - FIRST_WEEK) % n];
 }
 
 /**

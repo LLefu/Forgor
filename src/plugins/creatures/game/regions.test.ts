@@ -3,7 +3,7 @@ import { generationOfWeek, isRegionalFormName, regionOfName, weekEnds, weekOf, w
 
 const WEEKS = Array.from({ length: 9 }, (_, i) => ({ generation: { id: i + 1 } }));
 const WEEK = 7 * 86_400_000;
-const monday = Date.UTC(2026, 11, 14); // a Monday: the first generation's week
+const monday = Date.UTC(2026, 11, 21); // a Monday: the week the order starts
 
 describe("the generation of the week", () => {
   it("changes on Monday 00:00 UTC", () => {
@@ -12,11 +12,12 @@ describe("the generation of the week", () => {
     expect(weekEnds(new Date(monday + 3 * 86_400_000)).getTime()).toBe(monday + WEEK);
   });
 
-  it("goes through the generations in order, one a week, from 14 December 2026", () => {
+  it("goes through the generations in order, one a week, from 21 December 2026", () => {
     const ids = Array.from({ length: 20 }, (_, i) => generationOfWeek(WEEKS, new Date(monday + i * WEEK + 3600_000))!.generation.id);
     expect(ids).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 2]);
-    // Before the start it runs backwards the same way.
-    expect(generationOfWeek(WEEKS, new Date(monday - WEEK + 3600_000))!.generation.id).toBe(9);
+    // Before the start (the game's first week, 14 December) it's the first generation too.
+    expect(generationOfWeek(WEEKS, new Date(monday - WEEK + 3600_000))!.generation.id).toBe(1);
+    expect(generationOfWeek(WEEKS, new Date(Date.UTC(2026, 11, 17, 12)))!.generation.id).toBe(1);
   });
 
   it("is the same for everyone, whatever order their list is in", () => {
