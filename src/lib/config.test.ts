@@ -191,3 +191,14 @@ describe("Info.plist (macOS)", () => {
     expect(plist).not.toContain("NSAllowsArbitraryLoads");
   });
 });
+
+describe("Rust sources", () => {
+  const sources = import.meta.glob<string>("../../src-tauri/src/**/*.rs", { query: "?raw", import: "default", eager: true });
+
+  it("reaches webviews only through windows::with_webview (Tauri's own leaks a retain on the window each call, macOS)", () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(20);
+    const direct = Object.entries(sources).flatMap(([file, rs]) => (rs.split(".with_webview(").length - 1 ? [`${file}: ${rs.split(".with_webview(").length - 1}`] : []));
+    // The helper itself is the one call.
+    expect(direct).toEqual(["../../src-tauri/src/windows.rs: 1"]);
+  });
+});

@@ -27,7 +27,7 @@ pub(crate) fn attach_view(view: &tauri::Webview) {
         use tauri::Manager;
         crate::browser_page::set_app(view.app_handle());
         let id = crate::passwords::page_id(view.label());
-        let _ = view.with_webview(move |wv| {
+        let _ = crate::windows::with_webview(&view, move |wv| {
             // SAFETY: on macOS `inner()` is the WKWebView, and this runs on the main thread.
             let web = unsafe { &*(wv.inner() as *const objc2::runtime::AnyObject) };
             mac::attach(web, &id);

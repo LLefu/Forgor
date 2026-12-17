@@ -64,7 +64,7 @@ pub(crate) fn attach(view: &Webview, source: &'static str) {
     {
         use tauri::Manager;
         let (label, app) = (view.label().to_string(), view.app_handle().clone());
-        let _ = view.with_webview(move |wv| {
+        let _ = crate::windows::with_webview(&view, move |wv| {
             // SAFETY: on macOS `inner()` is the WKWebView, and this runs on the main thread.
             let web = unsafe { &*(wv.inner() as *const objc2::runtime::AnyObject) };
             mac::install(web, &label, source, app);
@@ -104,7 +104,7 @@ pub(crate) fn attach_extras(view: &Webview, extras: Extras) {
     #[cfg(target_os = "macos")]
     {
         let label = view.label().to_string();
-        let _ = view.with_webview(move |wv| {
+        let _ = crate::windows::with_webview(&view, move |wv| {
             // SAFETY: on macOS `inner()` is the WKWebView, and this runs on the main thread.
             let web = unsafe { &*(wv.inner() as *const objc2::runtime::AnyObject) };
             mac::install_extras(web, &label, extras);

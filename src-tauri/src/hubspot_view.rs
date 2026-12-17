@@ -484,7 +484,7 @@ pub async fn hubspot_view_devtools(app: AppHandle, webview: Webview) -> Result<(
 /// `done` once it's visible (detached or not).
 #[cfg(target_os = "macos")]
 pub(crate) fn detach_inspector(view: &Webview, done: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<(), String> {
-    view.with_webview(move |wv| {
+    crate::windows::with_webview(&view, move |wv| {
         use objc2::rc::Retained;
         use objc2::runtime::AnyObject;
         // SAFETY: on macOS `inner()` is the WKWebView, this runs on the main thread, and

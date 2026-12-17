@@ -1463,7 +1463,7 @@ pub(crate) fn install(view: &Webview, tab: &str, private: bool) {
     #[cfg(target_os = "macos")]
     {
         let tab = tab.to_string();
-        let _ = view.with_webview(move |wv| {
+        let _ = crate::windows::with_webview(&view, move |wv| {
             // SAFETY: on macOS `inner()` is the WKWebView, and this runs on the main thread.
             let web = unsafe { &*(wv.inner() as *const objc2::runtime::AnyObject) };
             mac::install(web, &tab);
@@ -1566,7 +1566,7 @@ pub(crate) struct TabHistory {
 #[cfg(target_os = "macos")]
 fn on_web<T: Send + 'static>(view: &Webview, f: impl FnOnce(&objc2::runtime::AnyObject) -> T + Send + 'static) -> Result<T, String> {
     let (tx, rx) = std::sync::mpsc::channel();
-    view.with_webview(move |wv| {
+    crate::windows::with_webview(&view, move |wv| {
         // SAFETY: on macOS `inner()` is the WKWebView, and this runs on the main thread.
         let web = unsafe { &*(wv.inner() as *const objc2::runtime::AnyObject) };
         let _ = tx.send(f(web));
@@ -1592,7 +1592,7 @@ pub(crate) fn history(view: &Webview) -> Result<TabHistory, String> {
 pub(crate) fn go_to(view: &Webview, offset: isize) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        let _ = view.with_webview(move |wv| {
+        let _ = crate::windows::with_webview(&view, move |wv| {
             // SAFETY: on macOS `inner()` is the WKWebView, and this runs on the main thread.
             let web = unsafe { &*(wv.inner() as *const objc2::runtime::AnyObject) };
             mac::go_to(web, offset);

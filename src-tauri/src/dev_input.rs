@@ -80,7 +80,7 @@ pub async fn dev_keep_drawing(app: AppHandle, webview: Webview) -> Result<usize,
     crate::access::only_main(&webview)?;
     let mut n = 0;
     for (_, view) in tauri::Manager::webviews(&app) {
-        let ok = view.with_webview(|wv| {
+        let ok = crate::windows::with_webview(&view, |wv| {
             #[cfg(target_os = "macos")]
             unsafe {
                 use objc2::runtime::{AnyObject, Bool};

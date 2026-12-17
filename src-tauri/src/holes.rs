@@ -76,7 +76,7 @@ fn set(_view: &Webview, _label: String, _holes: Vec<Hole>, _viewport: f64, _dark
 
 #[cfg(target_os = "macos")]
 fn set(view: &Webview, label: String, holes: Vec<Hole>, viewport: f64, dark: Option<bool>) -> Result<(), String> {
-    view.with_webview(move |wv| {
+    crate::windows::with_webview(&view, move |wv| {
         // SAFETY: on macOS `inner()` is the WKWebView (an NSView), and this runs on the main thread.
         unsafe { mac::apply(wv.inner() as *mut objc2::runtime::AnyObject, label, &holes, viewport, dark) }
     })

@@ -76,7 +76,7 @@ fn load(view: &Webview, url: Url) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let address = url.to_string();
-        view.with_webview(move |w| {
+        crate::windows::with_webview(&view, move |w| {
             use objc2::msg_send;
             use objc2::runtime::AnyObject;
             use objc2_foundation::{NSString, NSURL};
@@ -431,7 +431,7 @@ fn check(app: &AppHandle, id: &str) {
 #[cfg(target_os = "macos")]
 fn read_native(app: &AppHandle, view: &Webview, id: &str) {
     let (app, id) = (app.clone(), id.to_string());
-    let _ = view.with_webview(move |wv| {
+    let _ = crate::windows::with_webview(&view, move |wv| {
         use objc2::rc::Retained;
         use objc2::runtime::AnyObject;
         use objc2_foundation::NSString;
@@ -503,7 +503,7 @@ fn dev_probe(app: &AppHandle) {
             continue;
         }
         let script = script.clone();
-        let _ = view.with_webview(move |wv| {
+        let _ = crate::windows::with_webview(&view, move |wv| {
             use objc2::runtime::AnyObject;
             use objc2_foundation::NSString;
             let source = NSString::from_str(&format!("JSON.stringify((() => {{ try {{ return ({script}); }} catch (e) {{ return String(e); }} }})())"));
@@ -937,7 +937,7 @@ pub async fn browser_view_mute(app: AppHandle, webview: Webview, id: String, mut
     only_main(&webview)?;
     let view = view_of(&app, &id)?;
     #[cfg(target_os = "macos")]
-    view.with_webview(move |wv| {
+    crate::windows::with_webview(&view, move |wv| {
         use objc2::runtime::{AnyObject, Bool};
         use objc2::{msg_send, sel};
         // SAFETY: the WKWebView on the main thread; both private selectors checked first.

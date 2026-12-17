@@ -245,7 +245,7 @@ mod shared_scripts {
     /// Takes note of the main webview's scripts (after it's made).
     pub fn save(app: &AppHandle) {
         let Some(main) = app.get_webview_window("main") else { return };
-        let _ = main.with_webview(|webview| {
+        let _ = crate::windows::with_webview(main.as_ref(), |webview| {
             // SAFETY: wry's WKWebView, on the main thread (with_webview runs there); plain getters.
             unsafe {
                 let view: &WKWebView = &*webview.inner().cast();
@@ -309,6 +309,27 @@ pub fn app_window_close(app: AppHandle, webview: Webview, id: String) -> Result<
     Ok(())
 }
 
+/// `Webview::with_webview`, without its leak: on macOS Tauri hands the
+/// WKWebView, its user content controller and its NSWindow to `f` with a
+/// retain it never gives back (`Retained::into_raw`, tauri-runtime-wry 2.11),
+/// so every call kept one more on each. The watchers call it every 200 ms, and
+/// a window that ever held a child webview could never be freed: closed
+/// windows stayed behind hidden (Dec 2026). This gives the three back after
+/// `f`. Always use this, never `.with_webview` (config.test.ts), and never
+/// keep the pointers past `f` without retaining them.
+pub(crate) fn with_webview<R: tauri::Runtime, F: FnOnce(tauri::webview::PlatformWebview) + Send + 'static>(view: &Webview<R>, f: F) -> tauri::Result<()> {
+    view.with_webview(move |w| {
+        #[cfg(target_os = "macos")]
+        let lent = [w.inner(), w.controller(), w.ns_window()];
+        f(w);
+        #[cfg(target_os = "macos")]
+        for p in lent {
+            // SAFETY: each came with a +1 from Tauri's `Retained::into_raw`; main thread (with_webview runs there).
+            drop(unsafe { objc2::rc::Retained::from_raw(p as *mut objc2::runtime::AnyObject) });
+        }
+    })
+}
+
 /// Closes a child webview for good. wry's `Drop` retains every closed WKWebView
 /// (wry 0.55 `InnerWebView::drop`), so without this its page, and the WebKit
 /// process running it, stayed alive forever: each close + re-create (plugins'
@@ -318,14 +339,14 @@ pub fn close_webview(view: &Webview) -> tauri::Result<()> {
     // Its last picture (a menu covered it once) would otherwise stay in memory (browser tabs forgot theirs already).
     crate::snapshot::forget(view.label());
     #[cfg(target_os = "macos")]
-    let _ = view.with_webview(|w| end_page(w.inner()));
+    let _ = with_webview(&view, |w| end_page(w.inner()));
     view.close()
 }
 
 /// The same for a window with its own webview (pop-outs, pop-ups).
 pub fn close_webview_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
-    let _ = window.with_webview(|w| end_page(w.inner()));
+    let _ = with_webview(window.as_ref(), |w| end_page(w.inner()));
     window.close()
 }
 
@@ -353,7 +374,7 @@ fn close(app: &AppHandle, label: &str) {
     let Some(window) = app.get_window(label) else { return };
     #[cfg(target_os = "macos")]
     if let Some(own) = app.get_webview(label) {
-        let _ = own.with_webview(|w| end_page(w.inner()));
+        let _ = with_webview(&own, |w| end_page(w.inner()));
     }
     if let Some(main) = app.get_window("main") {
         for view in window.webviews() {
@@ -619,7 +640,7 @@ fn offset_below(parent: f64, viewport: f64) -> f64 {
 #[cfg(target_os = "macos")]
 fn superview_height(view: &Webview) -> Option<f64> {
     let (tx, rx) = std::sync::mpsc::channel();
-    view.with_webview(move |wv| {
+    with_webview(&view, move |wv| {
         use objc2::runtime::AnyObject;
         use objc2_foundation::NSRect;
         // SAFETY: on macOS `inner()` is the WKWebView (an NSView), and this runs on the main thread.
@@ -867,7 +888,7 @@ pub(crate) fn fullscreen(view: &Webview) -> Fullscreen {
 #[cfg(target_os = "macos")]
 fn look(view: &Webview) -> Option<(Fullscreen, bool)> {
     let (tx, rx) = std::sync::mpsc::channel();
-    let asked = view.with_webview(move |wv| {
+    let asked = with_webview(&view, move |wv| {
         use objc2::runtime::{AnyObject, Bool};
         use objc2::{msg_send, sel};
         // SAFETY: WKWebView's fullscreenState (macOS 13+, checked), its window's class name and occlusion state, main thread.
@@ -920,7 +941,7 @@ const CARD_RADIUS: f64 = 10.0;
 
 #[cfg(target_os = "macos")]
 pub(crate) fn round_bottom_corners(view: &Webview) {
-    let _ = view.with_webview(|wv| {
+    let _ = with_webview(&view, |wv| {
         use objc2::runtime::{AnyObject, Bool};
         // SAFETY: on macOS `inner()` is the WKWebView (an NSView), and this runs on the main thread.
         unsafe {
@@ -1011,7 +1032,7 @@ pub(crate) fn url_of(view: &Webview) -> Option<Url> {
     #[cfg(target_os = "macos")]
     {
         let (tx, rx) = std::sync::mpsc::channel();
-        view.with_webview(move |wv| {
+        with_webview(&view, move |wv| {
             use objc2::rc::Retained;
             use objc2::runtime::AnyObject;
             use objc2_foundation::NSString;

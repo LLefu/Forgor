@@ -254,7 +254,7 @@ mod mac {
 #[cfg(target_os = "macos")]
 pub(crate) fn prepare(view: &Webview) -> bool {
     let (tx, rx) = std::sync::mpsc::channel();
-    let sent = view.with_webview(move |wv| {
+    let sent = crate::windows::with_webview(&view, move |wv| {
         // SAFETY: on macOS `inner()` is the WKWebView (an NSView); this runs on the main thread.
         let web = unsafe { &*(wv.inner() as *const objc2_app_kit::NSView) };
         let _ = tx.send(mac::prepare(web));
@@ -273,7 +273,7 @@ pub(crate) fn prepare(_view: &Webview) -> bool {
 /// whole window (the sidebar too). Where WebKit can't, nothing changes.
 #[cfg(target_os = "macos")]
 pub(crate) fn prepare_soon(view: &Webview) {
-    let _ = view.with_webview(|wv| {
+    let _ = crate::windows::with_webview(&view, |wv| {
         // SAFETY: as in `prepare`.
         let web = unsafe { &*(wv.inner() as *const objc2_app_kit::NSView) };
         mac::prepare(web);
@@ -287,7 +287,7 @@ pub(crate) fn prepare_soon(_view: &Webview) {}
 /// `area`: the tab's whole area `(x, width)` in logical px, when the page is narrower (device widths).
 #[cfg(target_os = "macos")]
 pub(crate) fn fit(view: &Webview, area: Option<(f64, f64)>) {
-    let _ = view.with_webview(move |wv| {
+    let _ = crate::windows::with_webview(&view, move |wv| {
         // SAFETY: as in `prepare`.
         let web = unsafe { &*(wv.inner() as *const objc2_app_kit::NSView) };
         mac::fit(web, area);
@@ -300,7 +300,7 @@ pub(crate) fn fit(_view: &Webview, _area: Option<(f64, f64)>) {}
 /// After the webview's alpha changed (snapshot.rs).
 #[cfg(target_os = "macos")]
 pub(crate) fn follow_alpha(view: &Webview) {
-    let _ = view.with_webview(|wv| {
+    let _ = crate::windows::with_webview(&view, |wv| {
         // SAFETY: as in `prepare`.
         let web = unsafe { &*(wv.inner() as *const objc2_app_kit::NSView) };
         mac::follow_alpha(web);

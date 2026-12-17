@@ -104,7 +104,7 @@ pub async fn webview_focus_back(app: AppHandle, webview: Webview, label: String)
 #[cfg(target_os = "macos")]
 fn has_focus(view: &Webview) -> bool {
     let (tx, rx) = std::sync::mpsc::channel();
-    let asked = view.with_webview(move |wv| {
+    let asked = crate::windows::with_webview(&view, move |wv| {
         use objc2::runtime::{AnyObject, Bool};
         use objc2::{msg_send, sel};
         // SAFETY: on macOS `inner()` is the WKWebView (an NSView); NSWindow's firstResponder and
@@ -136,7 +136,7 @@ fn has_focus(_view: &Webview) -> bool {
 
 #[cfg(target_os = "macos")]
 fn set_alpha(view: &Webview, alpha: f64) -> Result<(), String> {
-    view.with_webview(move |wv| {
+    crate::windows::with_webview(&view, move |wv| {
         // SAFETY: on macOS `inner()` is the WKWebView (an NSView), and this runs on the main thread.
         let web: &objc2_web_kit::WKWebView = unsafe { &*(wv.inner() as *const objc2_web_kit::WKWebView) };
         web.setAlphaValue(alpha);
@@ -185,7 +185,7 @@ async fn take(view: &Webview) -> Result<Option<Vec<u8>>, String> {
 
     let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<u8>>>();
     let tx = std::sync::Mutex::new(Some(tx));
-    view.with_webview(move |wv| {
+    crate::windows::with_webview(&view, move |wv| {
         let block = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
             // SAFETY: WebKit hands a valid NSImage (or nil) for the length of the call.
             let jpeg = unsafe { image.as_ref() }.and_then(|image| {
@@ -232,7 +232,7 @@ async fn from_window(view: &Webview) -> Option<Vec<u8>> {
         fn CGImageRelease(image: *mut c_void);
     }
     let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<u8>>>();
-    view.with_webview(move |wv| {
+    crate::windows::with_webview(&view, move |wv| {
         let out = (|| unsafe {
             // RTLD_DEFAULT on macOS is (void*)-2.
             let f = dlsym(-2isize as *mut c_void, c"CGWindowListCreateImage".as_ptr());

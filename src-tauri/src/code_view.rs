@@ -672,7 +672,7 @@ pub async fn code_view_reload(app: AppHandle, webview: Webview) -> Result<(), St
 async fn end_page_process(view: &Webview) {
     let _ = view.eval("window.dispatchEvent(new Event('beforeunload'))");
     tokio::time::sleep(Duration::from_millis(400)).await;
-    let _ = view.with_webview(|wv| {
+    let _ = crate::windows::with_webview(&view, |wv| {
         use objc2::runtime::{AnyObject, Bool};
         use objc2::{msg_send, sel};
         // SAFETY: on macOS `inner()` is the WKWebView; this runs on the main thread, and each
@@ -721,7 +721,7 @@ pub async fn code_view_memory(app: AppHandle, webview: Webview) -> Result<Option
 #[cfg(target_os = "macos")]
 fn page_pid(view: &Webview) -> Option<i32> {
     let (tx, rx) = std::sync::mpsc::channel();
-    view.with_webview(move |wv| {
+    crate::windows::with_webview(&view, move |wv| {
         use objc2::runtime::{AnyObject, Bool};
         use objc2::{msg_send, sel};
         // SAFETY: on macOS `inner()` is the WKWebView; this runs on the main thread, and the
