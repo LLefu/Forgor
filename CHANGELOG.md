@@ -43,6 +43,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - **T3 Code (1.5.0): freeing the memory T3's page builds up** (macOS). After a few days T3 Code's page can use well over a gigabyte (1.6 GB was seen after three days). Over 1.5 GB an amber "Using 1.6 GB" chip shows in the T3 Code bar; click it to reload the page, which frees it. While the T3 Code tab hasn't been in front for ten minutes and no agent is working or waiting for you, Forgor reloads it by itself. Reloading stays on the thread you had open, and half-typed messages are kept (T3 Code saves them itself).
 
 ### Changed
+- Plugin API: a `useQuery` `refetchInterval` now pauses while no Forgor window is focused (Forgor behind other apps or in the tray), and `refetchOnWindowFocus` refetches when one is focused again. Checks that must keep running in the background (notifications) belong in `start` with `queryClient.fetchQuery`.
 - **New app icon**: an F made of the window's own panels (sidebar, top bar, a card), frosted glass with a soft light behind each one and the sidebar's three dots, in Forgor's new look. The menu bar icon fills its whole space (it kept the app icon's margin and looked small).
 - macOS builds are for Apple Silicon Macs only: Intel Macs are no longer supported.
 <!-- hidden -->
@@ -53,6 +54,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - Bitbucket (1.9.0): pipelines show each run's state with Stop or Rerun and a link to the run in Bitbucket, no longer its steps and logs (those are in Bitbucket). A running pipeline is checked every 15 seconds instead of 5.
 
 ### Fixed
+- AI chat (1.0.3): without its search model, the chat no longer rebuilt its index after every change in your notes and todos.
 - Gmail Forgor (1.2.2): with a dark theme, text in the reply and compose box was nearly unreadable (dark on dark). It's light again, and what you write still goes out as dark text. An opened mail also shows in the theme's colours at once, instead of a moment later.
 - Browser (1.1.0) and Hubspot (1.4.0): the Web Inspector opened from a page's own menu (Inspect Element) covered the whole window, sidebar included; it stays inside the tab like the toolbar's Inspector button.
 - Proton Pass and Keeper: in a window of its own, the toolbar panel showed in the main window, behind its page.

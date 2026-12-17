@@ -9,3 +9,4 @@ Pull when touching the macOS menu, the title bar or window dragging, Cargo relea
 ## Debugging the real desktop window
 
 Launch with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` and connect Playwright via `chromium.connectOverCDP("http://localhost:9222")`.
+- Tray / menu bar icon (`TrayIconBuilder` "main-tray" in lib.rs, `refresh_tray` for the recording state): the app icon cut to its visible square (`tray_icon`), since an app icon keeps a margin around its rounded square and the menu bar icon came out small (the user's report, Dec 2026). The recording dot (`meetings::recording_icon`) is drawn on the cut icon.
