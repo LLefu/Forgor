@@ -5,7 +5,8 @@ import { STORE_KEY, STORE_URL } from "./store";
  * Crinkle duels (the built-in game), on the plugin store's Supabase project: tables
  * `creature_duels` / `creature_duel_events` (anyone reads), written through the edge function
  * `creatures-duel` with the player's key. Realtime brings who's online (presence on the channel
- * `creatures-lobby`) and the duels' changes at once; duelState.ts also polls, in case it can't connect.
+ * `creatures-lobby`) and the duels' changes at once; duelState.ts also polls, often while Realtime isn't
+ * connected (`Live.connected`) and now and then while it is, in case a change got lost.
  * The browser build (dev, e2e) uses an in-memory fake (`__wn.fakeDuels`) that tests play the other player through.
  */
 
@@ -46,6 +47,8 @@ export interface Live {
   setStatus(status: Presence): void;
   /** Turns of this duel come in through `onEvent` (null = none). */
   watch(duelId: string | null): void;
+  /** The lobby's Realtime channel is subscribed: challenges and answers come in by themselves. */
+  connected(): boolean;
   stop(): void;
 }
 
@@ -150,6 +153,7 @@ function realDuels(): DuelsApi {
 function connectRealtime(player: string, first: Presence, on: LiveHandlers): Live {
   let status = first;
   let stopped = false;
+  let subscribed = false;
   let client: import("@supabase/realtime-js").RealtimeClient | null = null;
   let lobby: import("@supabase/realtime-js").RealtimeChannel | null = null;
   let duelChannel: import("@supabase/realtime-js").RealtimeChannel | null = null;
@@ -168,7 +172,9 @@ function connectRealtime(player: string, first: Presence, on: LiveHandlers): Liv
       .on("postgres_changes", { event: "*", schema: "public", table: "creature_duels", filter: `opponent=eq.${player}` }, (p) => p.new && on.duel(fromRow(p.new as Row)))
       .on("postgres_changes", { event: "*", schema: "public", table: "creature_duels", filter: `challenger=eq.${player}` }, (p) => p.new && on.duel(fromRow(p.new as Row)))
       .subscribe((s) => {
-        if (s === "SUBSCRIBED") void lobby?.track({ status });
+        // SUBSCRIBED again after every reconnect; CHANNEL_ERROR / TIMED_OUT / CLOSED while it's down.
+        subscribed = s === "SUBSCRIBED";
+        if (subscribed) void lobby?.track({ status });
       });
     watchDuel(watching);
   });
@@ -194,8 +200,10 @@ function connectRealtime(player: string, first: Presence, on: LiveHandlers): Liv
       watching = duel;
       watchDuel(duel);
     },
+    connected: () => subscribed && !stopped,
     stop() {
       stopped = true;
+      subscribed = false;
       void client?.removeAllChannels();
       client?.disconnect();
     },
@@ -312,6 +320,8 @@ export const fakeDuels = (() => {
         watch(duel) {
           live.watching = duel;
         },
+        // Like a subscribed Realtime channel: every change reaches `lives` at once.
+        connected: () => lives.has(live),
         stop() {
           lives.delete(live);
           delete presence[player];

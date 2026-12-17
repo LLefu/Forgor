@@ -33,7 +33,10 @@ import { NAME } from "./name";
 export const PENDING_FOR = 2 * 60_000;
 /** Waiting this long on the other player (no team, no choice, no turn) ends the duel without a winner. */
 export const LEAVE_AFTER = 3 * 60_000;
+/** Lobby polling (challenges to you, answers to yours) while Realtime isn't connected, or a request waits. */
 const POLL_LOBBY = 15_000;
+/** …and while it is: only in case a change got lost (every 15 s was ~5,800 requests a day per player). */
+const POLL_LOBBY_LIVE = 60_000;
 const POLL_DUEL = 2_000;
 
 export interface RunningDuel {
@@ -63,6 +66,7 @@ let live: Live | null = null;
 let engine: DuelBattle | null = null;
 let lastEvent = 0;
 let lastHeard = 0;
+let lobbyAt = 0;
 let sentSteps = 0;
 let finishing = false;
 /** The one challenged sent a choice and hasn't seen the turn it was for yet. */
@@ -134,7 +138,7 @@ export function startDuels(): () => void {
   const offView = useUI.subscribe((s, before) => {
     if (s.view !== before.view) live?.setStatus(myStatus());
   });
-  timers.push(window.setInterval(() => void (me ? checkLobby() : connect()), POLL_LOBBY));
+  timers.push(window.setInterval(() => void (!me ? connect() : lobbyDue() ? checkLobby() : null), POLL_LOBBY));
   timers.push(window.setInterval(() => void pollDuel(), POLL_DUEL));
   timers.push(window.setInterval(checkGone, 5_000));
   return () => {
@@ -165,9 +169,17 @@ async function tidyUp() {
   await recoverTrades().catch((e: unknown) => console.warn("[crinkle] couldn't finish an earlier trade", e));
 }
 
+/** Every POLL_LOBBY while Realtime is down or a request waits (it lasts two minutes), else every POLL_LOBBY_LIVE. */
+function lobbyDue() {
+  const { incoming, outgoing } = useDuels.getState();
+  if (!live?.connected() || incoming || outgoing) return true;
+  return Date.now() - lobbyAt >= POLL_LOBBY_LIVE - 1_000;
+}
+
 /** Polling, next to Realtime: challenges to you and answers to yours. */
 async function checkLobby() {
   if (!me) return;
+  lobbyAt = Date.now();
   const rows = await duelsApi().mine(me.id).catch(() => null);
   if (!rows) return;
   for (const row of rows) void inTurn(() => onDuel(row));
