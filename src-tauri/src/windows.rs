@@ -690,10 +690,11 @@ pub(crate) fn place(view: &Webview, window: &tauri::Window, x: f64, y: f64, widt
 /// Web Inspector then goes next to the page (inspector.rs).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn place_in(view: &Webview, window: &tauri::Window, x: f64, y: f64, width: f64, height: f64, viewport: f64, area: Option<(f64, f64)>) -> Result<(), String> {
+    remember(view, Some(Spot { window: window.label().to_string(), x, y, width, height, viewport, area }));
     // Not while WebKit has it in its fullscreen window, also when that looks over: going in, the
     // webview sits there a moment before WebKit says it's entering, and moving it then broke
-    // fullscreen (the page dropped back out). A webview really left behind is put back by its
-    // owner after a while (browser_view.rs `watch`, `rescue`).
+    // fullscreen (the page dropped back out). A webview really left behind is put back after a
+    // while (`watch_fullscreen`), where it was last asked to be.
     if fullscreen(view) != Fullscreen::No {
         return Ok(());
     }
@@ -750,18 +751,123 @@ unsafe fn hide_live_text(view: &objc2::runtime::AnyObject, depth: u32) {
     }
 }
 
-/// Moves a webview WebKit left in its fullscreen window back into its Forgor window.
-pub(crate) fn rescue(view: &Webview) {
-    let _ = view.reparent(&view.window());
+/// Where the page last asked a child webview to be (None = parked), by label: a webview put back
+/// from WebKit's fullscreen window goes there.
+#[derive(Clone)]
+struct Spot {
+    window: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    viewport: f64,
+    area: Option<(f64, f64)>,
 }
 
-#[cfg(target_os = "macos")]
+static SPOTS: Mutex<std::collections::BTreeMap<String, Option<Spot>>> = Mutex::new(std::collections::BTreeMap::new());
+
+fn spots() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<String, Option<Spot>>> {
+    SPOTS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Notes where a child webview should be (placed, or None: parked) and starts watching for fullscreen.
+fn remember(view: &Webview, spot: Option<Spot>) {
+    spots().insert(view.label().to_string(), spot);
+    // Only WebKit (macOS) moves a webview into a fullscreen window of its own.
+    if cfg!(target_os = "macos") {
+        watch_fullscreen(view.app_handle());
+    }
+}
+
+/// A child webview was parked (code_view.rs `park`): put back from fullscreen, it's parked again.
+pub(crate) fn parked(view: &Webview) {
+    remember(view, None);
+}
+
+/// Checks (every `WATCH_EVERY`) a webview must be left in WebKit's fullscreen window before it's put back.
+const STRANDED_CHECKS: u32 = 5;
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_millis(200);
+/// A shown webview whose window isn't on screen (minimized, covered, another Space) is looked at this
+/// many times less often.
+const UNSEEN_EVERY: u32 = 10;
+
+/// One thread for every child webview (T3, Slack, Gmail, Calendar, Meet, HubSpot, browser tabs,
+/// Proton/Keeper panels): back from a page's fullscreen, WebKit can leave the webview in its hidden
+/// fullscreen window (`Fullscreen::Stranded`), where it stayed until Forgor restarted. It's put back
+/// once it stays so (`STRANDED_CHECKS` in a row: going into fullscreen looks the same for a moment, and
+/// moving it then broke fullscreen). Looking also hides Live Text over fullscreen video (`hide_live_text`).
+/// Up to Dec 2026 only browser tabs had this (browser_view.rs `watch`). Shown webviews are looked at,
+/// and any that was in fullscreen at the last look (it may have been parked meanwhile).
+fn watch_fullscreen(app: &AppHandle) {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    let app = app.clone();
+    STARTED.call_once(move || {
+        std::thread::spawn(move || {
+            let mut tick = 0u32;
+            // Per label: stranded looks in a row, whether the last look found it in fullscreen, and whether its window was on screen.
+            let mut seen: std::collections::HashMap<String, (u32, bool, bool)> = std::collections::HashMap::new();
+            loop {
+                std::thread::sleep(WATCH_EVERY);
+                tick = tick.wrapping_add(1);
+                let all: Vec<(String, bool)> = spots().iter().map(|(l, s)| (l.clone(), s.is_some())).collect();
+                for (label, shown) in all {
+                    let Some(view) = app.get_webview(&label) else {
+                        spots().remove(&label);
+                        seen.remove(&label);
+                        continue;
+                    };
+                    let (stranded, was_full, on_screen) = seen.get(&label).copied().unwrap_or((0, false, true));
+                    if !shown && !was_full {
+                        continue;
+                    }
+                    if !was_full && !on_screen && tick % UNSEEN_EVERY != 0 {
+                        continue;
+                    }
+                    let Some((state, visible)) = look(&view) else { continue };
+                    let stranded = if state == Fullscreen::Stranded { stranded + 1 } else { 0 };
+                    if stranded >= STRANDED_CHECKS {
+                        #[cfg(debug_assertions)]
+                        eprintln!("{label}: put back from WebKit's fullscreen window");
+                        rescue(&app, &view);
+                        seen.insert(label, (0, false, true));
+                    } else {
+                        seen.insert(label, (stranded, state != Fullscreen::No, visible));
+                    }
+                }
+            }
+        });
+    });
+}
+
+/// Moves a webview WebKit left in its fullscreen window back into its Forgor window, where the page
+/// last asked for it (or parked).
+fn rescue(app: &AppHandle, view: &Webview) {
+    let spot = spots().get(view.label()).cloned().flatten();
+    let window = spot.as_ref().and_then(|s| app.get_window(&s.window)).unwrap_or_else(|| view.window());
+    let _ = view.reparent(&window);
+    match spot {
+        Some(s) => {
+            let _ = place_in(view, &window, s.x, s.y, s.width, s.height, s.viewport, s.area);
+        }
+        None => {
+            let _ = crate::code_view::park(view);
+        }
+    }
+}
+
 pub(crate) fn fullscreen(view: &Webview) -> Fullscreen {
+    look(view).map(|l| l.0).unwrap_or(Fullscreen::No)
+}
+
+/// Its fullscreen state, and whether the window it's in is on screen (not minimized, covered or in
+/// another Space). None: couldn't ask.
+#[cfg(target_os = "macos")]
+fn look(view: &Webview) -> Option<(Fullscreen, bool)> {
     let (tx, rx) = std::sync::mpsc::channel();
     let asked = view.with_webview(move |wv| {
         use objc2::runtime::{AnyObject, Bool};
         use objc2::{msg_send, sel};
-        // SAFETY: WKWebView's fullscreenState (macOS 13+, checked) and its window's class name, main thread.
+        // SAFETY: WKWebView's fullscreenState (macOS 13+, checked), its window's class name and occlusion state, main thread.
         let found = unsafe {
             let web = &*(wv.inner() as *const AnyObject);
             let has_state: Bool = msg_send![web, respondsToSelector: sel!(fullscreenState)];
@@ -772,28 +878,34 @@ pub(crate) fn fullscreen(view: &Webview) -> Fullscreen {
                 let v: Bool = msg_send![&*window, isVisible];
                 v.as_bool()
             };
+            // NSWindowOcclusionStateVisible: some of the window is on screen.
+            let on_screen = !window.is_null() && {
+                let occlusion: usize = msg_send![&*window, occlusionState];
+                occlusion & 2 != 0
+            };
             // fullscreenState stayed 0 while YouTube was in fullscreen, so the fullscreen window
             // being on screen counts too.
-            if state != 0 || visible {
+            let state = if state != 0 || visible {
                 hide_live_text(web, 0);
                 Fullscreen::Busy
             } else if in_its_window {
                 Fullscreen::Stranded
             } else {
                 Fullscreen::No
-            }
+            };
+            (state, on_screen)
         };
         let _ = tx.send(found);
     });
     if asked.is_err() {
-        return Fullscreen::No;
+        return None;
     }
-    rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap_or(Fullscreen::No)
+    rx.recv_timeout(std::time::Duration::from_secs(1)).ok()
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn fullscreen(_view: &Webview) -> Fullscreen {
-    Fullscreen::No
+fn look(_view: &Webview) -> Option<(Fullscreen, bool)> {
+    Some((Fullscreen::No, true))
 }
 
 

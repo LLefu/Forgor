@@ -507,8 +507,6 @@ fn read_native(app: &AppHandle, view: &Webview, id: &str) {
     report(app, id, url, None);
 }
 
-/// One thread for all tabs: the one on screen is looked at five times a
-/// second, the others every two seconds (a title can change in the background).
 /// Debug builds: `$TMPDIR/forgor-dev-browser.js` (an expression) is evaluated in every browser
 /// tab and its result printed to the log (pages can't report to Forgor themselves).
 #[cfg(all(debug_assertions, target_os = "macos"))]
@@ -547,16 +545,14 @@ fn dev_probe(app: &AppHandle) {
     }
 }
 
-/// Checks (every 200 ms) a tab's webview must be left in WebKit's fullscreen window before it's put back.
-const STRANDED_CHECKS: u32 = 5;
-
+/// One thread for all tabs: the one on screen is looked at five times a
+/// second, the others every two seconds (a title can change in the background).
 fn watch(app: &AppHandle) {
     static STARTED: std::sync::Once = std::sync::Once::new();
     let app = app.clone();
     STARTED.call_once(move || {
         std::thread::spawn(move || {
             let mut tick = 0u32;
-            let mut stranded: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 tick = tick.wrapping_add(1);
@@ -564,28 +560,11 @@ fn watch(app: &AppHandle) {
                 if tick % 5 == 0 {
                     dev_probe(&app);
                 }
+                // Its fullscreen window is watched in windows.rs (`watch_fullscreen`).
                 let ids: Vec<(String, bool)> = tabs().iter().map(|(id, t)| (id.clone(), t.shown)).collect();
-                for (id, shown) in ids {
-                    if shown || tick % 10 == 0 {
+                for (id, often) in ids {
+                    if often || tick % 10 == 0 {
                         check(&app, &id);
-                    }
-                    // Back from a page's fullscreen, WebKit can leave the webview in its hidden
-                    // fullscreen window (windows.rs `Fullscreen::Stranded`): put it back in its tab.
-                    // Only once it stays so (`STRANDED_CHECKS` in a row): going into fullscreen looks
-                    // the same for a moment, and moving it then broke fullscreen.
-                    if shown {
-                        if let Some(view) = label_of(&id).ok().and_then(|l| app.get_webview(&l)) {
-                            let left = crate::windows::fullscreen(&view) == crate::windows::Fullscreen::Stranded;
-                            let n = stranded.entry(id.clone()).or_insert(0);
-                            *n = if left { *n + 1 } else { 0 };
-                            if *n >= STRANDED_CHECKS {
-                                *n = 0;
-                                #[cfg(debug_assertions)]
-                                eprintln!("browser {id}: put back from WebKit's fullscreen window");
-                                crate::windows::rescue(&view);
-                                place_again(&app, &id);
-                            }
-                        }
                     }
                 }
             }

@@ -615,6 +615,7 @@ pub async fn code_view_place(app: AppHandle, webview: Webview, x: f64, y: f64, w
 /// drags showed no drop zones while Slack, hidden at the window's size, ran
 /// in the background). Its size stays, so the page keeps its layout.
 pub(crate) fn park(view: &Webview) -> Result<(), String> {
+    crate::windows::parked(view);
     if crate::windows::fullscreen(view) != crate::windows::Fullscreen::No {
         return Ok(());
     }
