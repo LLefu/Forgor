@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { ExternalLink, GitPullRequest, Loader2 } from "lucide-react";
 import { useFolders } from "@/app/queries";
 import { useUI } from "@/app/store";
@@ -12,11 +11,10 @@ import { pullRequestView, RECENT_PIPELINES, type RepoPipelines, type useRecentPi
 
 /**
  * The Bitbucket page's Pipelines switch: each repository's newest runs (any
- * branch), a section per repository, under the folder it's linked to. A run
- * opens into its steps and logs like on a pull request's page.
+ * branch), a section per repository, under the folder it's linked to, each
+ * run a row like on a pull request's page.
  */
 export function RecentPipelines({ result, repos }: { result: ReturnType<typeof useRecentPipelines>; repos: RepoPipelines[] }) {
-  const [open, setOpen] = useState<string | null>(null);
   const { data: folders = [] } = useFolders();
   if (result.isLoading && repos.every((r) => !r.pipelines))
     return (
@@ -68,14 +66,7 @@ export function RecentPipelines({ result, repos }: { result: ReturnType<typeof u
             ) : (
               <div className="divide-y rounded-lg border">
                 {r.pipelines.slice(0, RECENT_PIPELINES).map((run) => (
-                  <PipelineRun
-                    key={run.uuid}
-                    repo={r.where}
-                    run={run}
-                    open={open === run.uuid}
-                    onToggle={() => setOpen(open === run.uuid ? null : run.uuid)}
-                    where={<RunWhere run={run} repo={key} />}
-                  />
+                  <PipelineRun key={run.uuid} repo={r.where} run={run} where={<RunWhere run={run} repo={key} />} />
                 ))}
               </div>
             )}

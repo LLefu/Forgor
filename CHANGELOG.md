@@ -40,16 +40,16 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - macOS builds are for Apple Silicon Macs only: Intel Macs are no longer supported.
 - Forgor starts a little faster: Crinkle's game screen (team, PC, Dex, battles) loads the first time you open it instead of at every start. The sidebar team, wild crinkle arriving and duel or trade requests work as before without it.
 - Jira (1.10.0): links to a Jira ticket on a site you've connected open the ticket's page in Forgor (from notes, todos and the Overview, and from Slack and Gmail when Forgor is your default browser) instead of a web page.
-
 - Jira and Bitbucket lists (the sidebar counts, the Overview, their pages) no longer ask Jira and Bitbucket every minute, also while Forgor sits in the background (Bitbucket started refusing requests): they refresh every 5 minutes while a Forgor window is in front, pause while none is, and refresh when you come back. The Overview's refresh button still gets the latest at once, and notifications keep checking every 5 minutes in the background. A plugin's own timed refreshes (`api.app.useQuery`'s `refetchInterval`) pause the same way.
+- Bitbucket (1.9.0): pipelines show each run's state with Stop or Rerun and a link to the run in Bitbucket, no longer its steps and logs (those are in Bitbucket). A running pipeline is checked every 15 seconds instead of 5.
 
 ### Fixed
 - Gmail Forgor (1.2.2): with a dark theme, text in the reply and compose box was nearly unreadable (dark on dark). It's light again, and what you write still goes out as dark text.
 - Browser (1.0.1) and Hubspot (1.3.1): the Web Inspector opened from a page's own menu (Inspect Element) covered the whole window, sidebar included; it stays inside the tab like the toolbar's Inspector button.
 - Proton Pass and Keeper: in a window of its own, the toolbar panel showed in the main window, behind its page.
-- Bitbucket (1.8.1): pull requests with merge conflicts say so again (the notice at the top of the pull request, Merge disabled). Bitbucket switched off the way Forgor asked in September 2026, so the notice never showed; Forgor now uses Bitbucket's own conflicts check.
+- Bitbucket (1.9.0): pull requests with merge conflicts say so again (the notice at the top of the pull request, Merge disabled). Bitbucket switched off the way Forgor asked in September 2026, so the notice never showed; Forgor now uses Bitbucket's own conflicts check.
 - Copying text from Forgor in dark mode and pasting it into a light document (Google Docs, Word, a mail) gave white text on white. The copy now leaves the colors out; headings, bold, links and lists stay.
-- Bitbucket (1.8.1): a pipeline Bitbucket halted (another pipeline was deploying to the same environment) shows as Halted, with Rerun, instead of paused with Stop.
+- Bitbucket (1.9.0): a pipeline Bitbucket halted (another pipeline was deploying to the same environment) shows as Halted, with Rerun, instead of paused with Stop.
 - Switching tabs right after a menu, tooltip or notice closed over Slack, Gmail, Calendar, T3 Code, Hubspot or a browser tab could leave that page on top of the other tabs, where it stayed until you went back to its tab.
 - After a menu or tooltip over Slack, Gmail, Calendar, T3 Code, Hubspot or a browser tab closed, the page could stay a still picture you couldn't click while something else in Forgor kept changing (a Hubspot terminal printing, a notice). It comes back right away now.
 - Hubspot (1.3.1): pasting a longer text into a script's terminal (or typing a lot into a watch or dev server, which never reads it) froze all of Forgor, and Stop couldn't end the script anymore.

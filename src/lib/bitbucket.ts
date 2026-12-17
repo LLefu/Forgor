@@ -177,9 +177,6 @@ export const paths = {
     `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines?target.branch=${enc(branch)}&sort=-created_on&pagelen=10`,
   /** The repository's newest runs, any branch. */
   repoPipelines: (workspace: string, slug: string, n: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines?sort=-created_on&pagelen=${n}`,
-  pipelineSteps: (workspace: string, slug: string, pipeline: string) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines/${enc(pipeline)}/steps?pagelen=100`,
-  /** A step's log (text). */
-  stepLog: (workspace: string, slug: string, pipeline: string, step: string) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines/${enc(pipeline)}/steps/${enc(step)}/log`,
   stopPipeline: (workspace: string, slug: string, pipeline: string) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines/${enc(pipeline)}/stopPipeline`,
   // Changes (src-tauri/src/bitbucket.rs#valid_change lists the same ones)
   approve: (r: PrRef) => `${prPath(r)}/approve`,
@@ -490,7 +487,7 @@ export function matchRepos(repos: BitbucketRepoRef[], query: string): BitbucketR
 // ---------------------------------------------------------------- pipelines
 
 /**
- * A pipeline run or step, as one word: waiting, running, paused (a manual step), halted, or how it
+ * A pipeline run, as one word: waiting, running, paused (a manual step), halted, or how it
  * ended. Halted = Bitbucket stopped it itself (another pipeline was deploying to the same
  * environment): the API still says IN_PROGRESS with stage HALTED, but nothing will continue it, and
  * Bitbucket offers only Rerun.
@@ -513,14 +510,6 @@ export interface Pipeline {
   creator: string | null;
   created: string;
   /** Seconds; null while it hasn't started. */
-  duration: number | null;
-}
-
-export interface PipelineStep {
-  uuid: string;
-  name: string;
-  state: PipelineState;
-  started: string | null;
   duration: number | null;
 }
 
@@ -561,17 +550,6 @@ export function toPipeline(v: unknown): Pipeline {
     creator: str(obj(x.creator).display_name) || null,
     created: str(x.created_on),
     duration: seconds,
-  };
-}
-
-export function toPipelineStep(v: unknown): PipelineStep {
-  const x = obj(v);
-  return {
-    uuid: str(x.uuid),
-    name: str(x.name) || "Step",
-    state: pipelineState(x.state),
-    started: str(x.started_on) || null,
-    duration: typeof x.duration_in_seconds === "number" ? x.duration_in_seconds : null,
   };
 }
 

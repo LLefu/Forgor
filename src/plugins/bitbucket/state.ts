@@ -19,7 +19,6 @@ import {
   toEvents,
   toPerson,
   toPipeline,
-  toPipelineStep,
   toPullRequest,
   type BitbucketRepoRef,
   type Build,
@@ -29,7 +28,6 @@ import {
   type PrEvent,
   type PrPerson,
   type Pipeline,
-  type PipelineStep,
   type PullRequest,
 } from "@/lib/bitbucket";
 import { parseDiff, type DiffFile } from "@/lib/unifiedDiff";
@@ -545,10 +543,10 @@ export function folderForPullRequest(folders: Folder[], pr: PullRequest): Folder
 
 // ---------------------------------------------------------------- pipelines
 
-/** While something runs, pipelines are asked again every few seconds. */
-const LIVE = 5_000;
+/** While a run isn't done, the list is asked again this often (only the runs: their state is all Forgor shows). */
+const LIVE = 15_000;
 
-/** The pull request's source branch's pipeline runs, newest first (refreshed every 5 s while one runs). */
+/** The pull request's source branch's pipeline runs, newest first (refreshed every 15 s while one runs). */
 export function usePipelines(pr: PullRequest | null | undefined, enabled = true) {
   const accounts = useBitbucketAccounts();
   const account = accountForPr(pr, accounts);
@@ -582,7 +580,7 @@ export interface RepoPipelines {
   error: unknown;
 }
 
-/** Each repository's newest runs, any branch (refreshed every 5 s while one runs). */
+/** Each repository's newest runs, any branch (refreshed every 15 s while one runs). */
 export function useRecentPipelines(repos: BitbucketRepoRef[]) {
   const accounts = useBitbucketAccounts();
   const withAccount = repos.flatMap((r) => {
@@ -602,36 +600,6 @@ export function useRecentPipelines(repos: BitbucketRepoRef[]) {
       isFetching: results.some((q) => q.isFetching),
       refetch: () => Promise.all(results.map((q) => q.refetch())),
     }),
-  });
-}
-
-/** A run's steps (refreshed while it runs). */
-export function usePipelineSteps(repo: PipelineRepo, pipeline: Pipeline | null) {
-  const { account } = repo;
-  return useQuery({
-    queryKey: ["bitbucket", account?.uuid, "pipeline-steps", repo.workspace, repo.slug, pipeline?.uuid, pipeline?.state],
-    enabled: !!account && !!pipeline,
-    staleTime: 30_000,
-    queryFn: async (): Promise<PipelineStep[]> => ((await get<Page>(account!, paths.pipelineSteps(repo.workspace, repo.slug, pipeline!.uuid))).values ?? []).map(toPipelineStep),
-    refetchInterval: (q) => (pipeline && !pipelineDone(pipeline.state) && q.state.data ? LIVE : false),
-  });
-}
-
-/** A step's log; logs are cut to their last `LOG_LINES` lines. */
-export const LOG_LINES = 2000;
-export function useStepLog(repo: PipelineRepo, pipeline: Pipeline, step: PipelineStep | null) {
-  const { account } = repo;
-  const running = step?.state === "running";
-  return useQuery({
-    queryKey: ["bitbucket", account?.uuid, "step-log", repo.workspace, repo.slug, pipeline.uuid, step?.uuid, step?.state],
-    enabled: !!account && !!step && step.state !== "pending",
-    staleTime: running ? 0 : Infinity,
-    queryFn: async (): Promise<string> => {
-      const text = await bitbucket().text(account!, paths.stepLog(repo.workspace, repo.slug, pipeline.uuid, step!.uuid));
-      const lines = text.split("\n");
-      return lines.length > LOG_LINES ? lines.slice(-LOG_LINES).join("\n") : text;
-    },
-    refetchInterval: running ? LIVE : false,
   });
 }
 
