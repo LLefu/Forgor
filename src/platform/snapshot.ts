@@ -1,4 +1,5 @@
 import { isTauri } from "./env";
+import { onTauriEvent } from "./events";
 
 /** The child webviews a picture can be taken of (src-tauri/src/snapshot.rs). */
 export type WebviewLabel = "code" | "slack" | "gmail" | "hubspot" | "calendar" | "meet" | "proton" | `browser-${string}` | `keeper-${string}`;
@@ -35,3 +36,6 @@ export const setWebviewHoles = (label: WebviewLabel, holes: WebviewHole[], viewp
 
 /** Gives the keyboard to the page of the window that child webview is in (a menu over it). */
 export const focusWebviewPage = (label: WebviewLabel): Promise<void> => (isTauri() ? invoke("webview_focus_page", { label }) : Promise.resolve());
+
+/** A click on a holed child webview outside its holes (macOS): the page's popups over it should close. */
+export const onWebviewOutsideClick = (cb: (label: string) => void): (() => void) => (isTauri() ? onTauriEvent<string>("webview://outside-click", cb) : () => {});

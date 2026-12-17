@@ -11,8 +11,24 @@
 //!   answers nil there and AppKit asks the next sibling. `hitTest:` is added to wry's WebView class
 //!   once (or swapped, if it has one), reading a per-view hole list; other views and points call the
 //!   original.
+//! - Clicks outside the popup: a click on the live webview never reaches Forgor's page, so Radix doesn't
+//!   see it as outside. An AppKit event monitor (macOS) notices mouse-downs on a holed webview outside
+//!   its holes and tells the page (`webview://outside-click`, the view's label), which closes its popups.
+//!   Before Dec 2026 the page losing the keyboard stood for it; that missed windows of their own.
 
-use tauri::{AppHandle, Manager, Webview};
+use std::sync::OnceLock;
+use tauri::{AppHandle, Emitter, Manager, Webview};
+
+/// For the click monitor, which has no other way to reach the page.
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// Tells the page a holed webview was clicked outside its holes (the monitor, main thread).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn clicked_outside(label: &str) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit_to("main", "webview://outside-click", label);
+    }
+}
 
 #[derive(serde::Deserialize, Clone, Copy, Debug)]
 pub struct Hole {
@@ -36,7 +52,8 @@ pub async fn webview_holes(app: AppHandle, webview: Webview, label: String, hole
         return Err("Not holes.".into());
     }
     let Some(view) = app.get_webview(&label) else { return Ok(()) };
-    set(&view, holes, viewport, dark)
+    let _ = APP.set(app.clone());
+    set(&view, label, holes, viewport, dark)
 }
 
 /// Puts focus on the main page of the window this child webview is in (a menu over it needs the keys).
@@ -53,15 +70,15 @@ pub async fn webview_focus_page(app: AppHandle, webview: Webview, label: String)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn set(_view: &Webview, _holes: Vec<Hole>, _viewport: f64, _dark: Option<bool>) -> Result<(), String> {
+fn set(_view: &Webview, _label: String, _holes: Vec<Hole>, _viewport: f64, _dark: Option<bool>) -> Result<(), String> {
     Ok(())
 }
 
 #[cfg(target_os = "macos")]
-fn set(view: &Webview, holes: Vec<Hole>, viewport: f64, dark: Option<bool>) -> Result<(), String> {
+fn set(view: &Webview, label: String, holes: Vec<Hole>, viewport: f64, dark: Option<bool>) -> Result<(), String> {
     view.with_webview(move |wv| {
         // SAFETY: on macOS `inner()` is the WKWebView (an NSView), and this runs on the main thread.
-        unsafe { mac::apply(wv.inner() as *mut objc2::runtime::AnyObject, &holes, viewport, dark) }
+        unsafe { mac::apply(wv.inner() as *mut objc2::runtime::AnyObject, label, &holes, viewport, dark) }
     })
     .map_err(|e| e.to_string())
 }
@@ -110,8 +127,86 @@ mod mac {
     thread_local! {
         /// Holes per WKWebView (its address), in the view's own coordinates. Main thread only.
         static HOLES: RefCell<HashMap<usize, Vec<NSRect>>> = RefCell::new(HashMap::new());
+        /// The label of each holed WKWebView (its address), for the click monitor.
+        static LABELS: RefCell<HashMap<usize, String>> = RefCell::new(HashMap::new());
         /// The `hitTest:` that was there before ours (WKWebView's), once installed.
         static ORIGINAL: RefCell<Option<(usize, Imp)>> = const { RefCell::new(None) };
+        /// Whether the click monitor is in (once, for the app's life).
+        static MONITOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    fn inside(rects: &[NSRect], p: NSPoint) -> bool {
+        rects.iter().any(|r| p.x >= r.origin.x && p.x < r.origin.x + r.size.width && p.y >= r.origin.y && p.y < r.origin.y + r.size.height)
+    }
+
+    /// The holed webviews under `view` (a window's content view; Tauri's child webviews sit a level or two down).
+    unsafe fn holed_views(view: *mut AnyObject, depth: usize, found: &mut Vec<*mut AnyObject>) {
+        if HOLES.with(|h| h.borrow().contains_key(&(view as usize))) {
+            found.push(view);
+            return;
+        }
+        if depth >= 4 {
+            return;
+        }
+        let subs: *mut AnyObject = msg_send![&*view, subviews];
+        if subs.is_null() {
+            return;
+        }
+        let n: usize = msg_send![&*subs, count];
+        for i in 0..n {
+            let sub: *mut AnyObject = msg_send![&*subs, objectAtIndex: i];
+            holed_views(sub, depth + 1, found);
+        }
+    }
+
+    /// Left, right and other mouse-downs in any of Forgor's windows: one on a holed webview, outside its
+    /// holes, is a click outside the page's popup. The event goes on unchanged.
+    unsafe fn watch_clicks() {
+        if MONITOR.get() {
+            return;
+        }
+        MONITOR.set(true);
+        const DOWNS: u64 = (1 << 1) | (1 << 3) | (1 << 25);
+        let block = block2::RcBlock::new(|event: *mut AnyObject| -> *mut AnyObject {
+            if event.is_null() {
+                return event;
+            }
+            let window: *mut AnyObject = msg_send![&*event, window];
+            if window.is_null() {
+                return event;
+            }
+            let at: NSPoint = msg_send![&*event, locationInWindow];
+            // The window's own (live) views, never a stored address: a webview may close while holed.
+            let content: *mut AnyObject = msg_send![&*window, contentView];
+            if content.is_null() {
+                return event;
+            }
+            let mut found = Vec::new();
+            holed_views(content, 0, &mut found);
+            for view in found {
+                let hidden: Bool = msg_send![&*view, isHiddenOrHasHiddenAncestor];
+                if hidden.as_bool() {
+                    continue;
+                }
+                let p: NSPoint = msg_send![&*view, convertPoint: at, fromView: std::ptr::null_mut::<AnyObject>()];
+                let bounds: NSRect = msg_send![&*view, bounds];
+                let on_view = p.x >= bounds.origin.x && p.x < bounds.origin.x + bounds.size.width && p.y >= bounds.origin.y && p.y < bounds.origin.y + bounds.size.height;
+                let hit = HOLES.with(|h| h.borrow().get(&(view as usize)).is_some_and(|rects| inside(rects, p)));
+                if on_view && !hit {
+                    if let Some(label) = LABELS.with(|l| l.borrow().get(&(view as usize)).cloned()) {
+                        super::clicked_outside(&label);
+                    }
+                }
+            }
+            event
+        });
+        let monitor: *mut AnyObject = msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: DOWNS, handler: &*block];
+        if monitor.is_null() {
+            MONITOR.set(false);
+        } else {
+            // Kept for the app's life.
+            let _: *mut AnyObject = msg_send![&*monitor, retain];
+        }
     }
 
     type HitTest = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, NSPoint) -> *mut AnyObject;
@@ -121,12 +216,8 @@ mod mac {
         if holed {
             let superview: *mut AnyObject = msg_send![&*this, superview];
             let p: NSPoint = msg_send![&*this, convertPoint: point, fromView: superview];
-            let inside = HOLES.with(|h| {
-                h.borrow()
-                    .get(&(this as usize))
-                    .is_some_and(|rects| rects.iter().any(|r| p.x >= r.origin.x && p.x < r.origin.x + r.size.width && p.y >= r.origin.y && p.y < r.origin.y + r.size.height))
-            });
-            if inside {
+            let hit = HOLES.with(|h| h.borrow().get(&(this as usize)).is_some_and(|rects| inside(rects, p)));
+            if hit {
                 return std::ptr::null_mut();
             }
         }
@@ -169,10 +260,11 @@ mod mac {
         true
     }
 
-    pub unsafe fn apply(web: *mut AnyObject, holes: &[Hole], viewport: f64, dark: Option<bool>) {
+    pub unsafe fn apply(web: *mut AnyObject, label: String, holes: &[Hole], viewport: f64, dark: Option<bool>) {
         if !install(web) {
             eprintln!("holes: couldn't hook hitTest: on this webview's class");
         }
+        watch_clicks();
         let view = &*web;
         let () = msg_send![view, setWantsLayer: Bool::YES];
         let layer: *mut AnyObject = msg_send![view, layer];
@@ -198,6 +290,14 @@ mod mac {
                 map.remove(&(web as usize));
             } else {
                 map.insert(web as usize, rects.iter().map(|(r, _)| *r).collect());
+            }
+        });
+        LABELS.with(|l| {
+            let mut map = l.borrow_mut();
+            if rects.is_empty() {
+                map.remove(&(web as usize));
+            } else {
+                map.insert(web as usize, label);
             }
         });
 

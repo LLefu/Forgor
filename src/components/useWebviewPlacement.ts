@@ -1,7 +1,7 @@
 import { useEffect, useMemo, type RefObject } from "react";
 import { MAIN_WINDOW, useUI } from "@/app/store";
 import { showError } from "@/components/Toasts";
-import { focusWebviewBack, focusWebviewPage, forgetWebviewSnapshot, setWebviewHoles, setWebviewShown, snapshotWebview, webviewHasFocus, type WebviewHole, type WebviewLabel } from "@/platform/snapshot";
+import { focusWebviewBack, focusWebviewPage, forgetWebviewSnapshot, onWebviewOutsideClick, setWebviewHoles, setWebviewShown, snapshotWebview, webviewHasFocus, type WebviewHole, type WebviewLabel } from "@/platform/snapshot";
 import { isTauri } from "@/platform/env";
 import { isMac } from "@/lib/keys";
 
@@ -252,9 +252,10 @@ export function useWebviewPlacement(
     // A popup that changes size without a style change (a list filtering) moves its hole.
     const holeResize = new ResizeObserver(() => update());
     // A click on the live webview outside the popup never reaches this page, so Radix doesn't see it as
-    // outside: the page losing the keyboard to the webview stands for it.
-    const blurred = () => {
-      if (!holesOn() || lastHoles === "[]" || !keyedOpen) return;
+    // outside: Rust notices it (holes.rs) and a click on this page's body stands for it. Up to Dec 2026 the
+    // page losing the keyboard stood for it, which missed windows of their own.
+    const clickedOutside = (on: string) => {
+      if (on !== label || !holesOn() || lastHoles === "[]") return;
       doc.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       doc.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
     };
@@ -387,7 +388,7 @@ export function useWebviewPlacement(
     if (el.parentElement) resize.observe(el.parentElement);
     win.addEventListener("resize", placeAgain);
     win.addEventListener("focus", placeAgain);
-    win.addEventListener("blur", blurred);
+    const stopOutside = onWebviewOutsideClick(clickedOutside);
     doc.addEventListener("pointerdown", clickedPage, true);
     const refresh = refreshEvery ? win.setInterval(placeAgain, refreshEvery) : 0;
     // Dialogs and menus portal into <body>: hide the webview while one covers it.
@@ -409,7 +410,7 @@ export function useWebviewPlacement(
       overlays.disconnect();
       win.removeEventListener("resize", placeAgain);
       win.removeEventListener("focus", placeAgain);
-      win.removeEventListener("blur", blurred);
+      stopOutside();
       holeResize.disconnect();
       if (lastHoles !== "[]") void inTurn(label, () => setWebviewHoles(label, [], 0, false)).catch(() => {});
       doc.removeEventListener("pointerdown", clickedPage, true);
