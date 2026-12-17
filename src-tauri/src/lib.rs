@@ -57,8 +57,10 @@ use tauri::{
 };
 
 /// Bring the main window to the front (restoring it if hidden or minimised).
+/// `get_window`, never `get_webview_window`: that finds nothing once a child
+/// webview (Slack, T3, a browser tab…) lives in the window.
 pub(crate) fn show_main(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
+    if let Some(w) = app.get_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();

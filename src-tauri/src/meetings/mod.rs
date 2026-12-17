@@ -372,7 +372,8 @@ pub fn recording_icon(base: &Image<'_>) -> Image<'static> {
 
 /// A red dot on the Dock icon (macOS) / taskbar button (Windows) while recording.
 fn set_badge(app: &AppHandle, recording: bool) {
-    let Some(w) = app.get_webview_window("main") else { return };
+    // `get_window`: `get_webview_window` finds nothing once a child webview is in the main window.
+    let Some(w) = app.get_window("main") else { return };
     #[cfg(target_os = "macos")]
     let _ = w.set_badge_label(recording.then(|| "REC".to_string()));
     #[cfg(target_os = "windows")]

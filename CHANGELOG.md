@@ -5,6 +5,10 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Fixed
+- Opening a tab that lives in another window (the sidebar's Browser, a notification, a link) brings that window to the front again. Once the window held a browser tab, Slack, Gmail or T3 Code it stayed hidden behind the others.
+- macOS: clicking the Dock icon or the menu bar icon's Open brings back a closed or minimised main window again, and the REC badge shows on the Dock icon while recording a meeting.
+
 ## 2.3.0 (2026-12-17)
 
 ### Added

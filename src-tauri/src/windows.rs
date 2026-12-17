@@ -172,7 +172,7 @@ use crate::outside::open_outside;
 
 fn create(app: &AppHandle, p: Pending, features: tauri::webview::NewWindowFeatures) -> Result<tauri::WebviewWindow, String> {
     let label = label_of(&p.id)?;
-    if let Some(old) = app.get_webview_window(&label) {
+    if let Some(old) = app.get_window(&label) {
         let _ = old.destroy();
     }
     let nav_app = app.clone();
@@ -388,7 +388,8 @@ pub fn app_window_focus(app: AppHandle, webview: Webview, id: String) -> Result<
         crate::show_main(&app);
         return Ok(());
     }
-    if let Some(window) = app.get_webview_window(&label_of(&id)?) {
+    // `get_window`: `get_webview_window` finds nothing once a child webview (a browser tab…) is in it.
+    if let Some(window) = app.get_window(&label_of(&id)?) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
