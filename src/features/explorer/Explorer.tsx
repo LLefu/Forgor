@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Tree, type NodeApi, type NodeRendererProps, type TreeApi } from "react-arborist";
 import { ChevronRight, FileText, PanelRight, FilePlus, FolderPlus, ListTodo } from "lucide-react";
-import { useFolders, useNotes } from "@/app/queries";
+import { useFolders, useNoteTitles } from "@/app/queries";
 import { useUI } from "@/app/store";
 import * as notes from "@/data/notes";
 import { basename, dirname, isMeetingsPath, joinPath } from "@/lib/paths";
@@ -54,7 +54,7 @@ export function buildTree(
 
 export function Explorer({ treeRef }: { treeRef?: React.MutableRefObject<TreeApi<TreeItem> | null> }) {
   const { data: folders = [] } = useFolders();
-  const { data: noteList = [] } = useNotes();
+  const { data: noteList = [] } = useNoteTitles();
   const hideFolderNotes = useFolderNotesInUse();
   const order = useUI((s) => s.settings.explorerOrder);
   const data = useMemo(() => buildTree(folders, noteList, hideFolderNotes, order), [folders, noteList, hideFolderNotes, order]);

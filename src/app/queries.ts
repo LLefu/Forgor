@@ -38,6 +38,9 @@ export const useTodosForNote = (id: string) => useQuery({ queryKey: ["todosForNo
 
 export const useFolders = () => useQuery({ queryKey: ["folders"], queryFn: notes.listFolders });
 export const useNotes = () => useQuery({ queryKey: ["notes"], queryFn: notes.listNotes });
+/** The notes list without dates: unchanged by a save (structural sharing keeps the same array), so title-only views skip re-rendering. */
+const titlesOnly = (list: Awaited<ReturnType<typeof notes.listNotes>>) => list.map(({ id, path, title, folderId }) => ({ id, path, title, folderId }));
+export const useNoteTitles = () => useQuery({ queryKey: ["notes"], queryFn: notes.listNotes, select: titlesOnly });
 export const useNoteMeta = (id: string) => useQuery({ queryKey: ["noteMeta", id], queryFn: () => notes.getNoteMeta(id) });
 export const useBacklinks = (id: string) => useQuery({ queryKey: ["backlinks", id], queryFn: () => notes.backlinks(id) });
 

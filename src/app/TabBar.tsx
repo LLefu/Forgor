@@ -10,7 +10,7 @@ import { overlayTitleBar, TABBAR_INSET } from "./titleBar";
 import { onAllWindows } from "./allWindows";
 import { endTabDrag, outsideEveryWindow, setDropPoint, watchTabDrag } from "./windows";
 import { groupIds } from "./layout";
-import { useNotes } from "./queries";
+import { useNoteTitles } from "./queries";
 import { usePluginTab } from "@/plugins/views";
 import { PluginBoundary } from "@/plugins/Boundary";
 import { getPlugin } from "@/plugins/registry";
@@ -752,7 +752,7 @@ function TabButton({
   const pinTab = useUI((s) => s.pinTab);
   const count = useUI((s) => s.groups.find((g) => g.id === groupId)?.tabs.length ?? 0);
   const windowId = useUI((s) => windowOfGroup(s.windows, groupId));
-  const { data: notes = [] } = useNotes();
+  const { data: notes = [] } = useNoteTitles();
 
   const note = tab.view.kind === "note" ? notes.find((n) => n.id === (tab.view as { id: string }).id) : null;
   const page = label ?? (tab.view.kind !== "note" && tab.view.kind !== "plugin" ? PAGE_TABS[tab.view.kind] : null);

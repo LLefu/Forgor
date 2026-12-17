@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { Crepe } from "@milkdown/crepe";
 import { commandsCtx, editorViewCtx, parserCtx, serializerCtx } from "@milkdown/kit/core";
 import { clearTextInCurrentBlockCommand } from "@milkdown/kit/preset/commonmark";
@@ -119,6 +119,9 @@ function aiContext(state: EditorState, serialize: (doc: ProseNode) => string, in
 }
 
 const isExternal = (url: string) => /^(https?:|data:|blob:|asset:|http:\/\/asset\.localhost)/.test(url);
+
+/** A list's ids as one string: an effect keyed on it ignores changes that keep the same items. */
+const idsOf = (list: { id: string }[]) => list.map((x) => x.id).join(",");
 
 export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEditor(
   { noteId, notePath, initial, onChange, onOpenMention, onCreateNote, onOpenFile, writer = null, onBeforeAI, extensions = NO_EXTENSIONS, autoFocus = false },
@@ -574,10 +577,13 @@ export const NoteEditor = forwardRef<NoteEditorHandle, Props>(function NoteEdito
     withView((v) => v.dispatch(v.state.tr.setMeta("list-columns", listColumnsOn)));
   }, [listColumnsOn]);
 
-  // Re-check "@" links (missing or not) when notes, todos or folders change.
+  // Re-check "@" links (missing or not) when notes, todos or folders come or go (only ids matter: a save's new date doesn't).
+  const noteIds = useMemo(() => idsOf(notes), [notes]);
+  const todoIds = useMemo(() => idsOf(todos), [todos]);
+  const folderIds = useMemo(() => idsOf(folders), [folders]);
   useEffect(() => {
     withView(refreshLinks);
-  }, [notes, todos, folders]);
+  }, [noteIds, todoIds, folderIds]);
 
   const pick = async (p: MentionPick) => {
     const s = suggest;
