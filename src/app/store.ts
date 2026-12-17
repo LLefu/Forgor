@@ -413,7 +413,14 @@ export function tidy({ groups, layout, activeGroup, windows = [] }: Saved): Save
     const kept = g.tabs
       .filter((t) => !seen.has(t.id) && seen.add(t.id))
       // One preview tab per split view (the first stays one).
-      .map(({ preview, ...t }) => ({ ...(preview && previews++ === 0 ? { ...t, preview } : t), bundle: bundleOf(t as Tab) }));
+      .map((tab) => {
+        const { preview, ...t } = tab;
+        const keepPreview = preview && previews++ === 0;
+        const bundle = bundleOf(t as Tab);
+        // Unchanged tabs keep their object, so tab bars and buttons that didn't change skip rendering.
+        if (tab.bundle === bundle && !!preview === !!keepPreview) return tab;
+        return { ...(keepPreview ? { ...t, preview } : t), bundle };
+      });
     // A tab group's tabs sit together, where its first tab is; pinned tabs first of all.
     const order = [...new Set(kept.map((t) => t.bundle))].sort((a, b) => Number(b === PINNED) - Number(a === PINNED));
     const tabs = order.flatMap((b) => kept.filter((t) => t.bundle === b));
@@ -421,6 +428,12 @@ export function tidy({ groups, layout, activeGroup, windows = [] }: Saved): Save
     // Folded: groups of two or more tabs, never the one with the shown tab (showing a tab opens its group).
     const shown = tabs.find((t) => t.id === activeTab)?.bundle;
     const collapsed = (g.collapsed ?? []).filter((b, i, all) => all.indexOf(b) === i && b !== shown && b !== PINNED && tabs.filter((t) => t.bundle === b).length > 1);
+    const same =
+      activeTab === g.activeTab &&
+      tabs.length === g.tabs.length &&
+      tabs.every((t, i) => t === g.tabs[i]) &&
+      (collapsed.length ? collapsed.length === g.collapsed?.length && collapsed.every((b, i) => b === g.collapsed![i]) : g.collapsed === undefined);
+    if (same) return g;
     const { collapsed: _, ...rest } = g;
     return { ...rest, tabs, activeTab, ...(collapsed.length ? { collapsed } : {}) };
   });
