@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 2.3.1 (2026-12-17)
+
 ### Performance fixes
 - macOS: Forgor's windows and the pages in them are freed again. Every check on a web page (the browser and Slack tabs look several times a second) kept a hold on the page and its window, so a closed window stayed in memory, hidden, for as long as Forgor ran.
 
