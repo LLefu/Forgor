@@ -426,13 +426,19 @@ static LOADING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Loads T3's page from the running server, pairing first when the server
 /// doesn't accept the webview's session (the token never leaves Rust).
 async fn load(app: &AppHandle, view: &Webview) -> Result<(), String> {
+    load_at(app, view, None).await
+}
+
+/// `load`, at `place` (an address the page showed: the thread open before a reload) when it's on
+/// the running server and no pairing is needed; else at the server's start page.
+async fn load_at(app: &AppHandle, view: &Webview, place: Option<Url>) -> Result<(), String> {
     let _loading = LOADING.lock().await;
     let origin = running_origin(app).ok_or("T3 Code isn't running.")?;
     let url = if session_valid(view, &origin).await == Some(false) {
         let (app, origin) = (app.clone(), origin.clone());
         tauri::async_runtime::spawn_blocking(move || pairing_url(&app, &origin)).await.map_err(|e| e.to_string())??
     } else {
-        origin
+        place.filter(|p| same_place(p, &origin)).unwrap_or(origin)
     };
     *LOADED_FROM.lock().unwrap() = server_identity(app);
     view.navigate(url).map_err(|e| e.to_string())
@@ -639,14 +645,84 @@ pub async fn code_view_hide(app: AppHandle, webview: Webview) -> Result<(), Stri
     Ok(())
 }
 
-/// Loads T3's page again, pairing when the server doesn't accept the session.
+/// Loads T3's page again, pairing when the server doesn't accept the session. It stays on the
+/// thread it showed (also after a reload to free memory, `code_view_memory`): T3 keeps half-typed
+/// messages itself (localStorage `t3code:composer-drafts:v1`, saved on `beforeunload` too).
 #[tauri::command]
 pub async fn code_view_reload(app: AppHandle, webview: Webview) -> Result<(), String> {
     only_main(&webview)?;
     if let Some(view) = app.get_webview(LABEL) {
-        load(&app, &view).await?;
+        let place = {
+            let view = view.clone();
+            tauri::async_runtime::spawn_blocking(move || crate::windows::url_of(&view)).await.map_err(|e| e.to_string())?
+        };
+        load_at(&app, &view, place).await?;
     }
     Ok(())
+}
+
+/// Whether `place` is a page of T3's server at `origin` worth going back to (not its pairing page).
+fn same_place(place: &Url, origin: &Url) -> bool {
+    place.scheme() == origin.scheme() && place.host_str() == origin.host_str() && place.port_or_known_default() == origin.port_or_known_default() && place.path() != "/pair"
+}
+
+// ------------------------------------------------------------------ memory
+
+/// How much memory T3's page uses: its WebKit page process's footprint (Activity Monitor's
+/// "Memory"), in bytes. After days T3's page grew to ~1.6 GB (Dec 2026) and a reload frees it,
+/// so the page offers one (and does it by itself while nobody looks; plugins/code/memory.ts).
+/// None: no T3 webview yet, or not macOS (the feature is then off).
+#[tauri::command]
+pub async fn code_view_memory(app: AppHandle, webview: Webview) -> Result<Option<u64>, String> {
+    only_main(&webview)?;
+    let Some(view) = app.get_webview(LABEL) else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move || page_pid(&view).and_then(footprint)).await.map_err(|e| e.to_string())
+}
+
+/// The webview's WebKit page process (private `_webProcessIdentifier`, asked only after
+/// `respondsToSelector:`: an unknown selector throws, which ends the app). Blocks up to 2 s
+/// for the main thread: call it off the main thread.
+#[cfg(target_os = "macos")]
+fn page_pid(view: &Webview) -> Option<i32> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    view.with_webview(move |wv| {
+        use objc2::runtime::{AnyObject, Bool};
+        use objc2::{msg_send, sel};
+        // SAFETY: on macOS `inner()` is the WKWebView; this runs on the main thread, and the
+        // selector is only sent once the view says it has it.
+        let pid = unsafe {
+            let web = &*(wv.inner() as *const AnyObject);
+            let has: Bool = msg_send![web, respondsToSelector: sel!(_webProcessIdentifier)];
+            if has.as_bool() {
+                let pid: i32 = msg_send![web, _webProcessIdentifier];
+                Some(pid)
+            } else {
+                None
+            }
+        };
+        let _ = tx.send(pid);
+    })
+    .ok()?;
+    rx.recv_timeout(Duration::from_secs(2)).ok().flatten().filter(|&pid| pid > 0)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn page_pid(_view: &Webview) -> Option<i32> {
+    None
+}
+
+/// A process's footprint in bytes (`proc_pid_rusage` → `ri_phys_footprint`, what Activity Monitor shows).
+#[cfg(target_os = "macos")]
+fn footprint(pid: i32) -> Option<u64> {
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    // SAFETY: `info` is a rusage_info_v2, the struct the V2 flavor fills.
+    let done = unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, &mut info as *mut _ as *mut libc::rusage_info_t) };
+    (done == 0 && info.ri_phys_footprint > 0).then_some(info.ri_phys_footprint)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn footprint(_pid: i32) -> Option<u64> {
+    None
 }
 
 /// Pairs the webview again (when T3 asks for a pairing token).
@@ -967,6 +1043,37 @@ mod tests {
         assert_eq!(at("http://127.0.0.1:3773/settings/general"), None);
         assert_eq!(at("http://127.0.0.1:3773/"), None);
         assert_eq!(at("http://127.0.0.1:3773/pair"), None);
+    }
+
+    #[test]
+    fn reload_keeps_only_t3s_own_pages() {
+        let origin = Url::parse("http://127.0.0.1:3773/").unwrap();
+        let at = |s: &str| same_place(&Url::parse(s).unwrap(), &origin);
+        assert!(at("http://127.0.0.1:3773/env-1/abc-123"));
+        assert!(at("http://127.0.0.1:3773/"));
+        assert!(!at("http://127.0.0.1:3774/env-1/abc-123"));
+        assert!(!at("http://localhost:3773/env-1/abc-123"));
+        assert!(!at("http://127.0.0.1:3773/pair"));
+        assert!(!at("about:blank"));
+    }
+
+    /// The footprint call works on WebKit's page processes (any running one, e.g. Safari's or
+    /// Forgor's): `cargo test --lib code_view::tests::real_footprint -- --ignored --nocapture`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn real_footprint() {
+        let out = std::process::Command::new("pgrep").args(["-f", "com.apple.WebKit.WebContent"]).output().unwrap();
+        let pids: Vec<i32> = String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.trim().parse().ok()).collect();
+        assert!(!pids.is_empty(), "no WebKit page process runs");
+        let mut read = 0;
+        for pid in pids {
+            if let Some(bytes) = footprint(pid) {
+                read += 1;
+                println!("pid {pid}: {:.0} MB", bytes as f64 / 1_048_576.0);
+            }
+        }
+        assert!(read > 0, "couldn't read any page process's footprint");
     }
 
     fn colors(pairs: &[(&str, &str)]) -> HashMap<String, String> {

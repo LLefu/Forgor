@@ -9,6 +9,7 @@ import { runShortcutById } from "@/app/shortcuts";
 import { codeStatus, onCodeShortcut } from "@/platform/codeView";
 import { startAgentWatch, useAgentCounts, useCodeWorkSubject } from "./agents";
 import { startThemeSync } from "./theme";
+import { startMemoryWatch } from "./memory";
 import { CodeSettings } from "./CodeSettings";
 
 /**
@@ -16,7 +17,8 @@ import { CodeSettings } from "./CodeSettings";
  * Forgor. Its UI runs in a separate webview laid over the page (see
  * src-tauri/src/code_view.rs for why that is safe); Forgor starts its server
  * when it isn't running and pairs the webview with it, and lists working
- * agents in the AI activity list (agents.ts), and keeps T3 in Forgor's theme (theme.ts).
+ * agents in the AI activity list (agents.ts), keeps T3 in Forgor's theme (theme.ts), and reloads its
+ * page when it grew heavy (memory.ts).
  */
 /** Working agents as a count; agents waiting for an approval or answer as a pulsing badge. */
 function CodeNavItem() {
@@ -45,7 +47,7 @@ export const codePlugin: Plugin = {
   id: "code",
   name: "T3 Code",
   description: "Your coding agents (Claude Code, Codex…) inside Forgor, through T3 Code. Needs T3 Code installed on this computer.",
-  version: "1.4.2",
+  version: "1.5.0",
   author: "Forgor",
   icon: SquareCode,
   favicon: codeFavicon,
@@ -63,6 +65,8 @@ export const codePlugin: Plugin = {
   start: () => {
     const stopWatch = startAgentWatch();
     const stopTheme = startThemeSync();
+    // T3's page grows over days: a chip in the Code bar, and a reload while nobody looks (memory.ts).
+    const stopMemory = startMemoryWatch();
     // The Forgor shortcuts T3 doesn't use, pressed inside its page (Ctrl+Tab…).
     let stopKeys: (() => void) | null = null;
     let stopped = false;
@@ -71,6 +75,7 @@ export const codePlugin: Plugin = {
       stopped = true;
       stopWatch();
       stopTheme();
+      stopMemory();
       stopKeys?.();
     };
   },

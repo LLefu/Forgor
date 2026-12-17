@@ -17,6 +17,18 @@ export interface CodeStatus {
   external: boolean;
 }
 
+/**
+ * The browser build's T3 Code (and e2e's: `__wn.fakeCode`): off until `installed` is set, then the page
+ * shows an empty area where the webview would be. `footprint` is what `codeMemory` answers (bytes),
+ * `reloads` counts reloads of T3's page, `agents` is what `codeAgents` lists.
+ */
+export const fakeCode = {
+  installed: false,
+  footprint: null as number | null,
+  reloads: 0,
+  agents: [] as CodeAgent[],
+};
+
 async function call<T = void>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<T>(cmd, args);
@@ -24,7 +36,7 @@ async function call<T = void>(cmd: string, args?: Record<string, unknown>): Prom
 
 /** `light`: skips the `external` lookup while a server runs (it's false then); for checks every few seconds. */
 export async function codeStatus(opts: { light?: boolean } = {}): Promise<CodeStatus> {
-  if (!isTauri()) return { installed: false, running: false, managed: false, external: false };
+  if (!isTauri()) return { installed: fakeCode.installed, running: fakeCode.installed, managed: fakeCode.installed, external: false };
   return call<CodeStatus>("code_status", { light: opts.light === true });
 }
 
@@ -43,8 +55,16 @@ export async function hideCodeView() {
   if (isTauri()) await call("code_view_hide");
 }
 
+/** Loads T3's page again (staying on the thread it shows; pairs when needed). */
 export async function reloadCodeView() {
   if (isTauri()) await call("code_view_reload");
+  else fakeCode.reloads++;
+}
+
+/** The footprint of T3's page process in bytes (Activity Monitor's "Memory"); null: no page yet, or not macOS. */
+export async function codeMemory(): Promise<number | null> {
+  if (!isTauri()) return fakeCode.installed ? fakeCode.footprint : null;
+  return call<number | null>("code_view_memory");
 }
 
 /** Pairs the webview with T3 again (the token stays in Rust). */
@@ -54,6 +74,7 @@ export async function pairCodeView() {
 
 /** The installed T3 Code version ("0.1.13"). */
 export async function codeVersion(): Promise<string> {
+  if (!isTauri()) return "0.1.16";
   return call<string>("code_version");
 }
 
@@ -73,6 +94,7 @@ export async function updateCode(): Promise<CodeUpdateResult> {
 
 /** The newest stable T3 Code release ("0.1.14"), from its GitHub releases. */
 export async function latestCodeVersion(): Promise<string | null> {
+  if (!isTauri()) return null;
   const res = await fetch("https://api.github.com/repos/pingdotgg/t3code/releases/latest", { headers: { Accept: "application/vnd.github+json" } });
   if (!res.ok) return null;
   const tag = ((await res.json()) as { tag_name?: unknown }).tag_name;
@@ -98,7 +120,7 @@ export interface CodeAgent {
 
 /** Every T3 agent; empty when T3 isn't running. Uses T3's internal API, so callers fail soft. */
 export async function codeAgents(): Promise<CodeAgent[]> {
-  if (!isTauri()) return [];
+  if (!isTauri()) return fakeCode.agents;
   return call<CodeAgent[]>("code_agents");
 }
 

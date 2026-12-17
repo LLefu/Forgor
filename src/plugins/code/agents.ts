@@ -21,8 +21,8 @@ import { folderForName, folderForPath } from "@/lib/workLog";
 
 const EVERY = 4000;
 
-/** How many agents work and how many wait for the user, for the sidebar item. */
-export const useAgentCounts = create<{ working: number; needsYou: number }>(() => ({ working: 0, needsYou: 0 }));
+/** How many agents work and how many wait for the user, for the sidebar item. `known`: the last read worked. */
+export const useAgentCounts = create<{ working: number; needsYou: number; known: boolean }>(() => ({ working: 0, needsYou: 0, known: false }));
 
 /** Every agent T3 lists, with the folder it belongs to (for the work log: runs, and time in the T3 tab). */
 export const useAgentList = create<{ agents: (CodeAgent & { folderId: string | null })[] }>(() => ({ agents: [] }));
@@ -130,7 +130,9 @@ async function check() {
   try {
     agents = await codeAgents();
     warned = false;
+    if (!useAgentCounts.getState().known) useAgentCounts.setState({ known: true });
   } catch (e) {
+    if (useAgentCounts.getState().known) useAgentCounts.setState({ known: false });
     // T3's internal API changed, or T3 is restarting: nothing to show, no toasts.
     if (!warned) console.warn("T3 Code: couldn't read the agents", e);
     warned = true;
@@ -169,7 +171,7 @@ export function startAgentWatch(): () => void {
     for (const run of runs.values()) run.end();
     runs.clear();
     useAgentList.setState({ agents: [] });
-    useAgentCounts.setState({ working: 0, needsYou: 0 });
+    useAgentCounts.setState({ working: 0, needsYou: 0, known: false });
   };
 }
 

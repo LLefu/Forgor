@@ -236,6 +236,7 @@ pub fn run() {
             code_view::code_view_place,
             code_view::code_view_hide,
             code_view::code_view_reload,
+            code_view::code_view_memory,
             code_view::code_view_pair,
             code_view::code_view_theme,
             slack_view::slack_view_theme,

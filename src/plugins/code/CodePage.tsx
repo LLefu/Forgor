@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpCircle, KeyRound, Loader2, RotateCw, SquareCode, TriangleAlert } from "lucide-react";
+import { ArrowUpCircle, KeyRound, Loader2, MemoryStick, RotateCw, SquareCode, TriangleAlert } from "lucide-react";
 import { useUI } from "@/app/store";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -8,8 +8,9 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import { newerVersion } from "@/plugins/compat";
 import { isTauri } from "@/platform/env";
 import { openExternal } from "@/platform/os";
-import { codeStatus, codeVersion, hideCodeView, latestCodeVersion, onCodeLoadFailed, openCodeThread, pairCodeView, placeCodeView, reloadCodeView, startCode, takeOverCode, updateCode } from "@/platform/codeView";
+import { codeStatus, codeVersion, fakeCode, hideCodeView, latestCodeVersion, onCodeLoadFailed, openCodeThread, pairCodeView, placeCodeView, reloadCodeView, startCode, takeOverCode, updateCode } from "@/platform/codeView";
 import { useCodeNav } from "./agents";
+import { memoryLabel, overLimit, reloadForMemory, useCodeMemory } from "./memory";
 import { placedRect, useWebviewPlacement } from "@/components/useWebviewPlacement";
 
 const T3_SITE = "https://t3.codes";
@@ -41,7 +42,7 @@ export function CodePage({ thread }: { thread?: string }) {
   }, []);
 
   useEffect(() => {
-    if (isTauri()) void connect();
+    if (isTauri() || fakeCode.installed) void connect();
   }, [connect]);
 
   // The page loads (and pairs) after the webview is placed: a failure shows here, with Try again.
@@ -56,7 +57,7 @@ export function CodePage({ thread }: { thread?: string }) {
     };
   }, []);
 
-  if (!isTauri()) return <Notice title="T3 Code works in the desktop app">This page shows T3 Code, which runs on your computer.</Notice>;
+  if (!isTauri() && !fakeCode.installed) return <Notice title="T3 Code works in the desktop app">This page shows T3 Code, which runs on your computer.</Notice>;
   if (state.kind === "checking") return <Notice spinner title="Looking for T3 Code…" />;
   if (state.kind === "starting") return <Notice spinner title="Starting T3 Code…">This takes a few seconds the first time.</Notice>;
   if (state.kind === "missing")
@@ -211,11 +212,12 @@ function CodeView({ onReconnect }: { onReconnect: () => Promise<void> }) {
   const reload = async () => {
     try {
       await startCode(); // T3's own app may have been closed since
-      await reloadCodeView();
+      await reloadForMemory();
     } catch {
       await onReconnect();
     }
   };
+  const footprint = useCodeMemory((s) => s.footprint);
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="code-page">
@@ -232,6 +234,18 @@ function CodeView({ onReconnect }: { onReconnect: () => Promise<void> }) {
             {updating ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUpCircle className="size-3.5" />}
             {updating ? "Updating…" : `Update to ${latest}`}
           </button>
+        )}
+        {overLimit(footprint) && (
+          <Tooltip content="T3 Code's page has grown over time (it does after a few days). Reloading frees the memory; your threads and half-typed messages are kept.">
+            <button
+              className="flex items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 font-medium text-amber-600 hover:bg-amber-500/20 dark:text-amber-400"
+              onClick={() => void reload()}
+              data-testid="code-memory"
+            >
+              <MemoryStick className="size-3.5" />
+              {memoryLabel(footprint)}
+            </button>
+          </Tooltip>
         )}
         <Tooltip content="Pair again (when T3 asks for a pairing token)">
           <button className="rounded p-1 hover:bg-accent hover:text-foreground" onClick={() => void pairCodeView().catch(showError)} aria-label="Pair again">
