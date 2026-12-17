@@ -1082,9 +1082,20 @@ const THEME_SCRIPT: &str = r##"
       for (const n of m.addedNodes) if (n.nodeType === 1 && (n.matches(MAILISH) || n.querySelector(MAILISH))) return true;
       return false;
     });
+    // Right away, in the observer's callback: it runs before the page is drawn, so an opened mail shows
+    // in its final colors in its first frame. Up to Dec 2026 this waited 250 ms and the mail's own dark
+    // text showed first. At most once a frame; changes later in the same frame get the next one.
+    let ranAt = -1;
+    const frameNow = () => Math.floor(performance.now() / 16);
     st.mailObserver = new MutationObserver((list) => {
-      if (st.mailTimer || !st.theme || st.theme.mode !== "dark" || !touchesMail(list)) return;
-      st.mailTimer = setTimeout(() => { st.mailTimer = 0; mails(); compose(); }, 250);
+      if (!st.theme || st.theme.mode !== "dark" || !touchesMail(list)) return;
+      if (frameNow() !== ranAt) {
+        ranAt = frameNow();
+        mails();
+        compose();
+      } else if (!st.mailTimer) {
+        st.mailTimer = requestAnimationFrame(() => { st.mailTimer = 0; ranAt = frameNow(); mails(); compose(); });
+      }
     });
     const watchBody = () => document.body && st.mailObserver.observe(document.body, { childList: true, subtree: true });
     if (document.body) watchBody(); else document.addEventListener("DOMContentLoaded", watchBody, { once: true });

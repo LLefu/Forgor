@@ -49,7 +49,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - Bitbucket (1.9.0): pipelines show each run's state with Stop or Rerun and a link to the run in Bitbucket, no longer its steps and logs (those are in Bitbucket). A running pipeline is checked every 15 seconds instead of 5.
 
 ### Fixed
-- Gmail Forgor (1.2.2): with a dark theme, text in the reply and compose box was nearly unreadable (dark on dark). It's light again, and what you write still goes out as dark text.
+- Gmail Forgor (1.2.2): with a dark theme, text in the reply and compose box was nearly unreadable (dark on dark). It's light again, and what you write still goes out as dark text. An opened mail also shows in the theme's colours at once, instead of a moment later.
 - Browser (1.1.0) and Hubspot (1.4.0): the Web Inspector opened from a page's own menu (Inspect Element) covered the whole window, sidebar included; it stays inside the tab like the toolbar's Inspector button.
 - Proton Pass and Keeper: in a window of its own, the toolbar panel showed in the main window, behind its page.
 - Bitbucket (1.9.0): pull requests with merge conflicts say so again (the notice at the top of the pull request, Merge disabled). Bitbucket switched off the way Forgor asked in September 2026, so the notice never showed; Forgor now uses Bitbucket's own conflicts check.
