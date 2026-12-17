@@ -21,16 +21,13 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
+use crate::access::only_main;
 
 use crate::slack_view::open_outside;
 
 const PREFIX: &str = "browser-";
 const EVENT: &str = "browser://event";
 const SCHEME: &str = "forgor-browser";
-
-fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
-}
 
 /// Tab ids are the page's own (lowercase letters and digits).
 fn valid_id(id: &str) -> bool {

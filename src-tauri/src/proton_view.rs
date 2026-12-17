@@ -11,15 +11,12 @@
 //! default browser. Its page has no Tauri access: nothing in it reaches Forgor.
 
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
+use crate::access::only_main;
 
 use crate::slack_view::open_outside;
 
 pub const LABEL: &str = "proton";
 const HOME: &str = "https://pass.proton.me/";
-
-fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
-}
 
 /// Proton's own pages: Pass, the account and sign-in pages, and proton.me itself.
 fn proton_site(url: &Url) -> bool {

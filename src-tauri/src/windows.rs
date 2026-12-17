@@ -19,6 +19,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, Url, Webview, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use crate::access::only_main;
 
 /// Label prefix of these windows; the rest is the page's window id.
 const PREFIX: &str = "w-";
@@ -41,10 +42,6 @@ struct Pending {
 
 /// Windows the page announced and is about to open, oldest first.
 static PENDING: Mutex<VecDeque<Pending>> = Mutex::new(VecDeque::new());
-
-fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
-}
 
 /// Window ids are the page's own (`newId`: letters and digits).
 fn label_of(id: &str) -> Result<String, String> {

@@ -18,6 +18,7 @@
 //!   snippet** (never a body), a thread's labels. No other path is reachable.
 
 use std::{collections::HashMap, sync::Mutex, time::Duration};
+use crate::access::only_main;
 
 use serde::Serialize;
 
@@ -249,10 +250,6 @@ fn profile_of(v: &serde_json::Value) -> Result<Profile, String> {
     let email = v.get("emailAddress").and_then(|v| v.as_str()).filter(|e| valid_email(e)).ok_or("Gmail gave no address.")?;
     let history_id = v.get("historyId").and_then(|v| v.as_str()).filter(|h| valid_history(h)).ok_or("Gmail gave no history id.")?;
     Ok(Profile { email: email.to_ascii_lowercase(), history_id: Some(history_id.into()) })
-}
-
-fn only_main(caller: &tauri::Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
 }
 
 /// Signs a Google account in (the browser's account picker) and answers which one it was.

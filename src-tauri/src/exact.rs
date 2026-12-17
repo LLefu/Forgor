@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use tauri::{ipc::Channel, AppHandle, Manager, Webview};
+use crate::access::only_main;
 
 /// The run in progress (one at a time).
 static RUNNING: Mutex<Option<Process>> = Mutex::new(None);
@@ -48,10 +49,6 @@ const COMPANY: &str = match option_env!("FORGOR_EXACT_REFERENCE") {
     Some(s) => s,
     None => "",
 };
-
-fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
-}
 
 fn workspace(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("exact");

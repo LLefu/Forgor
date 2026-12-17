@@ -10,15 +10,12 @@
 //! (capabilities/hubspot.json); other sites get nothing.
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
+use crate::access::only_main;
 
 use crate::slack_view::{open_outside, user_agent};
 
 const LABEL: &str = "hubspot";
 const HOME: &str = "https://app.hubspot.com/";
-
-fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
-}
 
 /// HubSpot's own app, where Forgor's shortcuts are passed on.
 fn is_hubspot_app(url: &Url) -> bool {

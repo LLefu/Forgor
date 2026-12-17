@@ -14,16 +14,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
+use crate::access::only_main;
 
 use crate::gmail::{valid_email, valid_id};
 use crate::slack_view::{open_outside, user_agent};
 
 const LABEL: &str = "gmail";
 const HOME: &str = "https://mail.google.com/mail/u/0/";
-
-fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
-}
 
 /// Runs before Gmail's own scripts. Gmail's own desktop notifications stay off
 /// (Forgor's come from the API: the same mail would notify twice), so its
@@ -1011,8 +1008,7 @@ fn valid_var(name: &str) -> bool {
 }
 
 fn parse_color(value: &str) -> Option<String> {
-    let hex = value.strip_prefix('#')?;
-    ((hex.len() == 6 || hex.len() == 8) && hex.chars().all(|c| c.is_ascii_hexdigit())).then(|| format!("#{}", hex.to_ascii_lowercase()))
+    crate::access::hex_color(value, true).map(|hex| format!("#{}", hex.to_ascii_lowercase()))
 }
 
 /// The stylesheet from what the page sent: known kinds of names and plain colors only.

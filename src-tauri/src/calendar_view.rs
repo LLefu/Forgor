@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
+use crate::access::only_main;
 
 use crate::gcal::meet_link;
 use crate::slack_view::{open_outside, user_agent};
@@ -30,10 +31,6 @@ const CALENDAR: &str = "calendar";
 const MEET: &str = "meet";
 const CALENDAR_HOME: &str = "https://calendar.google.com/calendar/u/0/r";
 const MEET_HOME: &str = "https://meet.google.com/";
-
-fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
-}
 
 /// Before the pages' own scripts: their desktop notifications stay off (Forgor's meeting bar
 /// is the reminder; Tauri's notification plugin would otherwise put in one that asks Forgor's
@@ -569,7 +566,7 @@ static THEME: std::sync::Mutex<(String, Option<&'static str>)> = std::sync::Mute
 const SURFACES: [&str; 3] = ["surface", "surface-dim", "surface-container-low"];
 
 fn theme_css(bg: &str, dark: bool) -> Option<String> {
-    let hex = bg.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    let hex = crate::access::hex_color(bg, false)?;
     let rgb: Vec<String> = (0..3).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap_or(0).to_string()).collect();
     let rgb = rgb.join(",");
     let vars: String = SURFACES

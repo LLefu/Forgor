@@ -15,14 +15,11 @@ use std::sync::Mutex;
 
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
+use crate::access::only_main;
 
 use crate::slack_view::open_outside;
 
 const PREFIX: &str = "keeper-";
-
-fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
-}
 
 /// An account's id as the page names it: short, plain.
 fn valid_account(id: &str) -> bool {

@@ -15,15 +15,12 @@ use base64::Engine;
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Webview};
+use crate::access::only_main;
 use tauri_plugin_dialog::DialogExt;
 
 const ROOTS_FILE: &str = "hubspot-roots.json";
 /// What a session keeps of its output, so the terminal can be drawn again.
 const KEEP_OUTPUT: usize = 1 << 20;
-
-fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
-}
 
 fn home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)

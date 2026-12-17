@@ -18,6 +18,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Url, Webview};
+use crate::access::only_main;
 
 /// Links waiting for the page (one batch from another app is at most `PER_BATCH`).
 static INCOMING: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -55,14 +56,6 @@ pub(crate) fn receive(app: &AppHandle, urls: impl IntoIterator<Item = String>) {
     if added {
         crate::show_main(app);
         let _ = app.emit_to("main", "default-browser://incoming", ());
-    }
-}
-
-fn only_main(webview: &Webview) -> Result<(), String> {
-    if webview.label() == "main" {
-        Ok(())
-    } else {
-        Err("Not allowed from this page.".into())
     }
 }
 

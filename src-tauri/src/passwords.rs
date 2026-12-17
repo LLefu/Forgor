@@ -810,11 +810,7 @@ mod passkey {
 // ------------------------------------------------------------------ commands
 
 fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" {
-        Ok(())
-    } else {
-        Err("Not allowed here.".into())
-    }
+    crate::access::only_main(caller).map_err(|_| "Not allowed here.".into())
 }
 
 #[derive(Serialize)]

@@ -29,6 +29,7 @@
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
+use crate::access::only_main;
 
 const LABEL: &str = "slack";
 const HOME: &str = "https://app.slack.com/client";
@@ -60,10 +61,6 @@ fn chrome_ua(now: std::time::SystemTime) -> String {
     let secs = now.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let major = ANCHOR_MAJOR + secs.saturating_sub(ANCHOR_SECS) / RELEASE_SECS;
     format!("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36")
-}
-
-fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
 }
 
 /// Runs in every frame before the page's own scripts; only acts in the top
@@ -1234,10 +1231,7 @@ fn valid_var(name: &str) -> bool {
 
 /// `#rrggbb` or `#rrggbbaa` → its bytes.
 fn parse_color(value: &str) -> Option<Vec<u8>> {
-    let hex = value.strip_prefix('#')?;
-    if !(hex.len() == 6 || hex.len() == 8) || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
+    let hex = crate::access::hex_color(value, true)?;
     (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok()).collect()
 }
 

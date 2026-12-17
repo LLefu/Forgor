@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewBuilder, WebviewUrl};
+use crate::access::only_main;
 
 const LABEL: &str = "code";
 const DEFAULT_PORT: u16 = 3773;
@@ -33,10 +34,6 @@ const DEFAULT_PORT: u16 = 3773;
 /// The `t3 serve` we started (none when T3's own app runs the server).
 #[derive(Default)]
 pub struct CodeState(Mutex<Option<Process>>);
-
-fn only_main(caller: &Webview) -> Result<(), String> {
-    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
-}
 
 fn t3_home(app: &AppHandle) -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("T3CODE_HOME").filter(|d| !d.is_empty()) {
@@ -682,7 +679,7 @@ fn valid_slot(name: &str) -> bool {
 }
 
 fn valid_color(value: &str) -> bool {
-    value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit())
+    crate::access::hex_color(value, false).is_some()
 }
 
 /// T3's theme from what the page sent: only `#rrggbb` colors under plain slot names.

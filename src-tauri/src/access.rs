@@ -24,6 +24,20 @@ use tauri_plugin_opener::OpenerExt;
 
 const FILE: &str = "trusted-folders.json";
 
+/// Commands only Forgor's own page may call: child webviews (T3, Slack, Gmail, browser tabs…)
+/// show other sites and must never reach them.
+pub(crate) fn only_main(caller: &tauri::Webview) -> Result<(), String> {
+    if caller.label() == "main" { Ok(()) } else { Err("Not allowed from this page.".into()) }
+}
+
+/// A color the page sent for a child webview's theme: `#rrggbb` (or, with `alpha`, also
+/// `#rrggbbaa`), answered as its hex digits without the `#`. Anything else in CSS could reach
+/// out of that page, so theme colors only pass through this.
+pub(crate) fn hex_color(value: &str, alpha: bool) -> Option<&str> {
+    let hex = value.strip_prefix('#')?;
+    ((hex.len() == 6 || (alpha && hex.len() == 8)) && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hex)
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Trusted {
     folders: Vec<PathBuf>,
