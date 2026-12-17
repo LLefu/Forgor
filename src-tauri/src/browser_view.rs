@@ -398,6 +398,8 @@ struct Placed {
 struct Tab {
     /// On screen now (watched more often).
     shown: bool,
+    /// Its window was on screen at the last look (not minimized, covered or in another Space).
+    visible: bool,
     /// From the webview's callbacks (where there's no native way to ask).
     title: String,
     loading: bool,
@@ -422,6 +424,8 @@ struct Native {
     can_forward: bool,
     audible: bool,
     muted: bool,
+    /// Its window is on screen.
+    visible: bool,
 }
 
 /// Sends the tab's state to the page when it differs from what was sent last.
@@ -430,6 +434,7 @@ fn report(app: &AppHandle, id: &str, url: String, native: Option<Native>) {
         let mut tabs = tabs();
         let Some(tab) = tabs.get_mut(id) else { return };
         let url = if url == "about:blank" { String::new() } else { url };
+        tab.visible = native.as_ref().is_none_or(|n| n.visible);
         let now = match native {
             Some(n) => Shown { url, title: n.title, loading: n.loading, progress: (n.progress.clamp(0.0, 1.0) * 100.0).round() as u8, can_back: n.can_back, can_forward: n.can_forward, blocked: crate::adblock::blocked(id), audible: n.audible, muted: n.muted },
             // No native answers: the callbacks' title and loading; back and forward are always offered.
@@ -476,7 +481,13 @@ fn read_native(app: &AppHandle, view: &Webview, id: &str) {
             let can_back: bool = objc2::msg_send![web, canGoBack];
             let can_forward: bool = objc2::msg_send![web, canGoForward];
             let (audible, muted) = audio_of(web);
-            (url, Native { title: title.map(|t| t.to_string()).unwrap_or_default(), loading, progress, can_back, can_forward, audible, muted })
+            let window: *mut AnyObject = objc2::msg_send![web, window];
+            // NSWindowOcclusionStateVisible: some of the window is on screen.
+            let visible = !window.is_null() && {
+                let occlusion: usize = objc2::msg_send![&*window, occlusionState];
+                occlusion & 2 != 0
+            };
+            (url, Native { title: title.map(|t| t.to_string()).unwrap_or_default(), loading, progress, can_back, can_forward, audible, muted, visible })
         };
         report(&app, &id, native.0, Some(native.1));
     });
@@ -560,8 +571,13 @@ fn watch(app: &AppHandle) {
                 if tick % 5 == 0 {
                     dev_probe(&app);
                 }
-                // Its fullscreen window is watched in windows.rs (`watch_fullscreen`).
-                let ids: Vec<(String, bool)> = tabs().iter().map(|(id, t)| (id.clone(), t.shown)).collect();
+                // The tab on screen five times a second only while it loads or its window is on screen
+                // (up to Dec 2026 also with every Forgor window minimized or covered); the rest every
+                // two seconds. Its fullscreen window is watched in windows.rs (`watch_fullscreen`).
+                let ids: Vec<(String, bool)> = tabs()
+                    .iter()
+                    .map(|(id, t)| (id.clone(), t.shown && (t.visible || t.sent.as_ref().is_none_or(|s| s.loading))))
+                    .collect();
                 for (id, often) in ids {
                     if often || tick % 10 == 0 {
                         check(&app, &id);
