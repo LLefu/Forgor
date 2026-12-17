@@ -815,7 +815,11 @@ fn agent_state(thread: &serde_json::Value) -> &'static str {
 #[tauri::command]
 pub async fn code_agents(app: AppHandle, webview: Webview) -> Result<Vec<Agent>, String> {
     only_main(&webview)?;
-    let Some(origin) = running_origin(&app) else { return Ok(vec![]) };
+    // Polled every few seconds: the connect check (up to 400 ms) runs off the async workers.
+    let probe = app.clone();
+    let Some(origin) = tauri::async_runtime::spawn_blocking(move || running_origin(&probe)).await.map_err(|e| e.to_string())? else {
+        return Ok(vec![]);
+    };
     let snapshot = shell_snapshot(&app, &origin).await?;
     let projects: std::collections::HashMap<String, (String, Option<String>)> = snapshot
         .get("projects")

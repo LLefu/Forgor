@@ -137,8 +137,19 @@ async function check() {
     agents = [];
   }
   syncActivity(agents);
-  useAgentList.setState({ agents: await withFolders(agents) });
+  const listed = await withFolders(agents);
+  // T3 lists every thread (~200) every few seconds: a new array only when something in it changed.
+  if (!sameAgents(useAgentList.getState().agents, listed)) useAgentList.setState({ agents: listed });
   logRuns(agents);
+}
+
+type ListedAgent = CodeAgent & { folderId: string | null };
+
+/** Every field of a listed agent (add new ones here). */
+const AGENT_FIELDS = ["id", "title", "project", "projectPath", "state", "startedAt", "run", "error", "folderId"] as const satisfies readonly (keyof ListedAgent)[];
+
+function sameAgents(a: ListedAgent[], b: ListedAgent[]): boolean {
+  return a.length === b.length && a.every((x, i) => AGENT_FIELDS.every((k) => x[k] === b[i][k]));
 }
 
 /** The plugin's `start` (main window, while enabled). */
