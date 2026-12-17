@@ -359,11 +359,14 @@ test("underline is <u> in markdown (⌘U), and the caret shows the style you typ
   // …and Crepe's virtual cursor doesn't draw a second caret.
   await expect(editor(page).locator(".prosemirror-virtual-cursor")).toHaveCount(0);
 
+  // Saved first, so no save (and the editor updates that follow it) is still running when the selection is extended.
+  await expect.poll(() => file(page, "Underline")).toContain("Some <u>lined</u> text. <u>new</u>");
+
   // A range keeps the browser's own selection, no drawn caret.
   await page.keyboard.press("Shift+ArrowLeft");
+  // Two steps, so a failure says which part broke: the selection itself, or the caret hiding for it.
+  await expect.poll(() => page.evaluate(() => document.getSelection()?.isCollapsed)).toBe(false);
   await expect(caret).toBeHidden();
-
-  await expect.poll(() => file(page, "Underline")).toContain("Some <u>lined</u> text. <u>new</u>");
 
   // The toolbar has it too: underline "Some" with its button.
   await editor(page).getByText("Some").click();
