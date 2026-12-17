@@ -22,9 +22,10 @@ async function call<T = void>(cmd: string, args?: Record<string, unknown>): Prom
   return invoke<T>(cmd, args);
 }
 
-export async function codeStatus(): Promise<CodeStatus> {
+/** `light`: skips the `external` lookup while a server runs (it's false then); for checks every few seconds. */
+export async function codeStatus(opts: { light?: boolean } = {}): Promise<CodeStatus> {
   if (!isTauri()) return { installed: false, running: false, managed: false, external: false };
-  return call<CodeStatus>("code_status");
+  return call<CodeStatus>("code_status", { light: opts.light === true });
 }
 
 /** Starts T3's server when none runs; resolves once it answers. */

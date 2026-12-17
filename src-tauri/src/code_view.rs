@@ -175,8 +175,11 @@ pub struct CodeStatus {
     external: bool,
 }
 
+/// `light`: for the page's reconnect check every few seconds, which only needs `external` while no
+/// server answers: the lookup behind it starts a process (`ps`), so it's skipped while one does
+/// (`external` is then false).
 #[tauri::command]
-pub async fn code_status(app: AppHandle, webview: Webview) -> Result<CodeStatus, String> {
+pub async fn code_status(app: AppHandle, webview: Webview, light: Option<bool>) -> Result<CodeStatus, String> {
     only_main(&webview)?;
     let managed = {
         let state = app.state::<CodeState>();
@@ -188,7 +191,7 @@ pub async fn code_status(app: AppHandle, webview: Webview) -> Result<CodeStatus,
         child.is_some()
     };
     let running = running_origin(&app).is_some();
-    let external = !managed && external_server_pid(&app).is_some();
+    let external = !managed && !(light == Some(true) && running) && external_server_pid(&app).is_some();
     Ok(CodeStatus { installed: launcher(&app).is_some() || updated_runtime(&app, None).is_some(), running, managed, external })
 }
 

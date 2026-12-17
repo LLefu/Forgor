@@ -160,7 +160,7 @@ function CodeView({ onReconnect }: { onReconnect: () => Promise<void> }) {
   // Forgor's own server and reconnect, instead of showing a dead connection.
   useEffect(() => {
     const timer = setInterval(() => {
-      void codeStatus()
+      void codeStatus({ light: true })
         .then((s) => {
           if (!s.running && s.installed && !s.external) void onReconnect();
         })

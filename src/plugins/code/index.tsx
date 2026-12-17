@@ -80,7 +80,7 @@ export const codePlugin: Plugin = {
       for: "the chats with your coding agents (free, from t3.codes)",
       url: "https://t3.codes",
       check: async () => {
-        const s = await codeStatus();
+        const s = await codeStatus({ light: true });
         return s.installed || s.running;
       },
     },
