@@ -472,8 +472,23 @@ async function waitForMerge(account: BitbucketAccount, location: string) {
 
 export const declinePr = (pr: PullRequest) => change(pr, "POST", paths.decline(refOf(pr)));
 
-/** The slugs of my workspaces. */
-async function workspaces(account: BitbucketAccount): Promise<string[]> {
+/** How long one answer of `workspaces` is shared: the queries of one items pass (mine, mine closed) ask at once. */
+const WORKSPACES_FOR = 30_000;
+const recentWorkspaces = new Map<string, { at: number; list: Promise<string[]> }>();
+
+/** The slugs of my workspaces (one request per account for a moment, see `WORKSPACES_FOR`). */
+function workspaces(account: BitbucketAccount): Promise<string[]> {
+  const key = `${account.uuid}|${account.email}`;
+  const recent = recentWorkspaces.get(key);
+  if (recent && Date.now() - recent.at < WORKSPACES_FOR) return recent.list;
+  const list = readWorkspaces(account);
+  recentWorkspaces.set(key, { at: Date.now(), list });
+  // A failure isn't shared: the next call asks again.
+  list.catch(() => recentWorkspaces.get(key)?.list === list && recentWorkspaces.delete(key));
+  return list;
+}
+
+async function readWorkspaces(account: BitbucketAccount): Promise<string[]> {
   const list = (await all(account, paths.workspaces())).map((w) => {
     const x = w as { workspace?: { slug?: string }; slug?: string };
     return x.workspace?.slug ?? x.slug ?? "";
