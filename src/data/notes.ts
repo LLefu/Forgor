@@ -645,8 +645,8 @@ export async function attachmentUrl(noteId: string, rel: string): Promise<string
 /** Files in a folder's _attachments folder (vault paths), sorted by name. */
 export async function listAttachments(folderPath: string): Promise<string[]> {
   const dir = joinPath(folderPath, ATTACHMENTS_DIR);
-  return (await ctx().vault.list())
-    .filter((e) => !e.isDir && dirname(e.path) === dir)
+  return (await ctx().vault.listDir(dir))
+    .filter((e) => !e.isDir)
     .map((e) => e.path)
     .sort((a, b) => basename(a).localeCompare(basename(b), undefined, { numeric: true }));
 }

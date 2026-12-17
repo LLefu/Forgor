@@ -23,6 +23,8 @@ export interface VaultFs {
   readonly rootLabel: string;
   /** Recursive listing of everything in the vault (excluding the root itself). */
   list(): Promise<FsEntry[]>;
+  /** What's directly in one folder (vault paths, like `list`); [] when the folder doesn't exist. */
+  listDir(path: string): Promise<FsEntry[]>;
   exists(path: string): Promise<boolean>;
   readText(path: string): Promise<string>;
   writeText(path: string, text: string): Promise<void>;

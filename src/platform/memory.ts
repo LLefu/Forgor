@@ -47,6 +47,10 @@ export class MemoryVault implements VaultFs {
       ...[...this.files.keys()].map((path) => ({ path, isDir: false })),
     ];
   }
+  async listDir(path: string): Promise<FsEntry[]> {
+    const inDir = (p: string) => (p.lastIndexOf("/") === -1 ? "" : p.slice(0, p.lastIndexOf("/"))) === path;
+    return (await this.list()).filter((e) => inDir(e.path));
+  }
   async exists(path: string) {
     return this.files.has(path) || this.dirs.has(path);
   }

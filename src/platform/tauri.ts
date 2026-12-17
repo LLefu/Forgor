@@ -33,21 +33,40 @@ class TauriVault implements VaultFs {
   async list(): Promise<FsEntry[]> {
     const out: FsEntry[] = [];
     const walk = async (rel: string) => {
-      const entries = await fs.readDir(this.abs(rel));
-      for (const e of entries) {
-        const p = rel ? `${rel}/${e.name}` : e.name;
-        if (e.isDirectory) {
-          // Skip hidden folders (.git, .obsidian, …); the app ignores them anyway and
-          // they can be huge. Our own .trash (restoring/purging) and .meetings (unassigned recordings) are kept.
-          if (e.name.startsWith(".") && e.name !== TRASH_DIR && !(e.name === MEETINGS_DIR && !rel)) continue;
-          out.push({ path: p, isDir: true });
-          await walk(p);
-        } else if (e.isFile) {
-          out.push({ path: p, isDir: false });
-        }
+      for (const e of this.children(rel, await fs.readDir(this.abs(rel)))) {
+        out.push(e);
+        if (e.isDir) await walk(e.path);
       }
     };
     await walk("");
+    return out;
+  }
+
+  async listDir(path: string): Promise<FsEntry[]> {
+    let entries: fs.DirEntry[];
+    try {
+      entries = await fs.readDir(this.abs(path));
+    } catch (e) {
+      if (!(await this.exists(path))) return [];
+      throw e;
+    }
+    return this.children(path, entries);
+  }
+
+  /** One folder's entries as vault paths, hidden folders left out. */
+  private children(rel: string, entries: fs.DirEntry[]): FsEntry[] {
+    const out: FsEntry[] = [];
+    for (const e of entries) {
+      const p = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory) {
+        // Skip hidden folders (.git, .obsidian, …); the app ignores them anyway and
+        // they can be huge. Our own .trash (restoring/purging) and .meetings (unassigned recordings) are kept.
+        if (e.name.startsWith(".") && e.name !== TRASH_DIR && !(e.name === MEETINGS_DIR && !rel)) continue;
+        out.push({ path: p, isDir: true });
+      } else if (e.isFile) {
+        out.push({ path: p, isDir: false });
+      }
+    }
     return out;
   }
   exists(path: string) {
