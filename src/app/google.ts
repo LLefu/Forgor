@@ -80,14 +80,3 @@ export async function refreshGranted(email: string): Promise<GoogleNeed[]> {
   useGoogle.setState((s) => ({ granted: { ...s.granted, [email]: list } }));
   return list;
 }
-
-/** The accounts whose sign-in doesn't allow `need` yet (asked when not known). */
-export async function missingGrant(need: GoogleNeed): Promise<string[]> {
-  await loadGoogleAccounts();
-  const out: string[] = [];
-  for (const email of useGoogle.getState().accounts) {
-    const g = useGoogle.getState().granted[email] ?? (await refreshGranted(email));
-    if (!g.includes(need)) out.push(email);
-  }
-  return out;
-}

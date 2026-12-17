@@ -5,8 +5,6 @@ import { cn } from "@/lib/utils";
 import { PortalContainerContext, usePortalContainer } from "./popover";
 
 export const Dialog = D.Root;
-export const DialogTrigger = D.Trigger;
-export const DialogClose = D.Close;
 
 export function DialogContent({
   className,

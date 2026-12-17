@@ -122,9 +122,9 @@ let playing: { stop: () => void } | null = null;
 export function setAnimPlayer(player: AnimPlayer | null) {
   animPlayer = player;
 }
-/** A battle screen that goes takes its player along (only its own: another may have taken over). */
 /** The player the battle screen registered (e2e and checks play steps through it). */
 export const currentAnimPlayer = () => animPlayer;
+/** A battle screen that goes takes its player along (only its own: another may have taken over). */
 export function dropAnimPlayer(player: AnimPlayer) {
   if (animPlayer === player) animPlayer = null;
   playing?.stop();

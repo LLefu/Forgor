@@ -7,7 +7,6 @@
 
 export const BAR = "bar";
 export const OTHER = "other";
-export const ROOTS = [BAR, OTHER] as const;
 
 export interface Favourite {
   id: string;

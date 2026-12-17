@@ -107,7 +107,6 @@ export const BOX_SIZE = 60;
 export type Placement = { place: "team"; slot: number } | { place: "box"; box: number; slot: number } | { place: "daycare"; slot: number };
 /** Parents the daycare holds. */
 export const DAYCARE_SIZE = 2;
-export const isEgg = (c: Pick<OwnedCreature, "egg">) => !!c.egg;
 export type PlacedCreature = OwnedCreature & { at: Placement };
 
 interface Row {
@@ -353,11 +352,6 @@ export async function removeEmptyBox(box: number) {
 /** Gives a crinkle an item to hold (an item name), or takes it (null). */
 export async function setHeldItem(id: string, item: string | null) {
   await ctx().sql.execute(`UPDATE game_creatures SET held_item = ? WHERE id = ?`, [item || null, id]);
-}
-
-/** Sets a crinkle's ball (a catch with a special ball, or a ball's effect). */
-export async function setBall(id: string, ball: string) {
-  await ctx().sql.execute(`UPDATE game_creatures SET ball = ? WHERE id = ?`, [ball || DEFAULT_BALL, id]);
 }
 
 /** Crinkle without an original trainer (from before trainers, or added for testing) become this trainer's. */

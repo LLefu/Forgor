@@ -23,23 +23,6 @@ import { Sprite, useSpriteBounds } from "./Sprite";
 import { FieldGround, FieldSky, SideAround, SideGround, substituteSprite } from "./FieldEffects";
 import { A_NAME, NAME } from "./name";
 
-/* ---------- Small pieces the rest of the game uses too ---------- */
-
-const STATUS_LABEL: Record<string, string> = { brn: "BRN", par: "PAR", slp: "SLP", frz: "FRZ", psn: "PSN", tox: "PSN" };
-const STATUS_STYLE: Record<string, string> = {
-  brn: "bg-orange-500/20 text-orange-700 dark:text-orange-300",
-  par: "bg-yellow-500/25 text-yellow-700 dark:text-yellow-300",
-  slp: "bg-slate-500/20 text-slate-700 dark:text-slate-300",
-  frz: "bg-cyan-500/20 text-cyan-700 dark:text-cyan-300",
-  psn: "bg-purple-500/20 text-purple-700 dark:text-purple-300",
-  tox: "bg-purple-500/20 text-purple-700 dark:text-purple-300",
-};
-
-export function StatusChip({ status }: { status: string | null }) {
-  if (!status || !STATUS_LABEL[status]) return null;
-  return <span className={cn("rounded px-1 text-[10px] font-semibold", STATUS_STYLE[status])}>{STATUS_LABEL[status]}</span>;
-}
-
 /* ---------- The battle screen ---------- */
 
 /**
@@ -79,7 +62,6 @@ const useDriver = () => useContext(BattleDriverContext);
  * turn plays the text box takes the whole width (click it to skip ahead).
  */
 type Menu = "main" | "fight" | "bag" | "team" | "forfeit";
-
 
 function InfoBox({ side, testId, mine, exp, onInfo }: { side: Side; testId: string; mine?: boolean; exp?: number; onInfo?: () => void }) {
   return (
@@ -731,7 +713,6 @@ function FitScreen({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
-
 
 type Spot = React.RefObject<HTMLDivElement | null>;
 

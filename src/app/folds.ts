@@ -47,8 +47,3 @@ export function useFold(scope: string, key: string, byDefault = false): [boolean
   const folded = stored ?? byDefault;
   return [folded, (next = !folded) => useFolds.getState().set(scope, key, next, byDefault)];
 }
-
-/** The same outside a hook (for lists that fold many keys at once). */
-export function isFolded(scope: string, key: string, byDefault = false): boolean {
-  return useFolds.getState().folds[scope]?.[key] ?? byDefault;
-}

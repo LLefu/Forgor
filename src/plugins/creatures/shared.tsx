@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "@/lib/utils";
 import type { NamedRef, PokemonForm, Species } from "./dex/format";
 import { creatureSprites, type FourSprites } from "./game/pictures";
 export { creatureArtwork, creatureSprites } from "./game/pictures";
@@ -15,25 +14,6 @@ export const english = <T extends { language: NamedRef }>(entries: T[]) => entri
 export const number = (id: number) => `#${String(id).padStart(3, "0")}`;
 export const speciesName = (s: Species) => english(s.names)?.name ?? title(s.name);
 
-/** A colour per type name, the same everywhere (the API has no colours). */
-export function typeHue(name: string) {
-  let h = 0;
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return h;
-}
-export function TypeChip({ name, small }: { name: string; small?: boolean }) {
-  const hue = typeHue(name);
-  return (
-    <span
-      className={cn("inline-flex items-center rounded-md font-medium text-white", small ? "px-1.5 py-px text-[10px]" : "px-2 py-0.5 text-xs")}
-      style={{ background: `hsl(${hue} 50% 42%)` }}
-      data-testid="type-chip"
-    >
-      {title(name)}
-    </span>
-  );
-}
-
 // ── Reading the API ─────────────────────────────────────────────────────────
 
 export function useSpecies(link: { url: string } | null) {
@@ -47,7 +27,6 @@ export function useResource<K extends "pokemon" | "move" | "ability" | "type" | 
   return useQuery({ queryKey: [...key, kind, link?.url], queryFn: () => dex.follow(kind, link!), enabled: !!link, staleTime: Infinity, retry: false });
 }
 export const defaultVariety = (s: Species | undefined) => s && (s.varieties.find((v) => v.is_default) ?? s.varieties[0])?.pokemon;
-
 
 /** By number (an owned crinkle's species / variety). Waits for the API settings, or it would read the starter set first. */
 export function useSpeciesById(id: number | undefined) {

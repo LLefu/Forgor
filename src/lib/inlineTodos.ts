@@ -93,6 +93,3 @@ export function setTaskText(md: string, todoId: string, text: string): string | 
   });
   return changed ? lines.join("\n") : null;
 }
-
-/** Matches the marker in rendered text (used by the editor decoration). */
-export const INLINE_MARKER_GLOBAL = /\s?\^t-[a-z0-9]+/g;

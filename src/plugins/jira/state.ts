@@ -342,12 +342,6 @@ export function useFolderForIssue(issue: { project: { key: string }; site: strin
   return folders.find((f) => f.jiraBoards?.some((b) => boardHasIssue(b, issue, accounts))) ?? null;
 }
 
-/** The folder with a linked board on this project, on any site (for a project key without a ticket). */
-export function useFolderForProject(projectKey: string): Folder | null {
-  const { data: folders = [] } = useFolders();
-  return folders.find((f) => f.jiraBoards?.some((b) => b.projectKey === projectKey)) ?? null;
-}
-
 // ---------------------------------------------------------------- changes (the ticket page)
 
 /** The account a ticket was fetched with (its site's). */

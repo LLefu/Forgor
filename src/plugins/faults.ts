@@ -1,18 +1,8 @@
 /**
  * When a community plugin causes trouble it is switched off at once and
- * labelled (registry.tsx `handleFault`). These are the pure parts: which plugin
+ * labelled (registry.tsx `setFaultHandler`). These are the pure parts: which plugin
  * an error came from, and when repeated unhandled rejections are too many.
  */
-
-/** What is remembered about a plugin that was switched off (settings.pluginFaults). */
-export interface PluginFault {
-  /** What went wrong, in a line. */
-  message: string;
-  /** Where it was caught: "its page", "an uncaught error"… */
-  where: string;
-  /** ISO time. */
-  at: string;
-}
 
 /**
  * The plugin an error came from: community plugins are loaded with a source

@@ -16,9 +16,6 @@ export const WindowContext = createContext<OwnerWindow>({ id: "main", win: typeo
 
 export const useOwnerWindow = () => useContext(WindowContext);
 
-/** The window an element is drawn in (for code outside React: editor plugins, listeners). */
-export const windowOf = (node: Node | null | undefined): Window => node?.ownerDocument?.defaultView ?? window;
-
 /** Where menus, popovers, tooltips and dialogs go in an extra window (undefined: <body> of the main window). */
 export function usePortalBody(): HTMLElement | undefined {
   const { id, win } = useOwnerWindow();

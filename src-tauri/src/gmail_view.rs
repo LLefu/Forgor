@@ -305,7 +305,7 @@ pub(crate) fn dev_scripts(app: &AppHandle) {
                 let Ok(script) = std::fs::read_to_string(&path) else { continue };
                 let _ = std::fs::remove_file(&path);
                 match app.get_webview(label) {
-                    Some(view) => eprintln!("dev script {file}: page {:?}, eval {:?}", view.url().map(|u| u.to_string()), view.eval(script).err()),
+                    Some(view) => eprintln!("dev script {file}: page {:?}, eval {:?}", crate::windows::url_of(&view).map(|u| u.to_string()), view.eval(script).err()),
                     None => eprintln!("dev script {file}: no {label} webview"),
                 }
             }

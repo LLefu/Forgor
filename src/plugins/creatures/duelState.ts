@@ -535,6 +535,3 @@ export function busyLinking() {
   const s = useDuels.getState();
   return !!(s.duel || s.outgoing || s.incoming || tradeRunning());
 }
-
-/** A duel is going on (the team and PC are hidden for it, wild battles wait). */
-export const inDuel = () => !!useDuels.getState().duel;

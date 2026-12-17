@@ -275,15 +275,6 @@ export function useBuilds(pr: PullRequest | null | undefined) {
   return useQuery(buildsQuery(accountForPr(pr, accounts), idOf(pr)));
 }
 
-/** The builds of several PRs (the rows' own queries), in the same order. */
-export function useBuildsOf(prs: PullRequest[]): (Build[] | undefined)[] {
-  const accounts = useBitbucketAccounts();
-  return useQueries({
-    queries: prs.map((p) => buildsQuery(accountForPr(p, accounts), idOf(p))),
-    combine: (results) => results.map((r) => r.data),
-  });
-}
-
 export function useDiffStat(pr: PullRequest | null | undefined) {
   const accounts = useBitbucketAccounts();
   const account = accountForPr(pr, accounts);

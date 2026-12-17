@@ -67,8 +67,6 @@ export class StoppedError extends Error {
   }
 }
 
-export const isStopped = (e: unknown) => (e as Error)?.name === "AbortError";
-
 type Meta = { label: string; source: string; interactive?: boolean };
 
 export interface AISlot {

@@ -111,7 +111,6 @@ const change = (ids: string[], fn: (e: HistoryEntry) => HistoryEntry) => {
 /** Changes history entries (e.g. a source learned better where one should open). */
 export const updateNotifications = change;
 export const markNotificationsRead = (ids: string[]) => change(ids, (e) => (e.read ? e : { ...e, read: true, seen: true }));
-export const markNotificationRead = (id: string) => markNotificationsRead([id]);
 /** Everything in the list was seen (the panel is open): the bell's dot goes, the highlights stay until read. */
 export const markNotificationsSeen = () =>
   change(
@@ -122,7 +121,6 @@ export const deleteNotifications = (ids: string[]) => {
   const set = new Set(ids);
   return saveHistory(useNotificationHistory.getState().entries.filter((e) => !set.has(e.id)));
 };
-export const deleteNotification = (id: string) => deleteNotifications([id]);
 /** Clears the history, or one source's part of it. */
 export const clearNotifications = (source?: string) => saveHistory(source ? useNotificationHistory.getState().entries.filter((e) => e.source !== source) : []);
 

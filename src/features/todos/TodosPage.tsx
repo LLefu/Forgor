@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useFold } from "@/app/folds";
-import { Plus, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function PageHeader({ title, subtitle, icon, children }: { title: string; subtitle?: string; icon?: React.ReactNode; children?: React.ReactNode }) {
@@ -54,13 +54,5 @@ export function Section({
       </button>
       {open && children}
     </section>
-  );
-}
-
-export function AddTodoButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button onClick={onClick} className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground hover:text-primary">
-      <Plus className="size-4" /> Add todo
-    </button>
   );
 }
