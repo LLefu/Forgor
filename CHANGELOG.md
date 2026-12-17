@@ -38,6 +38,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 ### Changed
 - **New app icon**: an F made of the window's own panels (sidebar, top bar, a card), frosted glass with a soft light behind each one and the sidebar's three dots, in Forgor's new look.
 - macOS builds are for Apple Silicon Macs only: Intel Macs are no longer supported.
+- Forgor starts a little faster: Crinkle's game screen (team, PC, Dex, battles) loads the first time you open it instead of at every start. The sidebar team, wild crinkle arriving and duel or trade requests work as before without it.
 - Jira (1.10.0): links to a Jira ticket on a site you've connected open the ticket's page in Forgor (from notes, todos and the Overview, and from Slack and Gmail when Forgor is your default browser) instead of a web page.
 
 ### Fixed

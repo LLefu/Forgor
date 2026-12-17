@@ -3,11 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Eye, Search, X } from "lucide-react";
 import { useUI } from "@/app/store";
 import { cn } from "@/lib/utils";
-import { pluginView } from "../host";
 import { genTitle } from "./dexInfo";
 import { EntryList } from "./DexEntries";
 import { closeDex, defaultVariety, idOf, number, speciesName, title, useResource, useSpecies } from "./shared";
-import { NO_LAYER, PLUGIN, useCreatures, useDex, useDexKey, type DexSection } from "./state";
+import { PLUGIN, useCreatures, useDex, useDexKey, type DexSection } from "./state";
 import { DEVICE, DeviceCase, PixelTag, Plate, SquareButton, typeColor } from "./PixelUi";
 import { Sprite } from "./Sprite";
 import { BallIcon } from "./Ball";
@@ -473,16 +472,4 @@ function DexRow({ link, active, onClick }: { link: Entry; active: boolean; onCli
       {error && <span className="size-2.5 shrink-0 border-2 border-[#283040] bg-[#f05048]" title={error.message} data-testid="dex-row-error" />}
     </button>
   );
-}
-
-/** The Dex was a tab of its own up to Dec 2026: a saved one opens the Crinkle page with the Dex up, and closes. */
-export function DexMoved() {
-  useEffect(() => {
-    const ui = useUI.getState();
-    const own = ui.tabs.find((t) => t.view.kind === "plugin" && t.view.plugin === PLUGIN && t.view.page === "dex");
-    useCreatures.setState({ ...NO_LAYER, dexOpen: true });
-    ui.setView(pluginView(PLUGIN, "game"));
-    if (own) ui.closeTab(own.id, { force: true });
-  }, []);
-  return null;
 }

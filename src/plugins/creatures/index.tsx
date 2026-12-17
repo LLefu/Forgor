@@ -1,8 +1,8 @@
+import { lazy, Suspense } from "react";
 import { BallIcon } from "./Ball";
 import type { Plugin } from "../types";
 import { CreaturesSettings } from "./CreaturesSettings";
-import { DexMoved } from "./Dex";
-import { GamePage } from "./GamePage";
+import { DexMoved } from "./DexMoved";
 import { SidebarTeam } from "./SidebarTeam";
 import { startEncounters } from "./encounterState";
 import { startCollection } from "./collection";
@@ -11,6 +11,11 @@ import { startDuels } from "./duelState";
 import { startPageHistory } from "./history";
 import { PLUGIN } from "./state";
 import { NAME, Name } from "./name";
+
+// The page's UI (team, PC, Dex, bag, battles, trades…: ~800 KB) loads when the Crinkle page is first shown,
+// not at every start. What runs without the page (the sidebar shelf, `start`: drops, healing, duel and trade
+// requests) is imported above and stays in the app's own chunk.
+const GamePage = lazy(() => import("./GamePage").then((m) => ({ default: m.GamePage })));
 
 /**
  * Crinkle (plugin id `creatures`, working name): a crinkle-collecting game
@@ -38,7 +43,14 @@ export const creaturesPlugin: Plugin = {
   // The save refreshes itself (its writes never emitChange): a note's autosave mustn't read it again.
   remoteQueries: [PLUGIN, "creatures-save"],
   pages: {
-    game: { useTab: () => ({ label: Name, icon: BallIcon }), component: () => <GamePage /> },
+    game: {
+      useTab: () => ({ label: Name, icon: BallIcon }),
+      component: () => (
+        <Suspense fallback={<div className="size-full" />}>
+          <GamePage />
+        </Suspense>
+      ),
+    },
     // The Dex was its own tab until Dec 2026; it slides up on the Crinkle page now. A saved tab opens it there.
     dex: { useTab: () => ({ label: "Dex", icon: BallIcon }), component: () => <DexMoved /> },
   },
