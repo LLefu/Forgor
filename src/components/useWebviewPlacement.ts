@@ -56,6 +56,14 @@ function inTurn<T>(label: string, fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+export type PlacementOptions = {
+  /**
+   * Places it again this often (ms) even when nothing moved: T3's place notices a server that changed under the
+   * page and loads it again (code_view.rs `LOADED_FROM`), which used to ride on the page's every change.
+   */
+  refreshEvery?: number;
+};
+
 /** The element's rectangle, as a child webview's place (`place` functions in src/platform). */
 export function placedRect(el: HTMLElement): Rect {
   const r = el.getBoundingClientRect();
@@ -71,7 +79,14 @@ export function placedRect(el: HTMLElement): Rect {
  * the page doesn't go blank behind the menu. `place` gets CSS pixels of this
  * page and the page zoom.
  */
-export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (rect: Rect, zoom: number) => Promise<void>, hide: () => Promise<void>, label: WebviewLabel) {
+export function useWebviewPlacement(
+  ref: RefObject<HTMLElement | null>,
+  place: (rect: Rect, zoom: number) => Promise<void>,
+  hide: () => Promise<void>,
+  label: WebviewLabel,
+  opts: PlacementOptions = {},
+) {
+  const { refreshEvery } = opts;
   const zoom = useUI((s) => s.settings.zoom);
   const placeNow = useMemo(() => (rect: Rect, z: number) => inTurn(label, () => place(rect, z)), [place, label]);
   // `restore`: a reveal left it invisible (alpha 0), so it's shown again once parked, for next time.
@@ -103,6 +118,26 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
     let alphaOff = false;
     let shot: HTMLImageElement | null = null;
     let alive = true;
+    // What the last place sent (or is sending): the same again is skipped. The page's body changes about
+    // 27 times a minute (a sidebar's animation, toasts), and every change sent a whole place before Dec 2026.
+    // Null = the next one goes whatever it is: after a hide, a failed place, a window focus or resize.
+    let lastPlaced: string | null = null;
+    const placedKey = (rect: Rect) => {
+      // Hubspot's and the browser's place also send the area around a device width (a docked inspector goes there).
+      const around = el.closest("[data-inspector-area]")?.getBoundingClientRect();
+      return JSON.stringify([rect, zoom, around?.left, around?.width]);
+    };
+    const placeOnce = async (rect: Rect, force = false) => {
+      const key = placedKey(rect);
+      if (!force && key === lastPlaced) return;
+      lastPlaced = key;
+      try {
+        await place(rect, zoom);
+      } catch (e) {
+        lastPlaced = null;
+        throw e;
+      }
+    };
     const covered = () => {
       const r = el.getBoundingClientRect();
       // A popover holding the webview's own area (Proton Pass under the browser's toolbar) doesn't cover it.
@@ -138,6 +173,7 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
         if (!alive || !covered()) return;
         if (src) await showShot(src);
         if (!alive || !covered()) return dropShot();
+        lastPlaced = null;
         await hide();
         hidden = true;
       } finally {
@@ -165,7 +201,7 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
         win.clearTimeout(uncover);
         uncover = 0;
         const rect = placedRect(el);
-        void place(rect, zoom)
+        void placeOnce(rect, hidden)
           .then(() => {
             hidden = false;
             if (shot) void nextFrames(win, 3).then(() => !hidden && dropShot());
@@ -185,7 +221,7 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
         alphaOff = true;
         await setShown(false);
         if (!alive) return;
-        await place(rect, zoom);
+        await placeOnce(rect, true);
         if (!alive) return;
         await nextFrames(win, 2);
         await new Promise((r) => setTimeout(r, REVEAL_WAIT));
@@ -205,12 +241,19 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
       if (covered()) update();
       else void nextFrames(win, 2).then(() => !hidden && dropShot());
     };
+    // Placed again whatever the rectangle: the window's size or screen changed under the same page pixels.
+    const placeAgain = () => {
+      lastPlaced = null;
+      update();
+    };
     update();
     const resize = new ResizeObserver(update);
     resize.observe(el);
     // A narrower element centred in its parent (Hubspot's phone/tablet widths) moves without resizing.
     if (el.parentElement) resize.observe(el.parentElement);
-    win.addEventListener("resize", update);
+    win.addEventListener("resize", placeAgain);
+    win.addEventListener("focus", placeAgain);
+    const refresh = refreshEvery ? win.setInterval(placeAgain, refreshEvery) : 0;
     // Dialogs and menus portal into <body>: hide the webview while one covers it.
     // Our own picture going in or out isn't a reason to look again, nor are attribute changes outside overlays
     // (React's inline styles). An attribute record has no nodes, so up to Dec 2026 every one was skipped, and an
@@ -225,14 +268,16 @@ export function useWebviewPlacement(ref: RefObject<HTMLElement | null>, place: (
       alive = false;
       win.cancelAnimationFrame(frame);
       win.clearTimeout(uncover);
+      win.clearInterval(refresh);
       resize.disconnect();
       overlays.disconnect();
-      win.removeEventListener("resize", update);
+      win.removeEventListener("resize", placeAgain);
+      win.removeEventListener("focus", placeAgain);
       dropShot();
       // Left mid-reveal it would stay invisible: hidden (parked) and shown again for next time, in its turn.
       void hide(() => alphaOff).catch(showError);
     };
-  }, [ref, placeNow, hideNow, shownNow, zoom, label]);
+  }, [ref, placeNow, hideNow, shownNow, zoom, label, refreshEvery]);
 }
 
 const nextFrames = (win: Window, n: number) => new Promise<void>((done) => {

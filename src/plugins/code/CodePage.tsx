@@ -136,7 +136,8 @@ function CodeView({ onReconnect }: { onReconnect: () => Promise<void> }) {
   const ref = useRef<HTMLDivElement>(null);
   const zoom = useUI((s) => s.settings.zoom);
 
-  useWebviewPlacement(ref, placeCodeView, hideCodeView, "code");
+  // Every 5 s too: a place loads the page again when T3's server changed under it (code_view.rs `LOADED_FROM`).
+  useWebviewPlacement(ref, placeCodeView, hideCodeView, "code", { refreshEvery: 5000 });
 
   // A thread asked for (activity list, notification): once the webview exists.
   useEffect(() => {
