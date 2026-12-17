@@ -25,3 +25,13 @@ export const webviewHasFocus = (label: WebviewLabel): Promise<boolean> => (isTau
 
 /** Gives the keyboard back to a child webview (after a menu or notice covered it). */
 export const focusWebviewBack = (label: WebviewLabel): Promise<void> => (isTauri() ? invoke("webview_focus_back", { label }) : Promise.resolve());
+
+/** A hole cut out of a child webview (src-tauri/src/holes.rs): window points (CSS px × zoom) from the page's top left. */
+export type WebviewHole = { x: number; y: number; width: number; height: number; radius: number };
+
+/** Cuts the page's popups out of a child webview so they show through it, live (macOS; [] = whole again). */
+export const setWebviewHoles = (label: WebviewLabel, holes: WebviewHole[], viewport: number, dark: boolean | null): Promise<void> =>
+  isTauri() ? invoke("webview_holes", { label, holes, viewport, dark }) : Promise.resolve();
+
+/** Gives the keyboard to the page of the window that child webview is in (a menu over it). */
+export const focusWebviewPage = (label: WebviewLabel): Promise<void> => (isTauri() ? invoke("webview_focus_page", { label }) : Promise.resolve());
