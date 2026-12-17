@@ -1,6 +1,7 @@
 import jiraFavicon from "./favicon.png";
 import { SquareKanban, Ticket } from "lucide-react";
-import { useFolders } from "@/app/queries";
+import { queryClient, useFolders } from "@/app/queries";
+import { onRefresh } from "@/app/refresh";
 import { NavItem } from "@/components/NavItem";
 import { basename } from "@/lib/paths";
 import type { Plugin } from "../types";
@@ -63,7 +64,10 @@ export const jiraPlugin: Plugin = {
     const stopNotifications = startJiraNotifications();
     // Jira links open the ticket's page here.
     const stopLinks = startJiraLinks();
+    // The Overview's refresh: its lists are up to 5 minutes old otherwise.
+    const stopRefresh = onRefresh("jira", () => queryClient.invalidateQueries({ queryKey: ["jira"] }));
     return () => {
+      stopRefresh();
       stopLinks();
       stopNotifications();
     };

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { findWork, insertWork, listWork, pruneWork, updateWork } from "@/data/workLog";
 import { cleanWorkInput, periodBounds, type WorkDetail, type WorkEntry, type WorkInput } from "@/lib/workLog";
 import { presence } from "@/platform/presence";
+import { noteAppFocus } from "./appFocus";
 import { queryClient } from "./queries";
 
 /**
@@ -104,6 +105,7 @@ async function save(v: Visit) {
 async function tick() {
   if (!running) return;
   const p = await presence().catch(() => ({ idleSec: null, focused: document.hasFocus() }));
+  noteAppFocus(p.focused); // remote lists pause their timed refreshes while no Forgor window is focused (app/appFocus.ts)
   const now = Date.now();
   const idle = p.idleSec ?? 0;
   const away = idle >= IDLE_AFTER;

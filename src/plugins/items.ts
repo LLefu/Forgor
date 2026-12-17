@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { addRemoteQueries, queryClient } from "@/app/queries";
+import { addRemoteQueries, queryClient, REMOTE } from "@/app/queries";
 import { useUI } from "@/app/store";
 import { onDataChange } from "@/data/context";
 import { enabledPlugins } from "./host";
@@ -80,12 +80,12 @@ export async function listItems(plugins: Plugin[] = enabledPlugins()): Promise<I
   return out;
 }
 
-/** All enabled plugins' items, kept fresh (every minute, on focus, when folders change). */
+/** All enabled plugins' items, kept fresh (every 5 minutes while a Forgor window is focused, on focus, when folders change). */
 export function useItems(): ItemsResult & { isLoading: boolean; refresh: () => Promise<unknown> } {
   useUI((s) => s.settings.plugins); // re-render when plugins are switched on/off (a new list of plugins remounts the app)
   const ids = enabledPlugins()
     .filter((p) => p.items)
     .map((p) => p.id);
-  const q = useQuery({ queryKey: [KEY, ...ids], queryFn: () => listItems(), staleTime: 30_000, refetchInterval: 60_000, refetchOnWindowFocus: true });
+  const q = useQuery({ queryKey: [KEY, ...ids], queryFn: () => listItems(), ...REMOTE });
   return { items: q.data?.items ?? [], errors: q.data?.errors ?? [], isLoading: q.isLoading, refresh: q.refetch };
 }

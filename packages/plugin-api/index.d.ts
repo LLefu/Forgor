@@ -237,8 +237,9 @@ export interface QueryOptions<T> {
   enabled?: boolean;
   /** How long a result counts as fresh (ms). */
   staleTime?: number;
-  /** Refetch on a timer (ms), e.g. 5 * 60_000. */
+  /** Refetch on a timer (ms), e.g. 5 * 60_000. Paused while no Forgor window is focused (Forgor behind other apps or in the tray); background checks (notifications) belong in `start` with `fetchQuery`. */
   refetchInterval?: number;
+  /** Refetch a stale result when a Forgor window is focused again. */
   refetchOnWindowFocus?: boolean;
 }
 

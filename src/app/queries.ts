@@ -10,6 +10,13 @@ export const queryClient = new QueryClient({
   },
 });
 
+/**
+ * Remote lists (Jira tickets, pull requests, the items lists built from them): up to 5 minutes old, refreshed every
+ * 5 minutes while a Forgor window is focused (app/appFocus.ts pauses the timer otherwise) and on coming back.
+ */
+export const REMOTE_FRESH = 5 * 60_000;
+export const REMOTE = { staleTime: REMOTE_FRESH, refetchOnWindowFocus: true, refetchInterval: REMOTE_FRESH } as const;
+
 /** First parts of query keys that are remote (plugins add theirs, see plugins/types.ts `remoteQueries`). */
 const remoteQueries = new Set<string>();
 export function addRemoteQueries(roots: string[]) {

@@ -1,7 +1,7 @@
 import { useIsFetching, useQueries, useQuery, type Query } from "@tanstack/react-query";
 import { useUI, type PluginView } from "@/app/store";
 import { usePluginEnabled } from "../host";
-import { queryClient, useFolders } from "@/app/queries";
+import { queryClient, REMOTE, useFolders } from "@/app/queries";
 import type { Folder } from "@/data/types";
 import { jira, type JiraAccount } from "@/platform/jira";
 import {
@@ -68,8 +68,6 @@ export function parseIssueRef(ref: string): { key: string; site: string | null }
   const at = ref.indexOf("@");
   return at < 0 ? { key: ref, site: null } : { key: ref.slice(0, at), site: `https://${ref.slice(at + 1)}` };
 }
-
-const REMOTE = { staleTime: 60_000, refetchOnWindowFocus: true, refetchInterval: 5 * 60_000 } as const;
 
 function get<T>(account: JiraAccount, path: string) {
   return jira().get<T>(account, path);

@@ -1,4 +1,4 @@
-import { queryClient } from "@/app/queries";
+import { queryClient, REMOTE_FRESH } from "@/app/queries";
 import { listFolders } from "@/data/notes";
 import { issueUrl, priorityRank, type JiraIssue } from "@/lib/jira";
 import type { JiraAccount } from "@/platform/jira";
@@ -15,7 +15,7 @@ export async function myOpenIssues(): Promise<{ accounts: JiraAccount[]; folders
   const accounts = jiraAccounts();
   if (!accounts.length) return null;
   const [lists, folders] = await Promise.all([
-    Promise.allSettled(accounts.map((a) => queryClient.fetchQuery({ ...myIssuesQuery(a, false), staleTime: 60_000 }))),
+    Promise.allSettled(accounts.map((a) => queryClient.fetchQuery({ ...myIssuesQuery(a, false), staleTime: REMOTE_FRESH }))),
     listFolders(),
   ]);
   const failed = lists.filter((r): r is PromiseRejectedResult => r.status === "rejected");
@@ -29,7 +29,7 @@ export const folderForIssue = (folders: Folder[], i: JiraIssue, accounts = jiraA
 
 /** My tickets resolved in the last week; a failure here leaves them out instead of failing the whole list. */
 async function recentlyDone(account: JiraAccount): Promise<JiraIssue[]> {
-  return queryClient.fetchQuery({ ...myDoneIssuesQuery(account), staleTime: 60_000 }).catch((e) => {
+  return queryClient.fetchQuery({ ...myDoneIssuesQuery(account), staleTime: REMOTE_FRESH }).catch((e) => {
     console.warn("Jira: finished tickets couldn't be loaded:", e);
     return [];
   });

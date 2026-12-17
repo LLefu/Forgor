@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useIsFetching, useQueries, useQuery, type Query } from "@tanstack/react-query";
 import { useUI, type PluginView } from "@/app/store";
-import { queryClient, useFolders } from "@/app/queries";
+import { queryClient, REMOTE, useFolders } from "@/app/queries";
 import type { Folder } from "@/data/types";
 import { bitbucket, type BitbucketAccount } from "@/platform/bitbucket";
 import {
@@ -74,8 +74,6 @@ export function accountForRepo(repo: BitbucketRepoRef, accounts = bitbucketAccou
 
 /** The account a pull request was fetched with. */
 export const accountForPr = (pr: { me: string } | null | undefined, accounts = bitbucketAccounts()) => (pr ? (accounts.find((a) => a.uuid === pr.me) ?? null) : null);
-
-const REMOTE = { staleTime: 60_000, refetchOnWindowFocus: true, refetchInterval: 5 * 60_000 } as const;
 
 const get = <T,>(account: BitbucketAccount, path: string) => bitbucket().get<T>(account, path);
 

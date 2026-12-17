@@ -228,3 +228,22 @@ test("Overview 2.1.1: a Jira ticket without a client gets one by linking its pro
   await page.getByTestId("notice-action").click();
   await expect(internal.getByTestId("overview-row").filter({ hasText: key })).toHaveCount(0);
 });
+
+test("the Overview's refresh brings a new Jira ticket at once, though the lists are otherwise up to 5 minutes old", async ({ page }) => {
+  await page.goto("/");
+  await enablePlugin(page, "jira");
+  await page.getByTestId("jira-connect").click();
+  const d = page.getByTestId("jira-connect-dialog");
+  await d.getByLabel("Jira address").fill("acme");
+  await d.getByLabel("Email").fill("demo@example.com");
+  await d.getByLabel("API token").fill("secret-token");
+  await d.getByTestId("jira-connect-submit").click();
+  await expect(page.getByTestId("jira-account")).toContainText("Demo User");
+
+  await page.getByTestId("nav-overview").click();
+  const list = page.getByTestId("overview-list");
+  await expect(list.getByTestId("overview-row").filter({ hasText: /WEB-\d+/ }).first()).toBeVisible();
+  await page.evaluate(() => (window as unknown as { __wn: { fakeJira: { assign(k: string, s: string): void } } }).__wn.fakeJira.assign("WEB-990", "Freshly assigned ticket"));
+  await page.getByTestId("overview-refresh").click();
+  await expect(list.getByTestId("overview-row").filter({ hasText: "Freshly assigned ticket" })).toHaveCount(1);
+});

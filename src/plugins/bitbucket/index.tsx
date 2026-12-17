@@ -1,6 +1,7 @@
 import bitbucketFavicon from "./favicon.png";
 import { FolderGit2, GitPullRequest } from "lucide-react";
-import { useFolders } from "@/app/queries";
+import { queryClient, useFolders } from "@/app/queries";
+import { onRefresh } from "@/app/refresh";
 import { NavItem } from "@/components/NavItem";
 import { basename } from "@/lib/paths";
 import type { Plugin } from "../types";
@@ -53,7 +54,15 @@ export const bitbucketPlugin: Plugin = {
   folderSection: FolderBitbucket,
   remoteQueries: ["bitbucket"],
   notifications: BITBUCKET_NOTIFICATIONS,
-  start: startBitbucketNotifications,
+  start: () => {
+    const stopNotifications = startBitbucketNotifications();
+    // The Overview's refresh: its lists are up to 5 minutes old otherwise.
+    const stopRefresh = onRefresh("bitbucket", () => queryClient.invalidateQueries({ queryKey: ["bitbucket"] }));
+    return () => {
+      stopRefresh();
+      stopNotifications();
+    };
+  },
   chat: bitbucketChat,
   items: bitbucketItems,
   overviewAssign: bitbucketAssign,

@@ -1,4 +1,4 @@
-import { queryClient } from "@/app/queries";
+import { queryClient, REMOTE_FRESH } from "@/app/queries";
 import { listFolders } from "@/data/notes";
 import { approvedByMe, mergePullRequests, myReview, prRef, type PullRequest } from "@/lib/bitbucket";
 import type { BitbucketAccount } from "@/platform/bitbucket";
@@ -15,7 +15,8 @@ import {
   repoPullRequestsQuery,
 } from "./state";
 
-const STALE = 60_000;
+// Up to 5 minutes old (Slack/Gmail changes read the items again often): the Overview's refresh invalidates them first.
+const STALE = REMOTE_FRESH;
 
 /**
  * Open pull requests I opened or review (the lists' cached queries): in the

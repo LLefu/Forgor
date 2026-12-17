@@ -30,6 +30,7 @@ import { PluginRuntime } from "@/plugins/registry";
 import { WorkFocusProbe } from "@/features/workLog/FocusProbe";
 import { DownloadNotices } from "@/features/downloads/DownloadNotices";
 import { startWorkLog } from "./workLog";
+import { startAppFocus } from "./appFocus";
 import { startStoreChecks } from "@/plugins/store";
 import { PluginPanelView } from "@/plugins/views";
 import { Workspace } from "./Workspace";
@@ -89,6 +90,9 @@ export function Shell({ platform }: { platform: Platform }) {
 
   // The work log: what the tab in front is about while the user is at the computer (app/workLog.ts)
   useEffect(() => startWorkLog(), []);
+
+  // Timed refreshes of remote lists pause while no Forgor window is focused (app/appFocus.ts)
+  useEffect(() => startAppFocus(), []);
 
   // The main window becomes the current one when clicked or focused (an extra window does the same for itself: windows.tsx).
   useEffect(() => {

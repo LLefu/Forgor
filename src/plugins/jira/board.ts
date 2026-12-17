@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PluginView } from "@/app/store";
-import { queryClient } from "@/app/queries";
+import { queryClient, REMOTE } from "@/app/queries";
 import { jira, type JiraAccount } from "@/platform/jira";
 import {
   columnOf,
@@ -76,9 +76,7 @@ export function useBoard(board: JiraBoardRef | null) {
   return useQuery({
     queryKey: boardKey(account, board?.id),
     enabled: !!account && !!board,
-    staleTime: 60_000,
-    refetchOnWindowFocus: true,
-    refetchInterval: 5 * 60_000,
+    ...REMOTE,
     // While moves are on their way, a refresh (focus, timer, another change) would show them undone: keep what's shown, the last move refreshes it.
     queryFn: async () => (boardBusy(account!, board!.id) && queryClient.getQueryData<BoardData>(boardKey(account, board!.id))) || loadBoard(account!, board!.id),
   });

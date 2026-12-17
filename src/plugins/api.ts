@@ -239,7 +239,9 @@ export interface PluginQueryOptions<T> {
   queryFn: () => Promise<T>;
   enabled?: boolean;
   staleTime?: number;
+  /** Paused while no Forgor window is focused (app/appFocus.ts). */
   refetchInterval?: number;
+  /** When a Forgor window is focused again. */
   refetchOnWindowFocus?: boolean;
 }
 
