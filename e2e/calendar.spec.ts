@@ -15,6 +15,12 @@ type W = {
 const ME = "you@example.com";
 const MEET = "https://meet.google.com/abc-defg-hij";
 
+/**
+ * The tests' meetings sit hours around "now" and must all be today's: the page's clock starts at noon today (and runs
+ * on from there), so a run just after midnight or late in the evening doesn't push one onto another day.
+ */
+const atNoon = (page: Page) => page.clock.install({ time: new Date(new Date().setHours(12, 0, 0, 0)) });
+
 const setDay = (page: Page, events: Ev[]) =>
   page.evaluate(
     async ([me, list]) => {
@@ -26,6 +32,7 @@ const setDay = (page: Page, events: Ev[]) =>
   );
 
 test("Google Calendar: the meeting bar, today's meetings, Join and the Meet tab", async ({ page }) => {
+  await atNoon(page);
   await page.goto("/");
   await enablePlugin(page, "google-calendar");
   await page.getByTestId("calendar-add-account").click();
@@ -144,6 +151,7 @@ test("Google Calendar: the meeting bar, today's meetings, Join and the Meet tab"
 
 test("Google Calendar: a reminder before a meeting, with Join while Forgor is in front", async ({ page }) => {
   type R = W & { __wn: { fakeCalendar: { remind: null | (() => Promise<void>) }; notifications: { sent(): { title: string; body: string }[] } } };
+  await atNoon(page);
   await page.goto("/");
   await enablePlugin(page, "google-calendar");
   await page.getByTestId("calendar-add-account").click();
