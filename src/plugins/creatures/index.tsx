@@ -1,10 +1,12 @@
 import type { ComponentType } from "react";
+import { Download, Loader2 } from "lucide-react";
 import { useNavCompact } from "@/components/NavItem";
+import { cn } from "@/lib/utils";
 import type { Plugin } from "../types";
 import { BallIcon } from "./Ball";
 import { DexMoved } from "./DexMoved";
 import { GameSettings } from "./GameSettings";
-import { startGame, useGame } from "./game";
+import { installGameUpdate, startGame, useGame } from "./game";
 import { PLUGIN } from "./host";
 import { NAME, Name } from "./name";
 
@@ -17,13 +19,46 @@ function GamePage() {
   return <Page key={game.version} />;
 }
 
-/** The sidebar shelf (the team as one button, or "Play …" before a starter), drawn by the game. */
+/**
+ * "Update to …" above the team while a newer game version waits (the user's ask, 21 Dec 2026: the notice
+ * is easy to miss and Forgor has no top bar like the standalone app). Drawn by Forgor, not the game, so
+ * it works whatever game version runs. Collapsed sidebar: just the icon.
+ */
+function UpdatePill({ compact }: { compact: boolean }) {
+  const update = useGame((s) => s.update);
+  const busy = update.status === "downloading";
+  if (update.status !== "available" && !busy) return null;
+  const label = busy ? "Updating…" : `Update to ${update.version}`;
+  return (
+    <button
+      onClick={() => void installGameUpdate()}
+      disabled={busy}
+      title={busy ? `Downloading ${Name} ${update.version}` : `${Name} ${update.version} is out: update now (no restart)`}
+      aria-label={label}
+      className={cn(
+        "mb-1.5 flex items-center justify-center gap-1.5 rounded-md bg-primary text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-80",
+        compact ? "size-9" : "h-7 w-full px-2",
+      )}
+      data-testid="creatures-update-pill"
+    >
+      {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+      {!compact && label}
+    </button>
+  );
+}
+
+/** The sidebar shelf (the team as one button, or "Play …" before a starter), drawn by the game, with the update pill above it. */
 function SidebarShelf() {
   const compact = useNavCompact();
   const game = useGame((s) => s.game);
   if (!game) return null;
   const Team = game.SidebarTeam;
-  return <Team key={game.version} compact={compact} />;
+  return (
+    <>
+      <UpdatePill compact={compact} />
+      <Team key={game.version} compact={compact} />
+    </>
+  );
 }
 
 /**
