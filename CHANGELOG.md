@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 2.3.2 (2026-12-21)
+
 ### Changed
 - **Crinkle** (0.2.0) now gets game updates on its own, without a Forgor update: the game is shared with the standalone Crinkle app, so both always play the same version. Every 30 minutes Forgor looks for a new version; when there is one, a notice, a button above your team in the sidebar and the plugin's settings offer Update, which swaps the new version in right away (no restart). The plugin's settings also show which version you play and what's new. Your save, your team and your player stay as they are.
 
