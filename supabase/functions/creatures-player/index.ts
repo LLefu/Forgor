@@ -1,4 +1,4 @@
-// POST { id, name, number, battlesWon, duelsWon, caught, dexCaught, dexTotal, best }: a Crinkle
+// POST { id, name, number, battlesWon, duelsWon, caught, dexCaught, dexTotal, best, team? }: a Crinkle
 // player's stats for the player list (duels_won is the server's own: creatures-duel counts it). The first upload of an id answers with a player key; later
 // ones need it in the `x-player-key` header. Name and number never change after the first upload.
 import { admin, caller, json, limit, Refused, serve, sha256 } from "../_shared/store.ts";
@@ -27,6 +27,13 @@ function best(v: unknown) {
   return { speciesId, pokemonId, formId: id(b.formId, 1_000_000), gender, shiny: b.shiny === true, level, nickname };
 }
 
+/** The team: up to 6 creatures like `best`. Left out (older games): the stored team stays. */
+function team(v: unknown) {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length > 6) throw new Refused(400, "A team has up to 6 creatures.");
+  return v.map(best).filter((c) => c !== null);
+}
+
 serve(async (req) => {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const playerId = typeof body.id === "string" ? body.id.toLowerCase() : "";
@@ -40,6 +47,7 @@ serve(async (req) => {
     dex_caught: count(body.dexCaught, "dexCaught"),
     dex_total: count(body.dexTotal, "dexTotal"),
     best: best(body.best),
+    ...(body.team === undefined ? {} : { team: team(body.team) }),
     updated_at: new Date().toISOString(),
   };
 
