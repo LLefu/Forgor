@@ -38,8 +38,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: windows-latest
-            args: ""
+          # Windows: left out of the pipelines for now (release.yml).
           - platform: macos-latest
             args: "--target aarch64-apple-darwin"
     runs-on: ${{ matrix.platform }}

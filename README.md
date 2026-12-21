@@ -59,7 +59,7 @@ npm run dev           # browser-only version (in-memory demo data, no files)
 
 The npm scripts call Node entry files directly (`node node_modules/...`) because the `&` in this folder's name breaks Windows `.cmd` shims. For the same reason the `.msi` bundler (WiX) fails locally, so build the NSIS installer with `npm run tauri build -- --bundles nsis`. CI builds in a normal path and produces both.
 
-### Releases and updates (Windows + macOS)
+### Releases and updates (macOS)
 
 ```bash
 npm run release 0.2.0
@@ -68,7 +68,7 @@ npm run release 0.2.0
 This bumps the version in `package.json`, `tauri.conf.json` and `Cargo.toml`, commits, tags `v0.2.0` and pushes. The **Release** workflow then:
 
 1. creates a draft GitHub release,
-2. builds and signs the Windows installer and an Apple Silicon macOS `.dmg` into it (no Intel build),
+2. builds and signs an Apple Silicon macOS `.dmg` into it (no Intel build; Windows is left out of the pipelines for now, build it by hand),
 3. publishes the release together with `latest.json`, the file installed apps check.
 
 About 15 minutes later every installed copy shows "Update to 0.2.0".

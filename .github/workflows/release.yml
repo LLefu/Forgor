@@ -1,14 +1,16 @@
 name: Release
 
-# Builds the Windows installer (.exe / .msi) and the macOS app (.dmg, Apple
-# Silicon only: nobody uses an Intel Mac, and that halved the build), signs the update bundles and publishes a GitHub
+# Builds the macOS app (.dmg, Apple Silicon only: nobody uses an Intel Mac, and that halved the build), signs the update bundles and publishes a GitHub
 # release with latest.json. Installed apps then see it under Settings → Updates.
 #
 # Trigger: `npm run release 0.2.0` (bumps versions, commits, tags, pushes).
 # Needs repo secret TAURI_SIGNING_PRIVATE_KEY (contents of ~/.tauri/forgor.key),
 # and for macOS MACOS_CERTIFICATE / MACOS_CERTIFICATE_PASSWORD (see below).
 #
-# Flow: create a draft release → both platforms upload into it → publish.
+# Windows is left out of the pipelines (Dec 2026, the user's call): still unofficially supported,
+# built by hand (README), but no release, check or cache builds it.
+#
+# Flow: create a draft release → the macOS build uploads into it → publish.
 # The release only becomes "latest" (visible to the updater) once complete.
 on:
   push:
@@ -42,7 +44,7 @@ jobs:
                 "---",
                 "**Already installed?** Open Forgor → Settings → Updates → Install update.",
                 "",
-                "**New install:** Windows: download the `-setup.exe` and run it. macOS: download the `.dmg`; the app isn't signed, so the first time right-click the app → Open → Open.",
+                "**New install:** download the `.dmg`; the app isn't signed, so the first time right-click the app → Open → Open.",
               ].join("\n"),
               draft: true,
             });
@@ -54,8 +56,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: windows-latest
-            args: ""
+          # Windows: left out of the pipelines for now (see the top).
           - platform: macos-latest
             args: "--target aarch64-apple-darwin"
     runs-on: ${{ matrix.platform }}
