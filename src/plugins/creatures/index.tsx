@@ -1,33 +1,41 @@
-import { lazy, Suspense } from "react";
-import { BallIcon } from "./Ball";
+import type { ComponentType } from "react";
+import { useNavCompact } from "@/components/NavItem";
 import type { Plugin } from "../types";
+import { BallIcon } from "./Ball";
 import { DexMoved } from "./DexMoved";
-import { SidebarTeam } from "./SidebarTeam";
-import { startEncounters } from "./encounterState";
-import { startCollection } from "./collection";
-import { startPlayers } from "./players";
-import { startDuels } from "./duelState";
-import { startPageHistory } from "./history";
-import { PLUGIN } from "./state";
+import { GameSettings } from "./GameSettings";
+import { startGame, useGame } from "./game";
+import { PLUGIN } from "./host";
 import { NAME, Name } from "./name";
 
-// The page's UI (team, PC, Dex, bag, battles, trades…: ~800 KB) loads when the Crinkle page is first shown,
-// not at every start. What runs without the page (the sidebar shelf, `start`: drops, healing, duel and trade
-// requests) is imported above and stays in the app's own chunk.
-const GamePage = lazy(() => import("./GamePage").then((m) => ({ default: m.GamePage })));
+/** The running game's page, swapped (remounted) when an update replaces the game. */
+function GamePage() {
+  const game = useGame((s) => s.game);
+  const error = useGame((s) => s.error);
+  if (!game) return error ? <div className="flex size-full items-center justify-center p-6 text-sm text-destructive">{Name} didn't load: {error}</div> : <div className="size-full" />;
+  const Page = game.GamePage as ComponentType;
+  return <Page key={game.version} />;
+}
+
+/** The sidebar shelf (the team as one button, or "Play …" before a starter), drawn by the game. */
+function SidebarShelf() {
+  const compact = useNavCompact();
+  const game = useGame((s) => s.game);
+  if (!game) return null;
+  const Team = game.SidebarTeam;
+  return <Team key={game.version} compact={compact} />;
+}
 
 /**
- * Crinkle (plugin id `creatures`, working name): a crinkle-collecting game
- * driven by your work. Pages: Crinkle (starter choice, team of 6, PC
- * boxes) and the Dex (opened from it: every crinkle, move, ability and nature
- * the API has, with everything it says about them). The game reads any API in PokeAPI's v2
- * format (dex/format.ts); without one it uses the built-in starter set.
+ * Crinkle (plugin id `creatures`): a collecting game next to your work. Since 21 Dec 2026 the game
+ * itself is a signed bundle from its own repo (LLefu/crinkle), shared with the standalone Crinkle
+ * app and updated without a Forgor release (game.ts); this file is only how Forgor shows it.
  */
 export const creaturesPlugin: Plugin = {
   id: PLUGIN,
   name: Name,
   description: `A collecting game next to your work: wild ${NAME} arrive at 8:45, 12:00 and 16:30 on workdays. Choose a starter, battle and catch them, keep a team and a PC, trade and duel with other players, and browse the Dex.`,
-  version: "0.1.0",
+  version: "0.2.0",
   author: "Forgor",
   icon: BallIcon,
   builtIn: true,
@@ -36,24 +44,13 @@ export const creaturesPlugin: Plugin = {
   // TODO(after 21 Dec 2026): remove `listedFrom` here, in types.ts and PluginsPage.tsx (the user's ask).
   listedFrom: new Date(2026, 11, 21, 8, 30).getTime(),
   // No sidebar item: the shelf is the way in (the team as one button, or "Play crinkle").
-  sidebarShelf: SidebarTeam,
-  start: () => {
-    const stops = [startEncounters(), startCollection(), startPlayers(), startDuels(), startPageHistory()];
-    return () => stops.forEach((stop) => stop());
-  },
+  sidebarShelf: SidebarShelf,
+  settings: GameSettings,
+  start: startGame,
   notifications: [{ kind: "duel", label: "Duel challenges", hint: "Another player challenges you to a duel." }, { kind: "trade", label: "Trade requests", hint: "Another player wants to trade with you." }],
-  // The save refreshes itself (its writes never emitChange): a note's autosave mustn't read it again.
-  remoteQueries: [PLUGIN, "creatures-save"],
   pages: {
-    game: {
-      useTab: () => ({ label: Name, icon: BallIcon }),
-      component: () => (
-        <Suspense fallback={<div className="size-full" />}>
-          <GamePage />
-        </Suspense>
-      ),
-    },
-    // The Dex was its own tab until Dec 2026; it slides up on the Crinkle page now. A saved tab opens it there.
+    game: { useTab: () => ({ label: Name, icon: BallIcon }), component: GamePage },
+    // The Dex was its own tab until Dec 2026; it slides up on the Crinkle page now. A saved tab opens that page.
     dex: { useTab: () => ({ label: "Dex", icon: BallIcon }), component: () => <DexMoved /> },
   },
 };
