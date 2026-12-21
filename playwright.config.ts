@@ -20,6 +20,6 @@ export default defineConfig({
     url: `http://localhost:${port}`,
     reuseExistingServer: true,
     // The Crinkle game's name and data address: the defaults (never ~/.tauri/forgor-game.json).
-    env: { FORGOR_GAME_NAME: "", FORGOR_GAME_API: "" },
+    env: { FORGOR_GAME_NAME: "" },
   },
 });

@@ -8,9 +8,10 @@ import { homedir } from "node:os";
 
 const host = process.env.TAURI_DEV_HOST;
 
-// The Crinkle game's name and data address (src/plugins/creatures/name.ts), kept out of the
-// public repo: from the environment (GitHub secrets in release.yml; Playwright sets them empty),
-// else ~/.tauri/forgor-game.json ({ "FORGOR_GAME_NAME": "…", "FORGOR_GAME_API": "…" }).
+// The Crinkle game's name (src/plugins/creatures/name.ts), kept out of the public repo: from the
+// environment (a GitHub secret in release.yml; Playwright sets it empty), else
+// ~/.tauri/forgor-game.json ({ "FORGOR_GAME_NAME": "…" }). The game's data address is baked into the
+// game bundle (the crinkle repo), not into Forgor.
 const gameFile = path.join(homedir(), ".tauri", "forgor-game.json");
 const gameLocal: Record<string, unknown> = existsSync(gameFile) ? JSON.parse(readFileSync(gameFile, "utf8")) : {};
 const game = (key: string) => String(process.env[key] ?? gameLocal[key] ?? "");
@@ -26,7 +27,6 @@ export default defineConfig(({ command }) => ({
     // `tauri dev` keeps its notes in the repo (never in release builds).
     __DEV_VAULT__: JSON.stringify(command === "serve" ? path.resolve(import.meta.dirname, "dev-vault") : ""),
     __GAME_NAME__: JSON.stringify(game("FORGOR_GAME_NAME")),
-    __GAME_API__: JSON.stringify(game("FORGOR_GAME_API")),
   },
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "./src") },

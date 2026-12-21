@@ -37,3 +37,6 @@ src-tauri/adblock/gen/
 src-tauri/adblock/out/
 src-tauri/adblock/.build/
 src-tauri/adblock/.swiftpm/
+
+# The Crinkle game copy built into Forgor (scripts/fetch-game.mjs)
+public/crinkle-game/

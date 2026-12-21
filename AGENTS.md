@@ -33,7 +33,7 @@ This file is the **router**: it is always loaded. It holds the commands, the rul
 - **Child webviews** (`context/webviews.md`): never call a webview's `url()` (`windows::url_of`); reach a WKWebView through `windows::with_webview`, never `.with_webview` (Tauri's leaks a retain each call); look windows up with `get_window`, never `get_webview_window` (nothing once a child webview is in it); close with `windows::close_webview`, never `.close()`; anything a page opens outside goes through `app_links::elsewhere` / `outside::open_outside`, never `opener().open_url`; every builder adds the page-dialog script and `page_dialogs::attach`; only the HubSpot and Browser tabs get `.devtools(true)`.
 - **Security** (`context/security.md`): never add `fs:default`, `sql:allow-load` or `opener:allow-open-path` back; never use SQLite `ATTACH` / `VACUUM INTO`; plugins share the main page, so commands that reach secrets, files or other sites are narrow and Rust-only. Release builds never set `panic = "abort"` (`context/desktop.md`).
 - **Secrets never go in the repo** (it's public): the Gmail OAuth client, Exact's company IDs, the game's name and API address are compiled in from `~/.tauri/*` or GitHub secrets. Never read or print `~/.tauri/forgor-game.json`, tokens, cookies or `dev-secrets.json`.
-- **Crinkle** (`context/plugins/crinkle.md`): never put the original game's names, data, art or region names in the repo; visible text uses `name.ts`, never the name. It's self-contained: never exposed through the plugin API.
+- **Crinkle** (`context/plugins/crinkle.md`): the game's code lives in its own repo (LLefu/crinkle) and runs here as a signed bundle; change the game there, never here. Never put the original game's names, data, art or region names in this repo; visible text uses `name.ts`, never the name. It's self-contained: never exposed through the plugin API.
 - **Don't launch a bundled build** (its own WebKit store is signed out everywhere) without the user's OK, and never quit the installed Forgor or the running T3 server.
 
 ## Context map (when to pull what)
@@ -57,7 +57,7 @@ This file is the **router**: it is always loaded. It holds the commands, the rul
 | `context/work-log.md` | touching the work log, what counts as the user's time, or attributing time to folders |
 | `context/plugins/bitbucket.md` | touching the Bitbucket plugin (accounts, PRs, pipelines) |
 | `context/plugins/browser.md` | touching the Browser plugin or anything in browser_view.rs / browser_page.rs / adblock |
-| `context/plugins/crinkle.md` | touching the Crinkle game (save, Dex, battles, encounters, items, multiplayer) |
+| `context/plugins/crinkle.md` | touching the Crinkle plugin (loading/updating the game bundle, its host), the game's Supabase backend, or anything about the game (its code is in LLefu/crinkle) |
 | `context/plugins/exact.md` | touching the Exact plugin or its skill |
 | `context/plugins/gmail.md` | touching the Gmail tab, the Gmail API sync, its theme or Gmail todos |
 | `context/plugins/google-calendar.md` | touching the Calendar/Meet tabs, the meeting bar, reminders or shared Google accounts |

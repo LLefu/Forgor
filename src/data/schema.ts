@@ -171,7 +171,7 @@ export const MIGRATIONS: string[][] = [
     )`,
     `CREATE INDEX IF NOT EXISTS browser_visits_at ON browser_visits(at)`,
   ],
-  // v15: the Crinkle game's save (data/creatures.ts): one row per crinkle you own, with only what is its own
+  // v15: the Crinkle game's save (written by the game, now in the crinkle repo): one row per crinkle you own, with only what is its own
   // (what its species is comes from the game's API). `place` = team (slot 0–5, in order) or box (box n, slot 0–29).
   [
     `CREATE TABLE IF NOT EXISTS game_creatures (
@@ -222,6 +222,9 @@ export const MIGRATIONS: string[][] = [
   [`ALTER TABLE game_creatures ADD COLUMN known_moves TEXT`],
   // v24: a crinkle's running counts for evolutions (JSON: steps, damage, recoil, moves used, species beaten). Null = nothing yet.
   [`ALTER TABLE game_creatures ADD COLUMN tally TEXT`],
+  // v25: the newest Crinkle game version downloaded (plugins/creatures/game.ts): the signed package as JSON. The game's own
+  // tables are its own business from here on (its bundle migrates them, keyed plugin:creatures:schema_version in settings).
+  [`CREATE TABLE IF NOT EXISTS game_cache (id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT NOT NULL, package TEXT NOT NULL)`],
 ];
 
 export async function migrate(sql: SqlDriver): Promise<void> {
