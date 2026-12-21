@@ -6,9 +6,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 ## Unreleased
 
 ### Changed
-<!-- hidden -->
 - **Crinkle** (0.2.0) now gets game updates on its own, without a Forgor update: the game is shared with the standalone Crinkle app, so both always play the same version. Every 30 minutes Forgor looks for a new version; when there is one, a notice, a button above your team in the sidebar and the plugin's settings offer Update, which swaps the new version in right away (no restart). The plugin's settings also show which version you play and what's new. Your save, your team and your player stay as they are.
-<!-- /hidden -->
 
 ## 2.3.1 (2026-12-17)
 
@@ -23,7 +21,6 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 ## 2.3.0 (2026-12-17)
 
 ### Added
-<!-- hidden -->
 - **Crinkle** (new built-in plugin, off by default; Crinkle 0.1.0): a crinkle-collecting game that runs next to your work. Its crinkle come from an API in PokeAPI's v2 format that's built into Forgor, the same for every player (without one, a small built-in starter set).
   - Pick a starter, keep a team of six and a PC; drag crinkle between them. Every crinkle has its own gender and size (shown with its height and weight), its form (for crinkle that come in several), its own picture (female and shiny ones included), its original trainer (you name yourself when you choose your starter), the ball it lives in, and friendship: the crinkle leading your team grows friendlier while Forgor runs, and some crinkle evolve once they're friendly enough (some only by day or by night). The PC has boxes of 60 that fill the space next to your team: you start with a Main box, add more with + (and name them), and switch with the box picker; drag a crinkle onto a box to move it there. Your team shows in the sidebar as one button that opens Crinkle (before you pick a starter: a "Play crinkle" button); there's no separate sidebar item.
   - The Dex lists every crinkle, move, ability and nature of the API; it slides up over your team and PC, with what you pick in the side panel. Hover a move, ability or nature anywhere for its details, click it to open it in the Dex. It starts as your collection, like the games: crinkle you haven't met are blank, ones you've seen show their name, picture and types, and ones you've caught show everything; switch to All to see every crinkle.
@@ -52,7 +49,6 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
   - Back and forward (the arrows, the shortcuts, mouse buttons, swipes) now step through what you looked at on the Crinkle page before going to the page before.
   - The moves a crinkle learns by levelling up and its egg moves now come from one main-series game, the newest it appears in, never from a spin-off (with the API's full move lists, the last game listed was often one). A form that only appears in spin-offs learns its species' usual moves. Moves your crinkle already know stay as they are.
   - A crinkle's summary takes less room: moves come first and the stats fold away. A player's page shows their strongest crinkle's artwork, whether they're online, and Challenge and Trade side by side.
-<!-- /hidden -->
 - Proton Pass (1.1.0): the fill popup now works in the Slack, Gmail, Calendar, Meet, HubSpot and Keeper tabs too, not only in the Browser's: usernames, email addresses, passwords, one-time codes and passkeys, each only for the site the page is on. Switching Proton Pass on or off takes effect at once in tabs that are already open. While it's off, those pages sign in as before.
 - **Opening apps from web pages** (Browser 1.1.0): buttons like Zoom's "Launch meeting", Teams' "Open in app", Spotify, Figma or an editor's "Open in VS Code" did nothing in Forgor. Now Forgor asks first, like Chrome. In a browser tab a bar says "<site> wants to open <app>" with Open and Cancel, and a tick to always allow that site to open that app; the lock in the address bar shows those choices and takes them away again (in a private tab they last until Forgor quits). In Slack, Gmail, Calendar, Meet, T3 Code, Hubspot, Proton Pass and Keeper a small dialog asks the same (Cancel, Always allow <site>, Open); the sites you always allow are listed in Settings → General, where × asks again. When no app on your Mac opens that kind of link, a note says so.
 - Google Calendar (1.3.0): meeting reminders. Pick when in the plugin's settings (Remind me: when it starts, or 1, 2, 5, 10 or 15 minutes before; default 1 minute, or off). Only for meetings you're going to, never declined ones, and not for a call you're already in. With Forgor in front, the reminder also shows inside Forgor with a Join button. Switch "Meeting reminders" off on the plugin's card like any other notification.
@@ -63,9 +59,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 - Plugin API: a `useQuery` `refetchInterval` now pauses while no Forgor window is focused (Forgor behind other apps or in the tray), and `refetchOnWindowFocus` refetches when one is focused again. Checks that must keep running in the background (notifications) belong in `start` with `queryClient.fetchQuery`.
 - **New app icon**: an F made of the window's own panels (sidebar, top bar, a card), frosted glass with a soft light behind each one and the sidebar's three dots, in Forgor's new look. The menu bar icon fills its whole space (it kept the app icon's margin and looked small).
 - macOS builds are for Apple Silicon Macs only: Intel Macs are no longer supported.
-<!-- hidden -->
 - Forgor starts a little faster: Crinkle's game screen (team, PC, Dex, battles) loads the first time you open it instead of at every start. The sidebar team, wild crinkle arriving and duel or trade requests work as before without it.
-<!-- /hidden -->
 - Jira (1.10.0): links to a Jira ticket on a site you've connected open the ticket's page in Forgor (from notes, todos and the Overview, and from Slack and Gmail when Forgor is your default browser) instead of a web page.
 - Bitbucket (1.9.0): pipelines show each run's state with Stop or Rerun and a link to the run in Bitbucket, no longer its steps and logs (those are in Bitbucket). A running pipeline is checked every 15 seconds instead of 5.
 

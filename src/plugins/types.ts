@@ -23,8 +23,6 @@ export interface Plugin {
   favicon?: string;
   /** Shipped with the app (can be disabled, not removed). */
   builtIn?: boolean;
-  /** Built-in only: left out of the plugins page's Disabled list until this time (ms); once on, it's always listed. */
-  listedFrom?: number;
   /** Set on community plugins (installed in app data). */
   source?: "installed";
   /** Why it couldn't be loaded (it then contributes nothing). */
