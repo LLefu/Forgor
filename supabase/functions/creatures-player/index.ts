@@ -1,7 +1,10 @@
 // POST { id, name, number, battlesWon, duelsWon, caught, dexCaught, dexTotal, best, team? }: a Crinkle
 // player's stats for the player list (duels_won is the server's own: creatures-duel counts it). The first upload of an id answers with a player key; later
 // ones need it in the `x-player-key` header. Name and number never change after the first upload.
+// Newer games also send { save?, received? }: a private copy of the save for the admin panel, and the
+// gifts they've put in the bag; the answer has the gifts still waiting ({ gifts }).
 import { admin, caller, json, limit, Refused, serve, sha256 } from "../_shared/store.ts";
+import { readReceived, readSave } from "../_shared/creature-admin.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_COUNT = 10_000_000;
@@ -57,7 +60,21 @@ serve(async (req) => {
     if (!given || (await sha256(given)) !== key.key_hash) throw new Refused(403, "This player belongs to another computer.");
     const { error } = await db.from("creature_players").update(stats).eq("id", playerId);
     if (error) throw error;
-    return json({ ok: true });
+    const save = readSave(body.save);
+    if (save) {
+      const { error } = await db.from("creature_saves").upsert({ player_id: playerId, ...save, updated_at: new Date().toISOString() });
+      if (error) throw error;
+    }
+    const received = readReceived(body.received);
+    if (received.length) {
+      const { error } = await db.from("creature_gifts").update({ received_at: new Date().toISOString() }).eq("player_id", playerId).in("id", received).is("received_at", null);
+      if (error) throw error;
+    }
+    // Only games that know gifts get them (`received` is always there then).
+    if (!Array.isArray(body.received)) return json({ ok: true });
+    const { data: gifts, error: giftError } = await db.from("creature_gifts").select("id, coins, items, note").eq("player_id", playerId).is("received_at", null).order("created_at").limit(20);
+    if (giftError) throw giftError;
+    return json({ ok: true, gifts, saved: !!save });
   }
 
   const name = typeof body.name === "string" ? body.name.trim() : "";

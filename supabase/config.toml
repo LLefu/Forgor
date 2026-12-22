@@ -17,3 +17,6 @@ verify_jwt = false
 
 [functions.creatures-duel]
 verify_jwt = false
+
+[functions.creatures-admin]
+verify_jwt = false
