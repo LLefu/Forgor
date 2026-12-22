@@ -5,7 +5,7 @@ import { enablePlugin } from "./plugins";
 // things happen on the fake Jira and Bitbucket, then run the checks right away (normally every 5 minutes).
 type Wn = {
   __wn: {
-    notifications: { sent(): { title: string; body: string }[]; played(): string[]; check(): Promise<void> };
+    notifications: { sent(): { title: string; body: string }[]; played(): string[]; click(title: string): void; check(): Promise<void> };
     fakeJira: { assign(key: string, summary: string): void; comment(key: string, author: string, text: string): void };
     fakeBitbucket: { requestReview(repo: string, id: number, title: string): void };
   };
@@ -225,4 +225,55 @@ test("Jira comments: all of them, or only the ones that mention you", async ({ p
   await page.evaluate(() => (window as unknown as Wn).__wn.fakeJira.comment("WEB-12", "Sanne de Vries", "Another update"));
   await check(page);
   expect(await sent(page)).toEqual(["Sanne de Vries mentioned you on WEB-15", "Sanne de Vries commented on WEB-12"]);
+});
+
+test("macOS banners while Forgor is in front: a setting, instead of the notice inside Forgor", async ({ page }) => {
+  await setUp(page);
+  await check(page);
+  const assign = (key: string) => page.evaluate((k) => (window as unknown as Wn).__wn.fakeJira.assign(k, "Something"), key);
+  const inFront = () => page.evaluate(() => (window as unknown as { __wn: { notifications: { sent(): { inFront?: boolean }[] } } }).__wn.notifications.sent().map((n) => !!n.inFront));
+  const notice = (key: string) => page.getByTestId("notice").filter({ hasText: key });
+
+  // Off (the default): the notice, also while a web page in Forgor (Slack, Gmail) has the focus instead of Forgor's own page
+  await page.evaluate(() => {
+    document.hasFocus = () => false;
+    (window as unknown as { __wn: { fakePresence: { focused?: boolean } } }).__wn.fakePresence.focused = true;
+  });
+  await assign("WEB-40");
+  await check(page);
+  await expect(notice("WEB-40")).toBeVisible();
+
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-tab-notifications").click();
+  await page.getByTestId("notifications-in-front").click();
+  await assign("WEB-41");
+  await check(page);
+  expect(await sent(page)).toEqual(["Assigned to you: WEB-40", "Assigned to you: WEB-41"]);
+  expect(await inFront()).toEqual([false, true]);
+  await expect(notice("WEB-41")).toHaveCount(0);
+
+  // The test notification doesn't wait: no need to switch away
+  await page.getByTestId("notifications-test").click();
+  await expect.poll(() => sent(page), { timeout: 2000 }).toContain("Forgor");
+});
+
+test("clicking a desktop notification opens what it's about and marks it read; a summary opens the list", async ({ page }) => {
+  await setUp(page);
+  await check(page);
+  await page.evaluate(() => (window as unknown as Wn).__wn.fakeJira.assign("WEB-50", "Click me"));
+  await check(page);
+  await page.evaluate(() => (window as unknown as Wn).__wn.notifications.click("Assigned to you: WEB-50"));
+  await expect(page.getByRole("tab", { name: /WEB-50/ })).toBeVisible();
+  await expect(page.getByTestId("notifications-unread")).toHaveCount(0);
+
+  await page.evaluate(() => {
+    for (const n of [51, 52, 53, 54]) (window as unknown as Wn).__wn.fakeJira.assign(`WEB-${n}`, "One of many");
+  });
+  await check(page);
+  const summary = (await sent(page)).at(-1)!;
+  for (let i = 0; i < 2; i++) {
+    // Twice: a list that's open already stays open
+    await page.evaluate((t) => (window as unknown as Wn).__wn.notifications.click(t), summary);
+    await expect(page.getByTestId("notifications-panel")).toBeVisible();
+  }
 });

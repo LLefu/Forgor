@@ -285,50 +285,64 @@ function TrashRow() {
 function NotificationsRow() {
   const on = useUI((s) => s.settings.notificationsEnabled);
   const sound = useUI((s) => s.settings.notificationSound);
+  const inFront = useUI((s) => s.settings.notificationsInFront);
   const update = useUI((s) => s.updateSetting);
+  const banners = notifications().hiddenWhileInFront;
   const [tested, setTested] = useState<"waiting" | "sent" | "blocked" | null>(null);
   return (
-    <Row label="Notifications" hint="Desktop notifications, e.g. for new review requests or Jira comments, while Forgor runs (also in the tray). Choose which ones in each plugin's panel.">
-      <div className="flex flex-wrap items-center gap-3">
-        <Switch checked={on} onCheckedChange={(v) => void update("notificationsEnabled", v)} aria-label="Notifications" data-testid="notifications-enabled" />
-        <div className="flex items-center gap-1">
-          <Select<NotificationSound>
-            aria-label="Notification sound"
-            value={sound}
-            onChange={(v) => {
-              void update("notificationSound", v);
-              if (v !== "none") void notifications().playSound(v);
+    <>
+      <Row label="Notifications" hint="Desktop notifications, e.g. for new review requests or Jira comments, while Forgor runs (also in the tray). Choose which ones in each plugin's panel.">
+        <div className="flex flex-wrap items-center gap-3">
+          <Switch checked={on} onCheckedChange={(v) => void update("notificationsEnabled", v)} aria-label="Notifications" data-testid="notifications-enabled" />
+          <div className="flex items-center gap-1">
+            <Select<NotificationSound>
+              aria-label="Notification sound"
+              value={sound}
+              onChange={(v) => {
+                void update("notificationSound", v);
+                if (v !== "none") void notifications().playSound(v);
+              }}
+              options={[
+                { value: "chime", label: "Sound: Chime" },
+                { value: "ping", label: "Sound: Ping" },
+                { value: "pop", label: "Sound: Pop" },
+                { value: "none", label: "No sound" },
+              ]}
+            />
+            <Tooltip content="Play the sound">
+              <Button variant="ghost" size="icon" disabled={sound === "none"} onClick={() => void notifications().playSound(sound).catch((e) => showError(e, "Couldn't play the sound"))} aria-label="Play the sound" data-testid="notifications-play-sound">
+                <Play />
+              </Button>
+            </Tooltip>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!on || tested === "waiting"}
+            onClick={() => {
+              const send = () => void sendTestNotification().then((ok) => setTested(ok ? "sent" : "blocked"));
+              if (banners && inFront) return send();
+              // In 5 s: macOS shows no banner for the app in front, so there's time to switch away and see the real one.
+              setTested("waiting");
+              setTimeout(send, TEST_DELAY);
             }}
-            options={[
-              { value: "chime", label: "Sound: Chime" },
-              { value: "ping", label: "Sound: Ping" },
-              { value: "pop", label: "Sound: Pop" },
-              { value: "none", label: "No sound" },
-            ]}
-          />
-          <Tooltip content="Play the sound">
-            <Button variant="ghost" size="icon" disabled={sound === "none"} onClick={() => void notifications().playSound(sound).catch((e) => showError(e, "Couldn't play the sound"))} aria-label="Play the sound" data-testid="notifications-play-sound">
-              <Play />
-            </Button>
-          </Tooltip>
+            data-testid="notifications-test"
+          >
+            Send a test notification
+          </Button>
+          {tested === "waiting" && <span className="text-xs text-muted-foreground" data-testid="notifications-test-waiting">Switch to another app: it arrives in 5 seconds.</span>}
+          {tested === "blocked" && <span className="text-xs text-warning">Not allowed: turn on notifications for Forgor in your system settings.</span>}
+          {tested === "sent" && <span className="text-xs text-muted-foreground">Sent. Didn't see it? Check your system's notification settings for Forgor (and Focus / Do Not Disturb).</span>}
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!on || tested === "waiting"}
-          onClick={() => {
-            // In 5 s: macOS shows no banner for the app in front, so there's time to switch away and see the real one.
-            setTested("waiting");
-            setTimeout(() => void sendTestNotification().then((ok) => setTested(ok ? "sent" : "blocked")), TEST_DELAY);
-          }}
-          data-testid="notifications-test"
+      </Row>
+      {banners && (
+        <Row
+          label="Show macOS notifications while Forgor is in front"
+          hint="Banners from macOS itself, also while you work in Forgor, instead of Forgor's own notice in the corner. They follow your Mac's notification settings and Focus."
         >
-          Send a test notification
-        </Button>
-        {tested === "waiting" && <span className="text-xs text-muted-foreground" data-testid="notifications-test-waiting">Switch to another app: it arrives in 5 seconds.</span>}
-        {tested === "blocked" && <span className="text-xs text-warning">Not allowed: turn on notifications for Forgor in your system settings.</span>}
-        {tested === "sent" && <span className="text-xs text-muted-foreground">Sent. Didn't see it? Check your system's notification settings for Forgor (and Focus / Do Not Disturb).</span>}
-      </div>
-    </Row>
+          <Switch checked={inFront} disabled={!on} onCheckedChange={(v) => void update("notificationsInFront", v)} aria-label="Show macOS notifications while Forgor is in front" data-testid="notifications-in-front" />
+        </Row>
+      )}
+    </>
   );
 }

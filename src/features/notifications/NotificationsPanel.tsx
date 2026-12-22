@@ -18,23 +18,11 @@ import {
   markNotificationsSeen,
   setNotificationOn,
   useNotificationHistory,
-  type NotificationTarget,
 } from "@/app/notifications";
 import { getPlugin } from "@/plugins/registry";
 import { SafeIcon } from "@/plugins/SafeIcon";
-import { groupBySource, toRows, type NotificationRow, type TargetHost } from "./group";
-
-const host = (source: string): TargetHost => {
-  const plugin = getPlugin(source);
-  return { hasPanel: (n) => !!plugin?.panels?.[n], hasPage: (n) => !!plugin?.pages?.[n] };
-};
-
-/** Opens what a notification is about: its source's page (in a preview tab) and/or panel. */
-function openTarget(source: string, t: NotificationTarget) {
-  const ui = useUI.getState();
-  if (t.page) ui.setView({ kind: "plugin", plugin: source, page: t.page, ...(t.pageParam ? { param: t.pageParam } : {}) }, { preview: true });
-  if (t.panel && t.panelParam) ui.openPluginPanel({ plugin: source, panel: t.panel, param: t.panelParam, fromFolder: null });
-}
+import { groupBySource, toRows, type NotificationRow } from "./group";
+import { host, openTarget } from "./open";
 
 /**
  * Sidebar, next to Settings: the bell. A dot while there are notifications

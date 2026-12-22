@@ -192,6 +192,8 @@ export interface Settings {
   notificationsEnabled: boolean;
   /** Kinds of notifications switched off, as "plugin:kind" (a plugin's panel). */
   notificationsMuted: string[];
+  /** macOS: banners also while Forgor is the app in front, instead of the notice inside Forgor. */
+  notificationsInFront: boolean;
   /** The sound Forgor plays with a notification (src-tauri/src/sound.rs). */
   notificationSound: NotificationSound;
   /** The connected Bitbucket account; the API token itself is in the OS keychain. */

@@ -583,7 +583,8 @@ export function onWindowReveal(fn: (windowId: string) => void): () => void {
   revealers.add(fn);
   return () => revealers.delete(fn);
 }
-function reveal(windowId: string) {
+/** Brings a window to the front, also when it's the one in use by the page's account (a click on a desktop notification). */
+export function reveal(windowId: string) {
   const first = revealing === null;
   revealing = windowId;
   if (!first) return;

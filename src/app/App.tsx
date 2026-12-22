@@ -32,7 +32,7 @@ import { fakeDownloads } from "@/platform/downloads";
 import { fakeFavicon } from "@/platform/favicon";
 import { fakeBitbucket } from "@/platform/bitbucket";
 import { fakeOAuthState } from "@/platform/oauth";
-import { playedSounds, sentNotifications } from "@/platform/notifications";
+import { clickSentNotification, playedSounds, sentNotifications } from "@/platform/notifications";
 import { fakeLanguage } from "@/platform/language";
 import { checkNotificationsNow } from "./notifications";
 
@@ -81,6 +81,7 @@ export default function App() {
             notifications: {
               sent: sentNotifications,
               played: playedSounds,
+              click: clickSentNotification,
               /** Run the checks now, past the lists' one-minute cache. */
               check: async () => {
                 await queryClient.invalidateQueries({ queryKey: ["jira"] });

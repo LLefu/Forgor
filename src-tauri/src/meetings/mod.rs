@@ -192,13 +192,11 @@ fn watch_silence(app: AppHandle, id: String) {
             };
             if silent >= SILENCE_WARNING_SEC && !warned {
                 warned = true;
-                use tauri_plugin_notification::NotificationExt;
-                let _ = app
-                    .notification()
-                    .builder()
-                    .title("Still recording?")
-                    .body("Forgor hasn't heard anything for 10 minutes. Stop the recording from the tray icon or the quick menu if the meeting is over.")
-                    .show();
+                crate::notify::send(
+                    &app,
+                    "Still recording?",
+                    "Forgor hasn't heard anything for 10 minutes. Stop the recording from the tray icon or the quick menu if the meeting is over.",
+                );
             } else if silent < 60.0 {
                 warned = false;
             }

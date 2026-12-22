@@ -5,7 +5,12 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Added
+- macOS: **Show macOS notifications while Forgor is in front** (Settings → Notifications, off by default): banners from macOS itself, also while you work in Forgor, instead of Forgor's own notice in the corner.
+- macOS: clicking a notification opens what it's about, the same as clicking it in the bell's list: the Slack conversation, the mail, the ticket or the pull request. One that sums up several opens the list. This also works for plugins' notifications with an `open`.
+
 ### Fixed
+- macOS: with the Slack, Gmail or T3 Code tab in use, Forgor's own notice for a new notification shows again; until now nothing showed at all.
 - macOS: tabs in a window of their own no longer sit under the window buttons, and the sidebar's arrows keep clear of them too. Since 2.3.2 the styles of **Crinkle** (0.2.1) also changed spacing and other details in the rest of Forgor; they now only apply to the game.
 
 ## 2.3.2 (2026-12-21)

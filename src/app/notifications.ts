@@ -3,6 +3,7 @@ import { useUI } from "./store";
 import { ctx } from "@/data/context";
 import { getPluginValue, setPluginValue } from "@/data/pluginStorage";
 import { notifications, type DesktopNotification } from "@/platform/notifications";
+import { presence } from "@/platform/presence";
 import { showNotice } from "@/components/Toasts";
 
 /**
@@ -22,7 +23,7 @@ export interface NotifyItem {
   id: string;
   title: string;
   body: string;
-  /** What clicking it in the history opens (in the source plugin). */
+  /** What clicking it opens (in the source plugin): in the history, and on macOS the notification itself. */
   open?: NotificationTarget;
 }
 
@@ -154,15 +155,32 @@ async function sound() {
 }
 
 /**
- * Shows it on the desktop. macOS only puts it in Notification Center while
- * Forgor is the app in front, so then it's also shown inside the app.
+ * What a click on a desktop notification needs, sent along with it as text
+ * (features/notifications/open.ts reads it back, also after a restart).
+ * Without `entry` (a summary of several) it opens the notification list.
  */
-async function show(n: DesktopNotification, inApp: InApp = {}): Promise<boolean> {
-  const ok = await notifications().send(n);
-  // With an action (a meeting's Join), the notice shows on every system: clicks on the desktop
-  // notification aren't reported, so the notice is the only place that button can be.
-  if (!inApp.action && !(ok && notifications().hiddenWhileInFront)) return ok;
-  if (document.hasFocus()) showNotice(n.title, n.body, inApp.action ? { action: inApp.action, duration: inApp.actionFor } : undefined);
+export interface NotificationClick {
+  source: string;
+  /** Its history id. */
+  entry?: string;
+  open?: NotificationTarget;
+}
+
+/** A Forgor window is the one in use, also while a web page in it (Slack, Gmail, T3 Code…) has the focus instead of Forgor's own page. */
+const forgorInFront = async () => document.hasFocus() || !!(await presence().catch(() => null))?.focused;
+
+/**
+ * Shows it on the desktop. macOS only puts it in Notification Center while
+ * Forgor is the app in front, so then it's also shown inside the app, unless
+ * the user wants macOS's own banners there too (`notificationsInFront`).
+ */
+async function show(n: DesktopNotification, click: NotificationClick, inApp: InApp = {}): Promise<boolean> {
+  const inFront = notifications().hiddenWhileInFront && useUI.getState().settings.notificationsInFront;
+  const ok = await notifications().send({ title: n.title, body: n.body }, { inFront, click: JSON.stringify(click) });
+  // With an action (a meeting's Join), the notice shows on every system: the desktop
+  // notification has no button, so the notice is the only place for it.
+  if (!inApp.action && (!ok || inFront || !notifications().hiddenWhileInFront)) return ok;
+  if (await forgorInFront()) showNotice(n.title, n.body, inApp.action ? { action: inApp.action, duration: inApp.actionFor } : undefined);
   return ok;
 }
 
@@ -180,7 +198,7 @@ interface InApp {
 export async function notify(source: string, kind: string, n: DesktopNotification & { open?: NotificationTarget }, opts: { silent?: boolean } & InApp = {}): Promise<string | null> {
   if (!isNotificationOn(source, kind)) return null;
   const [id] = await record(source, kind, [n]);
-  if ((await show(n, opts)) && !opts.silent) await sound();
+  if ((await show(n, { source, entry: id, open: n.open }, opts)) && !opts.silent) await sound();
   return id;
 }
 
@@ -188,8 +206,8 @@ export async function notify(source: string, kind: string, n: DesktopNotificatio
 export async function sendTestNotification(): Promise<boolean> {
   lastSound = 0;
   const test = { title: "Forgor", body: "Notifications work." };
-  await record("app", "test", [test]);
-  const ok = await show(test);
+  const [entry] = await record("app", "test", [test]);
+  const ok = await show(test, { source: "app", entry });
   if (ok) await sound();
   return ok;
 }
@@ -235,9 +253,9 @@ export async function notifyMany(
   const ids = await record(source, kind, items);
   let shown = false;
   if (items.length > MAX_SINGLE) {
-    shown = await show(options.summary?.(items.length) ?? { title: `${items.length} new`, body: items.slice(0, MAX_SINGLE).map((i) => i.title).join("\n") });
+    shown = await show(options.summary?.(items.length) ?? { title: `${items.length} new`, body: items.slice(0, MAX_SINGLE).map((i) => i.title).join("\n") }, { source });
   } else {
-    for (const i of items) shown = (await show({ title: i.title, body: i.body })) || shown;
+    for (const [at, i] of items.entries()) shown = (await show(i, { source, entry: ids[at], open: i.open })) || shown;
   }
   if (shown && !options.silent) await sound();
   return ids;

@@ -20,6 +20,7 @@ mod browser_import;
 mod browser_page;
 mod reload_key;
 mod models;
+mod notify;
 mod oauth;
 mod outside;
 mod page_dialogs;
@@ -270,6 +271,8 @@ pub fn run() {
             bitbucket::bitbucket_send,
             bitbucket::bitbucket_pipeline_rerun,
             sound::play_sound,
+            notify::notification_show,
+            notify::notification_clicks,
             secrets::secret_get,
             secrets::secret_set,
             secrets::secret_delete,
@@ -433,6 +436,8 @@ pub fn run() {
             }
             #[cfg(debug_assertions)]
             gmail_view::dev_scripts(app.handle());
+            #[cfg(target_os = "macos")]
+            notify::start(app.handle());
             models::migrate_folders(app.handle());
             TrayIconBuilder::with_id("main-tray")
                 .icon(tray_icon(app.default_window_icon().unwrap()))

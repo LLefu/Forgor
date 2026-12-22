@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bitbucketAccounts: [],
   notificationsEnabled: true,
   notificationsMuted: [],
+  notificationsInFront: false,
   notificationSound: "chime",
   shortcuts: {},
   sidebarHidden: false,

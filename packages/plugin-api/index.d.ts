@@ -665,7 +665,7 @@ export interface NotifyItem {
   id: string;
   title: string;
   body: string;
-  /** What clicking it in the notification history (the bell) opens: one of this plugin's pages and/or panels. */
+  /** What clicking it opens, in the notification history (the bell) and on the macOS notification itself: one of this plugin's pages and/or panels. */
   open?: NotificationTarget;
 }
 
