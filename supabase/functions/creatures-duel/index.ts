@@ -31,13 +31,19 @@ interface Duel {
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
+/** Turns are kept this long; a trade's offers longer, so a game that was closed when it completed can still swap (the game looks back as far: doneTrades). */
+const KEEP_DUEL = 2 * 86_400_000;
+const KEEP_TRADE = 30 * 86_400_000;
+
 /** Pending ones past their time expire, silent active ones end without a winner; old turns go. */
 async function tidy(db: Db) {
   await db.from("creature_duels").update({ status: "expired", updated_at: new Date().toISOString() }).eq("status", "pending").lt("created_at", ago(PENDING_FOR));
   await db.from("creature_duels").update({ status: "done", updated_at: new Date().toISOString() }).eq("status", "active").eq("kind", "duel").lt("updated_at", ago(IDLE_FOR));
   await db.from("creature_duels").update({ status: "cancelled", updated_at: new Date().toISOString() }).eq("status", "active").eq("kind", "trade").lt("updated_at", ago(IDLE_FOR));
-  const { data: old } = await db.from("creature_duels").select("id").neq("status", "active").neq("status", "pending").lt("updated_at", ago(2 * 86_400_000)).limit(200);
-  if (old?.length) await db.from("creature_duel_events").delete().in("duel_id", old.map((d) => d.id));
+  for (const [kind, keep] of [["duel", KEEP_DUEL], ["trade", KEEP_TRADE]] as const) {
+    const { data: old } = await db.from("creature_duels").select("id").eq("kind", kind).neq("status", "active").neq("status", "pending").lt("updated_at", ago(keep)).limit(200);
+    if (old?.length) await db.from("creature_duel_events").delete().in("duel_id", old.map((d) => d.id));
+  }
 }
 
 async function duelOf(db: Db, id: unknown): Promise<Duel> {
