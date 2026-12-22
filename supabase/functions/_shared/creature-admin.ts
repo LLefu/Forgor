@@ -14,6 +14,9 @@ export const LIMITS = {
   wildBallPercent: [0, 100],
 } as const;
 export const PRICE_LIMITS = [10, 1_000_000] as const;
+/** The gym map's stops: a gym or a region's league, each hidden, locked or open. */
+const STOP = /^(gym|league)-\d{1,4}$/;
+const STOP_SETTINGS: readonly unknown[] = ["hidden", "locked", "open"];
 
 /** Checked game values, or the reason they're refused. */
 export function readSettings(v: unknown): { values: Record<string, unknown> } | { error: string } {
@@ -26,6 +29,14 @@ export function readSettings(v: unknown): { values: Record<string, unknown> } | 
       if (prices.length > 500) return { error: "That's too many prices." };
       for (const [name, price] of prices) if (!ITEM.test(name) || !int(price, ...PRICE_LIMITS)) return { error: `The price of "${name}" must be ${PRICE_LIMITS[0]} to ${PRICE_LIMITS[1]}.` };
       if (prices.length) values.prices = Object.fromEntries(prices);
+      continue;
+    }
+    if (key === "stops") {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return { error: "The gym map's stops aren't right." };
+      const stops = Object.entries(value);
+      if (stops.length > 500) return { error: "That's too many stops." };
+      for (const [stop, to] of stops) if (!STOP.test(stop) || !STOP_SETTINGS.includes(to)) return { error: `"${stop}" can't be set to that.` };
+      if (stops.length) values.stops = Object.fromEntries(stops);
       continue;
     }
     const limits = Object.hasOwn(LIMITS, key) ? LIMITS[key as keyof typeof LIMITS] : null;
