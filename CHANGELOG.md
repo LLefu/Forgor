@@ -11,6 +11,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ### Fixed
 - macOS: with the Slack, Gmail or T3 Code tab in use, Forgor's own notice for a new notification shows again; until now nothing showed at all.
+- **Jira** (1.10.1): images in comments show again when Jira sends them without a file name (pasted ones, for example), instead of "Attachment (open in Jira)". Images in a description are matched the same way, so they can't be mixed up.
+- **Jira** (1.10.1): "Open in Jira" opens Jira's own page when Forgor is your default browser: in a browser tab, or in your previous browser with the Browser plugin off. It opened the same ticket in Forgor again.
 - macOS: tabs in a window of their own no longer sit under the window buttons, and the sidebar's arrows keep clear of them too. Since 2.3.2 the styles of **Crinkle** (0.2.1) also changed spacing and other details in the rest of Forgor; they now only apply to the game.
 
 ## 2.3.2 (2026-12-21)

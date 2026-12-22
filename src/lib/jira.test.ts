@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adfText, avatarOf, columnOf, commentThreads, toComment, filterIssues, mentions, matchBoards, mediaAttachments, paths, sortIssues, toBoardColumns, toBoardSprints, toIssue, type JiraIssue } from "./jira";
+import { adfText, avatarOf, columnOf, commentThreads, toComment, filterIssues, mentions, matchBoards, mediaAttachments, mediaIds, paths, sortIssues, toBoardColumns, toBoardSprints, toIssue, type JiraIssue } from "./jira";
 
 const issue = (key: string, patch: Partial<JiraIssue> = {}): JiraIssue => ({
   key,
@@ -114,6 +114,21 @@ describe("jira", () => {
     expect(map.get(named)?.id).toBe("3");
     expect(map.get(unnamed)?.id).toBe("2");
     expect(mediaAttachments(doc, attachments, false).has(unnamed)).toBe(false);
+  });
+
+  it("finds a comment's images by media id, from Jira's HTML (the document has no file name)", () => {
+    // As real Jira sends it (Dec 2026), shortened.
+    const img = (id: string, media: string) =>
+      `<span class="image-wrap"><a id="${id}_thumb" href="/rest/api/3/attachment/content/${id}"><img src="https://x.atl-paas.net/rest/api/3/attachment/thumbnail/${id}" data-attachment-name="${id}.png" data-attachment-type="thumbnail" data-media-services-id="${media}" data-media-services-type="file" style="border: 0px solid black" /></a></span>`;
+    const ids = mediaIds(`<p>Which look?</p><p>${img("103992", "9e18-b")}</p><p>${img("103991", "eba4-a")}</p>`);
+    expect(ids).toEqual({ "9e18-b": "103992", "eba4-a": "103991" });
+    expect(mediaIds(undefined)).toEqual({});
+    const attachments = ["103991", "103992"].map((id) => ({ id, site: "", filename: `${id}.png`, mimeType: "image/png", size: 1 }));
+    const b = { type: "media", attrs: { id: "9e18-b", type: "file", collection: "" } };
+    const unknown = { type: "media", attrs: { id: "other" } };
+    const map = mediaAttachments({ type: "doc", content: [b, unknown] }, attachments, false, ids);
+    expect(map.get(b)?.id).toBe("103992");
+    expect(map.has(unknown)).toBe(false);
   });
 
   it("gets plain text from a document", () => {

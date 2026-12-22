@@ -72,8 +72,11 @@ test("overview: all my tickets, with search, filters and sorting; a ticket opens
   await page.getByLabel("Search tickets").fill("");
   await list.locator('[data-key="WEB-12"]').click();
   await expect(page.getByTestId("tab")).toHaveCount(tabs);
-  await expect(panel.getByTestId("jira-image")).toHaveAttribute("alt", "hero.svg");
-  await expect.poll(() => panel.getByTestId("jira-image").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(320);
+  const image = panel.getByTestId("issue-description").getByTestId("jira-image");
+  await expect(image).toHaveAttribute("alt", "hero.svg");
+  // In a comment too, where Jira gives no file name.
+  await expect(panel.getByTestId("issue-comments").getByTestId("jira-image")).toHaveAttribute("alt", "proposal.svg");
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(320);
   expect(errors).toEqual([]);
 });
 
@@ -583,4 +586,24 @@ test("the board can be changed: drag to a column, within one, between sprints, s
   await board.getByTestId("board-create-input").press("Enter");
   await expect(group("backlog").getByTestId("backlog-row")).toHaveText([/WEB-25/, /WEB-24/, /Plan the launch/]);
   expect(errors).toEqual([]);
+});
+
+test("Open in Jira with Forgor as the default browser: Jira's page in the browser, not the ticket's page again", async ({ page }) => {
+  await page.goto("/");
+  await connect(page);
+  type W = { __wn: { fakeDefaultBrowser: { isDefault: boolean; elsewhere: string[] }; fakeBrowser: { opened: string[] } } };
+  await page.evaluate(() => void ((window as unknown as W).__wn.fakeDefaultBrowser.isDefault = true));
+  const open = async () => {
+    await page.getByTestId("nav-jira").click();
+    await page.getByTestId("jira-list").locator('[data-key="WEB-15"]').click();
+    await page.getByTestId("open-in-jira").click();
+  };
+  // Without the Browser plugin: the browser that was the default before Forgor
+  await open();
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__wn.fakeDefaultBrowser.elsewhere)).toEqual([expect.stringMatching(/\/browse\/WEB-15$/)]);
+  // With it: a browser tab
+  await enablePlugin(page, "browser");
+  await open();
+  await expect(page.getByTestId("browser-page")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__wn.fakeBrowser.opened)).toContainEqual(expect.stringMatching(/\/browse\/WEB-15$/));
 });

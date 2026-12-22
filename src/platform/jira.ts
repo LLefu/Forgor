@@ -258,7 +258,7 @@ function fakeIssue(i: FakeIssue) {
           : i.key === "WEB-12"
           ? { ...doc(`Description of ${i.key}.`), content: [...doc(`Description of ${i.key}.`).content, { type: "mediaSingle", content: [{ type: "media", attrs: { id: "abc", type: "file", alt: "hero.svg" } }] }] }
           : doc(`Description of ${i.key}.`, "Steps to reproduce: open the page on a phone."),
-      attachment: i.key === "WEB-12" ? [{ id: "10001", filename: "hero.svg", mimeType: "image/svg+xml", size: 300 }] : [],
+      attachment: i.key === "WEB-12" ? [{ id: "10001", filename: "hero.svg", mimeType: "image/svg+xml", size: 300 }, { id: "10002", filename: "proposal.svg", mimeType: "image/svg+xml", size: 300 }] : [],
     },
   };
 }
@@ -437,6 +437,19 @@ function fakeBackend(): JiraBackend {
       if ((m = /^\/rest\/api\/3\/issue\/([\w-]+)\/comment$/.exec(p))) {
         const comments = withEdits(m[1], [
             { id: "1", author: person("Sanne de Vries"), created: "2026-10-11T09:00:00.000+0200", updated: "2026-10-11T09:00:00.000+0200", body: doc("Can you look at this before Friday?") },
+            // Like real Jira: a pasted image has no file name in the document, only a media id; the HTML has the attachment.
+            ...(m[1] === "WEB-12"
+              ? [{
+                  id: "3",
+                  author: person("Sanne de Vries"),
+                  created: "2026-10-11T09:30:00.000+0200",
+                  updated: "2026-10-11T09:30:00.000+0200",
+                  body: { ...doc(""), content: [{ type: "mediaSingle", attrs: { layout: "center" }, content: [{ type: "media", attrs: { id: "media-2", type: "file", collection: "" } }] }] },
+                  ...(q.get("expand") === "renderedBody"
+                    ? { renderedBody: `<p><img src="https://acme.atlassian.net/rest/api/3/attachment/thumbnail/10002" data-attachment-name="proposal.svg" data-media-services-id="media-2" data-media-services-type="file" /></p>` }
+                    : {}),
+                }]
+              : []),
             { id: "2", author: ME, created: "2026-10-12T10:00:00.000+0200", updated: "2026-10-12T10:00:00.000+0200", body: doc(`On it. ${m[1]} is next.`), parentId: 1 },
             ...(EXTRA_COMMENTS.get(m[1]) ?? []),
         ]);

@@ -1,8 +1,9 @@
 import { createContext, useContext, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Loader2, Paperclip } from "lucide-react";
-import { mediaAttachments, type AdfNode, type JiraAttachment } from "@/lib/jira";
+import { mediaAttachments, type AdfNode, type JiraAttachment, type MediaIds } from "@/lib/jira";
 import { useAttachmentUrl } from "./state";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { openWebPage } from "@/app/links";
 import { openExternal } from "@/platform/os";
 import { LinkText } from "@/components/LinkText";
 import { format } from "date-fns";
@@ -19,14 +20,17 @@ export function JiraDoc({
   issueUrl,
   attachments = [],
   fallbackInOrder = false,
+  mediaIds,
 }: {
   doc: AdfNode | null;
   issueUrl?: string;
   attachments?: JiraAttachment[];
   /** Images without a file name take the ticket's image attachments in order (the description only). */
   fallbackInOrder?: boolean;
+  /** The images' attachments by media id (the ticket's or the comment's). */
+  mediaIds?: MediaIds;
 }) {
-  const media = useMemo(() => mediaAttachments(doc, attachments, fallbackInOrder), [doc, attachments, fallbackInOrder]);
+  const media = useMemo(() => mediaAttachments(doc, attachments, fallbackInOrder, mediaIds), [doc, attachments, fallbackInOrder, mediaIds]);
   if (!doc?.content?.length) return <p className="text-sm text-muted-foreground">No description.</p>;
   return (
     <MediaContext.Provider value={media}>
@@ -116,13 +120,13 @@ function JiraImage({ attachment, node, fallback }: { attachment: JiraAttachment;
 
 const safeUrl = (url: unknown) => (typeof url === "string" && /^(https?:|mailto:)/i.test(url) ? url : null);
 
-function Link({ href, children }: { href: string; children: ReactNode }) {
+function Link({ href, open = openExternal, children }: { href: string; open?: (href: string) => Promise<void>; children: ReactNode }) {
   return (
     <a
       href={href}
       onClick={(e) => {
         e.preventDefault();
-        void openExternal(href);
+        void open(href);
       }}
       className="text-primary underline underline-offset-2"
     >
@@ -280,7 +284,7 @@ function Media({ node, issueUrl }: { node: AdfNode; issueUrl?: string }) {
       {issueUrl && " (open in Jira)"}
     </span>
   );
-  const link = issueUrl ? <Link href={issueUrl}>{chip}</Link> : chip;
+  const link = issueUrl ? <Link href={issueUrl} open={openWebPage}>{chip}</Link> : chip;
   if (attachment?.mimeType.startsWith("image/")) return <JiraImage attachment={attachment} node={node} fallback={link} />;
   return link;
 }

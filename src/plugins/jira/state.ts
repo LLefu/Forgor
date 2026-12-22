@@ -260,7 +260,7 @@ export function commentsQuery(account: JiraAccount, key: string) {
   return {
     queryKey: ["jira", accountId(account), "comments", key],
     queryFn: async (): Promise<JiraComment[]> => {
-      const r = await get<{ comments: { id: string; author?: unknown; created?: string; body?: unknown }[] }>(account, paths.comments(key));
+      const r = await get<{ comments: { id: string; author?: unknown; created?: string; body?: unknown; renderedBody?: unknown }[] }>(account, paths.comments(key, true));
       return r.comments.map(toComment);
     },
   };

@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { adfSchema as s, adfToDoc, docToAdf } from "@/lib/adfDoc";
-import { mediaAttachments, type AdfNode, type JiraAttachment, type JiraIssue } from "@/lib/jira";
+import { mediaAttachments, type AdfNode, type JiraAttachment, type JiraIssue, type MediaIds } from "@/lib/jira";
 import { shortcutLabel } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { JiraDocNode } from "./JiraDoc";
@@ -83,10 +83,12 @@ export const JiraEditor = forwardRef<
     allowEmpty?: boolean;
     /** Images without a file name take the ticket's image attachments in order (the description). */
     fallbackInOrder?: boolean;
+    /** The starting document's images by media id (the ticket's or the comment's). */
+    mediaIds?: MediaIds;
     autoFocus?: boolean;
     testId?: string;
   }
->(function JiraEditor({ issue, issueUrl, initial, onSubmit, onCancel, placeholder, submitLabel = "Save", busy = false, allowEmpty = false, fallbackInOrder = false, autoFocus, testId }, ref) {
+>(function JiraEditor({ issue, issueUrl, initial, onSubmit, onCancel, placeholder, submitLabel = "Save", busy = false, allowEmpty = false, fallbackInOrder = false, mediaIds, autoFocus, testId }, ref) {
   const mount = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -103,7 +105,7 @@ export const JiraEditor = forwardRef<
   live.current.busy = busy;
   live.current.allowEmpty = allowEmpty;
 
-  const media = useMemo(() => mediaAttachments(initial, issue.attachments ?? [], fallbackInOrder), [initial, issue.attachments, fallbackInOrder]);
+  const media = useMemo(() => mediaAttachments(initial, issue.attachments ?? [], fallbackInOrder, mediaIds), [initial, issue.attachments, fallbackInOrder, mediaIds]);
 
   const submit = () => {
     const view = viewRef.current;

@@ -1,4 +1,5 @@
 import { openExternal, openLinksWindow } from "@/platform/os";
+import { defaultBrowserStatus, openLinkElsewhere } from "@/platform/defaultBrowser";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { linkify } from "@/components/LinkText";
 import type { Todo } from "@/data/types";
@@ -56,6 +57,22 @@ export async function openLink(href: string): Promise<void> {
   const opener = linkOpenerFor(href);
   if (opener) return opener.open(href);
   return openExternal(href);
+}
+
+/**
+ * "Open in Jira": the web page itself, never a plugin's own page for it. With
+ * Forgor as the default browser `openExternal` comes back as a link from
+ * another app, which the Jira plugin then opened as the ticket already on
+ * screen. So then: a browser tab (the Browser plugin), else the browser that
+ * was the default before Forgor.
+ */
+export async function openWebPage(href: string): Promise<void> {
+  const isDefault = await defaultBrowserStatus().then((s) => s.isDefault, () => false);
+  if (!isDefault) return openExternal(href);
+  const how = { newTab: true };
+  const url = new URL(href);
+  const browser = useUI.getState().settings.linksInForgor ? [...lastOpeners].map((id) => openers.get(id)).find((o) => o?.matches(url, how)) : undefined;
+  return browser ? browser.open(href, how) : openLinkElsewhere(href);
 }
 
 /**

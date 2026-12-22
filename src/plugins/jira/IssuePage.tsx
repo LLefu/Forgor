@@ -35,7 +35,7 @@ import { Avatar, CollapsedCompose, Section } from "@/components/Compose";
 import { showError } from "@/components/Toasts";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { FolderLabel } from "@/features/folder/folderColors";
-import { openExternal } from "@/platform/os";
+import { openWebPage } from "@/app/links";
 import { friendlyDate, todayStr } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { JiraDoc } from "./JiraDoc";
@@ -83,7 +83,7 @@ export function IssuePage({ param: ref }: { param: string }) {
           </Tooltip>
           {url && <CopyLinkButton url={url} testId="issue-copy-link" />}
           {url && (
-            <Button size="sm" variant="ghost" onClick={() => void openExternal(url)} data-testid="open-in-jira">
+            <Button size="sm" variant="ghost" onClick={() => void openWebPage(url)} data-testid="open-in-jira">
               <ExternalLink /> Open in Jira
             </Button>
           )}
@@ -213,6 +213,7 @@ function Description({ issue, url, editable }: { issue: JiraIssue; url?: string;
           issue={issue}
           issueUrl={url}
           initial={issue.description}
+          mediaIds={issue.mediaIds}
           onSubmit={(doc) => void save(doc)}
           onCancel={() => setEditing(false)}
           placeholder="Add a description…"
@@ -224,7 +225,7 @@ function Description({ issue, url, editable }: { issue: JiraIssue; url?: string;
         />
       ) : (
         <div data-testid="issue-description" onDoubleClick={() => editable && setEditing(true)}>
-          <JiraDoc doc={issue.description} issueUrl={url} attachments={issue.attachments} fallbackInOrder />
+          <JiraDoc doc={issue.description} issueUrl={url} attachments={issue.attachments} mediaIds={issue.mediaIds} fallbackInOrder />
         </div>
       )}
     </Section>
@@ -370,6 +371,7 @@ function CommentItem({ issue, url, comment: c, mine, onReply }: { issue: JiraIss
             issue={issue}
             issueUrl={url}
             initial={c.body}
+            mediaIds={c.mediaIds}
             onSubmit={(doc) => void save(doc)}
             onCancel={() => setEditing(false)}
             placeholder="Edit the comment…"
@@ -379,7 +381,7 @@ function CommentItem({ issue, url, comment: c, mine, onReply }: { issue: JiraIss
           />
         ) : (
           <>
-            <JiraDoc doc={c.body} issueUrl={url} attachments={issue.attachments} />
+            <JiraDoc doc={c.body} issueUrl={url} attachments={issue.attachments} mediaIds={c.mediaIds} />
             <div className="flex gap-1">
               <button className={action} onClick={onReply} data-testid="issue-comment-reply">
                 <Reply className="size-3.5" /> Reply

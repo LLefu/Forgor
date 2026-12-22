@@ -30,7 +30,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/menu";
-import { openExternal } from "@/platform/os";
+import { openWebPage } from "@/app/links";
 import type { JiraAccount } from "@/platform/jira";
 import { basename } from "@/lib/paths";
 import { cn } from "@/lib/utils";
@@ -162,7 +162,7 @@ export function JiraBoardPage({ folderId }: { folderId: string }) {
             </Button>
           </Tooltip>
           {board && account && (
-            <Button size="sm" variant="ghost" onClick={() => void openExternal(boardUrl(account.site, board.id))}>
+            <Button size="sm" variant="ghost" onClick={() => void openWebPage(boardUrl(account.site, board.id))}>
               <ExternalLink /> Open in Jira
             </Button>
           )}
@@ -486,7 +486,7 @@ function IssueMenu({ issue, list, children }: { issue: JiraIssue; list: string[]
         {keys.length === 1 && (
           <>
             <ContextMenuSeparator />
-            <ContextMenuItem onSelect={() => void openExternal(issueUrl(issue.site, issue.key))}>
+            <ContextMenuItem onSelect={() => void openWebPage(issueUrl(issue.site, issue.key))}>
               <ExternalLink /> Open in Jira
             </ContextMenuItem>
           </>

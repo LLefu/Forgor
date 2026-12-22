@@ -38,6 +38,8 @@ export interface JiraIssue {
   description: AdfNode | null;
   /** Files on the ticket (detail view); images in the description and comments are among them. */
   attachments: JiraAttachment[];
+  /** The description's images and files (`mediaIds`; detail view). */
+  mediaIds?: MediaIds;
   /** The sprint it's in (detail view, when the site has sprints): the open one, else the last. */
   sprint: JiraSprint | null;
 }
@@ -98,6 +100,8 @@ export interface JiraComment {
   /** A reply: the comment it answers (Jira's `parentId`, not in its documented API but sent since 2025). */
   parentId: string | null;
   body: AdfNode | null;
+  /** The body's images and files (`mediaIds`). */
+  mediaIds?: MediaIds;
 }
 
 /** A board linked to a folder (stored on the folder). */
@@ -199,8 +203,9 @@ export const paths = {
     `/rest/agile/1.0/board/${boardId}/issue?maxResults=100&fields=${LIST_FIELDS}&jql=${enc(withDone ? MY_RECENT_JQL : MY_OPEN_JQL)}`,
   search: (jql: string, nextPageToken?: string) =>
     `/rest/api/3/search/jql?maxResults=100&fields=${LIST_FIELDS}&jql=${enc(jql)}${nextPageToken ? `&nextPageToken=${enc(nextPageToken)}` : ""}`,
-  issue: (key: string, sprintField?: string | null) => `/rest/api/3/issue/${enc(key)}?fields=${DETAIL_FIELDS}${sprintField ? `,${sprintField}` : ""}`,
-  comments: (key: string) => `/rest/api/3/issue/${enc(key)}/comment?orderBy=created&maxResults=100`,
+  issue: (key: string, sprintField?: string | null) => `/rest/api/3/issue/${enc(key)}?fields=${DETAIL_FIELDS}${sprintField ? `,${sprintField}` : ""}&expand=renderedFields`,
+  /** `rendered`: with Jira's HTML too, only to find the images' attachments (`mediaIds`). */
+  comments: (key: string, rendered = false) => `/rest/api/3/issue/${enc(key)}/comment?orderBy=created&maxResults=100${rendered ? "&expand=renderedBody" : ""}`,
   fields: () => "/rest/api/3/field",
   transitions: (key: string) => `/rest/api/3/issue/${enc(key)}/transitions`,
   editMeta: (key: string) => `/rest/api/3/issue/${enc(key)}/editmeta`,
@@ -232,7 +237,7 @@ export const paths = {
   issueTypes: (projectKey: string) => `/rest/api/3/issue/createmeta/${enc(projectKey)}/issuetypes?maxResults=50`,
 };
 
-type Raw = { key: string; fields: Record<string, unknown> };
+type Raw = { key: string; fields: Record<string, unknown>; renderedFields?: { description?: unknown } };
 const name = (v: unknown): string | null => ((v as { name?: string; displayName?: string } | null)?.displayName ?? (v as { name?: string } | null)?.name) || null;
 
 /** A Jira user's picture: the 48 px one, https only. */
@@ -321,18 +326,39 @@ export function toIssue(raw: Raw, site = "", sprintField?: string | null): JiraI
           size: a.size ?? 0,
         }))
       : [],
+    mediaIds: mediaIds(raw.renderedFields?.description),
     sprint: sprintField ? toSprint(f[sprintField]) : null,
   };
 }
 
 const MEDIA = new Set(["media", "mediaInline"]);
 
+/** Attachment ids by media-service id. */
+export type MediaIds = Record<string, string>;
+
 /**
- * Which attachment each media node in a document shows. ADF only has a
- * media-service id there, not the attachment id, so match by file name (`alt`);
- * images without one take the remaining image attachments in order.
+ * Which attachment each media-service id is, read from Jira's rendered HTML:
+ * its tags carry both, the document (ADF) only the media id. The HTML is only
+ * searched, never shown.
  */
-export function mediaAttachments(doc: AdfNode | null, attachments: JiraAttachment[], fallbackInOrder: boolean): Map<AdfNode, JiraAttachment> {
+export function mediaIds(html: unknown): MediaIds {
+  const ids: MediaIds = {};
+  if (typeof html !== "string") return ids;
+  for (const [tag] of html.matchAll(/<[a-z][^>]*\bdata-media-services-id="[^>]*>/gi)) {
+    const media = /\bdata-media-services-id="([^"]+)"/i.exec(tag)?.[1];
+    const attachment = /\/attachment\/(?:content|thumbnail)\/(\d+)/.exec(tag)?.[1];
+    if (media && attachment) ids[media] = attachment;
+  }
+  return ids;
+}
+
+/**
+ * Which attachment each media node in a document shows: by its media id where
+ * Jira's HTML told (`ids`), else by file name (`alt`, often missing: pasted
+ * and API-made images have none); with `fallbackInOrder` the images left take
+ * the remaining image attachments in order.
+ */
+export function mediaAttachments(doc: AdfNode | null, attachments: JiraAttachment[], fallbackInOrder: boolean, ids: MediaIds = {}): Map<AdfNode, JiraAttachment> {
   const nodes: AdfNode[] = [];
   const walk = (n: AdfNode) => {
     if (MEDIA.has(n.type)) nodes.push(n);
@@ -341,13 +367,18 @@ export function mediaAttachments(doc: AdfNode | null, attachments: JiraAttachmen
   if (doc) walk(doc);
   const result = new Map<AdfNode, JiraAttachment>();
   const used = new Set<string>();
+  const match = (n: AdfNode, a: JiraAttachment | undefined) => {
+    if (!a) return;
+    result.set(n, a);
+    used.add(a.id);
+  };
+  for (const n of nodes) {
+    const id = ids[String(n.attrs?.id ?? "")];
+    if (id) match(n, attachments.find((a) => a.id === id));
+  }
   for (const n of nodes) {
     const name = String(n.attrs?.alt ?? n.attrs?.__fileName ?? "");
-    const match = name && attachments.find((a) => a.filename === name && !used.has(a.id));
-    if (match) {
-      result.set(n, match);
-      used.add(match.id);
-    }
+    if (name && !result.has(n)) match(n, attachments.find((a) => a.filename === name && !used.has(a.id)));
   }
   if (fallbackInOrder) {
     const images = attachments.filter((a) => a.mimeType.startsWith("image/") && !used.has(a.id));
@@ -356,7 +387,7 @@ export function mediaAttachments(doc: AdfNode | null, attachments: JiraAttachmen
   return result;
 }
 
-export function toComment(raw: { id: string; author?: unknown; created?: string; updated?: string; body?: unknown; parentId?: unknown }): JiraComment {
+export function toComment(raw: { id: string; author?: unknown; created?: string; updated?: string; body?: unknown; renderedBody?: unknown; parentId?: unknown }): JiraComment {
   return {
     id: raw.id,
     author: name(raw.author) ?? "Unknown",
@@ -366,6 +397,7 @@ export function toComment(raw: { id: string; author?: unknown; created?: string;
     // Jira sets updated a few ms after created on a new comment.
     edited: !!raw.updated && !!raw.created && Date.parse(raw.updated) - Date.parse(raw.created) > 5000,
     body: (raw.body as AdfNode | null) ?? null,
+    mediaIds: mediaIds(raw.renderedBody),
     parentId: typeof raw.parentId === "number" || (typeof raw.parentId === "string" && raw.parentId) ? String(raw.parentId) : null,
   };
 }
