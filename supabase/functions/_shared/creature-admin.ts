@@ -6,7 +6,11 @@ const ITEM = /^[a-z0-9-]{1,60}$/;
 
 /** The game values the panel can change, with their limits (the game checks the same: game/plugins/creatures/game/settings.ts). */
 export const LIMITS = {
+  /** Games up to 0.5.1: one number for every drop. */
   encountersPerDrop: [1, 15],
+  morningDrop: [1, 15],
+  middayDrop: [1, 15],
+  eveningDrop: [1, 15],
   coinsPerLevel: [1, 100],
   duelWinCoins: [0, 10_000],
   duelLossCoins: [0, 10_000],
