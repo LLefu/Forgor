@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 2.3.3 (2026-12-22)
+
 ### Added
 - macOS: **Show macOS notifications while Forgor is in front** (Settings → Notifications, off by default): banners from macOS itself, also while you work in Forgor, instead of Forgor's own notice in the corner.
 - macOS: clicking a notification opens what it's about, the same as clicking it in the bell's list: the Slack conversation, the mail, the ticket or the pull request. One that sums up several opens the list. This also works for plugins' notifications with an `open`.
