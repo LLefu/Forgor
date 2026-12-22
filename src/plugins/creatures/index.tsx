@@ -6,6 +6,7 @@ import type { Plugin } from "../types";
 import { BallIcon } from "./Ball";
 import { DexMoved } from "./DexMoved";
 import { GameSettings } from "./GameSettings";
+import { GAME_UI } from "./gameCss";
 import { installGameUpdate, startGame, useGame } from "./game";
 import { PLUGIN } from "./host";
 import { NAME, Name } from "./name";
@@ -16,7 +17,11 @@ function GamePage() {
   const error = useGame((s) => s.error);
   if (!game) return error ? <div className="flex size-full items-center justify-center p-6 text-sm text-destructive">{Name} didn't load: {error}</div> : <div className="size-full" />;
   const Page = game.GamePage as ComponentType;
-  return <Page key={game.version} />;
+  return (
+    <div className="contents" {...GAME_UI}>
+      <Page key={game.version} />
+    </div>
+  );
 }
 
 /**
@@ -56,7 +61,9 @@ function SidebarShelf() {
   return (
     <>
       <UpdatePill compact={compact} />
-      <Team key={game.version} compact={compact} />
+      <div className="contents" {...GAME_UI}>
+        <Team key={game.version} compact={compact} />
+      </div>
     </>
   );
 }
@@ -70,7 +77,7 @@ export const creaturesPlugin: Plugin = {
   id: PLUGIN,
   name: Name,
   description: `A collecting game next to your work: wild ${NAME} arrive at 8:45, 12:00 and 16:30 on workdays. Choose a starter, battle and catch them, keep a team and a PC, trade and duel with other players, and browse the Dex.`,
-  version: "0.2.0",
+  version: "0.2.1",
   author: "Forgor",
   icon: BallIcon,
   builtIn: true,

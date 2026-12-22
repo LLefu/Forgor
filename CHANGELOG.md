@@ -5,6 +5,9 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Fixed
+- macOS: tabs in a window of their own no longer sit under the window buttons, and the sidebar's arrows keep clear of them too. Since 2.3.2 the styles of **Crinkle** (0.2.1) also changed spacing and other details in the rest of Forgor; they now only apply to the game.
+
 ## 2.3.2 (2026-12-21)
 
 ### Changed

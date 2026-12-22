@@ -8,6 +8,7 @@ import { showError, showNotice, dismissNotice } from "@/components/Toasts";
 import { currentVersion } from "@/platform/updates";
 import { HOST_API, type GameModule } from "./host/contract";
 import { compareVersions, downloadGame, latestGame, runGame, verifyPackage, type GamePackage } from "./host/loader";
+import { withScopedCss } from "./gameCss";
 import { createHost } from "./host";
 import { Name } from "./name";
 
@@ -64,11 +65,11 @@ async function cached(): Promise<GamePackage | null> {
   }
 }
 
-/** Runs a checked package: the game's module, wired to Forgor, its CSS on the page. */
+/** Runs a checked package: the game's module, wired to Forgor, its CSS on the page (its utilities only for its own elements, gameCss.ts). */
 async function run(pkg: GamePackage, source: GameState["source"]): Promise<GameModule> {
   const manifest = await verifyPackage(pkg);
   if (manifest.hostApi > HOST_API) throw new Error(`Game ${manifest.version} needs a newer Forgor.`);
-  const ran = runGame(pkg, manifest, SHARED);
+  const ran = runGame(withScopedCss(pkg), manifest, SHARED);
   ran.game.setup(createHost(await currentVersion()));
   removeCss = ran.removeCss;
   useGame.setState({ game: ran.game, source, error: null });

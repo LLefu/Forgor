@@ -3,11 +3,11 @@ import { ctx } from "@/data/context";
 import { addPageHistory, pageHistoryChanged, useUI, type View } from "@/app/store";
 import { notify } from "@/app/notifications";
 import { dismissNotice, showError, showNotice } from "@/components/Toasts";
-import { usePortalContainer } from "@/components/ui/popover";
 import { isTauri, liveInBrowser } from "@/platform/env";
 import { presence } from "@/platform/presence";
 import { secrets } from "@/platform/secrets";
 import { pluginView } from "../host";
+import { useGamePortalContainer } from "./gameCss";
 
 /** The plugin's id: its tab, settings, notifications and storage keys (`plugin:creatures:…`). */
 export const PLUGIN = "creatures";
@@ -40,6 +40,6 @@ export function createHost(appVersion: string): CrinkleHost {
       const remove = addPageHistory({ matches: isGamePage, back: h.back, forward: h.forward, can: h.can });
       return { changed: pageHistoryChanged, remove };
     },
-    usePortalContainer,
+    usePortalContainer: useGamePortalContainer,
   };
 }
