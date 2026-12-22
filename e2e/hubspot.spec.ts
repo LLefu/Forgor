@@ -237,6 +237,11 @@ test("Hubspot: projects, environments, scripts in a terminal, and live ⇄ local
   await expect(page.getByTestId("hubspot-project-settings")).toHaveCount(0);
   // Focus went back to the rail, whose tooltip now covers the bar's first button.
   await page.keyboard.press("Escape");
+  // That Escape closes the folder's panel instead when no tooltip was up: close it either way, it takes the width the drags below need.
+  await expect(async () => {
+    if (await page.getByTestId("folder-panel").count()) await page.keyboard.press("Escape");
+    await expect(page.getByTestId("folder-panel")).toHaveCount(0, { timeout: 500 });
+  }).toPass();
   // (it can come back: focus or the pointer, still over the rail since the right-click; so the click is sent to the button itself)
   await page.mouse.move(700, 700);
   await page.getByTestId("hubspot-site-home").dispatchEvent("click");
