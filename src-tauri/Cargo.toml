@@ -1,6 +1,6 @@
 [package]
 name = "forgor"
-version = "2.3.3"
+version = "2.3.4"
 description = "Forgor: work notes and todos"
 authors = ["LLefu"]
 edition = "2021"
