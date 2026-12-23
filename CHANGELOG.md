@@ -6,6 +6,7 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 ## Unreleased
 
 ### Changed
+- **Crinkle**: comes with game 0.6.0. You play with an account now: choose a password once and your save comes along, kept on the server, so you can go on playing on another computer. Playing needs internet. Also a new look, team duels (2 vs 2, 1 vs 2) and a new daycare; everything new is under What's new in the plugin's settings.
 - **Crinkle** (0.3.0): when a new version of the game is out, its page says "You have to update" as soon as you're not in a battle, duel or trade. One click and you play on where you were; the rest of Forgor isn't interrupted. If the update doesn't work you can play on for now and try again later.
 
 ## 2.3.3 (2026-12-22)
