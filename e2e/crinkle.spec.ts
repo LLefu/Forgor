@@ -43,3 +43,38 @@ test("the game's own CSS doesn't change the rest of Forgor", async ({ page }) =>
   expect(heights.inside).toBe(heights.want);
   expect(heights.outside).toBe("0px");
 });
+
+test("a newer game: you have to update, but not in the middle of something", async ({ page }) => {
+  // A newer version that can be found but not downloaded.
+  await page.route(/raw\.githubusercontent\.com\/LLefu\/crinkle-releases/, (r) =>
+    r.request().url().includes("index.json") ? r.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { versions: [{ version: "99.0.0", hostApi: 1, path: "99.0.0" }] } }) : r.abort(),
+  );
+  await page.goto("/");
+  await enablePlugin(page, "creatures");
+  await expect(page.locator("style[data-crinkle-game]")).toHaveCount(1);
+  const popup = page.getByTestId("creatures-must-update");
+  const busy = (value: boolean | null) =>
+    page.evaluate(async (value) => {
+      const { useGame } = await import(/* @vite-ignore */ "/src/plugins/creatures/game.ts" as string);
+      useGame.setState({ game: { ...useGame.getState().game, busy: value === null ? undefined : () => value } });
+    }, value);
+  await page.evaluate(async () => {
+    const { useUI } = await import(/* @vite-ignore */ "/src/app/store.ts" as string);
+    useUI.getState().setView({ kind: "plugin", plugin: "creatures", page: "game" });
+    const { checkForGameUpdate } = await import(/* @vite-ignore */ "/src/plugins/creatures/game.ts" as string);
+    await checkForGameUpdate();
+  });
+  await expect(page.getByTestId("creatures-update-pill")).toBeVisible();
+  for (const value of [null, true]) {
+    await busy(value);
+    await page.waitForTimeout(1500);
+    await expect(popup).toHaveCount(0);
+  }
+  await busy(false);
+  await expect(popup).toContainText("99.0.0 is out");
+  await expect(page.getByTestId("creatures-must-update-later")).toHaveCount(0);
+  await page.getByTestId("creatures-must-update-go").click();
+  await expect(popup).toContainText("That didn't work");
+  await page.getByTestId("creatures-must-update-later").click();
+  await expect(popup).toHaveCount(0);
+});

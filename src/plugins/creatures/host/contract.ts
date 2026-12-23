@@ -90,6 +90,11 @@ export interface GameModule {
   GamePage: ComponentType;
   /** Forgor's sidebar shelf (the team as one button). */
   SidebarTeam: ComponentType<{ compact?: boolean }>;
+  /**
+   * Something an update mustn't cut off is going on (a battle, duel or trade, or the screen of one). Apps
+   * that make players update wait for it (23 Dec 2026). Optional: only the game offers it, so `HOST_API` stays.
+   */
+  busy?(): boolean;
   /** The game's name ("Crinkle"), and its icon (the ball). */
   name: string;
   Icon: ComponentType<{ className?: string }>;

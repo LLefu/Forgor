@@ -22,6 +22,8 @@ import { Name } from "./name";
  * Every 30 minutes Forgor looks for a newer one (the user's choice: it only looks); a notice and the
  * plugin's settings then offer "Update to …", which downloads, checks and swaps the game in place
  * (stops the running one, starts the new one: the same stop/start as switching the plugin off and on).
+ * Since 23 Dec 2026 the game's page also says "You have to update" once you're not in a battle, duel or
+ * trade (MustUpdate.tsx, the user's ask).
  */
 
 const SHARED = { react: React, "react-dom": ReactDOM, "react-dom/client": ReactDOMClient, "react/jsx-runtime": jsxRuntime };
@@ -44,9 +46,14 @@ interface GameState {
   source: "built-in" | "downloaded" | null;
   error: string | null;
   update: GameUpdate;
+  /** "Play on for now" after an update that failed: "You have to update" (MustUpdate.tsx) stays away until then. */
+  laterUntil: number;
 }
 
-export const useGame = create<GameState>(() => ({ game: null, source: null, error: null, update: { status: "idle" } }));
+export const useGame = create<GameState>(() => ({ game: null, source: null, error: null, update: { status: "idle" }, laterUntil: 0 }));
+
+const LATER = 15 * 60_000;
+export const playOnForNow = () => useGame.setState({ laterUntil: Date.now() + LATER });
 
 let loading: Promise<GameModule | null> | null = null;
 let removeCss: (() => void) | null = null;
