@@ -92,7 +92,7 @@ serve(async (req) => {
       if (typeof body.session !== "string" || !UUID.test(body.session)) throw new Refused(400, "Which duel?");
       const duel = must(await db.from("creature_duels").select("kind, status").eq("id", body.session).maybeSingle());
       // What each game listens for: a running duel ends "done" without a winner, the rest "cancelled".
-      const status = duel?.kind === "duel" && duel.status === "active" ? "done" : "cancelled";
+      const status = duel && duel.kind !== "trade" && duel.status === "active" ? "done" : "cancelled";
       const rows = duel && must(await db.from("creature_duels").update({ status, updated_at: new Date().toISOString() }).eq("id", body.session).eq("status", duel.status).in("status", ["pending", "active"]).select("*"));
       if (!rows?.length) throw new Refused(409, "That one is already over.");
       await log("cancel-session", null, rows[0], null);
