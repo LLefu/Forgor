@@ -38,13 +38,13 @@ function GamePage() {
 function UpdatePill({ compact }: { compact: boolean }) {
   const update = useGame((s) => s.update);
   const busy = update.status === "downloading";
-  if (update.status !== "available" && !busy) return null;
+  if (update.status !== "available" && update.status !== "ready" && !busy) return null;
   const label = busy ? `Updating ${Name}…` : `Update ${Name} to ${update.version}`;
   return (
     <button
       onClick={() => void installGameUpdate()}
       disabled={busy}
-      title={busy ? `Downloading ${Name} ${update.version}` : `${Name} ${update.version} is out: update now (no restart)`}
+      title={busy ? `Downloading ${Name} ${update.version}` : `${Name} ${update.version} is out: update now (no restart), or it does so by itself in a quiet moment`}
       aria-label={label}
       className={cn(
         "mb-1.5 flex items-center justify-center gap-1.5 rounded-md bg-primary text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-80",
@@ -83,7 +83,7 @@ export const creaturesPlugin: Plugin = {
   id: PLUGIN,
   name: Name,
   description: `A collecting game next to your work: wild ${NAME} arrive at 8:45, 12:00 and 16:30 on workdays. Choose a starter, battle and catch them, keep a team and a PC, trade and duel with other players, and browse the Dex.`,
-  version: "0.3.0",
+  version: "0.4.0",
   author: "Forgor",
   icon: BallIcon,
   builtIn: true,

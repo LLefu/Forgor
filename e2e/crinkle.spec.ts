@@ -44,7 +44,7 @@ test("the game's own CSS doesn't change the rest of Forgor", async ({ page }) =>
   expect(heights.outside).toBe("0px");
 });
 
-test("a newer game: you have to update, but not in the middle of something", async ({ page }) => {
+test("a newer game that can't be downloaded: you have to update, but not in the middle of something", async ({ page }) => {
   // A newer version that can be found but not downloaded.
   await page.route(/raw\.githubusercontent\.com\/LLefu\/crinkle-releases/, (r) =>
     r.request().url().includes("index.json") ? r.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { versions: [{ version: "99.0.0", hostApi: 1, path: "99.0.0" }] } }) : r.abort(),
@@ -65,6 +65,12 @@ test("a newer game: you have to update, but not in the middle of something", asy
     await checkForGameUpdate();
   });
   await expect(page.getByTestId("creatures-update-pill")).toBeVisible();
+  // It tries by itself first, and only asks after a few times (autoUpdate.test.ts).
+  await expect(popup).toHaveCount(0);
+  await page.evaluate(async () => {
+    const { useGame } = await import(/* @vite-ignore */ "/src/plugins/creatures/game.ts" as string);
+    useGame.setState({ update: { status: "available", version: "99.0.0", asks: true } });
+  });
   for (const value of [null, true]) {
     await busy(value);
     await page.waitForTimeout(1500);

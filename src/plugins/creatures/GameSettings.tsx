@@ -10,8 +10,9 @@ const time = (at?: number) => (at ? new Date(at).toLocaleTimeString([], { hour: 
 
 function status(u: GameUpdate): string {
   if (u.status === "checking") return "Checking…";
-  if (u.status === "available") return u.error ? `${u.version} is out, but the download failed: ${u.error}` : `${u.version} is out.`;
+  if (u.status === "available") return u.error ? `${u.version} is out, but updating failed: ${u.error}` : `${u.version} is out.`;
   if (u.status === "downloading") return `Downloading ${u.version}…`;
+  if (u.status === "ready") return `${u.version} is downloaded and starts by itself once you're not in the middle of something.`;
   if (u.status === "error") return `Couldn't check: ${u.error}`;
   return u.checkedAt ? `Up to date (checked ${time(u.checkedAt)}).` : "";
 }
@@ -25,9 +26,9 @@ export function GameSettings() {
     <>
       <Setting
         label={`${Name} version`}
-        hint={`${game ? `${game.version}${source === "built-in" ? " (built into Forgor)" : ""}` : "…"}. ${status(update)} It looks for updates every 30 minutes; nothing downloads until you click Update.`}
+        hint={`${game ? `${game.version}${source === "built-in" ? " (built into Forgor)" : ""}` : "…"}. ${status(update)} It looks for updates every 30 minutes and updates by itself, never in the middle of a battle, duel or trade.`}
       >
-        {update.status === "available" ? (
+        {update.status === "available" || update.status === "ready" ? (
           <Button size="sm" onClick={() => void installGameUpdate()} data-testid="creatures-update">
             <Download /> Update to {update.version}
           </Button>

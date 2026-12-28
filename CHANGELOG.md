@@ -5,6 +5,9 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Changed
+- **Crinkle** (0.4.0): the game updates by itself, never in the middle of a battle, duel or trade, and you play on where you were. Only when that keeps failing does its page ask you to update.
+
 ## 2.3.4 (2026-12-23)
 
 ### Changed
