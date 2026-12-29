@@ -5,6 +5,8 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+## 2.4.0 (2026-12-29)
+
 ### Added
 - **Bitbucket** (1.10.0): **Branches**, next to Pull requests and Pipelines. The latest three branches of every project, or all active ones of the project you pick: the latest commit, the open pull request, the pipeline, the ticket, how far a branch is ahead and behind, and whether it has merge conflicts. Search, filter (mine, without a pull request, stale) and sort them (latest or oldest update, newest branch, name), copy a branch's name or delete it. Deleting needs an API token that also has `write:repository:bitbucket`: make a new one and add the account again in the plugin's settings.
 
