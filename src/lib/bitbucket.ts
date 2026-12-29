@@ -178,6 +178,24 @@ export const paths = {
   /** The repository's newest runs, any branch. */
   repoPipelines: (workspace: string, slug: string, n: number) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines?sort=-created_on&pagelen=${n}`,
   stopPipeline: (workspace: string, slug: string, pipeline: string) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines/${enc(pipeline)}/stopPipeline`,
+  mainBranch: (workspace: string, slug: string) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}?fields=${enc("mainbranch.name")}`,
+  /** Every branch with its latest commit, last changed first. */
+  branches: (workspace: string, slug: string) =>
+    `/2.0/repositories/${enc(workspace)}/${enc(slug)}/refs/branches?sort=-target.date&pagelen=100&fields=${enc("next,values.name,values.target.hash,values.target.date,values.target.message,values.target.author")}`,
+  /** One branch: its head right now (GET), or deleting it (DELETE; bitbucket.rs#valid_change). */
+  branch: (workspace: string, slug: string, name: string) => `/2.0/repositories/${enc(workspace)}/${enc(slug)}/refs/branches/${enc(name)}`,
+  /** Everyone's open PRs, only what a branch row needs. */
+  openPullRequests: (workspace: string, slug: string) =>
+    `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pullrequests?state=OPEN&pagelen=50&fields=${enc("next,values.id,values.title,values.author,values.source.branch.name,values.source.repository.full_name,values.destination.branch.name,values.destination.repository.full_name")}`,
+  /** The newest runs with only what a branch row needs (asked often while one runs). */
+  branchPipelines: (workspace: string, slug: string) =>
+    `/2.0/repositories/${enc(workspace)}/${enc(slug)}/pipelines?sort=-created_on&pagelen=100&fields=${enc("values.uuid,values.build_number,values.state,values.created_on,values.target.ref_name,values.target.source")}`,
+  /** Commits `hash` has that `than` doesn't, newest first (both hashes). */
+  ahead: (workspace: string, slug: string, hash: string, than: string) =>
+    `/2.0/repositories/${enc(workspace)}/${enc(slug)}/commits/${enc(hash)}?exclude=${enc(than)}&pagelen=100&fields=${enc("values.hash,values.date,next")}`,
+  /** Files that conflict when `source` is merged into `destination`: where `conflicts` redirects to, which also answers without a PR. */
+  commitConflicts: (workspace: string, slug: string, source: string, destination: string) =>
+    `/2.0/repositories/${enc(workspace)}/${enc(slug)}/file-conflicts/${enc(workspace)}/${enc(slug)}:${enc(source)}%0D${enc(destination)}`,
   // Changes (src-tauri/src/bitbucket.rs#valid_change lists the same ones)
   approve: (r: PrRef) => `${prPath(r)}/approve`,
   requestChanges: (r: PrRef) => `${prPath(r)}/request-changes`,
@@ -561,4 +579,99 @@ export function formatDuration(seconds: number | null): string {
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+// ---------------------------------------------------------------- branches
+
+export interface Branch {
+  name: string;
+  /** Its latest commit. */
+  hash: string;
+  date: string;
+  /** The commit message's first line. */
+  message: string;
+  author: PrPerson;
+  /** The commit's own email (an author without a Bitbucket account has no uuid). */
+  email: string;
+}
+
+/** An open PR as a branch row shows it. */
+export interface BranchPr {
+  id: number;
+  title: string;
+  author: PrPerson;
+  source: string;
+  destination: string;
+}
+
+/** How a branch stands against its base (`branchBase`). */
+export interface BranchDetail {
+  /** Commits of its own; `aheadMore`: there are more than Forgor counted. */
+  ahead: number;
+  aheadMore: boolean;
+  /** Commits it's missing (100: "100+"). */
+  behind: number;
+  /** The first commit of its own (null: none, everything is in the base). Git doesn't keep when a branch was made. */
+  started: string | null;
+  /** Files that conflict; null when Bitbucket couldn't say. */
+  conflicts: string[] | null;
+}
+
+export type BranchFilter = "all" | "mine" | "no-pr" | "stale";
+export type BranchSort = "updated" | "oldest" | "name" | "started";
+
+/** No commits for this long: stale. */
+export const STALE_DAYS = 30;
+/** Bitbucket's own idea of an active branch: a commit in the last three months. */
+export const ACTIVE_DAYS = 90;
+
+export function toBranch(raw: unknown): Branch {
+  const r = obj(raw);
+  const t = obj(r.target);
+  const a = obj(t.author);
+  const c = toCommit(t);
+  const user = obj(a.user);
+  return {
+    name: str(r.name),
+    hash: c.hash,
+    date: c.date,
+    message: c.message.split("\n")[0],
+    author: user.uuid ? person(user) : { uuid: "", name: c.author },
+    email: /<([^>]+)>/.exec(str(a.raw))?.[1] ?? "",
+  };
+}
+
+/** Null for a PR from a fork: its branch isn't in this repository. */
+export function toBranchPr(raw: unknown): BranchPr | null {
+  const r = obj(raw);
+  const [source, destination] = [obj(r.source), obj(r.destination)];
+  const from = str(obj(source.repository).full_name);
+  if (from !== str(obj(destination.repository).full_name)) return null;
+  return { id: Number(r.id), title: str(r.title), author: person(r.author), source: str(obj(source.branch).name), destination: str(obj(destination.branch).name) };
+}
+
+/** What a branch is compared with: where its PR goes, else the main branch. Null for the main branch itself. */
+export function branchBase(branch: Branch, main: string, branches: Branch[], prs: BranchPr[]): Branch | null {
+  if (branch.name === main) return null;
+  const find = (name: string | undefined) => branches.find((b) => b.name === name && b.name !== branch.name);
+  return find(prs.find((p) => p.source === branch.name)?.destination) ?? find(main) ?? null;
+}
+
+const daysOld = (iso: string, now: number) => (now - Date.parse(iso)) / 86_400_000;
+export const isStaleBranch = (b: Branch, now = Date.now()) => daysOld(b.date, now) > STALE_DAYS;
+export const isActiveBranch = (b: Branch, now = Date.now()) => daysOld(b.date, now) <= ACTIVE_DAYS;
+
+export const newestFirst = (a: Branch, b: Branch) => Date.parse(b.date) - Date.parse(a.date);
+
+/** `started` per branch, for that sort: branches without commits of their own come last. */
+export function compareBranches(sort: BranchSort, started: (b: Branch) => string | null | undefined): (a: Branch, b: Branch) => number {
+  if (sort === "name") return (a, b) => a.name.localeCompare(b.name);
+  if (sort === "oldest") return (a, b) => newestFirst(b, a);
+  if (sort === "started")
+    return (a, b) => {
+      const [x, y] = [started(a), started(b)];
+      if (x && y) return Date.parse(y) - Date.parse(x);
+      return Number(!!y) - Number(!!x) || newestFirst(a, b);
+    };
+  return newestFirst;
 }

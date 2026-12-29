@@ -5,6 +5,9 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ## Unreleased
 
+### Added
+- **Bitbucket** (1.10.0): **Branches**, next to Pull requests and Pipelines. The latest three branches of every project, or all active ones of the project you pick: the latest commit, the open pull request, the pipeline, the ticket, how far a branch is ahead and behind, and whether it has merge conflicts. Search, filter (mine, without a pull request, stale) and sort them (latest or oldest update, newest branch, name), copy a branch's name or delete it. Deleting needs an API token that also has `write:repository:bitbucket`: make a new one and add the account again in the plugin's settings.
+
 ### Changed
 - **Crinkle** (0.4.0): the game updates by itself, never in the middle of a battle, duel or trade, and you play on where you were. Only when that keeps failing does its page ask you to update.
 - **Gmail Forgor** (1.2.3): the number beside Gmail in the sidebar is now Gmail's own: the unread conversations in your Primary inbox. It counted the mails that came in while Forgor was running and weren't archived yet, so the two never matched.

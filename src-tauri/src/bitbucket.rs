@@ -68,7 +68,7 @@ async fn send(email: &str, token: &str, method: reqwest::Method, path: &str, bod
             None => raw_error(status, &body),
         }),
         401 => Err("Bitbucket didn't accept the email and API token (wrong, expired, revoked, or a token without Bitbucket scopes). Connect again in the Bitbucket plugin's settings.".into()),
-        403 => Err(format!("Bitbucket refused this: {}", message(&body).unwrap_or_else(|| "the token may be missing a scope (reading needs the account, workspaces, repositories and pull requests; changes need write access to pull requests; pipelines need read access to pipelines, and write access to rerun or stop them).".into()))),
+        403 => Err(format!("Bitbucket refused this: {}", message(&body).unwrap_or_else(|| "the token may be missing a scope (reading needs the account, workspaces, repositories and pull requests; changes need write access to pull requests; pipelines need read access to pipelines, and write access to rerun or stop them; deleting a branch needs write access to repositories).".into()))),
         // The path (without its query) says which request it was.
         404 => Err(format!("Not found in Bitbucket (deleted, or no access): {}", path.split('?').next().unwrap_or(path))),
         409 => Err(format!("Bitbucket couldn't do this right now: {}", message(&body).unwrap_or_else(|| "the pull request changed meanwhile".into()))),
@@ -156,10 +156,18 @@ fn name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 100 && !s.contains("..") && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.%{}".contains(c))
 }
 
+/// A branch name as one path segment (`encodeURIComponent`, so its slashes are %2F). Never "." or
+/// "..", also not as %2e: a URL parser resolves those, which would aim a DELETE at something else.
+fn branch(s: &str) -> bool {
+    let plain = s.to_ascii_lowercase().replace("%2e", ".");
+    !s.is_empty() && s.len() <= 800 && plain != "." && !plain.contains("..") && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.%~!*'()".contains(c))
+}
+
 /// The changes Forgor makes on a pull request, and nothing else: reviewing
 /// (approve, request changes), comments (add, edit, resolve), reviewers (the
-/// PR itself), merge and decline; and stopping a pipeline (rerunning one is
-/// `bitbucket_pipeline_rerun`, which builds its own request). Plugins share the
+/// PR itself), merge and decline; stopping a pipeline (rerunning one is
+/// `bitbucket_pipeline_rerun`, which builds its own request); and deleting a
+/// branch (Bitbucket itself refuses the main one). Plugins share the
 /// webview, so a general "send anything" would let any of them change
 /// repositories with the token.
 fn valid_change(method: &str, path: &str) -> bool {
@@ -167,6 +175,10 @@ fn valid_change(method: &str, path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     if let ["", "2.0", "repositories", ws, slug, "pipelines", pipeline, "stopPipeline"] = parts.as_slice() {
         return method == "POST" && name(ws) && name(slug) && name(pipeline);
+    }
+    if let ["", "2.0", "repositories", ws, slug, "refs", "branches", b] = parts.as_slice() {
+        // `branch` for the first two too: it refuses "%2e%2e".
+        return method == "DELETE" && name(ws) && branch(ws) && name(slug) && branch(slug) && branch(b);
     }
     let ["", "2.0", "repositories", ws, slug, "pullrequests", pr, rest @ ..] = parts.as_slice() else {
         return false;
@@ -279,6 +291,23 @@ mod tests {
         assert!(!valid_change("POST", "/2.0/repositories/acme/web/pipelines"));
         assert!(!valid_change("DELETE", "/2.0/repositories/acme/web/pipelines/%7Babc%7D/stopPipeline"));
         assert!(!valid_change("POST", "/2.0/repositories/acme/web/pipelines/../stopPipeline"));
+    }
+
+    #[test]
+    fn only_deletes_one_branch() {
+        let refs = "/2.0/repositories/acme/web/refs/branches";
+        assert!(valid_change("DELETE", &format!("{refs}/feature%2FWEB-12-hero")));
+        assert!(valid_change("DELETE", &format!("{refs}/release-1.2")));
+        assert!(!valid_change("DELETE", refs));
+        assert!(!valid_change("DELETE", &format!("{refs}/")));
+        assert!(!valid_change("DELETE", &format!("{refs}/feature/x")));
+        assert!(!valid_change("DELETE", &format!("{refs}/x?y=1")));
+        assert!(!valid_change("DELETE", &format!("{refs}/..")));
+        assert!(!valid_change("DELETE", &format!("{refs}/%2e%2E")));
+        assert!(!valid_change("DELETE", &format!("{refs}/%2e")));
+        assert!(!valid_change("DELETE", "/2.0/repositories/acme/%2e%2e/refs/branches/x"));
+        assert!(!valid_change("POST", &format!("{refs}/x")));
+        assert!(!valid_change("DELETE", "/2.0/repositories/acme/web/refs/tags/v1"));
     }
 
     #[test]

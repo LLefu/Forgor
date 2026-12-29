@@ -5,8 +5,8 @@ import { isTauri } from "./env";
  * Bitbucket Cloud (src-tauri/src/bitbucket.rs): Atlassian email + an API token
  * with Bitbucket scopes, the token kept in the OS keychain. GETs on
  * api.bitbucket.org/2.0, plus the few changes Forgor makes on a pull request
- * (`send`: review, comments, reviewers, title/description, merge, decline;
- * Rust only allows those). The browser build (demo, e2e) gets a fake that
+ * (`send`: review, comments, reviewers, title/description, merge, decline),
+ * stopping a pipeline and deleting a branch (Rust only allows those). The browser build (demo, e2e) gets a fake that
  * answers the same paths with the same shapes.
  */
 
@@ -193,6 +193,41 @@ function findPipeline(ws: string, slug: string, uuid: string): FakePipeline {
   throw new Error("Not found in Bitbucket (deleted, or no access).");
 }
 
+/** Branches per "workspace/slug", with where each stands against its base (its PR's destination, else main). */
+type FakeBranch = { name: string; author: typeof ME; message: string; days: number; ahead?: number; behind?: number; started?: number; conflicts?: string[]; pushed?: number };
+const BRANCHES: Record<string, FakeBranch[]> = {
+  "acme/website": [
+    { name: "main", author: SANNE, message: "Merged in feature/WEB-7-search (pull request #38)", days: 1 },
+    { name: "feature/WEB-12-hero-image", author: ME, message: "Address review comments\n\nSmaller sizes too.", days: 0.2, ahead: 2, behind: 3, started: 12 },
+    { name: "feature/WEB-9", author: LISA, message: "Cookie banner texts", days: 2, ahead: 5, behind: 8, started: 6, conflicts: ["src/components/CookieBanner.tsx", "src/i18n/nl.json"] },
+    { name: "feature/web-20-newsletter", author: ME, message: "Newsletter form in the footer", days: 9, ahead: 1, started: 9 },
+    { name: "fix/footer", author: ME, message: "Fix footer links", days: 40, behind: 21 },
+    { name: "experiment/old-navigation", author: JOOST, message: "Try a mega menu", days: 200, ahead: 14, behind: 100, started: 230, conflicts: ["src/components/Nav.tsx"] },
+  ],
+  "acme/mobile-app": [
+    { name: "main", author: JOOST, message: "Release 3.2", days: 20 },
+    { name: "develop", author: SANNE, message: "Merged in fix/login (pull request #16)", days: 3, ahead: 12, started: 19 },
+    { name: "feature/app-38-skip", author: SANNE, message: "Skip button on every step", days: 1, ahead: 3, behind: 1, started: 4 },
+    { name: "chore/rn-079", author: JOOST, message: "Upgrade React Native", days: 5, ahead: 4, behind: 6, started: 8 },
+  ],
+  "acme/infra": [{ name: "main", author: JOOST, message: "Bump Terraform providers", days: 150 }],
+  "side-projects/blog": [
+    { name: "main", author: ME, message: "New theme", days: 30 },
+    { name: "post/tauri", author: ME, message: "Notes on Tauri", days: 4, ahead: 1, started: 4 },
+  ],
+  "bigclient/portal": [
+    { name: "main", author: CLIENT_ME, message: "First version", days: 60 },
+    { name: "feature/login", author: SANNE, message: "New login page", days: 2, ahead: 2, started: 3 },
+  ],
+};
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+const hashOf = (repo: string, b: FakeBranch) => [...`${repo} ${b.name} ${b.pushed ?? 0}`].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 0xffffffffffff, 7).toString(16).padStart(12, "0");
+const branchByHash = (repo: string, hash: string) => (BRANCHES[repo] ?? []).find((b) => hashOf(repo, b) === hash);
+const rawBranch = (repo: string, b: FakeBranch) => ({
+  name: b.name,
+  target: { hash: hashOf(repo, b), date: daysAgo(b.days), message: b.message, author: { raw: `${b.author.display_name} <x@example.com>`, user: b.author } },
+});
+
 /** Browser build / e2e: make things happen in the fake (for notifications). */
 export const fakeBitbucket = {
   /** Someone asks me to review a new PR in a repository ("acme/mobile-app"). */
@@ -207,6 +242,11 @@ export const fakeBitbucket = {
   conflict(ref: string, path: string) {
     const pr = PRS.find((p) => keyOf(p) === ref)!;
     pr.files.push({ lines_added: 3, lines_removed: 1, status: "merge conflict", new: { path } });
+  },
+  /** Someone pushes to a branch ("acme/website", "fix/footer"): its latest commit is another one. */
+  push(repo: string, name: string) {
+    const b = BRANCHES[repo].find((x) => x.name === name)!;
+    b.pushed = (b.pushed ?? 0) + 1;
   },
   /** Someone else comments on a PR ("acme/mobile-app/17"); the PR's own `updated` stays, the worst case for a refresh. */
   comment(ref: string, text: string) {
@@ -406,7 +446,7 @@ function fakeBackend(): BitbucketBackend {
       if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pullrequests$/.exec(p))) {
         const [ws, slug] = [decodeURIComponent(m[1]), decodeURIComponent(m[2])];
         if (!REPOS.some((r) => r.workspace === ws && r.slug === slug)) throw new Error("Not found in Bitbucket (deleted, or no access).");
-        return { values: open(PRS.filter((x) => x.repo.workspace === ws && x.repo.slug === slug && matches(x, q.get("q") ?? ""))).map(rawPr) } as T;
+        return { values: open(PRS.filter((x) => x.repo.workspace === ws && x.repo.slug === slug && (!q.has("q") || matches(x, q.get("q")!)))).map(rawPr) } as T;
       }
       // Gone in the real API (cross-workspace): the app must not use it.
       if (/^\/2\.0\/pullrequests\/[^/]+$/.test(p)) throw new Error("Not found in Bitbucket (deleted, or no access).");
@@ -436,6 +476,29 @@ function fakeBackend(): BitbucketBackend {
         const all = PRS.filter((x) => x.repo.workspace === ws && x.repo.slug === slug).flatMap((x) => pipelinesOf(ws, slug, x.source));
         all.sort((x, y) => y.created_on.localeCompare(x.created_on));
         return { values: all.slice(0, Number(q.get("pagelen") ?? 10)) } as T;
+      }
+      if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)$/.exec(p))) return { mainbranch: { name: "main" } } as T;
+      if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/refs\/branches(?:\/([^/]+))?$/.exec(p))) {
+        const repo = `${decodeURIComponent(m[1])}/${decodeURIComponent(m[2])}`;
+        const list = (BRANCHES[repo] ?? []).map((b) => rawBranch(repo, b));
+        if (!m[3]) return { values: list.sort((a, b) => b.target.date.localeCompare(a.target.date)) } as T;
+        const one = list.find((b) => b.name === decodeURIComponent(m![3]));
+        if (!one) throw noAccess();
+        return one as T;
+      }
+      if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/file-conflicts\/[^/]+\/[^/:]+:([^/%]+)%0D([^/%]+)$/.exec(p))) {
+        const b = branchByHash(`${decodeURIComponent(m[1])}/${decodeURIComponent(m[2])}`, m[3]);
+        return { values: (b?.conflicts ?? []).map((path) => ({ path, scenario: "content", message: "File modified in both source and destination" })) } as T;
+      }
+      // Between two commits (branches): the branch's own commits, or the ones it's missing.
+      if ((m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/commits\/([0-9a-f]{12})$/.exec(p))) {
+        const repo = `${decodeURIComponent(m[1])}/${decodeURIComponent(m[2])}`;
+        const [one, other] = [branchByHash(repo, m[3]), branchByHash(repo, q.get("exclude") ?? "")];
+        // `fields` tells which side is asked: only a branch's own commits need their dates.
+        const own = (q.get("fields") ?? "").includes("values.date");
+        const n = own ? (one?.ahead ?? 0) : (other?.behind ?? 0);
+        const [from, to] = [one?.started ?? 0, one?.days ?? 0];
+        return { values: Array.from({ length: n }, (_, i) => ({ hash: `c${i}`, date: daysAgo(to + ((from - to) * i) / Math.max(1, n - 1 || 1)) })) } as T;
       }
       // How far behind the destination the source branch is: #42 a few commits, the rest none.
       if (/^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/commits\/([^/]+)$/.test(p)) {
@@ -471,6 +534,14 @@ function fakeBackend(): BitbucketBackend {
         const run = findPipeline(decodeURIComponent(stop[1]), decodeURIComponent(stop[2]), decodeURIComponent(stop[3]));
         if (run.state.name === "COMPLETED") throw new Error("Bitbucket couldn't do this right now: the pipeline has already finished");
         run.state = done("STOPPED");
+        return null as T;
+      }
+      const branch = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/refs\/branches\/([^/]+)$/.exec(path);
+      if (branch && method === "DELETE" && workspacesOf(account).includes(decodeURIComponent(branch[1]))) {
+        const repo = `${decodeURIComponent(branch[1])}/${decodeURIComponent(branch[2])}`;
+        const name = decodeURIComponent(branch[3]);
+        if (name === "develop") throw new Error("Bitbucket refused this: Your credentials lack one or more required privilege scopes.");
+        BRANCHES[repo] = BRANCHES[repo].filter((b) => b.name !== name);
         return null as T;
       }
       const m = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pullrequests\/(\d+)(?:\/(.+))?$/.exec(path);

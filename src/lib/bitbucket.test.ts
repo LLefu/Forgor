@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commentThreads, conflictPaths, mentionNames, summarizeBuilds, toBuilds, toComment, toCommit, toEvents, jiraKeys, mergePullRequests, myReview, nextPath, parsePrRef, paths, plainDescription, prRef, sumDiffstat, toPullRequest, withMentionIds, formatDuration, pipelineDone, pipelineState, toPipeline } from "./bitbucket";
+import { branchBase, compareBranches, isActiveBranch, isStaleBranch, toBranch, toBranchPr, type Branch, commentThreads, conflictPaths, mentionNames, summarizeBuilds, toBuilds, toComment, toCommit, toEvents, jiraKeys, mergePullRequests, myReview, nextPath, parsePrRef, paths, plainDescription, prRef, sumDiffstat, toPullRequest, withMentionIds, formatDuration, pipelineDone, pipelineState, toPipeline } from "./bitbucket";
 
 const ME = "{me}";
 const raw = (over: Record<string, unknown> = {}) => ({
@@ -225,5 +225,46 @@ describe("pipelines", () => {
     expect(formatDuration(65)).toBe("1m 05s");
     expect(formatDuration(42)).toBe("42s");
     expect(formatDuration(3700)).toBe("1h 01m");
+  });
+});
+
+describe("branches", () => {
+  const b = (name: string, date: string): Branch => ({ name, hash: name, date, message: "", author: { uuid: "", name: "" }, email: "" });
+  const pr = (source: string, destination: string) => ({ id: 1, title: "", author: { uuid: "", name: "" }, source, destination });
+  const list = [b("main", "2026-12-20T10:00:00+00:00"), b("develop", "2026-12-28T10:00:00+00:00"), b("feature/a", "2026-12-28T10:30:00+01:00"), b("fix/b", "2026-09-01T10:00:00+00:00")];
+
+  it("reads a branch and its latest commit, also by someone without a Bitbucket account", () => {
+    const raw = { name: "feature/a", target: { hash: "abc", date: "2026-12-28T10:00:00+00:00", message: "First line\n\nMore", author: { raw: "Ann Lee <ann@example.com>" } } };
+    expect(toBranch(raw)).toEqual({ name: "feature/a", hash: "abc", date: "2026-12-28T10:00:00+00:00", message: "First line", author: { uuid: "", name: "Ann Lee" }, email: "ann@example.com" });
+    const user = { uuid: "{a}", display_name: "Ann" };
+    expect(toBranch({ ...raw, target: { ...raw.target, author: { raw: "x", user } } }).author).toMatchObject({ uuid: "{a}", name: "Ann" });
+  });
+  it("leaves out pull requests from forks: a branch of the same name there is another branch", () => {
+    const side = (name: string, repo: string) => ({ branch: { name }, repository: { full_name: repo } });
+    expect(toBranchPr({ id: 4, title: "x", source: side("a", "acme/web"), destination: side("main", "acme/web") })).toMatchObject({ id: 4, source: "a", destination: "main" });
+    expect(toBranchPr({ id: 5, title: "x", source: side("a", "ann/web"), destination: side("main", "acme/web") })).toBeNull();
+  });
+  it("compares with where the PR goes, else the main branch; the main branch with nothing", () => {
+    expect(branchBase(list[2], "main", list, [pr("feature/a", "develop")])?.name).toBe("develop");
+    expect(branchBase(list[2], "main", list, [])?.name).toBe("main");
+    expect(branchBase(list[2], "main", list, [pr("feature/a", "gone")])?.name).toBe("main");
+    expect(branchBase(list[0], "main", list, [pr("main", "develop")])).toBeNull();
+    expect(branchBase(list[2], "", list, [])).toBeNull();
+  });
+  it("sorts by time, not by the date's text (time zones), and unstarted branches last", () => {
+    const sorted = (sort: Parameters<typeof compareBranches>[0], started: Record<string, string> = {}) => [...list].sort(compareBranches(sort, (x) => started[x.name])).map((x) => x.name);
+    expect(sorted("updated")).toEqual(["develop", "feature/a", "main", "fix/b"]);
+    expect(sorted("oldest")).toEqual(["fix/b", "main", "feature/a", "develop"]);
+    expect(sorted("name")).toEqual(["develop", "feature/a", "fix/b", "main"]);
+    expect(sorted("started", { "fix/b": "2026-08-01T00:00:00Z", "feature/a": "2026-12-01T00:00:00Z" })).toEqual(["feature/a", "fix/b", "develop", "main"]);
+  });
+  it("knows stale and active branches", () => {
+    const now = Date.parse("2026-12-29T10:00:00Z");
+    expect(list.map((x) => isStaleBranch(x, now))).toEqual([false, false, false, true]);
+    expect(list.map((x) => isActiveBranch(x, now))).toEqual([true, true, true, false]);
+  });
+  it("puts a branch's slashes in one path part", () => {
+    expect(paths.branch("acme", "web", "feature/WEB-1 x")).toBe("/2.0/repositories/acme/web/refs/branches/feature%2FWEB-1%20x");
+    expect(paths.commitConflicts("acme", "web", "aaa", "bbb")).toBe("/2.0/repositories/acme/web/file-conflicts/acme/web:aaa%0Dbbb");
   });
 });

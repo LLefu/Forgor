@@ -21,7 +21,7 @@ const STATE: Record<PipelineState, { label: string; icon: typeof CircleCheck; cl
   stopped: { label: "Stopped", icon: CircleSlash, cls: "text-muted-foreground" },
 };
 
-function StateIcon({ state, className }: { state: PipelineState; className?: string }) {
+export function StateIcon({ state, className }: { state: PipelineState; className?: string }) {
   const s = STATE[state];
   return <s.icon className={cn("size-4 shrink-0", s.cls, className)} aria-label={s.label} />;
 }

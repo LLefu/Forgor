@@ -13,6 +13,9 @@ import {
   sameRepo,
   sumDiffstat,
   conflictPaths,
+  branchBase,
+  toBranch,
+  toBranchPr,
   toBuilds,
   toComment,
   toCommit,
@@ -21,6 +24,9 @@ import {
   toPipeline,
   toPullRequest,
   type BitbucketRepoRef,
+  type Branch,
+  type BranchDetail,
+  type BranchPr,
   type Build,
   type DiffStat,
   type PrComment,
@@ -609,4 +615,156 @@ export async function stopPipeline(repo: PipelineRepo, pipeline: Pipeline) {
 export async function rerunPipeline(repo: PipelineRepo, pipeline: Pipeline) {
   await bitbucket().rerunPipeline(accountIn(repo), repo.workspace, repo.slug, pipeline.uuid);
   await queryClient.invalidateQueries({ queryKey: ["bitbucket"] });
+}
+
+// ---------------------------------------------------------------- branches
+
+/** At most this many pages of 100 branches per repository. */
+const BRANCH_PAGES = 5;
+
+export interface RepoBranches {
+  repo: BitbucketRepoRef;
+  account: BitbucketAccount;
+  /** The main branch's name. */
+  main: string;
+  /** Last changed first; undefined while loading. */
+  branches: Branch[] | undefined;
+  prs: BranchPr[];
+  /** The latest run per branch name (of the repository's 100 newest). */
+  pipelines: Map<string, Pipeline>;
+  error: unknown;
+  refetch: () => unknown;
+}
+
+/** Each repository's branches with their open PRs (a few requests per repository) and latest pipeline. */
+export function useBranches(repos: BitbucketRepoRef[]) {
+  const accounts = useBitbucketAccounts();
+  const list = repos.flatMap((repo) => {
+    const account = accountForRepo(repo, accounts);
+    return account ? [{ repo, account }] : [];
+  });
+  const branches = useQueries({
+    queries: list.map(({ repo: r, account }) => ({
+      queryKey: ["bitbucket", account.uuid, "branches", r.workspace, r.slug],
+      ...REMOTE,
+      queryFn: async () => {
+        const [repository, refs, prs] = await Promise.all([
+          get<{ mainbranch?: { name?: string } | null }>(account, paths.mainBranch(r.workspace, r.slug)),
+          all(account, paths.branches(r.workspace, r.slug), BRANCH_PAGES),
+          all(account, paths.openPullRequests(r.workspace, r.slug), 4),
+        ]);
+        return { main: repository?.mainbranch?.name ?? "", branches: refs.map(toBranch), prs: prs.map(toBranchPr).filter((p) => p !== null) };
+      },
+    })),
+  });
+  const pipelines = useQueries({
+    queries: list.map(({ repo: r, account }) => ({
+      queryKey: ["bitbucket", account.uuid, "branch-pipelines", r.workspace, r.slug],
+      ...REMOTE,
+      // Extra: a repository without pipelines, or a token that can't read them, still shows its branches.
+      queryFn: async (): Promise<Map<string, Pipeline>> => {
+        const latest = new Map<string, Pipeline>();
+        try {
+          for (const p of ((await get<Page>(account, paths.branchPipelines(r.workspace, r.slug))).values ?? []).map(toPipeline)) if (p.branch && !latest.has(p.branch)) latest.set(p.branch, p);
+        } catch (e) {
+          console.warn("Bitbucket: couldn't read the branches' pipelines", e);
+        }
+        return latest;
+      },
+      refetchInterval: (q: Query<Map<string, Pipeline>>) => ([...(q.state.data?.values() ?? [])].some((p) => !pipelineDone(p.state)) ? LIVE : REMOTE.refetchInterval),
+    })),
+  });
+  return {
+    repos: list.map(
+      ({ repo, account }, i): RepoBranches => ({
+        repo,
+        account,
+        main: branches[i].data?.main ?? "",
+        branches: branches[i].data?.branches,
+        prs: branches[i].data?.prs ?? [],
+        pipelines: pipelines[i].data ?? NO_RUNS,
+        error: branches[i].error,
+        refetch: branches[i].refetch,
+      }),
+    ),
+    isLoading: branches.some((q) => q.isLoading),
+    isFetching: branches.some((q) => q.isFetching),
+    refetch: () => Promise.all([...branches, ...pipelines].map((q) => q.refetch())),
+  };
+}
+
+const NO_RUNS = new Map<string, Pipeline>();
+
+/** Branch details are up to three requests each: a few branches at a time, or a long list hits Bitbucket's limit. */
+const AT_ONCE = 4;
+let working = 0;
+const waiting: (() => void)[] = [];
+async function inTurn<T>(fn: () => Promise<T>): Promise<T> {
+  if (working >= AT_ONCE) await new Promise<void>((go) => waiting.push(go));
+  else working++;
+  try {
+    return await fn();
+  } finally {
+    // The place goes straight to the next in line.
+    const next = waiting.shift();
+    if (next) next();
+    else working--;
+  }
+}
+
+/** How a branch stands against its base. Between two commits the answer never changes, so it's asked once. */
+export function branchDetailQuery(r: RepoBranches, branch: Branch) {
+  const base = branchBase(branch, r.main, r.branches ?? [], r.prs);
+  const { workspace, slug } = r.repo;
+  return {
+    queryKey: ["bitbucket", r.account.uuid, "branch-detail", workspace, slug, branch.hash, base?.hash],
+    staleTime: Infinity,
+    gcTime: 30 * 60_000,
+    queryFn: () =>
+      inTurn(async (): Promise<BranchDetail> => {
+        const PAGES = 5;
+        const [own, missing] = await Promise.all([
+          all(r.account, paths.ahead(workspace, slug, branch.hash, base!.hash), PAGES),
+          get<Page>(r.account, paths.behind(workspace, slug, base!.hash, branch.hash)),
+        ]);
+        const dates = own.map((c) => String((c as { date?: string }).date ?? "")).filter(Boolean);
+        const behind = (missing.values ?? []).length;
+        let conflicts: string[] | null = [];
+        // Only two branches that both moved on can conflict.
+        if (own.length && behind) {
+          try {
+            conflicts = conflictPaths(await all(r.account, paths.commitConflicts(workspace, slug, branch.hash, base!.hash)));
+          } catch (e) {
+            console.warn("Bitbucket: couldn't check the branch for merge conflicts", e);
+            conflicts = null;
+          }
+        }
+        return {
+          ahead: own.length,
+          aheadMore: own.length >= PAGES * 100,
+          behind,
+          started: dates.length ? dates.reduce((a, b) => (Date.parse(a) < Date.parse(b) ? a : b)) : null,
+          conflicts,
+        };
+      }),
+  };
+}
+
+/** Deletes a branch, unless someone pushed to it since the list was read (the confirmation was about what was on it then). */
+export async function deleteBranch(r: RepoBranches, branch: Branch) {
+  const path = paths.branch(r.repo.workspace, r.repo.slug, branch.name);
+  const refresh = () => queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === "bitbucket" && q.queryKey[2] !== "branch-detail" });
+  const now = toBranch(await get(r.account, path));
+  if (now.hash !== branch.hash) {
+    await refresh();
+    throw new Error("someone pushed to it in the meantime. Look at it again first.");
+  }
+  try {
+    await bitbucket().send(r.account, "DELETE", path);
+  } catch (e) {
+    const text = String((e as Error)?.message ?? e);
+    if (/scope|privilege/i.test(text)) throw new Error("your API token may not delete branches. Make one that also has write:repository:bitbucket and add the account again in the Bitbucket plugin's settings.", { cause: e });
+    throw e;
+  }
+  await refresh();
 }

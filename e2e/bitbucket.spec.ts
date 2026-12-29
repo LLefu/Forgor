@@ -347,6 +347,119 @@ test("the Bitbucket page's Pipelines switch: each repository's newest runs; its 
   expect(errors).toEqual([]);
 });
 
+test("the Bitbucket page's Branches switch: the latest three per project, a project's all; conflicts, filters, sorting", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
+  await linkRepo(page, "Mobile app");
+  await page.getByTestId("nav-pull-requests").click();
+  await page.getByTestId("pr-view-branches").click();
+  const names = (repo: string) => page.locator(`[data-testid="branches-repo"][data-repo="${repo}"]`).getByTestId("branch-row").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-branch")));
+  const row = (name: string) => page.locator(`[data-testid="branch-row"][data-branch="${name}"]`);
+  const shot = async (name: string) => {
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
+  };
+
+  // Every project: the latest three of each (the linked repositories and those of my open PRs)
+  await expect.poll(() => names("acme/website")).toEqual(["feature/WEB-12-hero-image", "main", "feature/WEB-9"]);
+  await expect.poll(() => names("acme/mobile-app")).toEqual(["feature/app-38-skip", "develop", "chore/rn-079"]);
+  await expect(row("feature/WEB-9").getByTestId("branch-conflicts")).toHaveAttribute("aria-label", "2 conflicts");
+  await expect(row("feature/WEB-9").getByTestId("branch-standing")).toHaveText("58");
+  await expect(row("feature/WEB-12-hero-image").getByTestId("branch-conflicts")).toHaveCount(0);
+  await expect(row("feature/WEB-12-hero-image").getByTestId("branch-commit")).toHaveText("Address review comments");
+  await expect(row("feature/WEB-12-hero-image").getByTestId("branch-pipeline")).toHaveAttribute("data-state", "running");
+  await shot("branches-all");
+  // A narrow page: every row still fits, its name readable
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 1060, height: wide.height });
+  await expect.poll(() => page.getByTestId("branch-row").evaluateAll((rows) => rows.filter((r) => r.scrollWidth > r.clientWidth || r.querySelector('[data-testid="branch-name"]')!.clientWidth < 30).map((r) => r.getAttribute("data-branch")))).toEqual([]);
+  await shot("branches-narrow");
+  await page.setViewportSize(wide);
+
+  // One project: all its active branches, older ones behind a button
+  await page.locator('[data-repo="acme/website"]').getByTestId("branches-more").click();
+  await expect(page.locator('[data-testid="branches-repo"]')).toHaveCount(1);
+  await expect.poll(() => names("acme/website")).toEqual(["feature/WEB-12-hero-image", "main", "feature/WEB-9", "feature/web-20-newsletter", "fix/footer"]);
+  await expect(row("fix/footer").getByTestId("branch-in-base")).toHaveText("In main");
+  await page.getByTestId("branches-more").click();
+  await expect(row("experiment/old-navigation").getByTestId("branch-standing")).toHaveText("14100+");
+  await shot("branches-project");
+
+  // Sorting: by when a branch started (the branches without commits of their own last), oldest update, name
+  await page.getByTestId("branch-sort").selectOption("started");
+  await expect.poll(() => names("acme/website")).toEqual(["feature/WEB-9", "feature/web-20-newsletter", "feature/WEB-12-hero-image", "experiment/old-navigation", "main", "fix/footer"]);
+  await expect(row("feature/WEB-9").getByTestId("branch-date")).toHaveText("started 6 days ago");
+  await page.getByTestId("branch-sort").selectOption("oldest");
+  await expect.poll(async () => (await names("acme/website"))[0]).toBe("experiment/old-navigation");
+  await page.getByTestId("branch-sort").selectOption("updated");
+
+  // Filters and search
+  await page.getByTestId("branch-filter-mine").click();
+  await expect.poll(() => names("acme/website")).toEqual(["feature/WEB-12-hero-image", "feature/web-20-newsletter", "fix/footer"]);
+  await page.getByTestId("branch-filter-no-pr").click();
+  await expect.poll(() => names("acme/website")).toEqual(["feature/web-20-newsletter", "fix/footer", "experiment/old-navigation"]);
+  await page.getByTestId("branch-filter-stale").click();
+  await expect.poll(() => names("acme/website")).toEqual(["fix/footer", "experiment/old-navigation"]);
+  await page.getByTestId("branch-filter-all").click();
+  await page.getByLabel("Search branches").fill("mega menu");
+  await expect.poll(() => names("acme/website")).toEqual(["experiment/old-navigation"]);
+  await page.getByLabel("Search branches").fill("");
+
+  // Its pull request opens in Forgor
+  await row("feature/WEB-12-hero-image").getByTestId("branch-pr").click();
+  await expect(page.getByTestId("pr-title")).toHaveText("WEB-12 Faster hero image on mobile");
+  expect(errors).toEqual([]);
+});
+
+test("deleting a branch: asks first and says what's lost; not the main one, not after a new push, a token without the right says so", async ({ page }) => {
+  await page.goto("/");
+  await connect(page);
+  await page.getByTestId("tree-folder-Acme migration").locator("span.truncate").click();
+  await linkRepo(page, "Mobile app");
+  await linkRepo(page, "Website");
+  await page.getByTestId("folder-bitbucket").getByRole("button", { name: /view all/i }).click();
+  await page.getByTestId("pr-view-branches").click();
+  const row = (name: string, repo = "acme/website") => page.locator(`[data-repo="${repo}"] [data-testid="branch-row"][data-branch="${name}"]`);
+  const dialog = page.getByTestId("confirm-dialog");
+  const remove = async (name: string, repo?: string) => {
+    await row(name, repo).hover();
+    await row(name, repo).getByTestId("branch-delete").click();
+  };
+  await row("main").hover();
+  await expect(row("main").getByTestId("branch-copy")).toBeVisible();
+  await expect(row("main").getByTestId("branch-delete")).toHaveCount(0);
+
+  // An open pull request and commits of its own: both said; Cancel keeps it
+  await remove("feature/WEB-9");
+  await expect(dialog).toContainText("It has 5 commits that aren't in main");
+  await expect(dialog).toContainText("Pull request #43 is still open");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/branches-delete.png` });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(row("feature/WEB-9")).toBeVisible();
+
+  // Pushed to since the list was read: not deleted
+  await page.evaluate(() => (window as unknown as { __wn: { fakeBitbucket: { push(repo: string, name: string): void } } }).__wn.fakeBitbucket.push("acme/website", "feature/web-20-newsletter"));
+  await remove("feature/web-20-newsletter");
+  await dialog.getByTestId("choice-ok").click();
+  await expect(page.getByText("someone pushed to it in the meantime")).toBeVisible();
+  await expect(row("feature/web-20-newsletter")).toBeVisible();
+
+  // Everything in main: gone after the confirmation
+  await remove("fix/footer");
+  await expect(dialog).toContainText("Everything on it is in main.");
+  await dialog.getByTestId("choice-ok").click();
+  await expect(row("fix/footer")).toHaveCount(0);
+
+  // A token without write access to repositories
+  await remove("develop", "acme/mobile-app");
+  await expect(dialog).toContainText("2 open pull requests go into this branch");
+  await dialog.getByTestId("choice-ok").click();
+  await expect(page.getByText("write:repository:bitbucket")).toBeVisible();
+  await expect(row("develop", "acme/mobile-app")).toBeVisible();
+});
+
 test("a PR with merge conflicts says so and can't be merged", async ({ page }) => {
   await page.goto("/");
   await connect(page);
