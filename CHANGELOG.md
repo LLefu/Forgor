@@ -7,6 +7,12 @@ All notable changes to Forgor. Add new entries under **Unreleased**;
 
 ### Changed
 - **Crinkle** (0.4.0): the game updates by itself, never in the middle of a battle, duel or trade, and you play on where you were. Only when that keeps failing does its page ask you to update.
+- **Gmail Forgor** (1.2.3): the number beside Gmail in the sidebar is now Gmail's own: the unread conversations in your Primary inbox. It counted the mails that came in while Forgor was running and weren't archived yet, so the two never matched.
+
+### Fixed
+- The arrow in dropdowns no longer sticks to the right edge, and looks the same everywhere.
+- The buttons at the top of the notification list no longer stick out of a narrow panel.
+- Pages in a window of their own are laid out exactly like in the main window. In **Crinkle** the pictures of your team were gone there.
 
 ## 2.3.4 (2026-12-23)
 

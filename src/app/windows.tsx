@@ -133,11 +133,29 @@ function attach(id: string, win: Window, n: Native): () => void {
   const stops: (() => void)[] = [];
   let doc: Document | null = null;
   let stopDoc: (() => void) | null = null;
+  const focus = () => useUI.getState().focusWindow(id);
+  // Again after each new document: writing one (`standards`) takes the window's listeners off.
+  const listen = () => {
+    const leave = joinWindow(win);
+    win.addEventListener("pointerdown", focus, true);
+    win.addEventListener("focus", focus);
+    return () => {
+      leave();
+      win.removeEventListener("pointerdown", focus, true);
+      win.removeEventListener("focus", focus);
+    };
+  };
   const prepare = () => {
     if (doc === win.document && win.document.getElementById("root")) return;
     stopDoc?.();
+    standards(win.document);
     doc = win.document;
-    stopDoc = prepareDocument(doc);
+    const stopFilling = prepareDocument(doc);
+    const stopListening = listen();
+    stopDoc = () => {
+      stopFilling();
+      stopListening();
+    };
     n.show({ win, root: doc.getElementById("root")! });
   };
   prepare();
@@ -148,15 +166,6 @@ function attach(id: string, win: Window, n: Native): () => void {
     clearInterval(watch);
     clearTimeout(stopWatch);
     stopDoc?.();
-  });
-
-  stops.push(joinWindow(win));
-  const focus = () => useUI.getState().focusWindow(id);
-  win.addEventListener("pointerdown", focus, true);
-  win.addEventListener("focus", focus);
-  stops.push(() => {
-    win.removeEventListener("pointerdown", focus, true);
-    win.removeEventListener("focus", focus);
   });
 
   // The page zoom, like the main window's.
@@ -181,6 +190,18 @@ function attach(id: string, win: Window, n: Native): () => void {
     });
   }
   return () => stops.forEach((s) => s());
+}
+
+/**
+ * A blank window has no doctype, so it's laid out by the browser's old rules ("quirks"), unlike the main one. In WebKit
+ * `height: 100%` then means another height: Crinkle's cards were as high as their whole list and the pictures in them out of
+ * sight (29 Dec 2026). Only writing the document gives it one.
+ */
+function standards(doc: Document) {
+  if (doc.compatMode === "CSS1Compat") return;
+  doc.open();
+  doc.write("<!doctype html><html><head></head><body></body></html>");
+  doc.close();
 }
 
 /** Fills an empty document with what the main page's has, and keeps it in step; returns the stop. */

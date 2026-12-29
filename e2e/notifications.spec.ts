@@ -277,3 +277,27 @@ test("clicking a desktop notification opens what it's about and marks it read; a
     await expect(page.getByTestId("notifications-panel")).toBeVisible();
   }
 });
+
+test("the notification panel's header fits at every width", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("notifications-button").click();
+  const panel = page.getByTestId("notifications-panel");
+  for (const width of [300, 340, 383, 384, 400, 720]) {
+    await panel.evaluate((el, w) => (el.style.width = `${w}px`), width);
+    const over = await panel.evaluate((el) => {
+      const edge = el.getBoundingClientRect();
+      return [...el.querySelectorAll("button, span")].filter((b) => b.closest("[data-testid=notifications-mode]") || b.getAttribute("aria-label") || b.textContent === "Notifications").filter((b) => {
+        const r = b.getBoundingClientRect();
+        return r.right > edge.right || r.left < edge.left;
+      }).length;
+    });
+    expect(over, `${width}px`).toBe(0);
+    // One row only where all of it fits beside each other.
+    const [title, mode, close] = await Promise.all([panel.getByText("Notifications", { exact: true }), panel.getByTestId("notifications-mode"), panel.getByLabel("Mark all as read")].map((l) => l.boundingBox()));
+    if (width >= 384) {
+      expect(title!.x + title!.width, `${width}px`).toBeLessThanOrEqual(mode!.x);
+      expect(mode!.x + mode!.width, `${width}px`).toBeLessThanOrEqual(close!.x);
+    } else expect(mode!.y, `${width}px`).toBeGreaterThan(title!.y + title!.height);
+    if (process.env.SHOTS) await panel.screenshot({ path: `${process.env.SHOTS}/notif-${width}.png` });
+  }
+});

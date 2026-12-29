@@ -13,6 +13,7 @@ import {
   gmailHistory,
   gmailMessage,
   gmailThreadLabels,
+  gmailUnread,
   type GmailHistory,
   type GmailMessage,
 } from "@/platform/gmail";
@@ -57,8 +58,10 @@ export const useGmail = create<{
   threads: MailThread[];
   /** Per account: why the last look failed. `signedOut`: it must sign in again. */
   problems: Record<string, { message: string; signedOut: boolean }>;
+  /** Per account: the unread conversations in the Primary inbox, Gmail's own number (the sidebar's count). Not there yet: not counted. */
+  unread: Record<string, number>;
   loaded: boolean;
-}>(() => ({ accounts: [], threads: [], problems: {}, loaded: false }));
+}>(() => ({ accounts: [], threads: [], problems: {}, unread: {}, loaded: false }));
 
 /** Gmail's other inbox tabs: mail there isn't "Primary". */
 const OTHER_TABS = ["CATEGORY_SOCIAL", "CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_FORUMS"];
@@ -249,6 +252,18 @@ const checkedAll = new Map<string, number>();
 /** How often every item's thread is checked again, whatever the history says. */
 const FULL_EVERY = 5 * 60_000;
 
+/** Counts an account's unread mail again. Can't now: the old number goes, so the next look counts, instead of it staying wrong. */
+async function countUnread(email: string) {
+  const unread = { ...useGmail.getState().unread };
+  try {
+    unread[email] = await gmailUnread(email);
+  } catch (e) {
+    delete unread[email];
+    console.warn(`Gmail Forgor: couldn't count ${email}'s unread mail`, e);
+  }
+  useGmail.setState({ unread });
+}
+
 async function lookAtAccount(account: Account, full: boolean) {
   const all = full || Date.now() - (checkedAll.get(account.email) ?? 0) >= FULL_EVERY;
   const { fresh, gone, historyId } = await lookAt(account, useGmail.getState().threads, api, { all });
@@ -278,6 +293,8 @@ async function lookAtAccount(account: Account, full: boolean) {
   const stale = [...leaving, ...dropped].flatMap((t) => t.entries);
   if (stale.length) await deleteNotifications(stale);
   if (fresh.length || dropped.length || historyId !== account.historyId) await save();
+  // Anything changed (also only read or marked unread): the history moved on.
+  if (all || historyId !== account.historyId || !(account.email in useGmail.getState().unread)) await countUnread(account.email);
 }
 
 let waiting: { full: boolean; done: Promise<void> } | null = null;
@@ -335,7 +352,9 @@ async function startHistory(email: string) {
 async function dropAccount(email: string) {
   const { accounts, threads } = useGmail.getState();
   const entries = threads.filter((t) => t.email === email).flatMap((t) => t.entries);
-  useGmail.setState({ accounts: accounts.filter((a) => a.email !== email), threads: threads.filter((t) => t.email !== email) });
+  const unread = { ...useGmail.getState().unread };
+  delete unread[email];
+  useGmail.setState({ accounts: accounts.filter((a) => a.email !== email), threads: threads.filter((t) => t.email !== email), unread });
   setProblem(email, null);
   if (entries.length) await deleteNotifications(entries);
   await save();
@@ -386,10 +405,11 @@ export function disconnectAccount(email: string): Promise<void> {
   });
 }
 
-/** How often the mailboxes are looked at. */
+/** How often the mailboxes are looked at; with the Gmail tab in front more often: Gmail's own number is right beside the sidebar's. */
 const EVERY = 30_000;
+const EVERY_SHOWN = 10_000;
 
-/** The plugin's start: looks at the mailboxes now, every 30 s, and when Forgor comes to the front. */
+/** The plugin's start: looks at the mailboxes now, every 30 s (10 s with the Gmail tab in front), and when Forgor comes to the front. */
 export function startGmailSync(): () => void {
   let last = 0;
   const look = () => {
@@ -397,7 +417,9 @@ export function startGmailSync(): () => void {
     void checkGmail();
   };
   const first = setTimeout(look, 2_000);
-  const timer = setInterval(look, EVERY);
+  const timer = setInterval(() => {
+    if (onTab || Date.now() - last > EVERY - EVERY_SHOWN / 2) look();
+  }, EVERY_SHOWN);
   const onFocus = () => {
     if (Date.now() - last > 10_000) look();
   };

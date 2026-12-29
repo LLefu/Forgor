@@ -178,6 +178,11 @@ const fakeBackend = {
     const ms = this.box(email).messages.filter((m) => m.threadId === id);
     return ms.length ? [...new Set(ms.flatMap((m) => m.labelIds))] : null;
   },
+  unread(email: string): number {
+    const other = ["CATEGORY_SOCIAL", "CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_FORUMS"];
+    const ms = this.box(email).messages.filter((m) => m.labelIds.includes("INBOX") && m.labelIds.includes("UNREAD") && !m.labelIds.some((l) => other.includes(l)));
+    return new Set(ms.map((m) => m.threadId)).size;
+  },
   labelled(email: string, label: string): string[] {
     const ms = this.box(email).messages.filter((m) => m.labelIds.includes(label));
     return [...new Set([...ms].sort((a, b) => b.at - a.at).map((m) => m.threadId))];
@@ -235,6 +240,12 @@ export async function gmailMessage(email: string, id: string): Promise<GmailMess
 export async function gmailThreadLabels(email: string, id: string): Promise<string[] | null> {
   if (!isTauri()) return fakeBackend.threadLabels(email, id);
   return call<string[] | null>("gmail_thread_labels", { email, id });
+}
+
+/** How many unread conversations the Primary inbox has: Gmail's own number beside Inbox. */
+export async function gmailUnread(email: string): Promise<number> {
+  if (!isTauri()) return fakeBackend.unread(email);
+  return call<number>("gmail_unread", { email });
 }
 
 /** The user's own labels. */

@@ -22,7 +22,8 @@ import { gmailAssign } from "./assign";
  * Gmail, they're gone in Forgor too.
  */
 function GmailNavItem() {
-  const count = useGmail((s) => s.threads.length);
+  // Gmail's own number beside Inbox, of every account (the user, 29 Dec 2026: the two didn't match).
+  const count = useGmail((s) => s.accounts.reduce((n, a) => n + (s.unread[a.email] ?? 0), 0));
   return <NavItem icon={pluginIcon(PLUGIN)} label="Gmail" target={pluginView(PLUGIN, "main")} testId="nav-gmail-forgor" count={count || undefined} />;
 }
 
@@ -30,7 +31,7 @@ export const gmailForgorPlugin: Plugin = {
   id: PLUGIN,
   name: "Gmail Forgor",
   description: "Gmail itself in a tab, in Forgor's colors. New mail in your Primary inbox notifies you and becomes an item; archive or delete it and both are gone. Several Google accounts. Optionally, starred or labelled threads become todos.",
-  version: "1.2.2",
+  version: "1.2.3",
   author: "Forgor",
   icon: Mail,
   favicon: gmailFavicon,

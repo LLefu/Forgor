@@ -314,6 +314,7 @@ pub fn run() {
             gmail::gmail_thread_labels,
             gmail::gmail_labels,
             gmail::gmail_labelled,
+            gmail::gmail_unread,
             gmail::gmail_thread,
             gmail::google_scopes,
             gcal::gcal_events,

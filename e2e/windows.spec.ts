@@ -35,6 +35,9 @@ test("a tab in a window of its own: same app, its own panel and dialogs, back to
   const bg = (p: Page) => p.evaluate(() => getComputedStyle(document.querySelector('[data-testid="tabbar"]')!).backgroundColor);
   expect(await bg(win)).toBe(await bg(page));
 
+  // Laid out by the same rules as the main window (a blank one has no doctype)
+  expect(await win.evaluate(() => document.compatMode)).toBe("CSS1Compat");
+
   // Typing there saves like anywhere else
   await win.locator(".ProseMirror").first().click();
   await win.keyboard.type(" Written in the other window");

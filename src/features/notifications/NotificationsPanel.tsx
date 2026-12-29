@@ -109,36 +109,41 @@ export function NotificationsPanel() {
   return (
     <aside className="panel-card relative flex shrink-0 flex-col" style={{ width }} data-testid="notifications-panel">
       {handle}
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b pl-4 pr-2">
-        <span className="text-sm font-medium">Notifications</span>
-        <div className="ml-auto flex items-center">
-          <div className={cn(segmentedTrack, "mr-1")} role="radiogroup" aria-label="Show">
-            {(["source", "latest"] as const).map((m) => (
-              <button
-                key={m}
-                role="radio"
-                aria-checked={mode === m}
-                onClick={() => setMode(m)}
-                className={segmentedItem(mode === m)}
-                data-testid={`notifications-mode-${m}`}
-              >
-                {m === "source" ? "By source" : "Latest"}
-              </button>
-            ))}
+      <div className="@container shrink-0 border-b">
+        {/* Too narrow for one row (the panel goes down to 300 px): the switch gets a row of its own. */}
+        <div className="flex flex-wrap items-center pl-4 pr-2">
+          <span className="mr-auto text-sm font-medium">Notifications</span>
+          <div className="order-last basis-full pb-2 @min-[24rem]:order-none @min-[24rem]:mr-1 @min-[24rem]:basis-auto @min-[24rem]:pb-0">
+            <div className={segmentedTrack} role="radiogroup" aria-label="Show" data-testid="notifications-mode">
+              {(["source", "latest"] as const).map((m) => (
+                <button
+                  key={m}
+                  role="radio"
+                  aria-checked={mode === m}
+                  onClick={() => setMode(m)}
+                  className={segmentedItem(mode === m)}
+                  data-testid={`notifications-mode-${m}`}
+                >
+                  {m === "source" ? "By source" : "Latest"}
+                </button>
+              ))}
+            </div>
           </div>
-          <Tooltip content="Mark all as read">
-            <Button size="icon" variant="ghost" disabled={!unread.length} onClick={() => void markNotificationsRead(unread.map((e) => e.id))} aria-label="Mark all as read" data-testid="notifications-read-all">
-              <CheckCheck />
+          <div className="flex h-11 items-center">
+            <Tooltip content="Mark all as read">
+              <Button size="icon" variant="ghost" disabled={!unread.length} onClick={() => void markNotificationsRead(unread.map((e) => e.id))} aria-label="Mark all as read" data-testid="notifications-read-all">
+                <CheckCheck />
+              </Button>
+            </Tooltip>
+            <Tooltip content="Clear all">
+              <Button size="icon" variant="ghost" disabled={!entries.length} onClick={() => void clearNotifications()} aria-label="Clear all" data-testid="notifications-clear">
+                <Trash2 />
+              </Button>
+            </Tooltip>
+            <Button size="icon" variant="ghost" onClick={() => useUI.getState().closePanel()} aria-label="Close">
+              <X />
             </Button>
-          </Tooltip>
-          <Tooltip content="Clear all">
-            <Button size="icon" variant="ghost" disabled={!entries.length} onClick={() => void clearNotifications()} aria-label="Clear all" data-testid="notifications-clear">
-              <Trash2 />
-            </Button>
-          </Tooltip>
-          <Button size="icon" variant="ghost" onClick={() => useUI.getState().closePanel()} aria-label="Close">
-            <X />
-          </Button>
+          </div>
         </div>
       </div>
       {!enabled && (

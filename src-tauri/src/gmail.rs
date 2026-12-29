@@ -512,6 +512,27 @@ pub async fn gmail_thread_labels(webview: tauri::Webview, email: String, id: Str
     }
 }
 
+/// Gmail's own number beside Inbox: the unread conversations in the Primary inbox (the inbox without its other
+/// tabs, as `inPrimaryInbox` in state.ts). The INBOX label's own count has every tab's mail in it.
+const UNREAD_PATH: &str = "/threads?maxResults=500&fields=nextPageToken,threads/id&q=in%3Ainbox%20is%3Aunread%20-category%3Asocial%20-category%3Apromotions%20-category%3Aupdates%20-category%3Aforums";
+
+/// How many unread conversations the Primary inbox has now (counted up to 2,000).
+#[tauri::command]
+pub async fn gmail_unread(webview: tauri::Webview, email: String) -> Result<usize, String> {
+    only_main(&webview)?;
+    if !valid_email(&email) {
+        return Err("Not an email address.".into());
+    }
+    let mut count = 0;
+    let mut path = UNREAD_PATH.to_string();
+    for _ in 0..4 {
+        let page = get_json(&email, &path).await?;
+        count += page.get("threads").and_then(|v| v.as_array()).map_or(0, Vec::len);
+        let Some(next) = page.get("nextPageToken").and_then(|v| v.as_str()) else { break };
+        path = format!("{UNREAD_PATH}&pageToken={}", url::form_urlencoded::byte_serialize(next.as_bytes()).collect::<String>());
+    }
+    Ok(count)
+}
 
 // ------------------------------------------------------------------ todos (Gmail Forgor 1.1.0)
 
@@ -749,6 +770,13 @@ mod tests {
         let m = message_of(&v).unwrap();
         assert_eq!((m.from.as_str(), m.subject.as_str(), m.snippet.as_str(), m.at), ("Anna <anna@x.nl>", "Offerte", "Hi there", 1_796_169_600_000));
         assert!(message_of(&serde_json::json!({ "id": "a1" })).is_none());
+    }
+
+    #[test]
+    fn unread_is_the_primary_inbox_only() {
+        let url = url::Url::parse(&format!("{API}{UNREAD_PATH}")).unwrap();
+        let q = url.query_pairs().find(|(k, _)| k == "q").unwrap().1.into_owned();
+        assert_eq!(q, "in:inbox is:unread -category:social -category:promotions -category:updates -category:forums");
     }
 
     #[test]
